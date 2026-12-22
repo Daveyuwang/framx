@@ -1,0 +1,35 @@
+{
+  "duet": {
+    "files": [
+      "Day.mp4",
+      "Night.mp4"
+    ],
+    "steps": [
+      "把 Day.mp4 的 2 到 8 秒放左边，Night.mp4 的 12 到 18 秒放右边，两段同时播。两个画面都要完整，别拉伸，只听夜景的声音。做成 1920×540，30 帧，给我 Pair.mp4。",
+      "左右换一下，夜景放左边。别动时间和声音，也别覆盖原来的。另存 Swap.mp4。",
+      "在 Swap.mp4 上给两边各加一个小标题，夜景写 NIGHT，白天写 DAY，分别放在各自画面的左上角。只显示头两秒。其余不变，给我 Labels.mp4。"
+    ]
+  },
+  "reminder": {
+    "files": [
+      "Ride.mp4"
+    ],
+    "steps": [
+      "I only need the two sentences about getting the results by email and what to do if the email doesn't arrive. Cut those out of Ride.mp4 as a standalone clip. Keep the Mandarin voice, put English subtitles on the video and send me Mail.mp4 and Mail.srt.",
+      "Use “No email? Check your junk folder.” for the second sentence. Leave the first line, timing and sound as they were. Save Inbox.mp4 and Inbox.srt separately.",
+      "Make Inbox.mp4 into a vertical 9:16 post. I want to see the whole picture, the revised subtitles and a little “RIDE FAQ” at the top left for the first second and a half. Keep the audio. Just FAQ.mp4 please."
+    ]
+  },
+  "bed": {
+    "files": [
+      "Day.mp4",
+      "Night.mp4",
+      "Signal.wav"
+    ],
+    "steps": [
+      "用我这条 Signal.wav 的完整七秒给火山镜头配乐，别带现场声。开头用 Day.mp4 第 2 到 5 秒，接上 Night.mp4 第 12 到 16 秒，正常速度直接切。1280×720，30 帧，叫 Music.mp4。",
+      "切到夜景晚一秒。白天镜头延到第 6 秒，夜景从第 13 秒开始，结尾不变。配乐从头到尾别动。保留上一版，给我 Late.mp4。",
+      "从 Late.mp4 头尾各去掉一秒，画面和音乐一起剪。只在夜景右上角放一行小字 “After sunset”。尺寸帧率不变，另存 Nightfall.mp4。"
+    ]
+  }
+}

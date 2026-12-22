@@ -17,6 +17,22 @@ flowchart LR
     V -->|Saved preferences| A
 ```
 
+## Continue an edit across interfaces
+
+[Chat and terminal](agent-workflow.md) use the same calls. `headless.py` selects source ranges or reads an existing request. It keeps the movie version as a string, checks the source identities and applies replacements to the saved request. The editor’s **Shots** and **Timeline** share one draft and one undo history. A clipboard handoff identifies the saved movie and version without embedding session keys.
+
+`delivery.py` renders to a private staging folder, decodes the streams, verifies the frame count and publishes to fresh files. The saved record points back to the original sources. A full check records editorial findings separately. A plan uses a private record so a dry run leaves the user’s delivery directory untouched. `local_cut.py` shares this path for sample and range edits.
+
+`saved_comparison.py` stores the previous movie’s identity, bounded timeline differences, playback windows, rule results and coverage with the local record for a new revision. It verifies both movies before returning the comparison. The editor binds its byte-range requests to the checked file identities and reuses the proposal player in read-only mode.
+
+`passages.py` numbers sentences against the whole source. Search changes which numbers are visible. A transcript ID combines the source identity, words with fixes and sentence boundaries. Selecting sentences in chat or in Quick cut uses the same guarded times. Consecutive numbers form one continuous source range.
+
+`phrasing.py` uses the local audio level to subdivide long passages where the recognizer missed punctuation. It accepts a pause only between adjacent word midpoints, preserves word timestamps and correction keys, and adjusts the sound edges used for cutting. The caption builder respects these boundaries unless they split a word or keyword. Opening older long transcripts for editing can run this pass once under the index lock, without another transcription. An updated transcript ID invalidates stale selections.
+
+`kinetic.py` draws motion titles on the timeline clock. The editor preview and partial renders carry the same local frame offset. A wave with `sync="mix"` reads the stereo mix on the global output clock. Analysis uses a finite history before each frame. A seek can therefore recover the same frequency levels without drawing earlier pictures. The app accepts a fresh soundtrack through a picker handle that expires when the file changes or the app closes. Export writes ProRes media for the moving picture, title markers and the design metadata in OTIO.
+
+`framing.py` applies per-size framing to a copy of the saved request. An optional proof sheet renders individual frames on the original clock. `versions.py` preflights all sizes against the saved frame count, renders each from the same request, compares the mix and reports partial results. The app tracks one export per master and local transcript jobs in `app_jobs.py`. A tab can rejoin while the local server runs. Completed movies survive a restart, in-flight progress does not.
+
 ## Index the source
 
 **Speech.** Whisper large-v3-turbo runs on the Apple silicon GPU through MLX. framx cuts audio into roughly 60-second chunks at quiet points and decodes without conditioning on earlier text. This avoids repeated-phrase loops observed on the project’s test talks. The 8-bit model reuses the audio encoding for decoding and alignment. Batching eight windows saved 12% in one test but needed 900 MB more memory. [Precision and speed measurements](../eval/runs/ASR.md)
@@ -39,7 +55,7 @@ The picture and sound share one output clock. Each clip ends on the frame neares
 | Captions | Word times become cues of up to two rows, broken at pauses and phrase boundaries. Rows are measured with the selected font. Cues end with their clip. Custom ASS scripts can use the rendered word timings. |
 | Graphics | Numbered PNG or WebP frames play as clips or overlays with their alpha, read at their declared rate and brought to the output rate. An overlay can move along an eased path, loop, change speed or draw above the captions. Blend modes and pictures with alpha are composited at full chroma resolution before the 4:2:0 output. |
 | Color | HLG and PQ inputs are converted to SDR BT.709 for rendering, thumbnails and Vision analysis. The conversion was compared with Apple’s on HDR test material derived from SDR footage. Native iPhone HDR captures and HDR output are outside that coverage. |
-| Sound | framx measures loudness using EBU R 128, sets music a chosen number of decibels under speech and ducks it as requested. A look-ahead limiter reduces peaks. The render report gives the shortfall when peak limiting prevents reaching the target loudness. |
+| Sound | framx measures loudness using EBU R 128, sets music a chosen number of decibels under speech and ducks it as requested. A look-ahead limiter reduces peaks. The render report gives the shortfall when peak limiting prevents reaching the target loudness. For timing, J and L cuts shift clip audio edges with a 5 ms crossfade, whereas pinned cues resolve from source moments after clip placement and beat snapping at sample precision while music and unpinned narration stay on the output clock. |
 
 `dry_run` reports the computed frame counts before encoding. A range preview uses the output timeline’s clocks for captions, overlays and audio. Each render record keeps digests of what each clip, overlay and line of text draws over its span of output frames, so the next render or dry run to that file names the frames that may differ. [Timeline examples](timelines.md) · [Frame comparisons and benchmarks](renderer-notes.md)
 
@@ -47,15 +63,23 @@ The picture and sound share one output clock. Each clip ends on the frame neares
 
 `revision.py` decodes each delivery with the bundled FFmpeg. It reads presentation times and frame checksums, builds a 96 by 54 RGB grid for every frame, measures edges in a central patch up to 256 pixels square and compares 48 kHz stereo in 20 ms blocks. The grids and sound use temporary memory-mapped files. Render records provide context only. The first alignment pass accepts a common clock or a distinctive head or tail edit. A visual delay estimate never shifts the audio to match.
 
+`frame_notes.py` resolves frame numbers and points against a saved version. The UI, CLI and MCP use the same output clock. `media.output_frame` decodes the requested tick. `displacement.py` uses matching native grayscale pixels to check a requested translation of a distinctive region on the same clock. Each selected frame is decoded once per movie. Ambiguous matches remain inconclusive.
+
 `verify.py` validates explicit revision rules and evaluates them against the observations. An uncertain alignment preserves the entire review window. A matching record alone cannot verify decoded output. The CLI and MCP use the same report. The app pairs excerpts on both clocks and gives priority to sustained violations. A proposal pins the saved version, draft, material, constraints and delivered files. A repair reuses the original comparison base. Acceptance rechecks identities under the app lock and rolls back the movie, subtitles, word timings and history on a write failure. The technical check remains separate.
 
 ## Visual self-review
 
-An explicit request uses the same private proposal workspace as an edit. `review_frames.py` samples the saved MP4 or an exact draft render by frame number. `self_review.py` offers a short list of edits tied to those samples. Only validated values reach the timeline. `review_agent.py` runs the selected vision CLI in a separate temporary directory with one JPEG and no framx tools. Neither the original production prompt nor the default MCP tool list includes this workflow.
+The Assistant sends one request with the saved version or draft. The normal proposal turn can answer a question, return an edit, or request a frame check with the selected agent. The server offers frame checks only to supported agents on eligible cuts when the client allows them. A feedback request returns a timestamped observation without staging a change. A picture lock permits feedback and blocks visual changes. The server takes the goal from the request or the recorded brief.
+
+A frame check uses the same private proposal workspace as an edit. `review_frames.py` samples the saved MP4 or an exact draft render by frame number. `self_review.py` offers a short list of edits tied to those samples. Only validated values reach the timeline. `review_agent.py` runs the selected vision CLI in a separate temporary directory with one JPEG and no framx tools. Neither the original production prompt nor the default MCP tool list includes this workflow.
 
 For the original brief, `review_intent.py` screens a short, simple timeline locally. `review_preview.py` uses the export graph to sample alternatives without encoding them. One blind vote includes the original. A vote must cite a visible difference and report no risk. The in-memory cache binds decisions to the input versions, draft, brief, agent, effort, rules, options and sampled pictures. A final export must match the voted preview. The first-cut checkbox authorizes only the original run’s designated output. Reopening a run only reads events.
 
 A named short title can get more reading space. The reviewer measures the glyphs on the actual export clock. For a verified title-only change, the encoder can composite the two title regions from the clean render over the first cut. It copies the original mix and encodes the picture once. It never patches an earlier patch. The offer must preserve at least 0.99 native SSIM on every frame outside the text rectangles. On a narrow crop, sustained motion near one side can justify shifting the crop while keeping the zoom.
+
+The [authored-cut experiment](../eval/results/0.9.3/README.md) is off by default. With `FRAMX_REVIEW_ALTERNATIVES=1`, an empty first search lets the reviewer check one or two normal-speed shots. It can shorten a named title at one edge, cut earlier to give the ending more time, or show more of a cropped shot. The cut keeps both source ranges. Widening keeps the crop anchor. A request to show scale can justify a full view with a blurred surround in portrait. These choices use the same preview, vote and export checks. A rejected preview or vote ends the review.
+
+With `FRAMX_REVIEW_ALTERNATIVES=camera`, the [camera experiment](../eval/results/0.9.3/camera/README.md) checks the direction of a requested pan or tilt against optical flow across 17 local samples. It can shift the opening crop along the same path when the final crop stays fixed. The last preview must stay within four RGB levels on average. The vote sees five matched moments and must cite a visible change in the first half. The usual export checks still apply.
 
 For a new direction, one call can stop at the current cut or request a change. A second, independent session sees the two renders in random order and must prefer the candidate at a changed frame without reporting a risk.
 
@@ -63,7 +87,7 @@ Both routes check frame times, decoded audio, the changed span and delivery find
 
 ## Check the rendered file
 
-Apple Vision reads the visible captions, and Whisper transcribes the render’s own audio. If their words differ, a second speech model listens to the disputed line. framx uses the configured cloud listener or Apple’s SpeechTranscriber on macOS 26. Without a second listener, disputed lines stay flagged. A supplied name gets the same second listen.
+Apple Vision reads the visible captions, and Whisper transcribes the render’s own audio. For a native edit with only explicitly labelled music, silent picture sources and captions off, the checker can skip speech recognition. It reports the omission and still checks the picture and mix. If their words differ, a second speech model listens to the disputed line. framx uses the configured cloud listener or Apple’s SpeechTranscriber on macOS 26. Without a second listener, disputed lines stay flagged. A supplied name gets the same second listen.
 
 The check also looks for captions that outlast a cut, unreadable captions, bad timing, words cut short, distortion, dead air, still pictures under speech, untranslated lines and framing errors. Against the render record, it counts the frames the file lacks and, after an adopted change, redraws frames through the lossless range preview to find overlay areas drawn opaque where they were transparent. One decode of every frame at 160 pixels across also measures stretches of a single colour, exposure and tint jumps at cuts, and flicker. Further measurements give the WCAG contrast of text overlays, text read inside AI-generated pictures and opaque overlays on a flat ground. Measurements never hold a video back. For a crop that trims the top or bottom of a face, it can inspect the uncropped source to measure how much the output kept. The result includes the findings an agent needs to revise the timeline. [Check evaluation and known misses](../eval/runs/CHECK.md)
 
@@ -78,7 +102,9 @@ The local browser app, CLI and MCP server call the same editing code. MCP suppor
 | Area | Source |
 | --- | --- |
 | Indexing, shots and speech cuts | [index.py](../src/framx/index.py), [motion.py](../src/framx/motion.py), [visual.py](../src/framx/visual.py), [edit.py](../src/framx/edit.py) |
+| Ranges worth cutting, for search | [moments.py](../src/framx/moments.py) |
 | Timeline, compositing and sound | [timeline.py](../src/framx/timeline.py), [sequence.py](../src/framx/sequence.py), [render.py](../src/framx/render.py), [sound.py](../src/framx/sound.py) |
+| Material records and linked shots | [records.py](../src/framx/records.py) |
 | Checks and preferences | [capcheck.py](../src/framx/capcheck.py), [feedback.py](../src/framx/feedback.py), [lessons.py](../src/framx/lessons.py) |
 | Agent and terminal interfaces | [server.py](../src/framx/server.py), [cli.py](../src/framx/cli.py), [init.py](../src/framx/init.py), [doctor.py](../src/framx/doctor.py) |
 | App, agent runs and review | [app.py](../src/framx/app.py), [runs.py](../src/framx/runs.py), [review.py](../src/framx/review.py), [browser UI](../src/framx/ui/) |

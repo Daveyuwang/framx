@@ -1,0 +1,222 @@
+// Keep a single playhead across the saved player, the editable picture and the tracks.
+import { tx } from "./i18n.js";
+import { h, icon, toast } from "./api.js";
+import { clamp, parseSize } from "./editor-utils.js";
+import { GUIDES, cameraBox, frameIn, shapeOf } from "./stage-geometry.js";
+import { createLayers } from "./stage-layers.js";
+import { canCompose, createMedia } from "./stage-media.js";
+
+export function createStage(context, studio) {
+  const { draft, savedChip, server, shell, togglePlay, ui, video } = context;
+  const picture = h("div", { class:"draft-picture", hidden:true, "aria-hidden":"true", onclick:togglePlay });
+  const edit = h("div", { class:"edit-plane" });
+  const guide = h("div", { class:"safe-guides", hidden:true, "aria-hidden":"true" }, h("i"));
+  const plane = h("div", { class:"stage-plane" }, picture, edit, guide);
+  const safe = h("select", { "aria-label":tx("stage.safeArea"), title:tx("stage.approximateGuidesOnlyControlsVaryAcross"),
+    onchange:resize }, GUIDES.map(([value, label])=>h("option",{value},label)));
+  const safeTool = h("label", { class:"safe-tool", title:tx("stage.safeArea") }, icon("guides"),safe);
+  const cropTool = h("button", { class:"crop-tool", "aria-label":tx("stage.cropOnCanvas"), title:tx("stage.cropOnCanvas"),
+    "aria-pressed":"false", onclick:toggleCrop },icon("crop"));
+  const tools = h("div", { class:"stage-tools" },cropTool,safeTool);
+  const media = createMedia(picture,invalidate,failed);
+  const layers = createLayers(edit,context,studio,{ pause,transient,failed });
+  const observer = new ResizeObserver(resize);
+  let screen, owner, timeline, frame, dims, bounds;
+  let live = false, playing = false, available = false, blocked = false, dragging = false;
+  let cropping = null, at = 0, start = 0, raf = 0, pending = 0;
+
+  const time = () => live ? at : video.currentTime || 0;
+  const paused = () => live ? !playing : video.paused;
+  const span = () => timeline.segs.findLast(s=>s.t <= time()) || timeline.segs[0];
+
+  function mount(parent) {
+    if (parent === screen) return;
+    observer.disconnect();
+    screen = parent;
+    screen.append(plane,tools);
+    observer.observe(parent);
+  }
+
+  function sync() {
+    if (!screen || !ui.timeline || !server.clip || !draft()) return;
+    if (owner !== server.clip) {
+      owner = server.clip;
+      timeline = null;
+      stop();
+      live = blocked = dragging = false;
+      cropping = null;
+      layers.clear();
+      media.clear();
+    }
+    if (timeline !== ui.timeline) {
+      timeline = ui.timeline;
+      available = !blocked && canCompose(owner,draft(),timeline);
+    }
+    if (cropping && (!available || span()?.draftIndex !== cropping.index)) cropping = null;
+    const shouldPlayDraft = !!(available && (timeline.dirty || dragging || cropping));
+    if (live !== shouldPlayDraft) {
+      if (shouldPlayDraft) {
+        at = time();
+        video.pause();
+      } else {
+        stop();
+        media.clear();
+        if (Math.abs(video.currentTime-at) > .001) video.currentTime = Math.min(at,owner.duration);
+      }
+      live = shouldPlayDraft;
+    }
+    if (live) {
+      at = clamp(at,0,timeline.total);
+      if (playing) start = performance.now()-at*1000;
+    }
+    frame = live ? shapeOf(owner,draft()) : parseSize(owner.size) || shapeOf(owner,draft());
+    resize();
+  }
+
+  function failed() {
+    if (!live || blocked || !shell.isConnected) return;
+    blocked = true;
+    queueMicrotask(()=>{
+      timeline = null;
+      sync();
+      toast(tx("stage.thisSourceNeedsARenderedPreview"),true);
+      refresh();
+    });
+  }
+
+  function resize() {
+    if (!frame || !timeline || !screen || !shell.isConnected) return;
+    const size = cropping ? draft().clips[cropping.index].picture : frame;
+    dims = frameIn(screen.clientWidth,screen.clientHeight,size);
+    plane.style.width = dims[0]+"px";
+    plane.style.height = dims[1]+"px";
+    const [key, name, rect] = GUIDES.find(([k])=>k===safe.value) || GUIDES[0];
+    guide.dataset.guide = key;
+    guide.hidden = !rect || !!cropping;
+    safeTool.classList.toggle("on",!!rect);
+    safeTool.title = tx("stage.safeAreaPrefix") + name;
+    bounds = guide.hidden ? [0,0,1,1] : rect;
+    Object.assign(guide.firstChild.style, {
+      left:bounds[0]*100+"%",top:bounds[1]*100+"%",right:(1-bounds[2])*100+"%",bottom:(1-bounds[3])*100+"%",
+    });
+    safeTool.hidden = !!cropping;
+    cropTool.setAttribute("aria-pressed",String(!!cropping));
+    cropTool.setAttribute("aria-label",cropping ? tx("stage.finishCrop") : tx("stage.cropOnCanvas"));
+    cropTool.title = cropping ? tx("stage.finishCropEsc") : tx("stage.cropOnCanvas");
+    cropTool.replaceChildren(icon(cropping ? "check":"crop"));
+    savedChip.hidden = !timeline.dirty && !cropping && !dragging;
+    savedChip.textContent = cropping ? tx("ui.sourceCrop") : live ? tx("stage.liveDraft") : tx("ui.savedVideo");
+    savedChip.title = live ? tx("stage.draftTimingSoundAndTypeAre") :
+      tx("ui.thePlayerShowsTheLastRender");
+    render();
+  }
+
+  function render() {
+    if (!timeline || owner !== server.clip || timeline !== ui.timeline || !dims?.[0] || !shell.isConnected) return;
+    const seg = span();
+    const row = seg && draft().clips[seg.draftIndex];
+    cropTool.hidden = !available || !row?.picture || !paused() || !!ui.busy;
+    const t = Math.min(time(),Math.max(0,timeline.total-.0001));
+    const ready = live && media.draw(owner,draft(),timeline,seg,t,frame,playing,cropping);
+    picture.hidden = !ready;
+    screen.classList.toggle("live",!!ready);
+    let crop = null;
+    if (cropping && row) {
+      const key = cropping.animate && row.camera ? ui.camBox : null;
+      const box = cameraBox(row,frame,t-seg.t,seg.d,row.own_focus || draft().set.focus,key);
+      const [, ,w,h] = cameraBox({picture:row.picture},frame,0,seg.d);
+      crop = { ...cropping, key, box, limit:[w/4,h/4] };
+    }
+    layers.draw(t,frame,dims,!paused(),live,crop,bounds,available && !ui.busy);
+  }
+
+  function toggleCrop() {
+    pause();
+    if (cropping) cropping = null;
+    else {
+      const index = span()?.draftIndex, row = draft().clips[index];
+      if (!available || !row?.picture) return;
+      const animate = !!row.camera && row.camera.from.some((v,i)=>v !== row.camera.to[i]);
+      cropping = { kind:"crop",index,animate };
+      ui.selected = index;
+      ui.selectedOverlay = ui.selectedAudio = ui.selectedSubtitle = null;
+      if (ui.sideTab === "clip") studio.assistant.drawSide();
+    }
+    sync();
+    studio.viewer.drawTime();
+  }
+  function transient(value) { dragging = value; sync(); }
+  // Fetch the frame under a selected layer while the inspector opens.
+  // Keep playing the saved movie until an edit actually starts.
+  function prime(t) {
+    if (live || !available || !timeline || owner !== server.clip) return;
+    const seg = timeline.segs.findLast(s=>s.t <= t);
+    if (seg) media.prime(owner,draft().clips[seg.draftIndex],t-seg.t);
+  }
+  function invalidate() {
+    if (!pending && !playing && live) pending = requestAnimationFrame(()=>{ pending = 0; if (live) render(); });
+  }
+  function refresh() {
+    studio.viewer.drawPlayhead();
+    studio.viewer.drawTime();
+    studio.viewer.follow();
+  }
+  function stop() {
+    playing = false;
+    cancelAnimationFrame(raf);
+    raf = 0;
+  }
+  function pause() {
+    video.pause();
+    if (!playing) return;
+    stop();
+    refresh();
+  }
+  function seek(t) {
+    if (!live) return false;
+    if (cropping) toggleCrop();
+    if (!live) return false;
+    at = clamp(t,0,timeline.total);
+    start = performance.now() - at*1000;
+    refresh();
+    return true;
+  }
+  function tick() {
+    if (!playing || !shell.isConnected) return;
+    at = Math.min((performance.now()-start)/1000,timeline.total);
+    if (at >= timeline.total) stop();
+    refresh();
+    if (playing) raf = requestAnimationFrame(tick);
+  }
+  function toggle() {
+    if (cropping) toggleCrop();
+    if (!live) return false;
+    if (playing) { pause(); return true; }
+    studio.script.stopListening();
+    studio.assets.stop();
+    if (at >= timeline.total-.001) at = 0;
+    start = performance.now() - at*1000;
+    playing = true;
+    tick();
+    return true;
+  }
+  function cancel() {
+    if (layers.cancel()) return true;
+    if (!cropping) return false;
+    toggleCrop();
+    return true;
+  }
+  function hide() { if (document.hidden && live) pause(); }
+  document.addEventListener("visibilitychange",hide);
+  function dispose() {
+    document.removeEventListener("visibilitychange",hide);
+    observer.disconnect();
+    stop();
+    cancelAnimationFrame(pending);
+    timeline = null;
+    screen = null;
+    layers.clear();
+    media.clear();
+  }
+  return { mount, sync, render, time, paused, pause, toggle, seek, prime, cancel, dispose, get live() { return live; } };
+}

@@ -28,6 +28,21 @@ framx timeline edit.json card.mp4
 
 第一行只检查编排和时长。第二行生成 `card.mp4`，共 60 帧。通过 MCP 调用时，把这个 JSON 对象传给 `render` 的 `timeline` 参数。
 
+## 做一段动态片头 {#motion}
+
+把 `video` 中的第一个镜头换成下面的对象，用同一条命令生成新文件。设置纯色背景，标题短一些，方便观众看清。
+
+```json
+{
+  "title": ["声音的轨迹"],
+  "duration": 3,
+  "background": "#111214",
+  "motion": {"style": "orbit", "label": "MONO / 01", "accent": "#FF602D"}
+}
+```
+
+`orbit` 是旋转的环，`wave` 是起伏的线条，`stack` 是分层转动的平面。填入新的输出尺寸，文字和图形会重新排版。打开 **Shots** 可改标题。导出工程时，动态片头会保存为 ProRes 片段，OTIO 中保留设计参数。
+
 ## 分清原片时间和成片时间 {#time}
 
 | 字段 | 从哪里开始计时 |
@@ -56,6 +71,8 @@ framx timeline edit.json card.mp4
   ]
 }
 ```
+
+要精确放置图片，用 `region` 选取源图的一部分，用叠加层的 `box` 指定它在成片里的位置。两者都按 `[左边距, 上边距, 宽, 高]` 填写相对画面的比例。视频镜头也能用 `region`。滤镜先于这一步执行。导出前按目标尺寸预览一帧，确认位置与大小。
 
 ## 说话时把音乐压低 {#audio}
 

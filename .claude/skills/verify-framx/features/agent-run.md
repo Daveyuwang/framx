@@ -10,16 +10,16 @@ The user picks a video or starts from a description. The app runs the selected a
 
 ## How to get to it (user POV)
 
-- Open the app, then `New clip` on the home page (`#/new`).
-- Ask for a change on a finished clip, in the `Ask for changes…` box of its Assistant tab.
+- Use **Choose a file…**, type and submit on a first visit. From an existing library, open **New clip** (`#/new`). Verify the summary under **Edit options**, your permissions and any frame sharing before sending.
+- In **Assistant**, use the same field to ask for feedback or describe a change. Check the selected agent and frame disclosure before sending.
 
 ## Driving it with a browser tool and vv
 
-The steps below come from the page's code and have not been checked against a real run with this helper.
+The recording route can be verified with one live run on the synthetic sample. Use the browser fixtures for the remaining interactions without spending more subscription calls.
 
 Preconditions: `vv doctor` passes and its last line names an agent. The sample is in the library: `vv api videos "{\"path\": \"$D/sample/talk.mp4\"}"`, since a browser tool cannot drive the Mac's file dialog behind `Choose a file…`. Set `E=$D/evidence/agent-run; mkdir -p $E`.
 
-- **Brief.** Open `#/new`. The **Starting point** group shows `talk.mp4`. Type `the rule about meetings and what it changed` in the box under `What should the clip say?` and `LinkedIn reel for managers` under `Who is it for, and where will it go?`. Click `Make the clip`. The address becomes `#/run/<id>`.
+- **Brief.** Open `#/new`. The **Starting point** group shows `talk.mp4`. Type `the rule about meetings and what it changed` in the box under `What should the clip say?` and expand **Edit options**. Type `LinkedIn reel for managers` under `Who is it for, and where will it go?`. Click `Make the clip`. The address becomes `#/run/<id>`.
 - **Video Prompts.** Start from a description. Type “A rainy city at night”. Check that no search runs before you open **Video Prompts**. Try both ideas. Select **Include suggested timing** and **Copy prompt**. Check the copied text and source link. The description and clip count stay unchanged. Close the preview and keep typing. No more searches run. Repeat with a failed search and check that you can still submit the original description.
 - **Description.** Select **Start from a description** with the keyboard. Check that **Edit by** and **Source** disappear and that a blank brief disables submission. Type a one-line scene. Select **Show me a plan before making anything**, then **Ask for a plan**. Check that no indexing step appears. Verify the reply box is visible at 390, 900 and 1440 px. Return Home, reopen the waiting run and reply. Switch back to a video in a fresh form and verify the speech and shape controls return.
 - **Steps.** Poll `vv api runs/<id>` until `status` is `done` (a few minutes; `failed` or `stopped` end the run too). Its `events` hold the agent's steps. Take a screenshot of the steps into `$E`.

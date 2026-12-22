@@ -1,6 +1,6 @@
 """Skills over MCP (SEP-2640, io.modelcontextprotocol/skills) backed by framx's canonical skill package.
 
-Serves SKILL.md and its references/*.md both as standard MCP resources under the skill://framx/ URI scheme
+Serves the branded guide, the task-named entry and references as standard skill:// MCP resources
 (readable on demand by DeepSeek Harness dsh-mcp-resources, Antigravity and any MCP client) and through the
 SEP-2640 skills/list and skills/get extension methods with SHA-256 digests and byte sizes.
 """
@@ -30,29 +30,28 @@ class SkillsGetParams(RequestParams):
     uri: str
 
 
-def _manifest() -> tuple[dict[str, Any], list[ResourceBinding]]:
-    """Build the SEP-2640 skill manifest and matching TextResource bindings from the canonical skill bundle."""
-    files = skill.bundle("generic", plugin=True)
+def _manifest(name: str, files: dict[str, str]) -> tuple[dict[str, Any], list[ResourceBinding]]:
+    """Each skill has one manifest, hashed from the exact resources a client can read."""
     front = skill.frontmatter(files["SKILL.md"])
     resources_meta = []
     bindings = []
     for rel, content in files.items():
-        uri = f"skill://framx/{rel}"
+        uri = f"skill://{name}/{rel}"
         raw = content.encode("utf-8")
         digest = f"sha256:{hashlib.sha256(raw).hexdigest()}"
         resources_meta.append({"uri": uri, "digest": digest, "size": len(raw)})
-        title = "framx editing skill" if rel == "SKILL.md" else f"framx reference: {rel.removeprefix('references/').removesuffix('.md')}"
+        title = name.replace("-", " ") if rel == "SKILL.md" else f"framx reference: {rel.removeprefix('references/').removesuffix('.md')}"
         desc = front.get("description", "") if rel == "SKILL.md" else f"Detailed framx guide ({rel})."
         bindings.append(ResourceBinding(TextResource(
             uri=uri,
-            name=f"framx/{rel}",
+            name=f"{name}/{rel}",
             title=title,
             description=desc,
             mime_type="text/markdown",
             text=content,
         )))
     entry = {
-        "uri": SKILL_URI,
+        "uri": f"skill://{name}/SKILL.md",
         "frontmatter": front,
         "resources": resources_meta,
     }
@@ -65,7 +64,15 @@ class FramxSkillsExtension(Extension):
     identifier = EXTENSION_ID
 
     def __init__(self) -> None:
-        self._entry, self._resources = _manifest()
+        self._entries = {}
+        self._resources = []
+        # The two installed skill directories are siblings. MCP clients address each
+        # as its own URI authority, so resolve the cross-reference here.
+        task = skill.TASK_FILE.read_text().replace("../framx/SKILL.md", SKILL_URI)
+        for name, files in (("framx", skill.bundle()), (skill.TASK, {"SKILL.md": task})):
+            entry, bindings = _manifest(name, files)
+            self._entries[entry["uri"]] = entry
+            self._resources.extend(bindings)
 
     def settings(self) -> dict[str, Any]:
         return {"directoryRead": False}
@@ -82,17 +89,18 @@ class FramxSkillsExtension(Extension):
     async def _list(self, _ctx: ServerRequestContext[Any, Any], _params: SkillsListParams) -> dict[str, Any]:
         return {
             "resultType": "complete",
-            "skills": [self._entry],
+            "skills": list(self._entries.values()),
             "ttlMs": TTL_MS,
             "cacheScope": "public",
         }
 
     async def _get(self, _ctx: ServerRequestContext[Any, Any], params: SkillsGetParams) -> dict[str, Any]:
-        if params.uri not in (SKILL_URI, "skill://framx", "skill://framx/"):
+        uri = params.uri.removesuffix("/").removesuffix("/SKILL.md") + "/SKILL.md"
+        if uri not in self._entries:
             raise MCPError(code=INVALID_PARAMS, message=f"unknown skill URI: {params.uri}")
         return {
             "resultType": "complete",
-            "skill": self._entry,
+            "skill": self._entries[uri],
             "ttlMs": TTL_MS,
             "cacheScope": "public",
         }

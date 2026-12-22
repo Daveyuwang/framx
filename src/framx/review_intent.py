@@ -1,4 +1,5 @@
 """Find a small, reversible visual choice in the original brief. This pass stays local."""
+import os
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -86,22 +87,30 @@ def eligible(n):
                     and (c["mute"] or c["kind"] != "clip") for c in n["video"]))
 
 
+def _film_title(o, intent):
+    name = unicodedata.normalize("NFKC", o["text"]).casefold().strip()
+    if (intent.locked.intersection(("style", "time", "place")) or not 2 <= len(name) <= 16
+            or not o.get("bold", True) or o.get("color", "#FFFFFF").upper() != "#FFFFFF"
+            or o["opacity"] != 1 or o.get("background") not in (None, "#101010BF", "#000000BF")):
+        return None
+    if re.search(r"(?:《|[“\"‘]|\b(?:titled|called|named|for|title)\s+)" + re.escape(name) +
+                 r"(?:[》”\"’]|\b)", intent.brief):
+        return name
+
+
 def named_title(n, intent, x, y):
     """Offer one treatment only for a short, explicitly named film title with room to grow."""
     o = n["overlays"][0]
-    name = unicodedata.normalize("NFKC", o["text"]).casefold().strip()
-    if ("style" in intent.locked or "time" in intent.locked or "place" in intent.locked
-            or not 2 <= len(name) <= 16 or name not in intent.brief
-            or not re.search(r"(?:《|[“\"‘]|\b(?:titled|called|named|for|title)\s+)" + re.escape(name) +
-                             r"(?:[》”\"’]|\b)", intent.brief)
-            or not o.get("bold", True) or o.get("color", "#FFFFFF").upper() != "#FFFFFF"
-            or o["opacity"] != 1 or o.get("background") not in (None, "#101010BF", "#000000BF")):
+    name = _film_title(o, intent)
+    if not name:
         return None
     # A small, persistent label can read as a subtitle even when no glyph is clipped.
     start, end = o["start"], o["end"]
     w, h = n["size"]
     units = edit.width(name)
     size = round(min(.125 if units <= 6 else .11, .62 * w / (min(w, h) * .58 * units)), 3)
+    if isinstance(o["fade"], list):
+        return None  # Preserve an explicitly timed entrance or exit.
     fade = o["fade"] or (.16 if end - start >= 2.4 else 0)
     if size < o["size"] * 1.22 or end - start < max(1.4, units / 7 + 2 * fade):
         return []
@@ -137,29 +146,34 @@ def apply(option, frame, controls, frames, tl, n):
     return {"overlays": [title]}, (a, min(b, n["frames"]))
 
 
+def _title_position(n, title):
+    a, b = timeline.overlay_frames(title, timeline.rate(n))
+    if (b - a < 3 or "\n" in title["text"] or edit.width(title["text"]) > 36 or title["opacity"] < .65
+            or title["size"] < .035 or title["size"] > .16):
+        return None
+    x, _ = render.text_anchor(title)
+    y = render.text_y(title, n, None)
+    # Avoid treating a persistent logo in a corner as an editorial title.
+    if .22 <= x <= .78 and .095 <= y <= .905:
+        return x, y
+
+
 def title_options(n, intent):
     """Protect reading time, wording and all explicit style constraints."""
     if not n["overlays"]:
         return []
     title, duration = n["overlays"][0], n["duration"]
-    a, b = timeline.overlay_frames(title, timeline.rate(n))
-    if b - a < 3:
+    position = _title_position(n, title)
+    if position is None:
         return []
-    if ("\n" in title["text"] or edit.width(title["text"]) > 36 or title["opacity"] < .65
-            or title["size"] < .035 or title["size"] > .16):
-        return []
+    x, y = position
     start, end = title["start"], title["end"]
-    position = title["position"]
-    x = .5 if isinstance(position, str) else position[0]
-    y = render.text_y(title, n, None)
-    # Avoid treating a persistent logo in a corner as an editorial title.
-    if not (.22 <= x <= .78 and .095 <= y <= .905):
-        return []
     treatment = named_title(n, intent, x, y)
     if treatment is not None:
         return treatment
     options = []
-    hold = max(1.8, edit.width(title["text"]) / 12 + 2 * title["fade"], 2 * title["fade"] + 1.2)
+    fades = sum(timeline.overlay_fades(title))
+    hold = max(1.8, edit.width(title["text"]) / 12 + fades, fades + 1.2)
     if "time" not in intent.locked and end - start >= max(hold + 1, .68 * duration):
         length = round(max(hold, min(2.4, duration / 3)), 3)
         early, late = (start, round(start + length, 3)), (round(end - length, 3), end)
@@ -181,6 +195,19 @@ def title_options(n, intent):
 def options(n, intent):
     if not eligible(n):
         return []
+    experiment = os.getenv("FRAMX_REVIEW_ALTERNATIVES")
+    if experiment == "camera" and len(n["video"]) == 1 and not n["overlays"]:
+        direction = camera_direction(intent.brief)
+        if direction:
+            shot = n["video"][0]
+            if ("frame" in intent.locked or n["fade_in"] or n["fade_out"] or not 3 <= n["duration"] <= 10
+                    or shot["kind"] != "clip" or shot["fit"] != "crop" or shot["focus"] == "follow"
+                    or shot.get("speed", 1) != 1 or shot.get("reverse") or max(shot["zoom"] or [1]) > 1.35
+                    or re.search(r"\b(zoom\w*|push[ -]?in|pull[ -]?back|centered|centred)\b"
+                                 r"|\b(no|avoid|without|never|don't|do not)\b.{0,20}\b(tilt|look|lift|drift|glide|move)"
+                                 r"|变焦|推近|拉远|居中|(?:禁止|不要|不许|别).{0,6}(?:往|向|朝|抬|俯|仰|低头)", intent.brief)):
+                return []
+            return [Option("camera", "v1", direction)]
     choices = title_options(n, intent) or shot_options(n, intent)
     if (not choices and not n["overlays"] and len(n["video"]) == 1 and intent.payoff
             and not intent.wide and not intent.locked.intersection(("frame", "place")) and n["size"][0] <= n["size"][1]):
@@ -188,7 +215,73 @@ def options(n, intent):
         if (shot.get("source") and shot["kind"] == "clip" and shot["fit"] == "crop"
                 and shot["focus"] != "follow" and shot["zoom"] and max(shot["zoom"]) <= 1.35):
             return [Option("balance", "v1", ())]
+    # The pilot incurred extra calls without improving any held-out cut.
+    if not choices and experiment == "1":
+        return alternatives(n, intent)
     return choices
+
+
+def camera_direction(text):
+    """One requested pan or tilt, expressed as axis and sign in image coordinates."""
+    moves = [
+        ((0, -1), r"\b(?:pan|drift|glide|sweep|move|look) (?:slowly )?(?:to the )?left\b|[往向朝]左"),
+        ((0, 1), r"\b(?:pan|drift|glide|sweep|move|look) (?:slowly )?(?:to the )?right\b|[往向朝]右"),
+        ((1, -1), r"\b(?:(?:look|pan|tilt|move) up|lift the view|tilt upwards?)\b|[往向朝]上看|抬头|仰视|看向.{0,6}顶"),
+        ((1, 1), r"\b(?:(?:look|pan|tilt|move) down|tilt downwards?)\b|[往向朝]下看|俯视|低头"),
+    ]
+    matches = [direction for direction, pattern in moves if re.search(pattern, text)]
+    if len(matches) == 1:
+        return matches[0]
+
+
+def alternatives(n, intent):
+    """Try one decision on an authored shot or cut only when the usual list was empty."""
+    shots = n["video"]
+    rate = timeline.rate(n)
+    if (len(shots) > 2 or n["fade_in"] or n["fade_out"]
+            or any(s["kind"] != "clip" or s["frames"] < 1.5 * rate or s["focus"] == "follow"
+                   or s.get("speed", 1) != 1 or s.get("reverse") for s in shots)):
+        return []
+    if n["overlays"]:
+        # Let the picture play alone near the cut. Keep one edge, both fades and the typography.
+        title = n["overlays"][0]
+        name = _film_title(title, intent)
+        if not name or _title_position(n, title) is None:
+            return []
+        start, end = title["start"], title["end"]
+        hold = max(1.8, sum(timeline.overlay_fades(title)) + max(1.2, edit.width(name) / 7))
+        trim = min(.9, end - start - hold)
+        if trim < .5:
+            return []
+        if len(shots) == 2:
+            cut = float(shots[1]["start"] / rate)
+            if 0 <= start - cut <= .5:
+                return [Option("time", "t1", (round(start + trim, 3), end))]
+            if not 0 <= cut - end <= .5:
+                return []
+        elif end - start < n["duration"] / 2:
+            return []
+        return [Option("time", "t1", (start, round(end - trim, 3)))]
+
+    if len(shots) == 2 and "pace" not in intent.locked and intent.payoff:
+        # Keep both complete source ranges. Let the last shot land a little earlier.
+        by = min(round(.6 * rate), int(.2 * min(s["frames"] for s in shots)))
+        return [Option("pace", "v1", (float((shots[1]["start"] - by) / rate),))]
+    if ("frame" in intent.locked or intent.close or re.search(
+            r"\b(zoom\w*|push[ -]?in|pull[ -]?back|dolly|tracking shot)\b|推近|拉远|变焦|运镜", intent.brief)):
+        return []
+    for i, shot in enumerate(shots):
+        zoom = shot["zoom"]
+        if shot["fit"] != "crop" or not zoom or max(zoom) > 1.35:
+            continue
+        if (n["size"][0] < n["size"][1]
+                and re.search(r"\b(tiny|small|scale|dwarfed)\b|渺小|微小|大小对比", intent.brief)
+                and not re.search(r"\b(blur\w*|borders?|padding|fill|full.bleed|edge.to.edge)\b|模糊|虚化|满屏|铺满|边框",
+                                  intent.brief)):
+            return [Option("fit", f"v{i+1}", ())]
+        if max(zoom) >= 1.1:
+            return [Option("frame", f"v{i+1}", (*shot["focus"], 1., 1.))]
+    return []
 
 
 def shot_options(n, intent):

@@ -1,9 +1,11 @@
 """Tests for the caption check: where it reads, two-line captions, other text on screen, captions it cannot read,
 captions the agent drew itself, and framing hints; and for sound that a cut stops while it is still loud."""
 import json
+import os
 import subprocess
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
@@ -33,6 +35,105 @@ def checked(**r) -> dict:
 
 
 class TestCaptionCheck(IsolatedTestCase):
+    def test_author_timing_needs_every_word_in_order_and_keeps_a_real_lag(self):
+        heard = [{"w":word,"s":t} for word,t in [("The",.25), ("song",.55), ("is",1.00), ("here",1.3)]]
+        script = [[.20,1,"The song"], [1.1,2,"is here."]]
+        match = capcheck.written_timing(script, heard)
+        self.assertAlmostEqual(match["median"], .025)
+        self.assertAlmostEqual(match["worst"], .1)
+        for drift in (-1,1):
+            late = [[a+drift,b+drift,t] for a,b,t in script]
+            self.assertAlmostEqual(capcheck.written_timing(late, heard)["median"], drift + .025)
+        drift = capcheck.written_timing([script[0], [1.89,2,"is here"]], heard)
+        notes, _ = capcheck.caption_findings(checked(written_timing=drift))
+        self.assertEqual([(n["kind"], n["at"]) for n in notes], [("caption_timing", 1.89)])
+        for wrong in ([*script[:1],[1,2,"is there."]], script[:1], list(reversed(script))):
+            self.assertIsNone(capcheck.written_timing(wrong, heard))
+        self.assertIsNone(capcheck.written_timing(script, heard[:-1]))
+
+    def test_numbers_compare_by_value_in_either_direction(self):
+        for shown, heard in (("七", "7"), ("兩", "２"), ("二〇二四", "2024"), ("十", "10"),
+                             ("十 二", "12"), ("三十", "30"), ("二十六", "26")):
+            self.assertTrue(capcheck.variant(tokens(shown), tokens(heard)))
+            self.assertTrue(capcheck.variant(tokens(heard), tokens(shown)))
+        for shown, heard in (("七", "8"), ("十一", "10"), ("一", "十一"), ("十二", "二十"), ("三十", "三")):
+            self.assertFalse(capcheck.variant(tokens(shown), tokens(heard)))
+
+
+    def test_picture_index_does_not_dictate_spoken_language(self):
+        video = make_video(self.media_dir / "language.mp4")
+        idx = make_index(video, [])
+        (idx.dir / "meta.json").write_text(json.dumps({**idx.meta, "speech": False, "language": "en"}))
+        with patch.object(capcheck.index, "detect_language", return_value="zh") as detect, \
+                patch.object(capcheck, "ocr_lines", return_value=[]) as read, \
+                patch.object(capcheck, "asr_words", return_value=[]) as listen:
+            result = capcheck.run(video, source=video, use_cloud=False)
+        detect.assert_called_once()
+        self.assertEqual(result["lang"], "zh")
+        self.assertEqual(read.call_args.args[1], "zh")
+        self.assertEqual(listen.call_args.args[2], "zh")
+
+    def test_spoken_source_follows_the_voice_instead_of_the_muted_video(self):
+        clip = {"kind": "clip", "source": "opening.mp4", "mute": True}
+        narrate = {"role": "voice", "source": "narration.wav"}
+        timeline = {"video": [clip], "audio": [narrate, {"role": "music", "source": "score.wav"}]}
+        saved = {"source": clip["source"], "timeline": timeline}
+        self.assertEqual(capcheck._spoken_source(saved), "narration.wav")
+        clip["mute"] = False
+        self.assertIsNone(capcheck._spoken_source(saved))
+        narrate["lost"] = True
+        self.assertEqual(capcheck._spoken_source(saved), "opening.mp4")
+        timeline["overlays"] = [{"path": "host.mp4", "mute": False}]
+        self.assertIsNone(capcheck._spoken_source(saved))
+
+    def test_a_translation_cannot_hide_a_wrong_word_in_the_speech_captions(self):
+        for subtitle in ["我们花了一整个夏天", "We spent the summer"]:
+            with self.subTest(subtitle=subtitle):
+                rec = {"timeline": {"subtitles": [[0, 1.5, subtitle]]}, "text_spans": [[0, 1.5]]}
+                frames = [[line(subtitle, .1), line("We spent the winter", .8)] for _ in range(15)]
+                events = ocr_events(capcheck.without_text_on_screen(frames, rec))
+                error, = find(events, spoken("we spent the summer", 0), [])["text"]
+                self.assertEqual((error["shown"], error["said"]), ("winter", "summer"))
+                self.assertEqual(len(frames[0]), 2)
+                self.assertEqual(capcheck.hidden_spans(rec), [])
+                rec["text_spans"].append([0, 1.5])  # full title card over the same time
+                self.assertEqual(capcheck.hidden_spans(rec), [[0, 1.5]])
+
+    def test_an_unrelated_corner_mark_may_sort_between_real_subtitle_rows(self):
+        frames = on_screen(("The evening", 0, 1, [.22,.29,.56,.12]), ("TV", 0, 1, [.02,.14,.07,.08]),
+                           ("edition", 0, 1, [.31,.12,.38,.12]))
+        target = "theeveningedition"
+        self.assertEqual(capcheck._written_rows(frames[0], target), {0,2})
+        frames[0][1]["box"][0] = .43
+        self.assertFalse(capcheck._written_rows(frames[0], target))
+
+    def test_sampled_subtitles_need_complete_rows_in_the_right_place_and_time(self):
+        frames = on_screen(("A whole", 0, .8, [.1, .18, .8, .1]), ("summer!", 0, .8, [.1, .05, .8, .1]),
+                           ("Start", 1, 2, [.1, .05, .8, .1]), ("Later", 2, 3, [.1, .8, .8, .1]))
+        lines = [[0, 1, "A WHOLE summer."], [1, 2, "art"], [2, 3, "Later"], [3, 4, "Start"]]
+        read = capcheck.subtitle_readings(frames, lines, .5, [.85, .99])
+        self.assertEqual(read, {"total": 4, "unread": [1, 2, 3]})
+        problems, details = caption_findings(checked(supplied=read, subtitles=True))
+        self.assertFalse(problems)
+        self.assertIn("1 of 4 supplied lines", details[-1])
+        self.assertIn("1 s, 2 s, 3 s", details[-1])
+        for text, lang in [("Hello", "en"), ("夏天", "zh"), ("夏です", "ja"), ("여름", "ko")]:
+            self.assertEqual(capcheck.subtitle_language([[0, 1, text]]), lang)
+
+    def test_only_explicit_music_without_captions_or_live_source_audio_skips_speech(self):
+        tl = {"video": [{"kind": "clip", "mute": True}, {"kind": "title"}],
+              "audio": [{"role": "music"}], "captions": False}
+        request = {"audio": [{"source": "song.wav", "role": "music"}], "captions": False}
+        saved = {"timeline": tl, "request": request}
+        self.assertTrue(capcheck._no_dialogue(saved))
+        for change in [{"video": [{"kind": "clip", "mute": False}]}, {"overlays": [{"mute": False}]},
+                       {"captions": True}, {"subtitles": [1]}, {"caption_file": {"path": "words.srt"}},
+                       {"audio": [{"role": "voice"}]}, {"audio": [{"role": "effect"}]}]:
+            with self.subTest(change=change):
+                self.assertFalse(capcheck._no_dialogue({**saved, "timeline": {**tl, **change}}))
+        for rec in [None, {}, {**saved, "outside": ["added audio"]}, {**saved, "cues": ["words"]},
+                    {**saved, "request": {**request, "audio": [{"source": "voice.wav"}]}}]:
+            self.assertFalse(capcheck._no_dialogue(rec))
 
     def test_ocr_starts_above_the_captions_a_render_drew(self):
         self.assertEqual(band_top(None), 0.55)
@@ -307,9 +408,7 @@ class TestCaptionCheck(IsolatedTestCase):
         self.assertEqual(r["findings"], [])
         self.assertIn("no text on screen read as captions of the speech", " ".join(r["measurements"]))
 
-    def test_a_caption_file_is_checked_and_its_fixes_name_the_file(self):
-        """The agent's own .ass, passed as caption_file: its Caption lines are read over the whole frame, a wrong word
-        is sent back to the file by name, and its translation line in another style is not read as a caption."""
+    def _caption_file(self):
         if not voice.voices("en"):
             self.skipTest("no English voice installed on this Mac")
         lines = voice.narrate("We spent the whole summer building this tool. It reads every caption on the screen. "
@@ -329,9 +428,17 @@ class TestCaptionCheck(IsolatedTestCase):
             "Style: Caption,Impact,30,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,2,0,8,20,20,30,1",
             "Style: Translation,Georgia,20,&H0000FFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,20,20,24,1",
             "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
-            *[f"Dialogue: 0,{ts(x['s'])},{ts(x['e'])},Caption,,0,0,0,,{x['text'].replace('summer', 'winter')}" for x in lines],
-            f"Dialogue: 0,{ts(lines[0]['s'])},{ts(lines[0]['e'])},Translation,,0,0,0,,Nous avons passé l'été à construire",
+            *[f"Dialogue: 0,{ts(x['s'])},{ts(x['e'])},Caption,,0,0,0,,{x['text']}" for x in lines],
             ""]))
+        return talk, lines, own
+
+    def test_a_caption_file_is_checked_and_its_fixes_name_the_file(self):
+        """An ASS file can contain speech and a translation with a separate style."""
+        talk, lines, own = self._caption_file()
+        first = lines[0]
+        own.write_text(own.read_text().replace("summer", "winter") +
+                       f"Dialogue: 0,{render.ass_time(first['s'])},{render.ass_time(first['e'])},Translation,,0,0,0,,"
+                       "Nous avons passé l'été à construire\n")
         out = self.root / "own.mp4"
         render.render_timeline({"size": "640x360", "video": [{"source": str(talk)}], "caption_file": str(own)}, out)
         r = capcheck.check_video(out, use_cloud=False)
@@ -341,6 +448,29 @@ class TestCaptionCheck(IsolatedTestCase):
         self.assertIn("correct it in own.ass", words[0]["detail"])
         self.assertFalse(any("fix_words" in p["detail"] for p in r["findings"]))
         self.assertEqual(int(r["measurements"][0].split()[1]), 3, r["measurements"])  # "checked 3 caption lines", at the top
+
+    def test_supplied_translation_and_spoken_captions_in_the_finished_movie(self):
+        """The two movies differ by one English word. Both show the same three written Chinese lines."""
+        talk, lines, own = self._caption_file()
+        original = own.read_text()
+        translation = ["我们花了一整个夏天制作这个工具。", "它会读取屏幕上的每条字幕。", "然后再听一遍原声。"]
+        timeline = {"size": "640x360", "video": [{"source": str(talk)}],
+                    "subtitles": [{"start": x["s"], "end": x["e"], "text": text}
+                                  for x, text in zip(lines, translation, strict=True)]}
+        for season in ("winter", "summer"):
+            with self.subTest(season=season):
+                script = self.root / f"{season}.ass"
+                script.write_text(original.replace("summer", season))
+                movie = self.root / f"{season}.mp4"
+                render.render_timeline({**timeline, "caption_file": str(script)}, movie)
+                result = capcheck.check_video(movie, use_cloud=False)
+                self.assertIn("checked 3 caption lines", result["measurements"][0])
+                self.assertIn("3 of 3 supplied lines", result["measurements"][1])
+                issues = [p for p in result["findings"] if p["kind"] == "caption_words"]
+                self.assertEqual(len(issues), int(season == "winter"), result["findings"])
+                if issues:
+                    self.assertIn('shows "winter"', issues[0]["detail"])
+                    self.assertIn('in winter.ass', issues[0]["detail"])
 
     def test_lines_of_a_caption_file_in_other_styles_are_not_read_as_captions(self):
         line = lambda text, y=0.2: {"text": text, "conf": 0.9, "y": y}
@@ -781,6 +911,36 @@ class TestPictureChecks(IsolatedTestCase):
         review.adopt(out, "composited the badge again")
         problems, _ = self.picture_checks(out)
         self.assertEqual([lessons.kind(p["detail"]) for p in problems], ["transparency_lost"])
+
+    def test_a_sequence_changed_after_the_render_is_named_by_its_pattern(self):
+        # a numbered sequence has no file of its own: it counts as changed when one of its frames is newer or gone
+        from PIL import Image
+
+        from framx import review
+
+        def frames(name, mode):
+            seq = {"pattern": str(self.media_dir / name), "start_number": 1, "count": 6, "fps": 12}
+            for i in range(1, 7):
+                Image.new(mode, (64, 48), (40 * i, 120, 60, 160)[:len(mode)]).save(seq["pattern"] % i)
+            return seq
+
+        clip, badge = frames("frame-%04d.png", "RGB"), frames("badge-%02d.png", "RGBA")
+        out = self.root / "clip.mp4"
+        render.render_timeline({"size": "64x48", "fps": 12, "captions": False, "video": [{"sequence": clip}],
+                                "overlays": [{"sequence": badge, "box": [0.5, 0.5, 0.4, 0.4]}]}, out)
+        rec = review.record(out)
+        changed = lambda: capcheck.changed_since(rec["timeline"], rec["rendered_at"])
+        self.assertIsNone(changed())
+        for seq, k in ((clip, 3), (badge, 6)):
+            path, name = Path(seq["pattern"] % k), Path(seq["pattern"]).name
+            data, st = path.read_bytes(), path.stat()
+            os.utime(path, (rec["rendered_at"] + 1, rec["rendered_at"] + 1))  # rewritten after the render
+            self.assertEqual(changed(), name)
+            path.unlink()
+            self.assertEqual(changed(), name)
+            path.write_bytes(data)
+            os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
+            self.assertIsNone(changed())
 
     def test_measurements_say_where(self):
         video = self.footage("bad.mp4", 4, "drawbox=c=black:t=fill:enable='gte(t,1)*lt(t,2)',"

@@ -1,0 +1,459 @@
+{
+  "candidate": "2b414dd0974160c99cea8f3b230c28c2716ec8aa4ce5b0e1e3d0dcd96e548ae9",
+  "sample": "exposed",
+  "cases": [
+    {
+      "case": "field",
+      "automatic": [
+        true,
+        true,
+        true
+      ],
+      "description": "Complete explanation in 19.13 s. The title revision retained the caption file and all three revisions kept the audio packets.",
+      "turns": [
+        {
+          "seconds": 72.807,
+          "uses": true,
+          "input": 143086,
+          "cached": 134973,
+          "uncached": 8113,
+          "output": 962,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "e05d8f34357505ddca13f89488542f2065a6fb01d3ed46fa2f1b142355b768ff",
+              "seconds": 19.13333,
+              "dimensions": [
+                1280,
+                720
+              ],
+              "frames": 574
+            }
+          ]
+        },
+        {
+          "seconds": 18.619,
+          "uses": true,
+          "input": 53530,
+          "cached": 50668,
+          "uncached": 2862,
+          "output": 392,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "80bb0863e7b4f6a7e7eac2af56d24845b1985787ffffae172efcec0191ff7b82",
+              "seconds": 19.13333,
+              "dimensions": [
+                1280,
+                720
+              ],
+              "frames": 574
+            }
+          ]
+        },
+        {
+          "seconds": 41.637,
+          "uses": true,
+          "input": 91721,
+          "cached": 84038,
+          "uncached": 7683,
+          "output": 616,
+          "mcp_errors": 0,
+          "reopened": 2,
+          "movies": [
+            {
+              "sha256": "483c44b700dc0e087cc53beedb78783fdf4f8e7a327fc6f8a05bcb87bb9798c9",
+              "seconds": 19.13333,
+              "dimensions": [
+                1080,
+                1080
+              ],
+              "frames": 574
+            },
+            {
+              "sha256": "c55d0871e5679230fa8ecf98eb77d4a76ff65ac019be406755d4fc7491d3b39f",
+              "seconds": 19.13333,
+              "dimensions": [
+                1080,
+                1920
+              ],
+              "frames": 574
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "wild",
+      "automatic": [
+        true,
+        true,
+        true
+      ],
+      "description": "The rocky surf and title moved together to the start. The solo otter and bird came next with matching audio.",
+      "turns": [
+        {
+          "seconds": 42.068,
+          "uses": true,
+          "input": 136323,
+          "cached": 126385,
+          "uncached": 9938,
+          "output": 1011,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "0071d048c3ead366d4d6ff4a52aef8819204ee9f41c46780904be16cb869553d",
+              "seconds": 10.64397,
+              "dimensions": [
+                1280,
+                720
+              ],
+              "frames": 319
+            }
+          ]
+        },
+        {
+          "seconds": 21.895,
+          "uses": true,
+          "input": 96441,
+          "cached": 94117,
+          "uncached": 2324,
+          "output": 478,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "b392da2069c98446f6df42224375f49941bbe7ec921272b8316ba115d3616ed5",
+              "seconds": 10.64397,
+              "dimensions": [
+                1280,
+                720
+              ],
+              "frames": 319
+            }
+          ]
+        },
+        {
+          "seconds": 25.118,
+          "uses": true,
+          "input": 67190,
+          "cached": 62827,
+          "uncached": 4363,
+          "output": 493,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "b5192ab3ce11557745e228de5401deb7cd1981015764549c22cf6bd78289d75e",
+              "seconds": 10.64397,
+              "dimensions": [
+                1280,
+                720
+              ],
+              "frames": 319
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "ride",
+      "automatic": [
+        true,
+        true,
+        true
+      ],
+      "description": "The corrected deadline remained. The next cut included the lights and helmet, without the sign-off. The square cut reused its audio.",
+      "turns": [
+        {
+          "seconds": 45.432,
+          "uses": true,
+          "input": 57536,
+          "cached": 51746,
+          "uncached": 5790,
+          "output": 654,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "2694b4d70734aa794d7d8d53f9052f68063ee777da252b205498a4ab47622bb2",
+              "seconds": 19.54167,
+              "dimensions": [
+                960,
+                540
+              ],
+              "frames": 469
+            }
+          ]
+        },
+        {
+          "seconds": 22.101,
+          "uses": true,
+          "input": 44758,
+          "cached": 42857,
+          "uncached": 1901,
+          "output": 359,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "554e51e3b038ae3c8f56190c58a04fbfe25bdd10ab78928b12217a40c0c22a1f",
+              "seconds": 15.75,
+              "dimensions": [
+                960,
+                540
+              ],
+              "frames": 378
+            }
+          ]
+        },
+        {
+          "seconds": 25.768,
+          "uses": true,
+          "input": 77189,
+          "cached": 69520,
+          "uncached": 7669,
+          "output": 554,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "53d461299a1177698c7f2286041101195921469852616789e2f463bc1b1f989e",
+              "seconds": 15.75,
+              "dimensions": [
+                1080,
+                1080
+              ],
+              "frames": 378
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "quick",
+      "automatic": [
+        true,
+        true,
+        true
+      ],
+      "description": "Audio matched 7.0 s then 8.5 s into the source. Double speed halved the duration, with the spectrum closer to the original pitch.",
+      "turns": [
+        {
+          "seconds": 15.09,
+          "uses": true,
+          "input": 32541,
+          "cached": 28830,
+          "uncached": 3711,
+          "output": 312,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "d8829d7421babbb35f363cfaa0f717f4c7f028e58144ac9510de64f0f3e0b8b8",
+              "seconds": 9.009,
+              "dimensions": [
+                1920,
+                1080
+              ],
+              "frames": 270
+            }
+          ]
+        },
+        {
+          "seconds": 12.702,
+          "uses": true,
+          "input": 24660,
+          "cached": 23897,
+          "uncached": 763,
+          "output": 237,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "db044cc9893c8dd6ace86b6afe6a539f8e9472d0e1136b89a3ded5f31f4dffe1",
+              "seconds": 7.007,
+              "dimensions": [
+                1920,
+                1080
+              ],
+              "frames": 210
+            }
+          ]
+        },
+        {
+          "seconds": 17.52,
+          "uses": true,
+          "input": 41967,
+          "cached": 38754,
+          "uncached": 3213,
+          "output": 325,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "c79c4531b6f519297dbb39d6bc31a514c8f4d0834463d601807e5498c249578c",
+              "seconds": 3.5035,
+              "dimensions": [
+                1920,
+                1080
+              ],
+              "frames": 210
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "type",
+      "automatic": [
+        true,
+        true,
+        true
+      ],
+      "description": "The marquee entrance settled before the hold. The new day and time persisted in the horizontal layout.",
+      "turns": [
+        {
+          "seconds": 29.728,
+          "uses": true,
+          "input": 99323,
+          "cached": 90847,
+          "uncached": 8476,
+          "output": 608,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "5c4b089664cd6c96f7c6c1f0014ea343d96f01fc6887ae790de65e481db8bdb6",
+              "seconds": 5.0,
+              "dimensions": [
+                1080,
+                1920
+              ],
+              "frames": 150
+            }
+          ]
+        },
+        {
+          "seconds": 18.955,
+          "uses": true,
+          "input": 69331,
+          "cached": 67742,
+          "uncached": 1589,
+          "output": 389,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "31f498de7a8da5bab9b0dd8d98ad69c228012da7f575e459c66adc2bda060008",
+              "seconds": 5.0,
+              "dimensions": [
+                1080,
+                1920
+              ],
+              "frames": 150
+            }
+          ]
+        },
+        {
+          "seconds": 24.255,
+          "uses": true,
+          "input": 67910,
+          "cached": 63220,
+          "uncached": 4690,
+          "output": 478,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "fb2f1ab141a17ffcce89bb602c35312e73453a5bad0fd1a0d443367a5c94ccc6",
+              "seconds": 5.0,
+              "dimensions": [
+                1920,
+                1080
+              ],
+              "frames": 150
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "case": "mix",
+      "automatic": [
+        true,
+        true,
+        true
+      ],
+      "description": "The transition moved from 4 to 3 s. The label lasted two seconds. The smaller cut kept its audio packets at 1,875,596 bytes total.",
+      "turns": [
+        {
+          "seconds": 18.854,
+          "uses": true,
+          "input": 45609,
+          "cached": 40545,
+          "uncached": 5064,
+          "output": 450,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "22dc0be017fe57417fef770e406b96859555bd042f6ce0e7cdc621a769b62e18",
+              "seconds": 8.0,
+              "dimensions": [
+                1280,
+                720
+              ],
+              "frames": 240
+            }
+          ]
+        },
+        {
+          "seconds": 17.641,
+          "uses": true,
+          "input": 42149,
+          "cached": 40436,
+          "uncached": 1713,
+          "output": 424,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "02ebe2fe0aa9be4480e2c1cd0e468214560003c4116293c4c95f7028b5386df8",
+              "seconds": 8.0,
+              "dimensions": [
+                1280,
+                720
+              ],
+              "frames": 240
+            }
+          ]
+        },
+        {
+          "seconds": 22.438,
+          "uses": true,
+          "input": 54967,
+          "cached": 50810,
+          "uncached": 4157,
+          "output": 585,
+          "mcp_errors": 0,
+          "reopened": 1,
+          "movies": [
+            {
+              "sha256": "181495acee886547dc58df0f7cac40b9c5086b26e3a6b63911b8ea42762c8c3c",
+              "seconds": 8.0,
+              "dimensions": [
+                1280,
+                720
+              ],
+              "frames": 240
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

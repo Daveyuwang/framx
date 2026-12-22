@@ -12,8 +12,6 @@ from pathlib import Path
 
 from . import __version__, init
 
-MIN_TOOLS = 21  # 22 with the generator
-
 
 def check(name: str, ok: bool | None, detail: str, fix: str = "") -> dict:
     """ok True passes, False fails, None warns."""
@@ -117,8 +115,10 @@ def handshake(cmd: list[str], seen: dict | None = None) -> dict:
         async with Client(params, mode=mode, read_timeout_seconds=30, message_handler=note) as c:
             tools = (await c.list_tools()).tools
             ver = c.protocol_version
-            if seen is not None and c.instructions is not None:
-                seen.setdefault("instructions", c.instructions)
+            if seen is not None:
+                seen.setdefault("tool_names", {})[mode] = [t.name for t in tools]
+                if c.instructions is not None:
+                    seen.setdefault("instructions", c.instructions)
         return time.time() - t0, ver, [t.name for t in tools]
 
     async def go():
@@ -136,23 +136,33 @@ def handshake(cmd: list[str], seen: dict | None = None) -> dict:
                      f"({str(junk[0])[:150]}); Codex and others close such a server",
                      "make the command (or ~/.config/framx/launch and what it sources) print nothing on stdout; send "
                      "messages to stderr")
-    ok = len(names_leg) >= MIN_TOOLS and len(names_mod) >= MIN_TOOLS and max(t_leg, t_mod) < 15
+    from .mcp_tasks import disabled_tools
+    from .contract import CHAT
+    expected = CHAT - disabled_tools()
+    missing = expected - (set(names_leg) & set(names_mod))
+    ok = bool(expected) and not missing and max(t_leg, t_mod) < 15
     return check("MCP server", ok, f"`{' '.join(cmd)}` answered with {len(names_mod)} tools "
                  f"({v_leg} in {t_leg:.1f} s, {v_mod} in {t_mod:.1f} s)"
-                 + (" (generate included)" if "generate" in names_mod else ""),
+                 + (" (generate included)" if "generate" in names_mod else "")
+                 + (" Missing " + ", ".join(sorted(missing)) if missing else
+                    " Chat editing with prepare_edit and edit_video, plus deliver_versions." if {"prepare_edit", "edit_video", "deliver_versions"} <= expected else ""),
+                 "Check the server path and update framx to enable editing in chat." if missing else
                  "" if ok else "the server answered but with too few tools or too slowly: reinstall framx")
 
 
 def harnesses() -> list[dict]:
     """Each installed harness: is framx registered there, and may its tool calls run long enough."""
     plan = init.run(init.detected(), dry_run=True) if init.detected() else {"harnesses": []}
-    out = []
+    cli, mismatch = init.shell_cli()
+    out = [check("shell CLI", None if mismatch else True, mismatch or "PATH points to this installation.",
+                 f"Use {cli} for commands in this shell." if mismatch else "")]
     for h in plan["harnesses"]:
         name = h["harness"]
+        install = f"{cli} init --harness {name}"
         if h["status"] == "would add":
-            out.append(check(f"harness {name}", None, "installed, framx not registered", f"framx init --harness {name}"))
-        elif h["status"] == "would update":
-            out.append(check(f"harness {name}", None, "; ".join(h["notes"])[:300], f"framx init --harness {name}"))
+            out.append(check(f"harness {name}", None, "installed, framx not registered", install))
+        elif h["status"] == "would update" or (h["status"] == "already" and h["changed"]):
+            out.append(check(f"harness {name}", None, "; ".join(h["notes"])[:300], install))
         elif h["status"] in ("manual", "failed", "stale"):
             out.append(check(f"harness {name}", None, "; ".join(h["notes"])[:300], "see the note"))
         else:
@@ -231,6 +241,13 @@ def run(live: bool = True, creative: bool = False) -> dict:
     checks += harnesses() + [instructions(seen.get("instructions"))]
     result = {"ok": all(c["ok"] is not False for c in checks), "version": __version__, "command": cmd, "checks": checks,
               "next_actions": [c["fix"] for c in checks if c["ok"] is not True and c["fix"]]}
+    if live and (names := seen.get("tool_names")):
+        # A local handshake tests the configured launcher. Existing agent sessions can cache older lists.
+        required = ["prepare_edit", "edit_video", "deliver_versions"]
+        shared = set.intersection(*(set(v) for v in names.values()))
+        result["chat_editing"] = {"available": [t for t in required if t in shared],
+                                  "missing": [t for t in required if t not in shared],
+                                  "scope": "local launcher", "session": "Start a new chat to refresh cached tools and skills."}
     if creative:
         from .creative import discover
         result["creative"] = discover()
@@ -242,6 +259,8 @@ def report(r: dict) -> str:
     lines = [f"framx {r['version']}: " + ("ready" if r["ok"] else "NOT ready")]
     for c in r["checks"]:
         lines.append(f"{mark[c['ok']]} {c['name']}: {c['detail']}" + (f"\n       fix: {c['fix']}" if c["ok"] is not True and c["fix"] else ""))
+    if chat := r.get("chat_editing"):
+        lines.append("Checked the local launcher. " + chat["session"])
     if "creative" in r:
         from .creative import report as tools_report
         lines.extend(["Optional creative tools", tools_report(r["creative"])])

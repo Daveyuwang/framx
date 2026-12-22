@@ -1,0 +1,92 @@
+{
+  "m01": {
+    "previous": {
+      "movie": "5acbed1960871de186eb91d2c0d62ce6d7b5557ef2f74df4bbe65b5f2f2e31e0",
+      "frames": 144,
+      "rate": "24",
+      "pan": 0.0754,
+      "shake": 0.00032,
+      "sharpness": 207.6
+    },
+    "brief": {
+      "movie": "28aa7ac7a909f4c743c528ba47e7344f68b7f6ba42730f63342c3494426c1ab9",
+      "frames": 144,
+      "rate": "24",
+      "pan": 0.086,
+      "shake": 0.00055,
+      "sharpness": 140.6
+    }
+  },
+  "m03": {
+    "previous": {
+      "movie": "510aea23bde51bdafae7aacb51223d527d1e8af64363dcb07279d01dbf660a77",
+      "frames": 144,
+      "rate": "24",
+      "pan": 0.0293,
+      "shake": 0.00011,
+      "sharpness": 2236.9
+    },
+    "brief": {
+      "movie": "346a2172fd86459ffbd61896f60eb16bf3ec3e95806d7fc49c92991f6c4f3d48",
+      "frames": 144,
+      "rate": "24",
+      "pan": 0.0385,
+      "shake": 0.0004,
+      "sharpness": 1694.9
+    }
+  },
+  "m06": {
+    "previous": {
+      "movie": "c29631dec6cdf0a7ecae936f9cd3673d72f05f7873a24282c141384224f751af",
+      "frames": 144,
+      "rate": "24",
+      "pan": 0.0189,
+      "shake": 5e-05,
+      "sharpness": 183.4
+    },
+    "brief": {
+      "movie": "fe155b2a16f0ebe7908bad4e3df9828b89c1a864454e8604e2ec9b670a98032c",
+      "frames": 144,
+      "rate": "24",
+      "pan": 0.0318,
+      "shake": 0.00031,
+      "sharpness": 125.6
+    }
+  },
+  "m07": {
+    "previous": {
+      "movie": "47ef39170be945bbbf3358190a254fcc94b9bff8e0db1a39ad8eed95c22e74b3",
+      "frames": 144,
+      "rate": "24",
+      "pan": 0.0162,
+      "shake": 6e-05,
+      "sharpness": 183.2
+    },
+    "brief": {
+      "movie": "0c54c955f73f423266babc5f705cdcedf869686ef2f1046b526ebc45597deb96",
+      "frames": 144,
+      "rate": "24",
+      "pan": 0.0301,
+      "shake": 0.00032,
+      "sharpness": 150.9
+    }
+  },
+  "m08": {
+    "previous": {
+      "movie": "0f6ce98d6b9f13ede2460c0461d978cae2cc5886c3828f02b1fdde93da8da7db",
+      "frames": 144,
+      "rate": "24",
+      "pan": 0.033,
+      "shake": 0.00012,
+      "sharpness": 423.7
+    },
+    "brief": {
+      "movie": "8b348002ad068aa154d1d36f899263e426edf9cf3d2338fdb46cce91d171c059",
+      "frames": 144,
+      "rate": "24",
+      "pan": 0.0466,
+      "shake": 0.00032,
+      "sharpness": 348.0
+    }
+  }
+}

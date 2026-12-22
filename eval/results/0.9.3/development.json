@@ -1,0 +1,947 @@
+{
+  "pilot": {
+    "trials": {
+      "c13-brief": {
+        "movie": "73d6b328262871c88f208955b4d1f69030574525c18ecf8ba9f6741248e37fd7",
+        "brief": "f0ca8fbd47f1f0e1a3fd6f808100687757d1702970e51d3fab8252dbdbfa6044",
+        "calls": [
+          {
+            "prompt": "a9f21b901190e653e683c72f0a100bb2254ddb30da014757f115e269755bec84",
+            "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+            "image": "823d9fb248122c176a662466177fb3fb902962257dc71e21c4eaabf6504bf1f0",
+            "prompt_bytes": 641,
+            "image_bytes": 56914,
+            "seconds": 10.844,
+            "usage": {
+              "input_tokens": 6493,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 316,
+              "reasoning_output_tokens": 261
+            },
+            "served": [],
+            "answer": {
+              "choice": "B",
+              "risk": false,
+              "frame": 102,
+              "reason": "片名已留足阅读时间，B更早收字，让若隐若现的山影多留一会儿。"
+            }
+          }
+        ],
+        "native_base": true,
+        "options": [
+          {
+            "move": "time",
+            "target": "t1",
+            "values": [
+              1.2,
+              3.9
+            ],
+            "frame": 102,
+            "reason": "local"
+          }
+        ],
+        "evidence": [
+          [
+            102
+          ]
+        ],
+        "guard": {
+          "window_frames": [
+            29,
+            116
+          ],
+          "clock_equal": true,
+          "mix_equal": true,
+          "outside_exact": false,
+          "outside_min_ssim": 0.994338,
+          "title_context_min_ssim": 0.994338
+        },
+        "verification": "not_requested",
+        "changes": [
+          {
+            "track": "picture",
+            "kind": "replace",
+            "before_frames": [
+              89,
+              109
+            ],
+            "after_frames": [
+              89,
+              109
+            ],
+            "before_s": [
+              3.708333333333333,
+              4.541666666666666
+            ],
+            "after_s": [
+              3.708333333333333,
+              4.541666666666666
+            ],
+            "id": "d1",
+            "evidence": [
+              "decoded"
+            ]
+          }
+        ],
+        "alignment": [
+          {
+            "before_s": [
+              0.0,
+              6.0
+            ],
+            "after_s": [
+              0.0,
+              6.0
+            ],
+            "frame_s": 0.041666666666666664,
+            "basis": "clock"
+          }
+        ],
+        "clipped": 0,
+        "reused": "mix",
+        "seconds": 12.569,
+        "measured": 12.569,
+        "status": "proposed",
+        "candidate": "b7aff94a4c31651fa03db8d16ec29dbe0fc5a2bef5523c7b92e0b7a1f0088bd2"
+      },
+      "c15-brief": {
+        "movie": "c12ce511433a52eccc4265f61d67021f8e17d37808386bafc8a61038d2da0d2e",
+        "brief": "4c8ffe3e7907d2617c44800157e5d8c941e9e1da4056659045367620a585518c",
+        "calls": [
+          {
+            "prompt": "d8a9641891365aa8d128b8673fb61cfc9f65667a53549204a209c507c856f0c2",
+            "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+            "image": "429c54ab636383057a79183747920bc456d41c960df68281c4a0286296d43160",
+            "prompt_bytes": 629,
+            "image_bytes": 145379,
+            "seconds": 10.768,
+            "usage": {
+              "input_tokens": 6538,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 270,
+              "reasoning_output_tokens": 213
+            },
+            "served": [],
+            "answer": {
+              "choice": "B",
+              "risk": false,
+              "frame": 97,
+              "reason": "骡子凑近时，B右上角仍保留“老友”，阅读时间更充足，也不挡脸。"
+            }
+          }
+        ],
+        "native_base": true,
+        "options": [
+          {
+            "move": "time",
+            "target": "t1",
+            "values": [
+              1.15,
+              3.65
+            ],
+            "frame": 97,
+            "reason": "local"
+          }
+        ],
+        "evidence": [
+          [
+            97
+          ]
+        ],
+        "seconds": 11.211,
+        "measured": 11.211,
+        "status": "declined"
+      },
+      "c20-brief": {
+        "movie": "cb941dab4b73e9f0506850b284f3e34f166c5552964f5bdf76acfb5f55c3e495",
+        "brief": "21b143e0a1e49cf725a5e6f8c68626089994cea8d868d52220cc552ba6fe3729",
+        "calls": [
+          {
+            "prompt": "74dfc7d63b06f95ff9948626aab4c75d2697f26077228641350c64e8ab96b8de",
+            "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+            "image": "0888337bdbe85a3c644989d8f232a91c15373a89f628748155fb01c40a3a6eb4",
+            "prompt_bytes": 639,
+            "image_bytes": 88063,
+            "seconds": 18.574,
+            "usage": {
+              "input_tokens": 6461,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 378,
+              "reasoning_output_tokens": 328
+            },
+            "served": [],
+            "answer": {
+              "choice": "tie",
+              "risk": false,
+              "frame": 19,
+              "reason": "Both reveal the river beneath the cliff at the same pace, with no clear difference in the sense of height."
+            }
+          }
+        ],
+        "native_base": true,
+        "options": [
+          {
+            "move": "frame",
+            "target": "v1",
+            "values": [
+              0.405,
+              0.43,
+              1.0,
+              1.0
+            ],
+            "frame": 19,
+            "reason": "local"
+          }
+        ],
+        "evidence": [
+          [
+            19,
+            48,
+            74,
+            96,
+            129
+          ]
+        ],
+        "seconds": 18.838,
+        "measured": 18.838,
+        "status": "declined"
+      },
+      "c26-brief": {
+        "movie": "3a475adb91cbdc2802fbbaf611f8e5ea69bc9caa239b4941b6a8817d305c0a5a",
+        "brief": "60310c28e45a7fcdb152875151c519d55f0d46823c79023f9e646e0ff9837493",
+        "calls": [
+          {
+            "prompt": "8ac6dc1b256460c886cf7ca9a6f2a20744a83d0c07aee4438299799e75ce3eff",
+            "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+            "image": "ca0f4ae060612b599d941154479009655a2f32d5b2c749e2fa8ba1a720ed0749",
+            "prompt_bytes": 630,
+            "image_bytes": 100002,
+            "seconds": 11.569,
+            "usage": {
+              "input_tokens": 6460,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 294,
+              "reasoning_output_tokens": 250
+            },
+            "served": [],
+            "answer": {
+              "choice": "B",
+              "risk": false,
+              "frame": 31,
+              "reason": "The boats look tiny against the wide river before the rapids fill the frame."
+            }
+          }
+        ],
+        "native_base": true,
+        "options": [
+          {
+            "move": "fit",
+            "target": "v1",
+            "values": [],
+            "frame": 8,
+            "reason": "local"
+          }
+        ],
+        "evidence": [
+          [
+            8,
+            31,
+            53
+          ]
+        ],
+        "guard": {
+          "window_frames": [
+            0,
+            60
+          ],
+          "clock_equal": true,
+          "mix_equal": true,
+          "outside_exact": true,
+          "outside_min_ssim": null
+        },
+        "verification": "not_requested",
+        "changes": [
+          {
+            "track": "picture",
+            "kind": "replace",
+            "before_frames": [
+              0,
+              60
+            ],
+            "after_frames": [
+              0,
+              60
+            ],
+            "before_s": [
+              0.0,
+              2.5
+            ],
+            "after_s": [
+              0.0,
+              2.5
+            ],
+            "id": "d1",
+            "evidence": [
+              "decoded"
+            ]
+          }
+        ],
+        "alignment": [
+          {
+            "before_s": [
+              0.0,
+              6.0
+            ],
+            "after_s": [
+              0.0,
+              6.0
+            ],
+            "frame_s": 0.041666666666666664,
+            "basis": "clock"
+          }
+        ],
+        "clipped": 0,
+        "reused": "mix",
+        "seconds": 12.959,
+        "measured": 12.959,
+        "status": "proposed",
+        "candidate": "1de398168dcec81238c130e13b85db747f7bcb197978a30aa0f171db09eaa97c"
+      },
+      "c28-brief": {
+        "movie": "b01ce38edfd1abe1d1e2188956acf95404083848691aeb34a000f8bc73533a9f",
+        "brief": "1e692030dc39bcd589100cfc5e063c7132228b5d787792ba2c252489d5edb2e7",
+        "calls": [
+          {
+            "prompt": "ea03e5107f7eba43358b6acc4753aa876419211b8a7aed12c9fdc8417750cc68",
+            "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+            "image": "c6539f0dbb1f1ef85d0df5a952ca1a5fece5c0f6448b5afd342b5f6f012e30c0",
+            "prompt_bytes": 625,
+            "image_bytes": 105901,
+            "seconds": 7.314,
+            "usage": {
+              "input_tokens": 6482,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 196,
+              "reasoning_output_tokens": 147
+            },
+            "served": [],
+            "answer": {
+              "choice": "B",
+              "risk": false,
+              "frame": 90,
+              "reason": "The earlier title gives “Layers” more reading time over the distant canyon while keeping the rim approach clear."
+            }
+          }
+        ],
+        "native_base": true,
+        "options": [
+          {
+            "move": "time",
+            "target": "t1",
+            "values": [
+              4.1,
+              6.0
+            ],
+            "frame": 90,
+            "reason": "local"
+          }
+        ],
+        "evidence": [
+          [
+            90
+          ]
+        ],
+        "seconds": 7.749,
+        "measured": 7.749,
+        "status": "declined"
+      },
+      "c30-brief": {
+        "movie": "ba373bb95931192350fe4009ce5cf843479f5cc24a290a3c5e5ddfb04b056be0",
+        "brief": "76501a87059cf3d84697cd6e143cb492e72ea52ca3ae814541a70816d5cef323",
+        "calls": [
+          {
+            "prompt": "76bc99e0ec76b3349707e79c2625d74a8897ec1b49e7a1772e4cf194c7923653",
+            "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+            "image": "7e85740222652bb2be616dc6d46498d333289834b616a0cff2c9360ed4b5e671",
+            "prompt_bytes": 629,
+            "image_bytes": 100176,
+            "seconds": 7.472,
+            "usage": {
+              "input_tokens": 6531,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 163,
+              "reasoning_output_tokens": 116
+            },
+            "served": [],
+            "answer": {
+              "choice": "B",
+              "risk": false,
+              "frame": 60,
+              "reason": "B reveals the curling crest earlier, giving more time to follow its shape into the final crash."
+            }
+          }
+        ],
+        "native_base": true,
+        "options": [
+          {
+            "move": "pace",
+            "target": "v1",
+            "values": [
+              2.25
+            ],
+            "frame": 12,
+            "reason": "local"
+          }
+        ],
+        "evidence": [
+          [
+            12,
+            49,
+            60,
+            72,
+            132
+          ]
+        ],
+        "guard": {
+          "window_frames": [
+            0,
+            144
+          ],
+          "clock_equal": true,
+          "mix_equal": true,
+          "outside_exact": true,
+          "outside_min_ssim": null
+        },
+        "verification": "not_requested",
+        "changes": [
+          {
+            "track": "picture",
+            "kind": "replace",
+            "before_frames": [
+              2,
+              139
+            ],
+            "after_frames": [
+              2,
+              139
+            ],
+            "before_s": [
+              0.08333333333333333,
+              5.791666666666666
+            ],
+            "after_s": [
+              0.08333333333333333,
+              5.791666666666666
+            ],
+            "id": "d1",
+            "evidence": [
+              "decoded"
+            ]
+          }
+        ],
+        "alignment": [
+          {
+            "before_s": [
+              0.0,
+              6.0
+            ],
+            "after_s": [
+              0.0,
+              6.0
+            ],
+            "frame_s": 0.041666666666666664,
+            "basis": "clock"
+          }
+        ],
+        "clipped": 0,
+        "reused": "mix",
+        "seconds": 8.987,
+        "measured": 8.987,
+        "status": "proposed",
+        "candidate": "edfcbce348f25fd94d0beb2be756cc1edabaec7f5f703e1dc96025092d6bde6f"
+      }
+    },
+    "judgments": {
+      "c13": {
+        "outcome": "unresolved",
+        "decisions": [
+          "tie",
+          "win"
+        ],
+        "reversed": [
+          true,
+          false
+        ],
+        "votes": [
+          {
+            "model": "claude-opus-5-5",
+            "effort": "high",
+            "prompt_sha256": "645c8f1e6aa9adc678300c8e3df355ff2af02143887899dc1694544d6a0d9ac8",
+            "image_sha256": [
+              "91b2d789c896742164f9996de465fa3643d68e242e0ce13337d9b1d0fca92173",
+              "83fed75340ec8304c79239183c2ec4bda3454c64e30124bd4fa14639f3c26f23"
+            ],
+            "seconds": 5.606,
+            "usage": {
+              "input_tokens": 2,
+              "cache_creation_input_tokens": 5679,
+              "cache_read_input_tokens": 649,
+              "output_tokens": 398
+            },
+            "tools": [],
+            "served": [
+              "claude-opus-5-5"
+            ],
+            "status": "answered",
+            "answer": {
+              "choice": "tie",
+              "reason": "Both cuts use the same blurred, washed-out mountain footage, open and close on clean fog, and fade the small centered '风雪' title in at 1.375s. A holds the title until about 3.6s and B until about 4.6s. Either duration reads easily, and neither weakens the near-whiteout feel."
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "effort": "high",
+            "prompt_sha256": "645c8f1e6aa9adc678300c8e3df355ff2af02143887899dc1694544d6a0d9ac8",
+            "image_sha256": [
+              "83fed75340ec8304c79239183c2ec4bda3454c64e30124bd4fa14639f3c26f23",
+              "91b2d789c896742164f9996de465fa3643d68e242e0ce13337d9b1d0fca92173"
+            ],
+            "seconds": 5.266,
+            "usage": {
+              "input_tokens": 2,
+              "cache_creation_input_tokens": 5681,
+              "cache_read_input_tokens": 649,
+              "output_tokens": 419
+            },
+            "tools": [],
+            "served": [
+              "claude-opus-5-5"
+            ],
+            "status": "answered",
+            "answer": {
+              "choice": "B",
+              "reason": "The footage is identical in both cuts. B fades the small 风雪 title out by about 3.6s, which leaves over two seconds of untitled whiteout over the faint pinnacle to close the film. A holds the title until about 4.6s, which cuts the lingering can't-see-anything ending short. The two-character title is already fully legible in B's shorter hold."
+            }
+          }
+        ]
+      },
+      "c26": {
+        "outcome": "win",
+        "decisions": [
+          "win",
+          "win"
+        ],
+        "reversed": [
+          true,
+          false
+        ],
+        "votes": [
+          {
+            "model": "claude-opus-5-5",
+            "effort": "high",
+            "prompt_sha256": "c34d32bb3a30b6cb4699f7b85b4f3d145616144cf8835e8bf40e97614d1dd998",
+            "image_sha256": [
+              "f8c7044465671fdb38ec792217e3d5459837d698ad3b90f151ca3c32e493bb6e",
+              "fe33f7c9be62b2b06808c7a3b9071587fc8a45d4b2e5e871b2555652646b41fd"
+            ],
+            "seconds": 3.092,
+            "usage": {
+              "input_tokens": 2,
+              "cache_creation_input_tokens": 5468,
+              "cache_read_input_tokens": 649,
+              "output_tokens": 211
+            },
+            "tools": [],
+            "served": [
+              "claude-opus-5-5"
+            ],
+            "status": "answered",
+            "answer": {
+              "choice": "A",
+              "reason": "A's opening aerial keeps the rafts tiny against a wide expanse of brown water and the canyon wall, which conveys how small the boats look from up high. B crops in so the rafts fill the frame and lose that sense of scale. Both cuts are identical from 2.625s, with the close rapids shots."
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "effort": "high",
+            "prompt_sha256": "c34d32bb3a30b6cb4699f7b85b4f3d145616144cf8835e8bf40e97614d1dd998",
+            "image_sha256": [
+              "fe33f7c9be62b2b06808c7a3b9071587fc8a45d4b2e5e871b2555652646b41fd",
+              "f8c7044465671fdb38ec792217e3d5459837d698ad3b90f151ca3c32e493bb6e"
+            ],
+            "seconds": 3.185,
+            "usage": {
+              "input_tokens": 2,
+              "cache_creation_input_tokens": 5470,
+              "cache_read_input_tokens": 649,
+              "output_tokens": 213
+            },
+            "tools": [],
+            "served": [
+              "claude-opus-5-5"
+            ],
+            "status": "answered",
+            "answer": {
+              "choice": "B",
+              "reason": "B's opening (0.125–2.375s) shows the rafts as tiny specks in a wide river with the canyon wall visible, which conveys how small they are from above. A's aerial is cropped tight so the rafts fill the frame and look large. The rapids section from 2.625s onward is identical in both cuts."
+            }
+          }
+        ]
+      },
+      "c30": {
+        "outcome": "win",
+        "decisions": [
+          "win",
+          "win"
+        ],
+        "reversed": [
+          true,
+          false
+        ],
+        "votes": [
+          {
+            "model": "claude-opus-5-5",
+            "effort": "high",
+            "prompt_sha256": "e8aa3367ffd356780cd07da6f107e26405f80462a91411a62525c649edd2a999",
+            "image_sha256": [
+              "5e4d00cdb03ec0a5aed264b76dea3b7f030d8f73ba3cd35f53538734829cab9a",
+              "4d6746743b4213a7a3ee66fdb437a298936e5549758cec87445bb688cd706c46"
+            ],
+            "seconds": 4.425,
+            "usage": {
+              "input_tokens": 2,
+              "cache_creation_input_tokens": 5591,
+              "cache_read_input_tokens": 649,
+              "output_tokens": 300
+            },
+            "tools": [],
+            "served": [
+              "claude-opus-5-5"
+            ],
+            "status": "answered",
+            "answer": {
+              "choice": "A",
+              "reason": "A cuts to the breaking wave at 2.375s, versus 2.875s in B, so it spends less time on repetitive green rapids. That leaves more frames to follow the curl building before both cuts end on the same white crash at 5.875s."
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "effort": "high",
+            "prompt_sha256": "e8aa3367ffd356780cd07da6f107e26405f80462a91411a62525c649edd2a999",
+            "image_sha256": [
+              "4d6746743b4213a7a3ee66fdb437a298936e5549758cec87445bb688cd706c46",
+              "5e4d00cdb03ec0a5aed264b76dea3b7f030d8f73ba3cd35f53538734829cab9a"
+            ],
+            "seconds": 4.344,
+            "usage": {
+              "input_tokens": 2,
+              "cache_creation_input_tokens": 5591,
+              "cache_read_input_tokens": 649,
+              "output_tokens": 297
+            },
+            "tools": [],
+            "served": [
+              "claude-opus-5-5"
+            ],
+            "status": "answered",
+            "answer": {
+              "choice": "B",
+              "reason": "Both end on the same full white crash at 5.875s, but B cuts to the wave at 2.375s instead of 2.875s, trimming repetitive green rapids and giving more frames to the curling wave building into the crash."
+            }
+          }
+        ]
+      }
+    },
+    "delivery": {
+      "c13-brief": {
+        "decision": "proposed",
+        "before_bytes": 541942,
+        "after_bytes": 1053234,
+        "guard": {
+          "window_frames": [
+            29,
+            116
+          ],
+          "clock_equal": true,
+          "mix_equal": true,
+          "outside_exact": false,
+          "outside_min_ssim": 0.994338,
+          "title_context_min_ssim": 0.994338
+        },
+        "candidate": "b7aff94a4c31651fa03db8d16ec29dbe0fc5a2bef5523c7b92e0b7a1f0088bd2",
+        "audio_packets_equal": true,
+        "before": [],
+        "after": [],
+        "added": []
+      },
+      "c26-brief": {
+        "decision": "proposed",
+        "before_bytes": 2445875,
+        "after_bytes": 2247242,
+        "guard": {
+          "window_frames": [
+            0,
+            60
+          ],
+          "clock_equal": true,
+          "mix_equal": true,
+          "outside_exact": true,
+          "outside_min_ssim": null
+        },
+        "candidate": "1de398168dcec81238c130e13b85db747f7bcb197978a30aa0f171db09eaa97c",
+        "audio_packets_equal": true,
+        "before": [],
+        "after": [],
+        "added": []
+      },
+      "c28-brief": {
+        "decision": "declined"
+      },
+      "c30-brief": {
+        "decision": "proposed",
+        "before_bytes": 2523371,
+        "after_bytes": 2454496,
+        "guard": {
+          "window_frames": [
+            0,
+            144
+          ],
+          "clock_equal": true,
+          "mix_equal": true,
+          "outside_exact": true,
+          "outside_min_ssim": null
+        },
+        "candidate": "edfcbce348f25fd94d0beb2be756cc1edabaec7f5f703e1dc96025092d6bde6f",
+        "audio_packets_equal": true,
+        "before": [],
+        "after": [],
+        "added": []
+      }
+    }
+  },
+  "framing": {
+    "trials": {
+      "c20-brief": {
+        "movie": "cb941dab4b73e9f0506850b284f3e34f166c5552964f5bdf76acfb5f55c3e495",
+        "brief": "21b143e0a1e49cf725a5e6f8c68626089994cea8d868d52220cc552ba6fe3729",
+        "calls": [
+          {
+            "prompt": "949ac976fa7e51319d0bf3ac164680ac5447ea3bffe7d237f583fae57aad6392",
+            "schema": "59b08c81cc8ec77204f1e923e6cad4d602ed59754863208d6c7669bafda0edfe",
+            "image": "af4af86282f652822c5648e051b81db1beed16e8f238a2a456afcdacaf20edbc",
+            "prompt_bytes": 641,
+            "image_bytes": 134005,
+            "seconds": 29.232,
+            "usage": {
+              "input_tokens": 6728,
+              "cached_input_tokens": 0,
+              "cache_write_input_tokens": 0,
+              "output_tokens": 661,
+              "reasoning_output_tokens": 616
+            },
+            "served": [],
+            "answer": {
+              "choice": "A",
+              "risk": false,
+              "frame": 19,
+              "reason": "More cliff fills the opening frame, letting the eye travel down to the river gradually."
+            }
+          }
+        ],
+        "native_base": true,
+        "options": [
+          {
+            "move": "frame",
+            "target": "v1",
+            "values": [
+              0.405,
+              0.43,
+              1.0,
+              1.0
+            ],
+            "frame": 19,
+            "reason": "local"
+          },
+          {
+            "move": "frame",
+            "target": "v1",
+            "values": [
+              0.3782,
+              0.43,
+              1.16,
+              1.0
+            ],
+            "frame": 19,
+            "reason": "local"
+          }
+        ],
+        "evidence": [
+          [
+            19,
+            48,
+            74,
+            96,
+            129
+          ],
+          [
+            19,
+            48,
+            74,
+            96,
+            129
+          ]
+        ],
+        "guard": {
+          "window_frames": [
+            0,
+            144
+          ],
+          "clock_equal": true,
+          "mix_equal": true,
+          "outside_exact": true,
+          "outside_min_ssim": null
+        },
+        "verification": "not_requested",
+        "changes": [
+          {
+            "track": "picture",
+            "kind": "replace",
+            "before_frames": [
+              0,
+              144
+            ],
+            "after_frames": [
+              0,
+              144
+            ],
+            "before_s": [
+              0.0,
+              6.0
+            ],
+            "after_s": [
+              0.0,
+              6.0
+            ],
+            "id": "d1",
+            "evidence": [
+              "decoded"
+            ]
+          }
+        ],
+        "alignment": [
+          {
+            "before_s": [
+              0.0,
+              6.0
+            ],
+            "after_s": [
+              0.0,
+              6.0
+            ],
+            "frame_s": 0.041666666666666664,
+            "basis": "clock"
+          }
+        ],
+        "clipped": 0,
+        "reused": "mix",
+        "seconds": 30.616,
+        "measured": 30.616,
+        "status": "proposed",
+        "candidate": "8b9a858e82db06ee8b2c7ff2067e2416b7d181400340139340035ae24f4fd167"
+      }
+    },
+    "judgments": {
+      "c20": {
+        "outcome": "unresolved",
+        "decisions": [
+          "tie",
+          "win"
+        ],
+        "reversed": [
+          false,
+          true
+        ],
+        "votes": [
+          {
+            "model": "claude-opus-5-5",
+            "effort": "high",
+            "prompt_sha256": "9fd1e6097f5d74c409e7bd6c8a1ffcfd2dde7a2ecfc99304c3089cbc3fde1375",
+            "image_sha256": [
+              "24d317875bba807f9ad3ff4c743b19edc7743f04d672a3f2325b7e7b0a666b71",
+              "e9b178790a9ac75ba2c4b5ebbafbd3479c1422e1eeedd8768014e3c3ac44d23a"
+            ],
+            "seconds": 3.619,
+            "usage": {
+              "input_tokens": 2,
+              "cache_creation_input_tokens": 5475,
+              "cache_read_input_tokens": 649,
+              "output_tokens": 238
+            },
+            "tools": [],
+            "served": [
+              "claude-opus-5-5"
+            ],
+            "status": "answered",
+            "answer": {
+              "choice": "tie",
+              "reason": "Both cuts show the same tilt from the shadowed cliff face down to the brown river with rapids, ending on the wide water by 5.875s; framing and pacing are virtually identical, with no clear visible advantage either way."
+            }
+          },
+          {
+            "model": "claude-opus-5-5",
+            "effort": "high",
+            "prompt_sha256": "9fd1e6097f5d74c409e7bd6c8a1ffcfd2dde7a2ecfc99304c3089cbc3fde1375",
+            "image_sha256": [
+              "e9b178790a9ac75ba2c4b5ebbafbd3479c1422e1eeedd8768014e3c3ac44d23a",
+              "24d317875bba807f9ad3ff4c743b19edc7743f04d672a3f2325b7e7b0a666b71"
+            ],
+            "seconds": 5.46,
+            "usage": {
+              "input_tokens": 2,
+              "cache_creation_input_tokens": 5475,
+              "cache_read_input_tokens": 649,
+              "output_tokens": 432
+            },
+            "tools": [],
+            "served": [
+              "claude-opus-5-5"
+            ],
+            "status": "answered",
+            "answer": {
+              "choice": "A",
+              "reason": "A opens on more of the dark cliff face, establishing the height, then tilts down to the water while still keeping a cliff strip at the end; B starts further along and ends with the cliff nearly gone, so the drop reads weaker."
+            }
+          }
+        ]
+      }
+    },
+    "delivery": {
+      "c20-brief": {
+        "decision": "proposed",
+        "before_bytes": 937008,
+        "after_bytes": 949868,
+        "guard": {
+          "window_frames": [
+            0,
+            144
+          ],
+          "clock_equal": true,
+          "mix_equal": true,
+          "outside_exact": true,
+          "outside_min_ssim": null
+        },
+        "candidate": "8b9a858e82db06ee8b2c7ff2067e2416b7d181400340139340035ae24f4fd167",
+        "audio_packets_equal": true,
+        "before": [],
+        "after": [],
+        "added": []
+      }
+    }
+  }
+}

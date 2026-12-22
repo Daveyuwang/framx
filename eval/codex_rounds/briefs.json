@@ -1,0 +1,61 @@
+{
+  "field": {
+    "files": [
+      "Park.mp4"
+    ],
+    "steps": [
+      "剪一小段 Park.mp4，讲清楚什么是次声，三个麦克风又是怎么判断哪个间歇泉在喷的。20 秒以内，原速横屏，保留英文原声，配上清楚的英文字幕。给我 Sound.mp4 和同名 SRT。",
+      "片头左上角加一个小标题 “Listening to geysers”，只显示前三秒。别改声音、英文字幕和后面的画面。另存 Listen.mp4 和同名字幕，上一版也留着。",
+      "Listen.mp4 要给手机看，出 9:16 竖屏和 1:1 方形两版。人物、图表、标题和字幕都要看全，声音别动。给我两个 MP4 就好。"
+    ]
+  },
+  "wild": {
+    "files": [
+      "Coast.mp4"
+    ],
+    "steps": [
+      "Turn Coast.mp4 into a 9–12 second wildlife teaser. Start with one otter in golden water, then show a bird swimming next to an otter, and finish on rocky surf. No researchers or title cards. Keep the location sound, remove the black bars and export Coastline.mp4 at 1280×720.",
+      "Add “THE PACIFIC” in the upper right over just the final surf shot. Keep the shots and sound as they are and save a new version as Shore.mp4.",
+      "In Shore.mp4 put the surf first, with its title still on that shot, followed by the solo otter, then the otter with the bird. Keep the same shots at their original length with their own sound. Save as Waves.mp4."
+    ]
+  },
+  "ride": {
+    "files": [
+      "Ride.mp4"
+    ],
+    "steps": [
+      "这段 Ride.mp4 的报名截止时间说错了，后面重录了一遍。把讲错的那句和中间说要重来的话都删掉，正确那遍和前后内容都保留。别加速，加简体中文字幕。给我 RideCut.mp4 和同名 SRT。",
+      "最后那句让大家点赞关注的也去掉，说完头盔和车灯就结束。别动前面剪好的部分。存成 Notice.mp4 和同名字幕。",
+      "Notice.mp4 出一版方形的，开头四秒加个小标题“周六夜骑”，不要挡到字幕，声音和字都保留。只要发帖用的 Post.mp4。"
+    ]
+  },
+  "quick": {
+    "files": [
+      "Night.mp4"
+    ],
+    "steps": [
+      "从 Night.mp4 截出第 7 秒到第 16 秒，横屏原尺寸，保留原声，不加字，叫 Flame.mp4。",
+      "这一版开头再去掉 1.5 秒，结尾去掉半秒，其他不变。另存 Trim.mp4。",
+      "把 Trim.mp4 整段改成两倍速，声音也要跟上，别变调。给我 Fast.mp4，上一版留着。"
+    ]
+  },
+  "type": {
+    "files": [],
+    "steps": [
+      "Make me a five-second vertical motion title for a late night show. Midnight blue background, large “AFTER DARK”, smaller “FRIDAY 8 PM” and an amber accent. Animate the entrance, then leave time to read it. No sound. Save Open.mp4 at 1080×1920.",
+      "The show moved. Change only “FRIDAY 8 PM” to “SUNDAY 9 PM”. Keep the same look, entrance, timing and size. Save Sunday.mp4 and keep the first one.",
+      "I need Sunday.mp4 in landscape for a 1920×1080 screen. Recompose the title to use the space with no bars or blurred sides. Keep the new wording and the same style and timing. Call it Wide.mp4."
+    ]
+  },
+  "mix": {
+    "files": [
+      "Day.mp4",
+      "Night.mp4"
+    ],
+    "steps": [
+      "把 Day.mp4 的第 1 到 5 秒和 Night.mp4 的第 12 到 16 秒接起来，白天在前，直接切，别放慢，声音跟着各自镜头。导出 1280×720、30 帧的 Eight.mp4。",
+      "夜景提前一秒进来，白天缩短一秒，夜景从原素材第 11 秒开始，结尾不动，总长还是八秒。切到夜景时右上角出现 “NIGHT” 两秒，另存 Dusk.mp4。",
+      "Dusk.mp4 文件太大，压到 2 MB 以内。分辨率和帧率不动，不裁画面，不要改时长、字和声音，另存 Send.mp4。"
+    ]
+  }
+}

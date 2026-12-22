@@ -97,7 +97,7 @@ class Links(HTMLParser):
                 if value in self.ids:
                     raise ValueError(f"Duplicate HTML id: {value}")
                 self.ids.add(value)
-            elif key in {"href", "src"}:
+            elif key in {"href", "src", "poster"}:
                 self.urls.append(value)
 
 
@@ -138,20 +138,26 @@ def build():
     for name in ("inter.woff2", "OFL-Inter.txt"):
         shutil.copyfile(APP / "ui" / name, OUT / "assets" / name)
     screens = {}
-    for name in ("editor", "editor-light", "review-card", "agent-settings", "new-clip", "video-prompts", "video-prompts-zh", "memory"):
+    for name in ("shots", "shots-light", "editor", "editor-light", "review-card", "agent-settings",
+                 "new-clip", "video-prompts", "video-prompts-zh", "memory"):
         source = HERE.parent / "docs" / f"{name}.png"
         with source.open("rb") as image:
             # Read the PNG's intrinsic dimensions so the page can reserve space before loading.
             image.seek(16)
             screens[name] = struct.unpack(">II", image.read(8))
         shutil.copyfile(source, OUT / "assets" / source.name)
+    examples = HERE.parent / "docs" / "examples"
+    (OUT / "examples").mkdir()
+    for name in ("afterglow", "dawn", "night-watch", "studio", "cupola", "two-views", "drift"):
+        for ext in (["mp4"] if name == "drift" else ["jpg", "mp4"]):
+            shutil.copyfile(examples / f"{name}.{ext}", OUT / "examples" / f"{name}.{ext}")
     for lang, pages in books.items():
         def tr(en, zh):
             return zh if lang == "zh" else en
 
         pages["home"] = dict(slug="home", title=tr("Overview", "文档首页"),
-                             desc=tr("Edit video on your Mac with a coding agent.",
-                                     "在 Mac 上用编程智能体剪视频。"), sections=[])
+                             desc=tr("Make and edit video in chat, then pick up the same edit on your Mac.",
+                                     "在对话里做视频、剪片，随时在 Mac 上接着改。"), sections=[])
         groups = [(tr(en, zh), slugs) for en, zh, slugs in GROUPS]
         index = []
         for i, slug in enumerate(ORDER):

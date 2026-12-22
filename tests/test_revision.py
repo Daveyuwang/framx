@@ -243,6 +243,21 @@ class TestRevision(IsolatedTestCase):
             with self.assertRaises(verify.InvalidRules):
                 verify.load(path)
 
+    def test_inline_and_saved_rules_preserve_json_numbers_and_reject_nested_duplicates(self):
+        from framx import verify
+        rules = {"version": 1, "require": [{"op": "move_region", "frame": 0, "region": [0, 0, .3, .2], "by": [1e-7, .2]}]}
+        path = self.root / "rules.json"
+        path.write_text(json.dumps(rules))
+        self.assertEqual(verify.load(json.dumps(rules)), rules)
+        self.assertEqual(verify.load(path), rules)
+        bad = '{"version":1,"preserve":[{"track":"mix","track":"music"}]}'
+        path.write_text(bad)
+        for source in (path, bad):
+            with self.assertRaisesRegex(verify.InvalidRules, "duplicate rule field"):
+                verify.load(source)
+        path.write_text("{version: 1, preserve: [{track: mix}]}")
+        self.assertEqual(verify.load(path)["preserve"], [{"track": "mix"}])
+
     def test_same_delivery_cli_and_cancellation(self):
         original = self.movie("original")
         cmd = [sys.executable, "-m", "framx", "diff", str(original), str(original), "--json"]

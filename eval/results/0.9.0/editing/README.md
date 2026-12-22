@@ -1,6 +1,6 @@
 # Did the faster edits also look better?
 
-**The reviewers preferred framx in 4 pairs and Claude Code alone in 2. They could not settle the other 12.** The cost savings in the [0.4.0 editing benchmark](../../../runs/AGENTS.md#framx-040-against-030-and-the-bare-agent) hold. The new review of those exports found real losses as well as wins. It does not establish better creative quality overall.
+**The reviewers preferred framx in 4 pairs and Claude Code alone in 2. They could not settle the other 12.** The cost savings in the [0.4.0 editing benchmark](../../../runs/EDITING.md#framx-040-against-030-and-the-bare-agent) hold. The new review of those exports found real losses as well as wins. It does not establish better creative quality overall.
 
 This retrospective review covers **36 archived movies** made by Claude Code with Sonnet 5.5. None used Video Prompts. The [new-shot experiment](../README.md) tests that feature separately.
 

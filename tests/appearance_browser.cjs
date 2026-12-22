@@ -8,6 +8,12 @@ import os, sys, tempfile, json
 from framx import app, feedback as fb
 with tempfile.TemporaryDirectory() as folder:
     os.environ.update(FRAMX_CACHE=folder+"/cache", FRAMX_DATA=folder+"/data", FRAMX_NO_BROWSER="1")
+    for name in list(os.environ):
+        if name.startswith(("FRAMX_GEN_", "FRAMX_CLOUD_", "FRAMX_VOICE_")):
+            os.environ.pop(name)
+    os.environ.update(FRAMX_GEN_PROVIDER="openai", FRAMX_GEN_API_KEY="label-secret", FRAMX_GEN_IMAGE_MODEL="test-image",
+                      FRAMX_VOICE_PROVIDER="elevenlabs", FRAMX_VOICE_API_KEY="label-secret",
+                      FRAMX_GEN_LIMIT="voice_chars=910,daily_voice_chars=2700")
     for text, purpose in [("Keep the speaker’s reaction after the punchline.", "YouTube"),
                           ("对话结束后，给人物的反应留一点时间。", "Short films")]:
         fb.remember(text, purpose, confirmed=True, origin="note")
@@ -195,6 +201,13 @@ with tempfile.TemporaryDirectory() as folder:
     await page.locator('.pref-nav button[aria-current=location]').filter({hasText:"Cloud services"}).waitFor();
     await page.getByText("Cloud listener",{exact:false}).first().click();
     await page.getByText(/FRAMX_CLOUD_BASE_URL/).waitFor();
+    const imageModel = page.getByText(/test-image/);
+    assert.ok(!(await imageModel.innerText()).includes("null"));
+    await imageModel.click();
+    await page.getByText(/8 images per folder/).waitFor();
+    await page.locator(".setup-row summary").filter({hasText:"Cloud narration"}).click();
+    await page.getByText(/910 characters/).waitFor();
+    assert.ok(!(await page.content()).includes("label-secret"));
     await page.getByRole("button", {name:"Agents",exact:true}).click();
     const access = page.getByLabel("Tool access", {exact:true});
     await access.focus();

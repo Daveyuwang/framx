@@ -1,0 +1,195 @@
+// All time coordinates are output seconds. Convert once, at the selected source boundary.
+import { clipDuration, clipSourceRange, hasSourceRange, parseFps, said } from "./draft.js";
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const seconds = v => Math.round(v * 1e6) / 1e6;
+
+export function tickSpacing(pxPerSecond) {
+  const gap = 52 / Math.max(.0001, pxPerSecond);
+  const order = 10 ** Math.max(0, Math.floor(Math.log10(gap)));
+  return [.5, 1, 2, 5, 10].map(n => n * order).find(t => t >= gap) || 10 * order;
+}
+
+export function trackItems(timeline, kind) {
+  if (kind === "clips") return timeline.segs.map(s => ({ index: s.draftIndex, start: s.t, end: s.t + s.d }));
+  if (kind === "subtitles") return timeline.subtitles;
+  if (kind === "overlays") return timeline.overlays.map(o => ({ ...o, index: o.draftOverlayIndex }));
+  return timeline.audio.map(a => ({ ...a, index: a.draftAudioIndex }));
+}
+
+export function editTarget(st, draft, timeline, kind, index, edge, playhead) {
+  const row = draft[kind]?.[index];
+  if (!row || row.removed || (kind === "audio" && (row.lost || row.pin))) return null;
+  const items = trackItems(timeline, kind);
+  const range = items.find(item => item.index === index);
+  if (!range || !(range.end > range.start) || (kind === "clips" && row.take === "alternative" && edge !== "move")) return null;
+  const stops = new Set([0, timeline.total, playhead]);
+  for (const k of ["clips", "audio", "overlays", "subtitles"]) {
+    for (const item of k === kind ? items : trackItems(timeline, k)) {
+      if ((k === kind && item.index === index) || item.lost) continue;
+      stops.add(item.start);
+      stops.add(item.end);
+      if (k === "audio") for (const t of item.beats || []) stops.add(t);
+    }
+  }
+  return { st, row, items, edge, kind, index, start: range.start, end: range.end, total: timeline.total,
+    fps: parseFps(st.fps), stops: [...stops].filter(Number.isFinite).sort((a,b)=>a-b) };
+}
+
+function snapDelta(target, delta, tolerance) {
+  const { start, end, edge, stops, fps } = target;
+  if (tolerance == null) return { delta };
+  const anchors = edge === "move" ? [start, end] : [target[edge]];
+  let nearest = tolerance;
+  let guide;
+  let change = Math.round(delta * fps) / fps;
+  for (const base of anchors) {
+    for (const stop of stops) {
+      const diff = stop - (base + delta);
+      if (diff > nearest) break;
+      if (Math.abs(diff) < nearest) {
+        nearest = Math.abs(diff);
+        guide = stop;
+        change = stop - base;
+      }
+    }
+  }
+  return { delta: change, guide };
+}
+
+function trimClip(target, delta, key) {
+  const { st, row, index, items, edge, start, end, fps } = target;
+  const head = edge === "start";
+  const duration = end - start;
+  const next = items[items.findIndex(item => item.index === index) + 1];
+  const nextFade = next ? Math.max(0, end - next.start) : 0;
+  const min = Math.min(duration, 1 / fps + (row.transition?.d || 0) + nextFade);
+  const speed = row.speed || 1;
+  const original = st.clips[row.i];
+  const patch = {};
+  if (said(row)) {
+    const [a, b] = clipSourceRange(st, row);
+    const goal = (head ? a : b) + delta;
+    const k = head ? "first" : "last";
+    const field = head ? "s" : "e";
+    const words = row.words.filter(w => head ? w.k <= row.last : w.k >= row.first);
+    if (!words.length) return null;
+    patch[k] = key ? clamp(row[k] + Math.sign(delta), words[0].k, words.at(-1).k) :
+      words.reduce((best, w) => Math.abs(w[field]-goal) < Math.abs(best[field]-goal) ? w : best).k;
+    if (patch[k] === row[k]) return null;
+  } else if (hasSourceRange(row)) {
+    const bound = row.source_duration || Math.max(row.out, original?.out || 0);
+    const left = head !== Boolean(row.reverse);
+    const offset = (row.reverse ? -delta : delta) * speed;
+    if (left) patch.in = seconds(clamp(row.in + offset, 0, row.out - min * speed));
+    else patch.out = seconds(clamp(row.out + offset, row.in + min * speed, bound));
+  } else {
+    patch.newD = patch.d = seconds(Math.max(min, duration + (head ? -delta : delta)));
+  }
+  const after = { ...row, ...patch };
+  const length = clipDuration(after, original);
+  if (length + 1e-5 < min) return null;
+  return { patch, start: head ? end - length : start, end: head ? end : start + length };
+}
+
+// Produces a small transient geometry patch. Only pointerup adds an undo step.
+export function dragResult(target, offset, tolerance = null, key = false) {
+  const { kind, row, index, edge, items, start, end, fps, total } = target;
+  if (edge === "move" && kind === "clips") {
+    const visible = items.filter(s => s.index >= 0);
+    const pos = visible.findIndex(s => s.index === index);
+    const centre = (start + end) / 2 + offset;
+    let destination = pos;
+    if (key) destination = clamp(pos + Math.sign(offset), 0, visible.length - 1);
+    else {
+      // Crossing the midpoint of a neighbour inserts before or after it, including at the ends.
+      const handle = offset < 0 ? start + offset : end + offset;
+      for (const [i, s] of visible.entries()) {
+        const midpoint = (s.start + s.end) / 2;
+        if (i < pos && handle <= midpoint) destination = Math.min(destination, i);
+        if (i > pos && handle >= midpoint) destination = i;
+      }
+    }
+    const to = visible[destination];
+    if (!to || to.index === index) return null;
+    return { to: to.index, guide: destination > pos ? to.end : to.start,
+      start: centre - (end - start) / 2, end: centre + (end - start) / 2 };
+  }
+
+  const { delta, guide } = snapDelta(target, offset, tolerance);
+  if (!delta) return null;
+  const min = Math.min(end - start, 1 / fps);
+  let result;
+  if (kind === "clips") result = trimClip(target, delta, key);
+  else {
+    const duration = end - start;
+    let left = start, right = end;
+    const media = kind === "audio" || (kind === "overlays" && row.kind === "media" && !row.still);
+    const speed = row.speed || 1;
+    const input = row.in || 0;
+    if (edge === "move") {
+      left = clamp(start + delta, 0, total - duration);
+      right = left + duration;
+    } else if (edge === "start") {
+      left = clamp(start + delta, media ? Math.max(0, start - input / speed) : 0, end - min);
+    } else {
+      const last = media && !row.loop && row.source_duration ? start + (row.source_duration - input) / speed : total;
+      right = clamp(end + delta, start + min, Math.min(total, last));
+    }
+    const patch = { start: seconds(left), end: seconds(right) };
+    if (media && edge === "start") patch.in = seconds(Math.max(0, input + (left - start) * speed));
+    result = { ...patch, patch };
+  }
+  if (!result || !Object.entries(result.patch).some(([k, v]) => Math.abs((row[k] ?? -1) - v) > 1e-6)) return null;
+  if ([result.start, result.end].some(t => Math.abs(t - guide) < .001)) result.guide = guide;
+  return result;
+}
+
+export function applyDrag(d, { kind, index }, result) {
+  if (result.to != null) {
+    const [row] = d.clips.splice(index, 1);
+    d.clips.splice(result.to, 0, row);
+  } else Object.assign(d[kind][index], result.patch);
+}
+
+export function makeContinuation(row, patch) {
+  const next = { ...structuredClone(row), ...patch, t: undefined, transition: null };
+  delete next.alternative;
+  delete next.take;
+  delete next.j_cut;
+  return next;
+}
+
+export function splitAt(st, d, timeline, time) {
+  const fps = parseFps(st.fps);
+  const t = Math.round(time * fps) / fps;
+  const seg = timeline.segs.findLast(s => t >= s.t - .0006 && t < s.t + s.d - .0006);
+  const row = d.clips[seg?.draftIndex];
+  if (!row || row.take === "alternative" || row.motion) return null;
+  const count = Math.round((t - seg.t) * fps);
+  const left = count / fps;
+  const right = (Math.round(seg.d * fps) - count) / fps;
+  if (Math.min(left, right) < .999 / fps || left <= (row.transition?.d || 0)) return null;
+  let first, second;
+  if (said(row)) {
+    const point = clipSourceRange(st, row)[0] + left;
+    const words = row.words.filter(w => w.k >= row.first && w.k <= row.last);
+    const cuts = words.slice(1).map((w,i) => ({ k: w.k, t: (words[i].e + w.s) / 2 }));
+    if (!cuts.length) return null;
+    const at = cuts.reduce((best, c) => Math.abs(c.t - point) < Math.abs(best.t - point) ? c : best);
+    first = { last: at.k - 1 };
+    second = { first: at.k };
+  } else if (hasSourceRange(row)) {
+    const amount = left * (row.speed || 1);
+    const at = seconds(row.reverse ? row.out - amount : row.in + amount);
+    if (!(at > row.in && at < row.out)) return null;
+    first = row.reverse ? { in: at } : { out: at };
+    second = row.reverse ? { out: at } : { in: at };
+  } else {
+    first = { d: seconds(left), newD: seconds(left) };
+    second = { d: seconds(right), newD: seconds(right) };
+  }
+  const a = { ...row, ...first };
+  delete a.l_cut;
+  return { index: seg.draftIndex, parts: [a, makeContinuation(row, second)] };
+}

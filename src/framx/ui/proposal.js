@@ -1,11 +1,14 @@
+import { tx } from "./i18n.js";
 import { api, h, icon } from "./api.js";
+import { describeFrameMove } from "./draft.js";
+import { frameViewer, movieURL, savedNotes } from "./compare.js";
 
 // A repair has its own player. Retire the previous attempt only after the new one can play.
 export function createProposal(shell, onAccept, onDiscard) {
-  const title = h("h2", { id: "proposal-title" }, "Proposed edit");
+  const title = h("h2", { id: "proposal-title" }, tx("proposal.proposedEdit"));
   const status = h("p", { class: "proposal-summary", role: "status" });
-  const close = h("button", { onclick: () => dismiss(true) }, "Cancel");
-  const use = h("button", { class: "primary", hidden: true, onclick: accept }, "Use this cut");
+  const close = h("button", { onclick: () => dismiss(true) }, tx("ui.cancel"));
+  const use = h("button", { class: "primary", hidden: true, onclick: accept }, tx("proposal.useThisCut"));
   const dialog = h("dialog", { class: "draft-preview proposed", "aria-labelledby": title.id },
     h("header", {}, title, h("div", { class: "decision" }, close, use)), status);
   shell.append(dialog);
@@ -14,6 +17,7 @@ export function createProposal(shell, onAccept, onDiscard) {
 
   function release(job, rejected = false) {
     job.events?.close();
+    job.frames?.close();
     job.panel?.remove();
     if (job.player) {
       job.player.pause();
@@ -35,6 +39,7 @@ export function createProposal(shell, onAccept, onDiscard) {
     active = null;
     release(job, rejected && job.ready);
     if (job.previous) release(job.previous);
+    dialog.classList.remove("delivered");
     if (dialog.open) dialog.close();
   }
   dialog.addEventListener("cancel", (e) => { e.preventDefault(); dismiss(); });
@@ -42,10 +47,10 @@ export function createProposal(shell, onAccept, onDiscard) {
   addEventListener("pagehide", leave);
 
   function actions(job) {
-    close.textContent = job.draft ? "Keep my draft" : "Keep original";
-    use.hidden = !job.ready;
+    close.textContent = job.delivered ? tx("ui.close") : job.draft ? tx("proposal.keepMyDraft") : tx("proposal.keepOriginal");
+    use.hidden = !!job.delivered || !job.ready;
     use.disabled = !job.allowed || !!job.accepting;
-    use.textContent = job.accepting ? "Saving…" : "Use this cut";
+    use.textContent = job.accepting ? tx("proposal.saving") : tx("proposal.useThisCut");
     close.disabled = !!job.accepting;
     if (job.panel) job.panel.disabled = job.accepting;
   }
@@ -60,7 +65,7 @@ export function createProposal(shell, onAccept, onDiscard) {
       job.accepted = true;
       job.accepting = false;
       dismiss();
-      if (shell.isConnected && !destroyed) onAccept(result);
+      if (shell.isConnected && !destroyed) onAccept(result, job.firstCut);
     } catch (err) {
       job.accepting = false;
       if (destroyed) { dismiss(); return; }
@@ -76,70 +81,84 @@ export function createProposal(shell, onAccept, onDiscard) {
     release(job);
     if (active.panel) active.panel.hidden = false;
     actions(active);
-    if (!active.ready) close.textContent = "Close";
+    if (!active.ready) close.textContent = tx("ui.close");
   }
 
   function review(job, result) {
     const { changes, rules, alignment, highlights = [] } = result;
     const finding = result.self_review;
+    title.textContent = job.delivered ? tx("ui.compareVersions") : finding ? tx("proposal.visualReview") : tx("proposal.proposedEdit");
     let queue = result.queue, pairing = false;
-    job.allowed = ["pass", "not_requested"].includes(result.verification);
+    job.allowed = !job.delivered && ["pass", "not_requested"].includes(result.verification);
     const player = job.player = h("video", { controls: true, playsinline: true });
-    const before = h("button", { onclick: () => switchSide(true) }, "Before");
-    const after = h("button", { onclick: () => switchSide(false) }, "After");
-    const prev = h("button", { onclick: () => select(index - 1) }, "Previous");
-    const next = h("button", { onclick: () => select(index + 1) }, "Next");
-    const whole = h("button", { onclick: () => select(full ? index : -1) }, "Full video");
-    const paired = h("button", { class: "ab", hidden: !highlights.length, title: "Play before and after each highlight",
+    const before = h("button", { onclick: () => switchSide(true) }, tx("ui.before"));
+    const after = h("button", { onclick: () => switchSide(false) }, tx("ui.after"));
+    const prev = h("button", { onclick: () => select(index - 1) }, tx("proposal.previous"));
+    const next = h("button", { onclick: () => select(index + 1) }, tx("proposal.next"));
+    const whole = h("button", { onclick: () => select(full ? index : -1) }, tx("proposal.fullVideo"));
+    const paired = h("button", { class: "ab", hidden: !highlights.length, title: tx("proposal.playBeforeAndAfterEachHighlight"),
       onclick: () => {
         if (pairing) { pairMode(false); player.pause(); return; }
         queue = highlights;
         select(0, true);
-      } }, icon("play"), "Play A/B");
+      } }, icon("play"), tx("proposal.playAB"));
     function pairMode(on) {
       pairing = on;
-      paired.replaceChildren(icon(on ? "stop" : "play"), on ? "Stop A/B" : "Play A/B");
+      paired.replaceChildren(icon(on ? "stop" : "play"), on ? tx("proposal.stopAB") : tx("proposal.playAB"));
     }
-    const topics = h("div", { class: "topics", "aria-label": "Review highlights", role: "group", hidden: !highlights.length || !!finding },
+    const topics = h("div", { class: "topics", "aria-label": tx("proposal.reviewHighlights"), role: "group", hidden: !highlights.length || !!finding },
       highlights.map((cue, i) => h("button", {
-        title: `${cue.label}, ${cue.after_s[0].toFixed(2)} to ${cue.after_s[1].toFixed(2)} s`,
+        title: tx("ui.toS", cue.label, cue.after_s[0].toFixed(2), cue.after_s[1].toFixed(2)),
         onclick: () => { queue = highlights; select(i); },
       }, icon(cue.track === "mix" ? "music" : "film"), cue.label)));
     const all = h("button", { hidden: true, onclick: () => {
       queue = result.queue;
       select(0);
-    } }, "All changes");
+    } }, tx("proposal.allChanges"));
     const info = h("p", { class: "num comparison-time", "aria-live": "polite" });
-    const text = h("textarea", { rows: 2, placeholder: "What should the agent fix?", "aria-label": "Repair request" });
+    const text = h("textarea", { rows: 2, placeholder: tx("proposal.whatShouldTheAgentFix"), "aria-label": tx("proposal.repairRequest") });
     const repair = h("button", { onclick: () => {
       if (!text.value.trim()) { text.focus(); return; }
       if (active === job && job.ready && !job.accepting) {
         start(`proposals/${job.id}/repair`, { text: text.value.trim() }, job);
       }
-    } }, "Try repair");
+    } }, tx("proposal.tryRepair"));
     const reasons = rules.map((r) => h("p", { class: r.state === "pass" ? "muted" : "blocked" },
-      r.state === "unknown" ? "Unverified. " : "", r.reason));
+      r.state === "unknown" ? tx("ui.unverified") : "", r.reason));
     function inspectFrame(original) {
       const at = original ? finding.at : finding.checked_at;
-      const label = original ? "Original" : "Result";
-      return h("button", { class: "num small", title: original ? "Inspect the original frame" : "Inspect the reviewed frame",
+      const label = original ? tx("ui.original") : tx("proposal.result");
+      return h("button", { class: "num small", title: original ? tx("proposal.inspectTheOriginalFrame") : tx("proposal.inspectTheReviewedFrame"),
         onclick: () => {
           pairMode(false);
           full = true;
           play(original, at, true);
         } }, icon("film"), label + " " + at.toFixed(2) + "s");
     }
+    if (job.delivered) job.frames = frameViewer(result, {
+      current: () => ({ before: oldSide, at: player.currentTime }),
+      enter: () => {
+        player.pause();
+        pairMode(false);
+        job.panel.classList.add("inspecting");
+      },
+      leave: (a, b) => {
+        job.panel.classList.remove("inspecting");
+        full = true;
+        play(oldSide, oldSide ? a : b, true);
+      },
+    });
     job.panel = h("fieldset", { hidden: true },
       finding ? h("div", { class: "review-evidence" }, h("p", {}, finding.evidence),
         h("div", { class: "compare-row" }, inspectFrame(true), inspectFrame(false))) : null,
-      reasons,
-      !alignment.length ? h("p", { class: "blocked" }, "No common clock. Review both full videos.") : null,
-      h("div", { class: "compare-row" }, h("div", { class: "seg" }, before, after), paired, all, whole),
-      player,
+      job.delivered ? savedNotes(result) : reasons,
+      !alignment.length ? h("p", { class: "blocked" }, tx("proposal.noCommonClockReviewBothFull")) : null,
+      h("div", { class: "compare-row controls" }, h("div", { class: "seg" }, before, after), paired, all, whole, job.frames?.button),
+      job.frames?.panel, player,
       h("div", { class: "compare-row navigation" }, prev, info, next),
       topics,
-      finding ? h("p", { class: "hint" }, "Duration and audio match. Watch both cuts before saving.")
-        : h("details", {}, h("summary", {}, "Request a repair"), text, repair),
+      job.delivered ? null : finding ? h("p", { class: "hint" }, tx("proposal.durationAndAudioMatchWatchBoth"))
+        : h("details", {}, h("summary", {}, tx("proposal.requestARepair")), text, repair),
       job.preference ? preferencePanel(job, job.preference) : null);
     dialog.append(job.panel);
     let index = 0, full = false, oldSide = false, stop;
@@ -148,14 +167,17 @@ export function createProposal(shell, onAccept, onDiscard) {
       full = i < 0 || !!queue[0].full;
       if (i >= 0) index = i;
       const removed = !full && changes.some((c) => queue[index].ids.includes(c.id) && !c.after_s);
-      play(pair || removed);
+      const measured = job.delivered && !pair && !full
+        ? changes.find(c => queue[index].ids.includes(c.id) && c.track === "picture" && c.after_s) : null;
+      const at = measured ? (measured.after_s[0] + measured.after_s[1]) / 2 : undefined;
+      play(pair || removed, removed ? undefined : at, job.delivered && !pair);
     }
     function switchSide(old) {
       pairMode(false);
       if (old === oldSide) return;
       const a = alignment[0];
       const shift = a ? a.before_s[0] - a.after_s[0] : 0;
-      play(old, a ? player.currentTime + (old ? shift : -shift) : 0);
+      play(old, a ? player.currentTime + (old ? shift : -shift) : 0, job.delivered && player.paused);
     }
     function play(old, seek, inspect = false) {
       oldSide = old;
@@ -173,30 +195,34 @@ export function createProposal(shell, onAccept, onDiscard) {
       Array.from(topics.children).forEach((button, i) =>
         button.setAttribute("aria-pressed", String(!full && queue === highlights && index === i)));
       whole.hidden = !!queue[0].full;
-      whole.textContent = full ? "Back to changes" : "Full video";
+      whole.textContent = full ? tx("proposal.backToChanges") : tx("proposal.fullVideo");
       const kinds = changes.filter((c) => w.ids.includes(c.id)).map((c) => {
-        if (c.kind === "delete") return c.track === "mix" ? "Audio removed" : "Removed from original";
-        if (c.kind === "insert") return c.track === "mix" ? "Audio added" : "Added to proposal";
-        const value = c.offset_s != null ? " " + Math.round(c.offset_s * 1000) + " ms"
+        if (c.kind === "delete") return c.track === "mix" ? tx("proposal.audioRemoved") : tx("proposal.removedFromOriginal");
+        if (c.kind === "insert") return c.track === "mix" ? tx("proposal.audioAdded") : job.delivered ? tx("proposal.addedToEdit") : tx("proposal.addedToProposal");
+        const value = c.offset_s != null ? " " + Math.round(c.offset_s * 1000) + tx("proposal.ms")
           : Math.abs(c.gain_db) >= 0.05 ? " " + c.gain_db.toFixed(1) + " dB" : "";
         const labels = { replace: "changed", shift: "shifted", mute: "muted", resize: "resized",
-          black: "went black", detail_loss: "lost detail" };
-        return (c.track === "mix" ? "Audio" : "Picture") + " " + (labels[c.kind] || c.kind) + value;
+          black: tx("proposal.wentBlack"), detail_loss: tx("proposal.lostDetail") };
+        return (c.track === "mix" ? tx("ui.audio") : tx("ui.picture")) + " " + (labels[c.kind] || c.kind) + value;
       });
       const unique = [...new Set(kinds)];
-      const reviewed = { time: "Title timing", place: "Title position", swap: "Shot order",
-        pace: "Cut timing", fit: "Framing", frame: "Framing" }[finding?.move];
-      const topic = reviewed || w.label || (unique.length > 3 ? w.ids.length + " changes" : unique.join(", "));
-      const label = full ? "Full review" : queue.length === 1 ? topic : (index + 1) + " of " + queue.length + ", " + topic;
-      info.replaceChildren(h("span", {}, label), h("span", {}, start.toFixed(2) + " to " + end.toFixed(2) + " s"));
-      player.setAttribute("aria-label", old ? "Original video" : "Proposed video");
+      const reviewed = finding?.move === "frame" || finding?.move === "camera"
+        ? describeFrameMove(finding)
+        : { time: tx("proposal.titleTiming"), place: tx("proposal.titlePosition"), swap: tx("proposal.shotOrder"),
+          pace: tx("proposal.cutTiming"), fit: tx("proposal.showFullPicture") }[finding?.move];
+      const topic = reviewed || w.label || (unique.length > 3 ? w.ids.length + tx("proposal.changes") : unique.join(", "));
+      const label = full ? tx("proposal.fullReview") : queue.length === 1 ? topic : (index + 1) + tx("ui.of") + queue.length + ", " + topic;
+      info.replaceChildren(h("span", {}, label), h("span", {}, (full ? "" : tx("ui.previewPrefix")) +
+        start.toFixed(2) + tx("ui.to") + end.toFixed(2) + tx("ui.secondsSuffix")));
+      player.setAttribute("aria-label", old ? tx("proposal.originalVideo") : job.delivered ? tx("ui.savedVideo") : tx("proposal.proposedVideo"));
       player.pause();
       player.onloadedmetadata = () => {
-        if (active !== job) return;
+        if (active !== job || job.panel.classList.contains("inspecting")) return;
         player.currentTime = at;
         if (!inspect) player.play().catch(() => {});
       };
-      player.src = `/api/proposals/${job.id}/${old ? "before" : "video"}`;
+      player.src = job.delivered ? movieURL(old ? result.base : result.candidate)
+        : `/api/proposals/${job.id}/${old ? "before" : "video"}`;
     }
     function advance() {
       if (active !== job || player.seeking || stop === Infinity) return;
@@ -231,7 +257,8 @@ export function createProposal(shell, onAccept, onDiscard) {
       if (job.previous) release(job.previous);
       job.previous = null;
     };
-    player.onerror = () => failed(job, "This browser could not play the comparison.");
+    player.onerror = () => failed(job, job.delivered ? tx("proposal.canTPlayTheseFilesReopen")
+      : tx("proposal.thisBrowserCouldNotPlayThe"));
     select(0);
   }
 
@@ -240,13 +267,13 @@ export function createProposal(shell, onAccept, onDiscard) {
       save.disabled = true;
       try {
         await api("rules", { text, purpose });
-        if (active === job) panel.replaceChildren(h("p", { role: "status" }, "Preference saved."));
+        if (active === job) panel.replaceChildren(h("p", { role: "status" }, tx("proposal.preferenceSaved")));
       } catch (err) {
         if (active === job) { status.textContent = err.message; save.disabled = false; }
       }
-    } }, "Keep preference");
+    } }, tx("proposal.keepPreference"));
     const panel = h("fieldset", { class: "preference" }, h("div", {}, h("p", {}, text),
-      h("p", { class: "muted small" }, purpose || "All purposes")), save);
+      h("p", { class: "muted small" }, purpose || tx("ui.allPurposes"))), save);
     return panel;
   }
 
@@ -269,16 +296,16 @@ export function createProposal(shell, onAccept, onDiscard) {
   }
 
   async function start(path, body, previous, existing) {
-    const job = active = { previous, draft: previous?.draft ?? !!body.draft };
+    const job = active = { previous, draft: previous?.draft ?? !!body.draft, firstCut: !!existing };
     if (previous) {
       previous.player.pause();
       previous.panel.hidden = true;
     }
     use.hidden = true;
     close.disabled = false;
-    close.textContent = "Cancel";
-    title.textContent = body.self_review ? "Self-review" : "Proposed edit";
-    status.textContent = previous ? "Checking a repair…" : "Reading your edit…";
+    close.textContent = tx("ui.cancel");
+    title.textContent = existing ? tx("proposal.visualReview") : previous ? tx("proposal.proposedEdit") : tx("ui.assistant");
+    status.textContent = previous ? tx("proposal.checkingARepair") : existing ? tx("proposal.loadingComparison") : tx("proposal.readingYourRequest");
     if (!dialog.open) dialog.showModal();
     close.focus();
     try {
@@ -289,8 +316,10 @@ export function createProposal(shell, onAccept, onDiscard) {
       job.events.onmessage = (e) => {
         if (active !== job) return;
         const ev = JSON.parse(e.data);
-        if (ev.kind === "status" && ev.status === "working") status.textContent = body.self_review ? "Preparing frames…" : "Revising your edit…";
-        if (ev.kind === "step" && ev.state === "running") status.textContent = ev.doing || ev.label;
+        if (ev.kind === "step" && ev.state === "running") {
+          if (ev.id === "self-review") title.textContent = tx("proposal.visualReview");
+          status.textContent = ev.doing || ev.label;
+        }
         if (ev.kind === "proposal") job.at = ev.at;
         if (ev.kind === "preference") job.preference = ev;
         if (ev.kind === "done") finish(job, ev);
@@ -312,21 +341,38 @@ export function createProposal(shell, onAccept, onDiscard) {
     dismiss();
   }
   function compare(id) {
-    if (!active) return start(null, { self_review: true }, null, id);
+    if (!active) return start(null, {}, null, id);
   }
-  return { open, compare, dialog, cleanup, accepting: () => !!active?.accepting };
+  async function saved(clip) {
+    if (active) return;
+    const job = active = { delivered: true };
+    dialog.classList.add("delivered");
+    actions(job);
+    title.textContent = tx("ui.compareVersions");
+    status.textContent = tx("proposal.checkingBothFiles");
+    dialog.showModal();
+    close.focus();
+    try {
+      const result = await api(`clips/${clip.id}/comparison?version=${clip.version}`);
+      if (active !== job) return;
+      status.replaceChildren(h("a", {href:"#/clip/"+result.base.id,title:tx("proposal.openThePreviousVersion"),
+        onclick: () => dismiss()},result.base.name), " → ", result.candidate.name);
+      review(job, result);
+    } catch (err) { failed(job, err.message); }
+  }
+  return { open, compare, saved, dialog, cleanup, accepting: () => !!active?.accepting };
 }
 
 // Completing the first render never steals focus. Reconnect to its one review on reload.
 export function firstCutReview(canCompare, open) {
-  const node = h("section", { class: "msg first-cut-review", hidden: true, "aria-label": "First cut review" });
-  const title = h("div", { class: "who" }, icon("search"), "Self-review");
+  const node = h("section", { class: "msg first-cut-review", hidden: true, "aria-label": tx("proposal.firstCutReview") });
+  const title = h("div", { class: "who" }, icon("search"), tx("proposal.visualReview"));
   const status = h("p", { role: "status" });
   const compare = h("button", { class: "small", hidden: true, onclick: () => {
     if (!ready || !canCompare(job)) return;
     node.hidden = true;
     open(job.id);
-  } }, icon("film"), "Compare cuts");
+  } }, icon("film"), tx("proposal.compareCuts"));
   const cancel = h("button", { class: "quiet small", onclick: async () => {
     const previous = job;
     cancel.disabled = true;
@@ -342,7 +388,7 @@ export function firstCutReview(canCompare, open) {
         status.textContent = err.message;
       }
     }
-  } }, "Stop review");
+  } }, tx("proposal.stopReview"));
   node.append(title, status, h("div", { class: "inline" }, compare, cancel));
   let job, stream, ready = false;
 
@@ -353,7 +399,7 @@ export function firstCutReview(canCompare, open) {
   function refresh() {
     if (!ready) return;
     compare.disabled = !canCompare(job);
-    status.textContent = compare.disabled ? "This suggestion applies only to the saved first cut." : job.summary;
+    status.textContent = compare.disabled ? tx("proposal.thisSuggestionAppliesOnlyToThe") : job.summary;
   }
   function watch(event) {
     if (job && job.id === event.id) return;
@@ -363,13 +409,13 @@ export function firstCutReview(canCompare, open) {
     node.hidden = cancel.hidden = false;
     compare.hidden = true;
     cancel.disabled = false;
-    cancel.textContent = "Stop review";
+    cancel.textContent = tx("proposal.stopReview");
     if (event.skipped) {
       cancel.hidden = true;
-      status.textContent = "The first cut could not be verified. No review started.";
+      status.textContent = tx("proposal.theFirstCutCouldNotBe");
       return;
     }
-    status.textContent = "Checking your first cut…";
+    status.textContent = tx("proposal.checkingYourFirstCut");
     const events = stream = new EventSource(`/api/runs/${job.id}/events`);
     events.onmessage = ({ data }) => {
       if (stream !== events) return;
@@ -382,7 +428,7 @@ export function firstCutReview(canCompare, open) {
         job.summary = ev.text;
         ready = true;
         compare.hidden = false;
-        cancel.textContent = "Keep original";
+        cancel.textContent = tx("proposal.keepOriginal");
         refresh();
       } else {
         status.textContent = ev.text;

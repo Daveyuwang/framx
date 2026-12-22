@@ -1,0 +1,10 @@
+# Confirmation after the sixth round
+
+The sixth build did not meet the primary target. It reached the editor on all six first turns but on four fresh conversations only. One simple edit needed a duration lookup for a relative trim. One interview run exceeded the passage page size, then needed a new preview filename. The host's absolute scratch directory still contained a same-named image from a previous trial. Leave these costs in that run.
+
+Use the original six tasks, decision rule and scoring program. Reverse the starting arm for each task. Keep the same machine, CLI, models and timing windows. Continue to allow ordinary scratch space in both arms. In addition to fresh home, project and TMPDIR, archive identifiable trial-created files directly under the shared system temporary directory between conversations, after snapshotting. Include the corrected skill and package in the assisted arm only.
+
+1. Count help mentions, explicitly requested full checks, separate probes and calls by interface. Do not infer success from a skill read. Inspect the mix and title on the delivered copy after compression. Report whether a fresh agent uses a dedicated trim operation when editing relative to a file's ends.
+2. Compare all six, then the pairs that satisfied both sides. Include every attempted primary suite, even a near miss. Keep borderline timing problems in the counts. State how material they are in playback.
+3. On a qualifying edition use the same wheel for the [additional transfer block](additional.md) and [five independent interview comparisons](revision-check.md). As an extra check for selection effects, run the primary suite once more in the opposite order on that same edition without changing the product between runs. Report it on its own even if it misses. A single qualifying run does not establish a reproducible speedup.
+4. Keep benchmarks separate from repairs. Verify direct fixes with the actual earlier inputs in a separate cache. Do not edit the measured movies or rescore a repair as the agent's first attempt.

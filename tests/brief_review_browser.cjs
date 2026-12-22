@@ -80,8 +80,9 @@ const fixture = spawn("python", ["-u", "-c", source], { stdio: ["pipe", "pipe", 
       const goal = "An atmospheric opener. " + width + " " + scheme;
       const start = async (prompt) => {
         await page.goto(url.toString().trim());
-        const box = page.getByRole("checkbox", { name:"Self-review the first cut" });
+        const box = page.getByRole("checkbox", { name:"Review the first cut against my brief" });
         await page.getByLabel("Describe the clip", { exact:true }).fill(prompt);
+        await act(page.locator(".brief-options > summary"));
         assert.equal(await box.isChecked(), false);
         await box.check();
         await act(button("30 s"));
@@ -117,7 +118,7 @@ const fixture = spawn("python", ["-u", "-c", source], { stdio: ["pipe", "pipe", 
       assert.equal(requests.length, 1);
       if (width === 1440) {
         const tab = name => page.getByRole("tab", {name, exact:true});
-        await tab("Settings").click();
+        await tab("Inspector").click();
         const shape = page.locator("select[aria-label=Shape]");
         await shape.evaluate(node => { node.closest("details").open = true; });
         await shape.selectOption("1080x1080");
@@ -126,17 +127,18 @@ const fixture = spawn("python", ["-u", "-c", source], { stdio: ["pipe", "pipe", 
         await button("Undo").click();
         assert.ok(await compare.isEnabled());
       }
-      await act(button("Self-review"));
-      const field = page.getByLabel("Visual goal");
-      assert.equal(await field.inputValue(), goal);
-      assert.match(await page.locator(".review-disclosure").textContent(), /one call/);
-      await field.fill("Hold on the face");
-      assert.match(await page.locator(".review-disclosure").textContent(), /two calls/);
+      const field = page.getByLabel("Ask the assistant");
+      assert.equal(await field.inputValue(), "");
+      assert.equal(await page.getByRole("combobox", { name: "Agent", exact: true }).inputValue(), "codex");
+      assert.match(await page.locator(".review-disclosure").textContent(), /Codex.*two extra calls/);
+      await field.fill("Does the framing match my original brief?");
       await act(compare);
       await button("Use this cut").waitFor();
       await fit("first-result", ".proposed[open]");
       await act(button(width === 900 ? "Use this cut" : "Keep original"));
       await page.locator(".proposed[open]").waitFor({state:"hidden"});
+      if (width === 900) await act(page.getByRole("tab", { name: "Assistant", exact: true }));
+      assert.equal(await field.inputValue(), "Does the framing match my original brief?");
       assert.equal(requests.length, 1);
       if (width === 1440) {
         await start("An atmospheric opener, pause here");

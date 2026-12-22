@@ -26,6 +26,21 @@ CEILING = -1.0  # dBFS the mix may peak at
 LIMIT = 6.0     # dB the limiter may take off the loudest peaks to reach the loudness target
 
 
+def silent_track(path, *, cancel=None):
+    """A completely silent first audio stream. Uncertain or quiet still counts as sound."""
+    command = [ffmpeg(), "-hide_banner", "-nostdin", "-nostats", "-xerror", "-i", str(path),
+               "-map", "0:a:0", "-af", "astats=measure_perchannel=none:measure_overall=Peak_level+Number_of_samples",
+               "-map_metadata", "-1", "-f", "null", "-"]
+    result = capture(command, cancel=cancel)
+    if result.returncode:
+        return False
+    # Measure channels without downmixing. Summing opposite stereo channels
+    # could turn a real track into silence.
+    levels = re.findall(rb"^\[Parsed_astats_\S+ @ [^\]]+\] Peak level dB: (\S+)", result.stderr, re.M)
+    samples = re.findall(rb"^\[Parsed_astats_\S+ @ [^\]]+\] Number of samples: (\d+)", result.stderr, re.M)
+    return levels == [b"-inf"] and len(samples) == 1 and int(samples[0]) > 0
+
+
 def decode(path, start=0.0, seconds=None, speed=1.0, rate=RATE, channels=2, *, cancel=None) -> np.ndarray:
     """Samples of a file's sound as float32, shaped (n, channels). `seconds` counts in the file, before speed."""
     if not math.isfinite(speed) or speed <= 0:
@@ -40,7 +55,16 @@ def decode(path, start=0.0, seconds=None, speed=1.0, rate=RATE, channels=2, *, c
         s *= 2
     if abs(s - 1) > 1e-6:
         af.append(f"atempo={s:.6f}")
-    args = [ffmpeg(), "-v", "error", "-ss", f"{max(0.0, start):.4f}"] + (["-t", f"{seconds:.4f}"] if seconds is not None else []) \
+    st = max(0.0, start)
+    ss = f"{st:.4f}" if abs(st - round(st, 4)) < 1e-9 else f"{st:.6f}"
+    # Input seeking at zero can skip an AAC priming packet and also trim the
+    # first 1024 samples. Decode through the beginning for very short seeks.
+    seek = ["-ss", ss] if st >= .25 else []
+    if st and not seek:
+        af[:0] = [f"atrim=start={ss}", "asetpts=PTS-STARTPTS"]
+        if seconds is not None:
+            seconds += st
+    args = [ffmpeg(), "-v", "error", *seek] + (["-t", f"{seconds:.6f}"] if seconds is not None else []) \
         + ["-i", p, "-vn", "-map", "0:a:0"] + (["-af", ",".join(af)] if af else []) \
         + ["-ac", str(channels), "-ar", str(rate), "-f", "f32le", "-"]
     r = capture(args, cancel=cancel)
@@ -70,6 +94,11 @@ def ramp(x: np.ndarray, fade_in: int, fade_out: int):
         x[:a] *= np.linspace(0.0, 1.0, a, dtype=np.float32)[:, None]
     if b > 1:
         x[-b:] *= np.linspace(1.0, 0.0, b, dtype=np.float32)[:, None]
+
+
+def track_fades(x: np.ndarray, track: dict):
+    """Apply the authored fades and the mixer's 5 ms de-click at both edges."""
+    ramp(x, *(max(RATE // 200, round(track.get(k, 0) * RATE)) for k in ("fade_in", "fade_out")))
 
 
 def gain(db: float) -> float:
@@ -103,7 +132,7 @@ def duck_curve(voice: np.ndarray, by: float, attack: float, release: float) -> n
     return (10 ** (curve / 20)).astype(np.float32)
 
 
-def limit(x: np.ndarray, ceiling: float) -> tuple[np.ndarray, float]:
+def limit(x: np.ndarray, ceiling: float, *, curve_out=None) -> tuple[np.ndarray, float]:
     """Hold the peaks at `ceiling` dBFS: the gain dips over the 5 ms before a peak that would pass it and comes
     back over about 100 ms. Returns the sound and the deepest dip in dB."""
     hop = RATE // 1000
@@ -122,6 +151,8 @@ def limit(x: np.ndarray, ceiling: float) -> tuple[np.ndarray, float]:
         cur = min(held[i], cur + (1.0 - cur) * up)
         g[i] = cur
     curve = np.interp(np.arange(len(x)), (np.arange(n) + 0.5) * hop, g).astype(np.float32)
+    if curve_out is not None:
+        curve_out *= curve[:, None]
     return x * curve[:, None], round(float(-20 * np.log10(g.min())), 1)
 
 
@@ -157,6 +188,70 @@ def spans(on: np.ndarray, rate: float) -> list[list[float]]:
     return [[round(a / rate, 2), round(b / rate, 2)] for a, b in zip(edges[::2], edges[1::2])]
 
 
+def _run_bounds(n: dict, run: list[int]) -> tuple[int, int, float, float, int, int, bool]:
+    """Sample window (s, e), source bounds (src_in, edge_out), edge fade samples (fade_in, fade_out), and whether
+    the end edge crossfades into a sounding neighbour across a J or L cut."""
+    fps = Fraction(n["fps"])
+    at = lambda frame: round(frame / fps * RATE)
+    click = RATE // 200
+    video = n["video"]
+    first, last_i = run[0], run[-1]
+    c, last = video[first], video[last_i]
+    prev = video[first - 1] if first > 0 else None
+    nxt = video[last_i + 1] if last_i + 1 < len(video) else None
+    prev_sound = bool(prev and prev["kind"] == "clip" and not prev["mute"])
+    nxt_sound = bool(nxt and nxt["kind"] == "clip" and not nxt["mute"])
+    s0, e0 = at(c["start"]), at(last["start"] + last["frames"])
+
+    j_own = c.get("j_cut")
+    l_prev = prev.get("l_cut") if prev else None
+    if j_own:
+        ov = round(j_own * RATE)
+        s = s0 - ov
+        fade_in = min(click, ov) if prev_sound and ov >= 2 else click
+        src_in = max(0.0, c["in"] - ov / RATE)
+    elif l_prev:
+        ov = round(l_prev * RATE)
+        edge = s0 + ov
+        if ov >= 2:
+            fade_in = min(click, ov)
+            s = edge - fade_in
+        else:
+            fade_in = click
+            s = edge
+        src_in = c["in"] + (s - s0) / RATE
+    else:
+        s = s0
+        fade_in = at(c["transition"]["frames"]) if c["transition"] else click
+        src_in = c["in"]
+
+    l_own = last.get("l_cut")
+    j_nxt = nxt.get("j_cut") if nxt else None
+    split_end = False
+    if l_own:
+        ov = round(l_own * RATE)
+        e = e0 + ov
+        fade_out = min(click, ov) if nxt_sound and ov >= 2 else click
+        edge_out = last["out"] + l_own
+        split_end = nxt_sound
+    elif j_nxt:
+        ov = round(j_nxt * RATE)
+        edge = e0 - ov
+        if ov >= 2:
+            fade_out = min(click, ov)
+            e = edge + fade_out
+        else:
+            fade_out = click
+            e = edge
+        edge_out = last["out"] - j_nxt
+        split_end = True
+    else:
+        e = e0
+        fade_out = at(nxt["transition"]["frames"]) if nxt and nxt["transition"] else click
+        edge_out = last["out"]
+    return s, e, src_in, edge_out, fade_in, fade_out, split_end
+
+
 def plays(n: dict) -> dict:
     """How many samples of each sound run's slot play its file, keyed by the run's first clip. The sound plays for as
     long as the frames show the file, which can be up to a frame past the out point: a sound cut at the out point
@@ -166,39 +261,185 @@ def plays(n: dict) -> dict:
     it starts, whichever comes first but not before the out point, with a 5 ms crossfade, so that stretch is not
     heard twice."""
     fps = Fraction(n["fps"])
-    at = lambda frame: round(frame / fps * RATE)
+    total = round(n["frames"] / fps * RATE)
+    click = RATE // 200
     video, words, out = n["video"], {}, {}
     for run in timeline.sound_runs(n):
         c, last = video[run[0]], video[run[-1]]
         if c["kind"] != "clip" or c["mute"]:
             continue
-        play = at(last["start"] + last["frames"]) - at(c["start"])
-        to_out = round((last["out"] - c["in"]) / c["speed"] * RATE)
-        fill = c["in"] + play / RATE * c["speed"]  # where the sound would stop in the file
-        if c["source"] not in words:
-            try:
-                words[c["source"]] = Index(c["source"]).words
-            except (OSError, LookupError):
-                words[c["source"]] = []
-        if any(last["out"] - 0.02 <= w["on"] < fill + 0.02 for w in words[c["source"]]):
-            play = min(play, to_out)
-        # the run ends with its frames, or with its running time (out point) for an agent that counts that way
-        ends = ((last["start"] + last["frames"]) / fps, c["start"] / fps + (last["out"] - c["in"]) / c["speed"])
-        for a in n["audio"]:
-            if a["source"] == c["source"] and not c["reverse"] and a["in"] < fill \
-                    and any(abs(a["start"] - t) <= 1 / fps + 0.001 for t in ends):
-                # the track takes over at its "in", or where it starts if that comes first; the run's sound goes on
-                # one click more and fades out there as the track fades in over the same sound, so the level holds
-                take = min(round((a["in"] - c["in"]) / c["speed"] * RATE), round(a["start"] * RATE) - at(c["start"]))
-                play = min(play, max(to_out, take + RATE // 200))
+        nxt = video[run[-1] + 1] if run[-1] + 1 < len(video) else None
+        s, e, src_in, edge_out, _, _, split_end = _run_bounds(n, run)
+        play = e - s
+        if not split_end:
+            to_out = round((edge_out - src_in) / c["speed"] * RATE)
+            fill = src_in + play / RATE * c["speed"]  # where the sound would stop in the file
+            if c["source"] not in words:
+                try:
+                    words[c["source"]] = Index(c["source"]).words
+                except (OSError, LookupError):
+                    words[c["source"]] = []
+            # the run ends with its frames, or with its running time (out point) for an agent that counts that way
+            if last.get("l_cut"):
+                ends = (e / RATE, s / RATE + (edge_out - src_in) / c["speed"])
+            else:
+                ends = ((last["start"] + last["frames"]) / fps, c["start"] / fps + (last["out"] - c["in"]) / c["speed"])
+            pinned_handoff = None
+            if not c["reverse"] and not (nxt and nxt["transition"]):
+                for a in n["audio"]:
+                    if (a.get("anchor") and not a.get("lost") and a["role"] == "voice"
+                            and a["source"] == c["source"] and abs(a["speed"] - c["speed"]) < 1e-6
+                            and abs(a["in"] - edge_out) <= 0.002 + 1e-9
+                            and any(abs(a["start"] - t) <= 1 / fps + 0.001 for t in ends)):
+                        need_end = min(total, round(a["start"] * RATE) + click)
+                        if need_end > s:
+                            pinned_handoff = need_end - s
+                            break
+            if pinned_handoff is not None:
+                play = pinned_handoff
+            else:
+                if any(edge_out - 0.02 <= w["on"] < fill + 0.02 for w in words[c["source"]]):
+                    play = min(play, to_out)
+                for a in n["audio"]:
+                    if a.get("lost"):
+                        continue
+                    if a["source"] == c["source"] and not c["reverse"] and a["in"] < fill \
+                            and any(abs(a["start"] - t) <= 1 / fps + 0.001 for t in ends):
+                        # the track takes over at its "in", or where it starts if that comes first; the run's sound goes on
+                        # one click more and fades out there as the track fades in over the same sound, so the level holds
+                        take = min(round((a["in"] - src_in) / c["speed"] * RATE), round(a["start"] * RATE) - s)
+                        play = min(play, max(to_out, take + click))
         out[run[0]] = play
     return out
 
 
-def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
+def original_aac(n, *, cancel=None, part=False):
+    """A whole, unaltered AAC run may span several shots with different framing. With part, a trim counts too."""
+    if (n.get("voice_clean") or n["loudness"] is not None or n["fade_in"] or n["fade_out"] or n["audio"]
+            or len(timeline.sound_runs(n)) != 1
+            or any(c.get("j_cut") or c.get("l_cut") or c.get("link") for c in n["video"])
+            or any(a["out"] != b["in"] for a, b in zip(n["video"], n["video"][1:]))
+            or any(o["kind"] == "waveform" or (o["kind"] == "media" and not o["mute"]) for o in n["overlays"])):
+        return None
+    clip = n["video"][0]
+    if (clip["kind"] != "clip" or clip["mute"] or clip["gain"] or (clip["in"] and not part) or clip["speed"] != 1
+            or clip["reverse"]):
+        return None
+    from .media import probe
+    src = Path(clip["source"])
+    if src.suffix.lower() not in (".mp4", ".m4v", ".mov"):
+        return None
+    info = probe(src, cancel=cancel)
+    whole = not clip["in"] and n["video"][-1]["out"] == info["duration"]
+    if not (whole or part) or ", aac " not in info["format"]:
+        return None
+    return copied(src, None if whole else clip["in"], n["duration"], cancel=cancel)
+
+
+def copied(src, start, seconds, *, cancel=None):
+    """Describe sound whose packets stay as they are. start is None for a whole file.
+    Measure the actual signal and keep the editor's waveform. Do not substitute
+    a mix with fades at the boundaries for a stream that will be copied."""
+    samples = decode(src, cancel=cancel) if start is None else decode(src, start, seconds, cancel=cancel)
+    loud, peak = measure(samples, cancel=cancel)
+    wave = envelope(samples, 0, round(seconds * RATE))
+    return src, {**({"source_packets": True} if start is None else {}), "ducked": 0., "voices": None, "tracks": [],
+                 "target": None, "change": 0., "loudness": loud, "peak": peak, "held_back": 0., "limited": 0.,
+                 "waves": {"clips": [int(v) for v in (wave * 255).clip(0, 255)], "audio": []}}
+
+
+def clean_voice(samples, *, cancel=None):
+    """Process the dialogue bus once, leaving music, effects and word times intact."""
+    # afftdn delays the waveform by a 25 ms window. Flush a partial hop,
+    # discard the startup delay and retain exactly the original sample count.
+    delay = RATE // 40
+    filters = (f"apad=pad_len={2*delay},highpass=f=75,afftdn=nr=7:nf=-44,"
+               f"atrim=start_sample={delay},asetpts=PTS-STARTPTS,"
+               "deesser=i=.22:m=.35,acompressor=threshold=.13:ratio=2.2:attack=12:release=130")
+    return filter_track(samples, filters, "voice_clean", cancel=cancel)
+
+
+def master(out, target, stats, *, cancel=None, curve_out=None):
+    """Master stereo PCM at the requested loudness, using the same peak guard for audio and video."""
+    loud, peak = measure(out, cancel=cancel)
+    stats.update(loudness=loud, peak=peak, target=target, change=0.0, held_back=0.0, limited=0.0)
+    if loud is not None and peak is not None:
+        room = CEILING - peak  # what the peaks leave before the ceiling
+        if target is None:
+            change = min(0.0, room)
+            out *= gain(change)
+            stats.update(change=round(change, 2), loudness=round(loud + change, 1), peak=round(peak + change, 1))
+        else:  # to the target; where the peaks are in the way, a limiter takes up to LIMIT dB off them
+            change = min(target - loud, room + LIMIT)
+            out *= gain(change)
+            if change > room:
+                out, stats["limited"] = limit(out, CEILING, curve_out=curve_out)
+                loud2, peak2 = measure(out, cancel=cancel)
+                if loud2 is not None and peak2 is not None:
+                    again = min(target - loud2, LIMIT - stats["limited"]) if stats["limited"] < LIMIT else 0.0
+                    if again > 0.2:  # the limiter took some loudness with it: once more
+                        out, more = limit(out * gain(again), CEILING, curve_out=curve_out)
+                        change, stats["limited"] = change + again, round(stats["limited"] + more, 1)
+                        loud2, peak2 = measure(out, cancel=cancel)
+                    if loud2 is not None and peak2 is not None and peak2 > CEILING:  # peaks between the samples, which the limiter does not see
+                        out *= gain(CEILING - peak2)
+                        change, loud2, peak2 = change + CEILING - peak2, loud2 + CEILING - peak2, CEILING
+            else:
+                loud2, peak2 = loud + change, peak + change
+            stats.update(change=round(change, 2),
+                         held_back=round(target - loud2, 2) if loud2 is not None else 0.0,
+                         loudness=round(loud2, 1) if loud2 is not None else None,
+                         peak=round(peak2, 1) if peak2 is not None else None)
+        if curve_out is not None:
+            curve_out *= gain(change)
+    return out
+
+
+def _passages(n, cancel):
+    """Share one bounded decode across nearby excerpts, in either playback order."""
+    samples = plays(n)
+    slots = []
+    for run in timeline.sound_runs(n):
+        clip = n["video"][run[0]]
+        if clip["kind"] == "clip" and not clip["mute"]:
+            s, e, start, _, head, tail, _ = _run_bounds(n, run)
+            slots.append((clip, s, e, head, tail, samples[run[0]], start))
+    i = 0
+    while i < len(slots):
+        c, *_, play, start = slots[i]
+        end = start + play/RATE
+        j = i+1
+        # Stop at a speed change or a long seek. At 48 kHz stereo the block stays under 30 MB.
+        if c["speed"] == 1:
+            while j < len(slots):
+                other, *_, count, at = slots[j]
+                stop = at + count/RATE
+                if (other["source"] != c["source"] or other["speed"] != 1 or
+                        max(at-end, start-stop) > 5 or max(end,stop)-min(start,at) > 75):
+                    break
+                start, end = min(start, at), max(end, stop)
+                j += 1
+        if j == i+1:
+            speed = c["speed"]
+            # Leave a short tail for atempo rounding.
+            block = decode(c["source"], start, play/RATE*speed + .1*max(1.,speed), speed, cancel=cancel)
+            yield *slots[i][:-1], block
+        else:
+            origin = math.floor(start)
+            block = decode(c["source"], origin, end-origin+.1, cancel=cancel)
+            for slot in slots[i:j]:
+                check_cancel(cancel)
+                pos = round((slot[-1]-origin)*RATE)
+                yield *slot[:-1], block[pos:pos+slot[-2]]
+        del block
+        i = j
+
+
+def mix(n: dict, voices: bool = False, *, cancel=None, write_stem=None) -> tuple:
     """The whole sound of a normalized timeline as 48 kHz stereo, and what was done to it; with `voices`, also the
     voices alone (the clips' own sound and voice tracks) at the level they have in the mix, for a waveform of the
-    speech that music does not fill."""
+    speech that music does not fill. When exporting separate tracks, write_stem receives the track name,
+    first sample and stereo PCM after the mix's shared fades, gain and peak protection."""
     check_cancel(cancel)
     fps = Fraction(n["fps"])
     at = lambda frame: round(frame / fps * RATE)
@@ -206,40 +447,43 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
     voice, other = np.zeros((total, 2), np.float32), np.zeros((total, 2), np.float32)
     click = RATE // 200  # 5 ms, so a hard cut does not click
 
-    def place(bus, x, start):
+    parts = []
+    clean = n.get("voice_clean")
+
+    def place(bus, x, start, role):
         end = min(total, start + len(x))
         if end > start:
             bus[start:end] += x[:end - start]
+            if write_stem is not None and not (clean and bus is voice):
+                parts.append((role, start, x[:end - start]))
 
-    video, played = n["video"], plays(n)
-    for run in timeline.sound_runs(n):  # a passage split to frame each part is decoded and placed as one stretch
-        c, last = video[run[0]], video[run[-1]]
-        if c["kind"] != "clip" or c["mute"]:
-            continue
-        s, e = at(c["start"]), at(last["start"] + last["frames"])
-        play = played[run[0]]  # to the end of its frames, or to its out point before a word
-        # and 0.1 s more of the file (times the speed when faster), since ffmpeg's change of speed can return a little
-        # less sound than it should last
-        x = decode(c["source"], c["in"], play / RATE * c["speed"] + 0.1 * max(1.0, c["speed"]), c["speed"], cancel=cancel)
+    for c, s, e, fade_in, fade_out, play, x in _passages(n, cancel):
         heard = min(len(x), play)
-        x = fit(x[:heard], e - s) * gain(c["gain"])
+        x = fit(x[:heard], max(e - s, play)) * gain(c["gain"])
         if c["reverse"]:  # reversed once trimmed, so that it runs back through the stretch the frames show
             x = np.ascontiguousarray(x[::-1])
-        nxt = video[run[-1] + 1] if run[-1] + 1 < len(video) else None
-        ramp(x, at(c["transition"]["frames"]) if c["transition"] else click,
-             at(nxt["transition"]["frames"]) if nxt and nxt["transition"] else click)
-        if heard < len(x):  # the sound ends before the frames do: fade it where it ends
-            ramp(x[len(x) - heard:], click, 0) if c["reverse"] else ramp(x[:heard], 0, click)
-        place(voice, x, s)
+        if heard < len(x):  # the sound ends before the frames do: fade it where it ends without double-ramping
+            if c["reverse"]:
+                ramp(x, 0 if fade_in <= click else fade_in, fade_out)
+                ramp(x[len(x) - heard:], click, 0)
+            else:
+                ramp(x, fade_in, 0 if fade_out <= click else fade_out)
+                ramp(x[:heard], 0, click)
+        else:
+            ramp(x, fade_in, fade_out)
+        place(voice, x, s, "Source")
     waves = {"clips": envelope(voice, 0, total), "audio": []}
     for o in n["overlays"]:
         if o["kind"] == "media" and not o["mute"] and not o["still"]:
             need = round((o["end"] - o["start"]) * RATE)
             x = fit(decode(o["path"], o["in"], o["end"] - o["start"], cancel=cancel), need) * gain(o["gain"])
-            ramp(x, max(click, round(o["fade"] * RATE)), max(click, round(o["fade"] * RATE)))
-            place(other, x, round(o["start"] * RATE))
+            ramp(x, *(max(click, round(sec * RATE)) for sec in timeline.overlay_fades(o)))
+            place(other, x, round(o["start"] * RATE), "Overlay")
     tracks = []
     for a in n["audio"]:
+        if a.get("lost"):
+            tracks.append(np.zeros((0, 2), np.float32))
+            continue
         need = round((a["end"] - a["start"]) * RATE)
         if a["loop"]:
             x = decode(a["source"], a["in"], None, a["speed"], cancel=cancel)
@@ -251,11 +495,19 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
         tracks.append(x)
         if a["role"] == "voice":  # voices first: the other tracks sit under them
             x *= gain(a["gain"])
-            ramp(x, max(click, round(a["fade_in"] * RATE)), max(click, round(a["fade_out"] * RATE)))
-            place(voice, x, round(a["start"] * RATE))
-    spoken = measure(voice, cancel=cancel)[0] if any(a["under"] is not None for a in n["audio"]) else None
+            track_fades(x, a)
+            place(voice, x, round(a["start"] * RATE), "Voice")
+    if clean:
+        voice = clean_voice(voice, cancel=cancel)
+        if write_stem is not None and np.any(voice):
+            parts.insert(0, ("Clean voice", 0, voice))
+    spoken = measure(voice, cancel=cancel)[0] if any(a["under"] is not None and not a.get("lost") for a in n["audio"]) else None
     stats = {"ducked": 0.0, "voices": spoken, "tracks": []}
     for a, x in zip(n["audio"], tracks):
+        if a.get("lost"):
+            waves["audio"].append(envelope(x, 0, total))
+            stats["tracks"].append({"under": None, "ducks": [], "level": round(a["gain"], 2), "lost": True})
+            continue
         start, note, level = round(a["start"] * RATE), {"under": None, "ducks": []}, a["gain"]
         if a["role"] != "voice":
             own = measure(x, cancel=cancel)[0] if a["under"] is not None and spoken is not None else None
@@ -263,48 +515,28 @@ def mix(n: dict, voices: bool = False, *, cancel=None) -> tuple:
                 level = spoken - a["under"] - own + (a["duck"]["by"] if a["duck"] else 0.0) + a["gain"]
                 note["under"] = a["under"]
             x *= gain(level)
-            ramp(x, max(click, round(a["fade_in"] * RATE)), max(click, round(a["fade_out"] * RATE)))
+            track_fades(x, a)
             if a["duck"]:
                 curve = duck_curve(voice, a["duck"]["by"], a["duck"]["attack"], a["duck"]["release"])[start:start + len(x)]
                 x = x[:len(curve)] * curve[:, None]
                 low = curve[::RATE // 100] < 0.99
                 note["ducks"] = [[round(s + a["start"], 2), round(e + a["start"], 2)] for s, e in spans(low, 100)]
                 stats["ducked"] = max(stats["ducked"], round(float(low.sum()) / 100, 1))
-            place(other, x, start)
+            place(other, x, start, a["role"].title())
         waves["audio"].append(envelope(x, start, total))
         note["level"] = round(level, 2)  # dB against its own file, before ducking lowers it: what an export sets
         stats["tracks"].append(note)
     out = voice + other
-    ramp(out, round(n["fade_in"] * RATE), round(n["fade_out"] * RATE))
-    loud, peak = measure(out, cancel=cancel)
-    stats.update(loudness=loud, peak=peak, target=n["loudness"], change=0.0, held_back=0.0, limited=0.0)
-    if loud is not None and peak is not None:
-        room = CEILING - peak  # what the peaks leave before the ceiling
-        if n["loudness"] is None:
-            change = min(0.0, room)
-            out *= gain(change)
-            stats.update(change=round(change, 2), loudness=round(loud + change, 1), peak=round(peak + change, 1))
-        else:  # to the target; where the peaks are in the way, a limiter takes up to LIMIT dB off them
-            change = min(n["loudness"] - loud, room + LIMIT)
-            out *= gain(change)
-            if change > room:
-                out, stats["limited"] = limit(out, CEILING)
-                loud2, peak2 = measure(out, cancel=cancel)
-                if loud2 is not None and peak2 is not None:
-                    again = min(n["loudness"] - loud2, LIMIT - stats["limited"]) if stats["limited"] < LIMIT else 0.0
-                    if again > 0.2:  # the limiter took some loudness with it: once more
-                        out, more = limit(out * gain(again), CEILING)
-                        change, stats["limited"] = change + again, round(stats["limited"] + more, 1)
-                        loud2, peak2 = measure(out, cancel=cancel)
-                    if loud2 is not None and peak2 is not None and peak2 > CEILING:  # peaks between the samples, which the limiter does not see
-                        out *= gain(CEILING - peak2)
-                        change, loud2, peak2 = change + CEILING - peak2, loud2 + CEILING - peak2, CEILING
-            else:
-                loud2, peak2 = loud + change, peak + change
-            stats.update(change=round(change, 2),
-                         held_back=round(n["loudness"] - loud2, 2) if loud2 is not None else 0.0,
-                         loudness=round(loud2, 1) if loud2 is not None else None,
-                         peak=round(peak2, 1) if peak2 is not None else None)
+    fades = round(n["fade_in"] * RATE), round(n["fade_out"] * RATE)
+    ramp(out, *fades)
+    curve = None
+    if parts:
+        curve = np.ones((total, 1), np.float32)
+        ramp(curve, *fades)
+    out = master(out, n["loudness"], stats, cancel=cancel, curve_out=curve)
+    for role, start, samples in parts:
+        check_cancel(cancel)
+        write_stem(role, start, samples * curve[start:start + len(samples)])
     level = lambda env: [int(v) for v in np.clip(env * gain(stats["change"]) * 255, 0, 255).round()]
     stats["waves"] = {"clips": level(waves["clips"]), "audio": [level(w) for w in waves["audio"]]}
     return (out, stats, voice * gain(stats["change"])) if voices else (out, stats)
@@ -339,11 +571,11 @@ def _prune_pcm(cache):
 
 def preview_pcm(n, directory, voices=False, *, cancel=None):
     """Full-clock stereo PCM for a range preview. Picture-only edits can reuse an exact finished mix."""
-    clips = [{k: c[k] for k in ("source", "in", "out", "speed", "reverse", "gain", "start", "frames", "transition")}
+    clips = [{k: c[k] for k in ("source", "in", "out", "speed", "reverse", "gain", "start", "frames", "transition", "j_cut", "l_cut") if k in c}
              if c["kind"] == "clip" and not c["mute"] else {"transition": c["transition"]} for c in n["video"]]
     overlays = [{k: o[k] for k in ("path", "in", "start", "end", "gain", "fade")} for o in n["overlays"]
                 if o["kind"] == "media" and not o["mute"] and not o["still"]]
-    paths = {c["source"] for c in clips if "source" in c} | {a["source"] for a in n["audio"]} | {o["path"] for o in overlays}
+    paths = {c["source"] for c in clips if "source" in c} | {a["source"] for a in n["audio"] if not a.get("lost")} | {o["path"] for o in overlays}
     if not paths:
         # A sparse file also supplies silence on the original clock to waveform overlays.
         path = directory / "silence.f32"
@@ -351,6 +583,8 @@ def preview_pcm(n, directory, voices=False, *, cancel=None):
             f.truncate(round(n["frames"] / timeline.rate(n) * RATE) * 8)
         return path, path, "silence"
     settings = {k: n[k] for k in ("fps", "frames", "audio", "fade_in", "fade_out", "loudness")}
+    if n.get("voice_clean"):
+        settings["voice_clean"] = True
     sources = {}
     for path in paths:
         stat = Path(path).stat()

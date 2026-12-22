@@ -1,34 +1,35 @@
 """Reading keyframes for the picture vectors (visual.frames), without the model."""
-import threading
-import time
+import subprocess
+import tempfile
 import unittest
-from types import SimpleNamespace
-from unittest import mock
+from pathlib import Path
 
-from framx import visual
+from framx import media, visual
 
 
 class TestFrames(unittest.TestCase):
 
     def test_only_a_few_grabs_are_queued_ahead_of_the_reader(self):
-        """A reader that stops partway, as one left running at exit does, leaves only a few grabs for Python to run
-        before it ends; the pictures still come in order."""
-        calls, lock = [], threading.Lock()
+        """A paused reader must bound outstanding work, then receive the pictures in time order."""
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "clip.mov"
+            # One lossless grey frame per tenth of a second. The pixel tells us which frame arrived.
+            subprocess.run([media.ffmpeg(), "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                            "-s", "16x16", "-r", "10", "-i", "-", "-c:v", "png", str(source)],
+                           input=b"".join(bytes([k]) * (16*16*3) for k in range(100)), check=True)
+            requested = []
 
-        def capture(args, cancel=None):  # a grey picture whose level is the tenths of a second it was taken at
-            level = round(float(args[args.index("-ss") + 1]) * 10)
-            with lock:
-                calls.append(level)
-            return SimpleNamespace(returncode=0, stdout=b"P6 2 2 255\n" + bytes([level]) * 12)
-        times = [k / 10 for k in range(100)]
-        with mock.patch.object(visual, "capture", capture):
-            pictures = visual.frames("clip.mp4", times, threads=3)
+            def times():
+                for k in range(100):
+                    requested.append(k)
+                    yield k / 10
+
+            pictures = visual.frames(source, times(), threads=3)
             first = next(pictures)
-            time.sleep(0.3)  # time for queued grabs to run
-            self.assertLessEqual(len(calls), 2 * 3 + 1)
+            self.assertLessEqual(len(requested), 2 * 3 + 1)
             levels = [int(first[0, 0, 0])] + [int(p[0, 0, 0]) for p in pictures]
-        self.assertEqual(levels, list(range(100)))
-        self.assertEqual(sorted(calls), list(range(100)))
+            self.assertEqual(levels, list(range(100)))
+            self.assertEqual(requested, list(range(100)))
 
 
 if __name__ == "__main__":

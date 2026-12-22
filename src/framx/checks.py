@@ -16,9 +16,11 @@ TIERS = {
     # never: the file is broken or its captions are wrong
     "frames_missing": "never", "transparency_lost": "never", "changed_after": "never", "clipped_sound": "never",
     "caption_unread": "never", "caption_words": "never", "caption_carryover": "never", "caption_timing": "never",
+    "shot_stale": "never",
     # clip: the user may accept it for this render, after watching it
     "caption_listen": "clip", "clipped_word": "clip", "flash": "clip", "subject_cut": "clip", "dead_air": "clip",
-    "covers_captions": "clip",
+    "covers_captions": "clip", "cue_lost": "clip",
+    "shot_preview": "clip", "shot_source_changed": "clip", "shot_timing": "clip",
     # purpose: what clips for some purposes may want
     "still_picture": "purpose", "missing_subtitle": "purpose", "caption_under_buttons": "purpose",
     "music_off_bar": "purpose", "music_mid_phrase": "purpose",
@@ -31,9 +33,10 @@ def tier(kind: str | None) -> str:
 
 
 def _track(label: str) -> dict | None:
-    match = re.fullmatch(r"(audio|video clip) ([1-9]\d*)", label)
+    match = re.fullmatch(r"(audio|video clip|overlay) ([1-9]\d*)", label)
     if match:
-        return {"kind": "audio" if match[1] == "audio" else "video", "index": int(match[2]) - 1}
+        kind = "video" if match[1] == "video clip" else match[1]
+        return {"kind": kind, "index": int(match[2]) - 1}
     return None
 
 

@@ -1,0 +1,10 @@
+# Following the edit across chats
+
+On the first four cases in round seven the second request was completed outside the editor each time. At most three of the six cases can now be faster, so this run already misses the original decision rule. Keep all six cases and every output. Three questions for the next build are whether the assisted agent can use the same timeline for a revision, whether that remains true in a fresh conversation, and whether the tools preserve the original mix.
+
+Keep the [same timing and delivery gates](protocol.md) and [scratch policy](confirmation.md). Start round eight with the assisted arm on the interview and alternate. The following are diagnostics. They do not change the acceptance rule.
+
+1. Report substantive calls, export calls, retained records and successful deliveries with original assets for each of the three stages. Also count how many pairs retain the original tracks on every requested file across all three exchanges. A movie built from a previous MP4 can have a new record while losing the old text layer. A failed or planning call can count as an attempt. Verify the artifacts separately.
+2. Inspect the actual sound. On the simple night trim, compare the decoded level and offset to the source. Check mid-clip samples to distinguish the overall level from the short ramps at cuts. Record any external remux after a native export. Check the date change against the same title composition.
+3. Classify the interface used on each request. The agent selects its own tools. Observational differences between shell and MCP use cannot attribute a speedup to the choice of interface.
+4. Keep the adverse results. Use the first qualifying build for the prespecified reverse order, repeated interview and transfer checks. Do not replace any of these results with later attempts. If the next build misses, diagnose with the first four rounds and the new evidence and set a last evaluation build before running transfer. Generalization and stability matter more than a single qualifying result.

@@ -60,7 +60,17 @@ h2{font-size:25px}
 h3{font-size:17px;letter-spacing:-.016em}
 :lang(zh-CN):is(h1,h2,h3){letter-spacing:0;font-weight:620;line-height:1.35}
 .overview{max-width:1140px;margin-inline:auto;width:100%}
-.hero{display:grid;gap:28px}
+.hero{display:grid;gap:28px;min-width:0}
+.examples{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:28px 20px}
+.examples figure,#examples{scroll-margin-top:calc(var(--header) + 20px)}
+.examples video{display:block;background:#101113;width:100%;aspect-ratio:16/9;border-radius:10px}
+.examples h3{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:5px;padding:12px 0 5px}
+.examples h3 span{color:var(--dim);font-size:13px;font-weight:450;letter-spacing:0;font-variant-numeric:tabular-nums}
+.examples p,.example-credit{color:var(--sub);font-size:14px;text-wrap:pretty}
+.examples a,.example-credit a{font-size:14px;text-decoration:underline;text-underline-offset:3px}
+.examples a{display:inline-block;margin-top:5px}
+.examples a:hover,.example-credit a:hover{color:var(--marker)}
+.examples figure:target video{outline:2px solid var(--marker);outline-offset:3px}
 .lead{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:28px}
 .lead h1{font-size:clamp(36px,3.2vw,47px);line-height:1.1;letter-spacing:-.045em}
 :lang(zh-CN) .lead h1{font-size:clamp(28px,3.05vw,42px);line-height:1.32;letter-spacing:-.015em}

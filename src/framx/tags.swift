@@ -21,7 +21,19 @@ while let path = readLine() {
         do {
             try handler.perform([classify, text, people, faces])
             out["labels"] = (classify.results ?? []).filter { $0.confidence >= 0.3 }.prefix(8).map { [$0.identifier, Double($0.confidence)] }
-            out["text"] = (text.results ?? []).compactMap { $0.topCandidates(1).first }.filter { $0.confidence >= 0.5 }.map { $0.string }
+            let recognized = (text.results ?? []).filter { ($0.topCandidates(1).first?.confidence ?? 0) >= 0.5 }
+            out["text"] = recognized.compactMap { $0.topCandidates(1).first?.string }
+            // Reserve a fixed caption band above existing text, with room for two lines and a gap.
+            out["clear_caption_band"] = !recognized.contains { line in
+                let rect = line.boundingBox
+                return rect.minY < 0.55 && rect.maxY > 0.25 && rect.maxX > 0.08 && rect.minX < 0.92
+            }
+            out["lower_third"] = recognized.contains { line in
+                let rect = line.boundingBox
+                // Vision uses a bottom-left origin. Ignore corner bugs and fine print.
+                return rect.minY < 0.30 && rect.maxY > 0.10 && rect.width >= 0.2 &&
+                       rect.maxX > 0.15 && rect.minX < 0.85
+            }
             out["people"] = (people.results ?? []).filter { $0.confidence >= 0.5 }.count
             out["faces"] = (faces.results ?? []).count
         } catch {

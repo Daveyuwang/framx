@@ -12,6 +12,8 @@ framx doctor
 
 Replace `codex` with `claude`, `opencode` or `dsh` to register just that agent. To register every supported client installed on this Mac, omit `--harness codex`. Start a new session after registration.
 
+In chat, try asking for an edit in your own words. Codex can discover the task skill `create-and-edit-video-with-framx`. Use `$framx` to choose it explicitly. If an older session lacks the tools, check `chat_editing` in `framx doctor --json` and open a new session. The check covers the local launcher. Your host controls skill selection.
+
 In **Settings → Agents**, click **Check again**. Expand a row and open **Connection details** to verify the account, executable and model ID. For another MCP client, use `framx init --harness generic --json` to print the configuration.
 
 ## Pick a model and effort {#model}

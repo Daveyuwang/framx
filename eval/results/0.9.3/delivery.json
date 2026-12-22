@@ -1,0 +1,263 @@
+{
+  "r01-brief": {
+    "decision": "kept"
+  },
+  "r01-plain": {
+    "decision": "proposed",
+    "before_bytes": 1070220,
+    "after_bytes": 1163955,
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "a44eac4d61cac662d4029f7d9c22ea69e9bc9438c196220bd8bf7834db8ab90d",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  },
+  "r01-previous": {
+    "decision": "kept"
+  },
+  "r02-brief": {
+    "decision": "kept"
+  },
+  "r02-plain": {
+    "decision": "proposed",
+    "before_bytes": 2775767,
+    "after_bytes": 2061165,
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "2ca2a7e435297d6427cf150b6e5321fd64146e4bd06f3fc17ce46a81ce4f960c",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  },
+  "r02-previous": {
+    "decision": "kept"
+  },
+  "r03-brief": {
+    "decision": "declined"
+  },
+  "r03-plain": {
+    "decision": "proposed",
+    "before_bytes": 1688130,
+    "after_bytes": 1798191,
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "b4eca9fe165415fbb9ab12f81eaaf4b10b4548c874c2d8d1e39cbf17c26e115e",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  },
+  "r03-previous": {
+    "decision": "kept"
+  },
+  "r04-brief": {
+    "decision": "declined"
+  },
+  "r04-plain": {
+    "decision": "proposed",
+    "before_bytes": 675013,
+    "after_bytes": 551696,
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "d40377f2bf3e615b18987a6156e30f3565d5caca1dc65076994f4d03e50ee4ca",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  },
+  "r04-previous": {
+    "decision": "kept"
+  },
+  "r05-brief": {
+    "decision": "timeout"
+  },
+  "r05-plain": {
+    "decision": "proposed",
+    "before_bytes": 1638340,
+    "after_bytes": 1680099,
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "f2272628fd8fc9dc0f31c5454b603ca862b0273ee1f6ff77d44332b52742d106",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  },
+  "r05-previous": {
+    "decision": "kept"
+  },
+  "r06-brief": {
+    "decision": "kept"
+  },
+  "r06-plain": {
+    "decision": "blocked"
+  },
+  "r06-previous": {
+    "decision": "kept"
+  },
+  "r07-brief": {
+    "decision": "declined"
+  },
+  "r07-plain": {
+    "decision": "blocked"
+  },
+  "r07-previous": {
+    "decision": "kept"
+  },
+  "r08-brief": {
+    "decision": "declined"
+  },
+  "r08-plain": {
+    "decision": "blocked"
+  },
+  "r08-previous": {
+    "decision": "kept"
+  },
+  "r09-brief": {
+    "decision": "kept"
+  },
+  "r09-plain": {
+    "decision": "proposed",
+    "before_bytes": 1218717,
+    "after_bytes": 1248090,
+    "guard": {
+      "window_frames": [
+        62,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": false,
+      "outside_min_ssim": 0.997992
+    },
+    "candidate": "8fbde0f6465af0e9ea0e86827baa842d3221851f146c78da28b69228a0a086bd",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  },
+  "r09-previous": {
+    "decision": "kept"
+  },
+  "r10-brief": {
+    "decision": "missing"
+  },
+  "r10-plain": {
+    "decision": "missing"
+  },
+  "r10-previous": {
+    "decision": "missing"
+  },
+  "r11-brief": {
+    "decision": "kept"
+  },
+  "r11-plain": {
+    "decision": "blocked"
+  },
+  "r11-previous": {
+    "decision": "kept"
+  },
+  "r12-brief": {
+    "decision": "proposed",
+    "before_bytes": 3903710,
+    "after_bytes": 3922901,
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "ec0d42091a444b5cd85462a4894dfc37b4bcb4914224363c785598e2080b1faf",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  },
+  "r12-plain": {
+    "decision": "proposed",
+    "before_bytes": 3903710,
+    "after_bytes": 3888816,
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "3c6cfed2c33b70911608673b5ceaec307206f8a495a3b0ab970c3a8f4091586f",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  },
+  "r12-previous": {
+    "decision": "proposed",
+    "before_bytes": 3903710,
+    "after_bytes": 3922901,
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "ec0d42091a444b5cd85462a4894dfc37b4bcb4914224363c785598e2080b1faf",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  }
+}

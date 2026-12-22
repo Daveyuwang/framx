@@ -4,10 +4,12 @@ import functools
 import os
 import re
 import signal
+import stat
 import subprocess
 import tempfile
 import threading
 import time
+from collections import OrderedDict
 from concurrent.futures import CancelledError, ThreadPoolExecutor, wait
 from pathlib import Path
 
@@ -126,12 +128,54 @@ def font(name: str) -> tuple[float, float] | None:
     return MEASURED[name]
 
 
+# Metadata only. Never use the cache as proof of content, identity or delivery.
+# Manifests, image sequences and growing streams can depend on other files.
+_SELF_CONTAINED = frozenset("""
+    .mp4 .m4v .mov .mkv .webm .avi .mxf .mts .m2ts .flv .wmv .mpg .mpeg
+    .wav .mp3 .flac .aac .m4a .aif .aiff .opus .ogg .caf
+    .png .jpeg .jpg .webp .gif .bmp .tiff .tif .avif .heic
+""".split())
+_PROBES = OrderedDict()
+_PROBE_LOCK = threading.Lock()
+
+
+def _revision(path):
+    s = path.stat()
+    if stat.S_ISREG(s.st_mode):
+        return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
+
+
 def probe(path, *, cancel=None) -> dict:
     """Duration (0 for a still picture), picture size as displayed (after rotation), frame rate, whether
     there is sound, the codecs in words ("hevc HDR (HLG), aac stereo 48 kHz"), and for an HDR picture its
     colours as "matrix/primaries/transfer" under "hdr" (None for SDR)."""
-    p = str(Path(path).expanduser().resolve())
-    err = capture([ffmpeg(), "-hide_banner", "-i", p], cancel=cancel).stderr.decode("utf-8", errors="replace")
+    check_cancel(cancel)
+    p = Path(path).expanduser().resolve()
+    exe = ffmpeg()
+    try:
+        revision = _revision(p) if p.suffix.lower() in _SELF_CONTAINED and "%" not in p.name else None
+    except OSError:
+        revision = None  # preserve the original probe error
+    if not revision:
+        return _inspect(p, exe, cancel)
+    key = (exe, p, revision)
+    with _PROBE_LOCK:
+        if key in _PROBES:
+            _PROBES.move_to_end(key)
+            return _PROBES[key].copy()
+    # Don't block a parallel export on a slow volume or retain its cancellation token.
+    info = _inspect(p, exe, cancel)
+    check_cancel(cancel)
+    if revision == _revision(p):
+        with _PROBE_LOCK:
+            _PROBES[key] = info.copy()
+            if len(_PROBES) > 256:
+                _PROBES.popitem(last=False)
+    return info
+
+
+def _inspect(path, exe, cancel):
+    err = capture([exe, "-hide_banner", "-i", str(path)], cancel=cancel).stderr.decode("utf-8", errors="replace")
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
     if not m and "Duration: N/A" not in err:
         raise ValueError(f"{path}: ffmpeg cannot read it as a video, a picture or a sound")
@@ -167,15 +211,57 @@ def video_input(path, info: dict) -> list[str]:
     return [*decoder, "-i", str(path)]
 
 
-@functools.lru_cache(maxsize=128)
-def first_video_pts(path, seek, decoder, revision):
-    """Source timestamp and time base of the first frame an accurate input seek actually delivers."""
-    r = subprocess.run([ffmpeg(), "-hide_banner", "-nostats", "-copyts", "-ss", seek,
-                        *video_input(path, {"alpha_decoder": decoder}), "-map", "0:v:0", "-vf", "showinfo=checksum=0",
-                        "-frames:v", "1", "-an", "-f", "null", "-"], capture_output=True, text=True)
-    base = re.search(r"config in time_base: (\d+/\d+)", r.stderr)
-    frame = re.search(r"\bn:\s*0 pts:\s*(-?\d+)", r.stderr)
-    return (int(frame[1]), base[1]) if not r.returncode and base and frame else None
+@functools.lru_cache(maxsize=512)
+def _preroll(path, second, revision):
+    """Seek before the picture on screen. A keyframe can decode *before* a long hold and display after it."""
+    step = 1
+    while second > 0:
+        # Inspect just the first packet without decoding the GOP. framecrc columns start with stream, DTS, PTS.
+        r = subprocess.run([ffmpeg(), "-v", "error", "-ss", str(second), "-noaccurate_seek", "-i", path,
+                            "-map", "0:v:0", "-c:v", "copy", "-frames:v", "1", "-f", "framecrc", "-"],
+                           capture_output=True, text=True)
+        pts = re.search(r"^0,\s*-?\d+,\s*(-?\d+),", r.stdout, re.M)
+        if not r.returncode and pts and int(pts[1]) <= 0:
+            return second
+        second -= step
+        step *= 4
+    return 0
+
+
+def _picture_clock(path, at, info, near=None):
+    path = str(path)
+    second = int(near if near is not None else at)
+    seek = _preroll(path, second, _revision(Path(path))) if second > 0 else 0
+    args = (["-ss", str(seek), "-noaccurate_seek"] if seek else []) + video_input(path, info or {})
+    return args, f"PTS-round(({at - seek:.9f})/TB)"
+
+
+def picture_input(path, at, info=None, *, near=None, speed=1):
+    """Read the picture visible at the in point. Seeking directly to the next frame can skip a long hold.
+
+    Retain preroll at zero until fps selects the last such picture. A preview can seek later, keeping
+    timestamps relative to the same in point as the full cut.
+    """
+    args, pts = _picture_clock(path, at, info, near)
+    scale = f"/{speed:g}" if speed != 1 else ""
+    return args, f"setpts='max(0,{pts}){scale}'"
+
+
+def sampled_pictures(path, start, duration, rate, info=None):
+    """Timed frames for motion, subject tracking and search on the same clock as the render."""
+    args, clock = picture_input(path, start, info)
+    return args, f"{clock},fps={rate}:start_time=0,trim=duration={duration:.9f}"
+
+
+def held_frame(path, at, info=None, *, max_tail=None):
+    """Read the frame displayed at a given time. Search can limit how far to extend an audio-only tail."""
+    if max_tail is None:
+        args, clock = picture_input(path, at, info)
+        clock += ",tpad=stop_mode=clone:stop=1"
+    else:
+        args, pts = _picture_clock(path, at, info)
+        clock = f"tpad=stop_mode=clone:stop_duration={max_tail:g},setpts={pts}"
+    return args, f"{clock},fps=1:start_time=0:round=up:eof_action=pass,trim=end_frame=1"
 
 
 def filtered_size(path, filters: str, at: float = 0.0, *, cancel=None) -> tuple[int, int]:
@@ -183,11 +269,11 @@ def filtered_size(path, filters: str, at: float = 0.0, *, cancel=None) -> tuple[
     its own brings to the frame, smaller than the source's after a crop in them."""
     check_cancel(cancel)
     p = Path(path).expanduser().resolve()
-    return _filtered_size(str(p), p.stat().st_mtime_ns, round(float(at), 3), filters)
+    return _filtered_size(str(p), _revision(p), round(float(at), 3), filters)
 
 
 @functools.lru_cache(maxsize=256)
-def _filtered_size(path: str, mtime: int, at: float, filters: str) -> tuple[int, int]:
+def _filtered_size(path: str, revision, at: float, filters: str) -> tuple[int, int]:
     r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{at:.3f}", *video_input(path, probe(path)), "-frames:v", "1", "-vf", filters,
                         "-c:v", "ppm", "-f", "image2pipe", "-"], capture_output=True)
     m = re.match(rb"P[56]\s+(\d+)\s+(\d+)\s", r.stdout)
@@ -295,8 +381,28 @@ def check_region(region) -> tuple[float, float, float, float]:
     return x, y, w, h
 
 
+def output_frame(path, frame, fps, width, height, hdr, *, gray=False, cancel=None):
+    """Decode the exact zero-based tick on a constant output clock, even next to a fractional-rate cut."""
+    from fractions import Fraction
+    rate = Fraction(fps)
+    start = max(0, float((frame-2) / rate))
+    filters = f"select='eq(round(t*{rate}),{frame})',scale={width}:{height}" + sdr(hdr)
+    r = capture([ffmpeg(), "-v", "error", "-nostdin", "-copyts", "-ss", f"{start:.9f}",
+                 "-t", f"{float(5 / rate):.9f}", "-i", str(path), "-map", "0:V:0", "-frames:v", "1",
+                 "-vf", filters, "-pix_fmt", "gray" if gray else "rgb24", "-f", "rawvideo", "-"], cancel=cancel)
+    if r.returncode or len(r.stdout) != width*height*(1 if gray else 3):
+        raise RuntimeError(f"Could not read output frame {frame} of {Path(path).name}.")
+    shape = (height, width) if gray else (height, width, 3)
+    return np.frombuffer(r.stdout, np.uint8).reshape(shape)
+
+
+def frame_time(t):
+    """Keep hundredths for ordinary labels and all significant subframe digits at a cut."""
+    return f"{t:.2f}" if round(t, 2) == t else f"{t:.9f}".rstrip("0").rstrip(".")
+
+
 def frames(path, times: list[float], width: int = 640, grid: bool | str = False,
-           region=None) -> list[tuple[float, bytes]]:
+           region=None, *, cancel=None) -> list[tuple[float, bytes]]:
     """(time, JPEG) pictures of a video at the given times (at most 12), `width` pixels wide. Near the end,
     where the picture can stop before the sound does, the last picture before the time. grid: True draws
     the grid, a name from ZONES draws it with that platform's safe zone. region: only that part of the picture,
@@ -328,44 +434,63 @@ def frames(path, times: list[float], width: int = 640, grid: bool | str = False,
     lines = grid_filters(width, grid if isinstance(grid, str) else None, region or (0, 0, 1, 1)) if grid else ""
     out = []
     for t in times:
-        for seek in (t, t - 0.5, t - 2.0):
-            r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{max(0.0, seek):.3f}", "-i", p, "-frames:v", "1",
-                                "-vf", f"{size}{sdr(info['hdr'])}{lines}", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "-"],
-                               capture_output=True)
-            if not r.returncode and r.stdout:
-                out.append((round(max(0.0, seek), 2), r.stdout))
-                break
-        else:
+        args, hold = held_frame(p, t, info)
+        r = capture([ffmpeg(), "-v", "error", *args, "-frames:v", "1",
+                     "-vf", f"{hold},{size}{sdr(info['hdr'])}{lines}", "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "4", "-"],
+                    cancel=cancel)
+        if r.returncode or not r.stdout:
             raise RuntimeError(f"ffmpeg could not read the picture at {t:.2f} s: {r.stderr.decode(errors='replace')[-300:]}")
+        out.append((t, r.stdout))
     return out
 
 
 def sheet(path, marks: list[tuple[float, str]], cols=5) -> bytes:
     """One JPEG of several moments of a video in reading order, each with its label: how an agent looks over
     many shots at once. At most 20 marks."""
-    p = str(Path(path).expanduser().resolve())
-    info = probe(p)
-    if not info["width"]:
-        raise ValueError(f"{path} has no picture")
     if not 1 <= len(marks) <= 20:
         raise ValueError("give 1 to 20 marks")
-    w = 320 if info["width"] >= info["height"] else 180
-    h = round(w * info["height"] / info["width"] / 2) * 2
-    for backoff in (0.05, 0.5, 2.0):
-        args, parts = [ffmpeg(), "-v", "error"], []
-        cap = max(0.0, info["duration"] - backoff)
-        for i, (t, label) in enumerate(marks):
-            args += ["-ss", f"{max(0.0, min(t, cap)):.3f}", "-i", p]
-            text = label.replace("\\", "").replace("'", "").replace(":", "\\:").replace("%", "")
-            parts.append(f"[{i}:v:0]setpts=PTS-STARTPTS,scale={w}:{h}{sdr(info['hdr'])},drawtext=fontfile={FONT}:text='{text}':fontsize=16:"
-                         f"fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=4:x=5:y=5[t{i}]")
-        if len(marks) > 1:
-            layout = "|".join(f"{(i % cols) * w}_{(i // cols) * h}" for i in range(len(marks)))
-            parts.append("".join(f"[t{i}]" for i in range(len(marks))) + f"xstack=inputs={len(marks)}:layout={layout}:fill=black[o]")
-        r = subprocess.run(args + ["-filter_complex", ";".join(parts), "-map", "[o]" if len(marks) > 1 else "[t0]", "-frames:v", "1",
-                                   "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "-"], capture_output=True)
-        if not r.returncode and r.stdout:
-            return r.stdout
+    return grid([(path, t, label) for t, label in marks], cols)
+
+
+def grid(cells: list[tuple[str, float, str]], cols=3, cancel=None, *, row_height=None) -> bytes:
+    """One JPEG of moments of one or more videos, (path, time, label) each, in rows of `cols` in reading order, each
+    with its label. Tiles are 320 pixels wide for landscape and 180 for portrait, at the videos' shape when they
+    share one; otherwise each picture is letterboxed into 320x180 (180x320 when every video is portrait). At most 20
+    cells. With row_height, put labels above the image and make room for vertical versions."""
+    if not 1 <= len(cells) <= 20:
+        raise ValueError("give 1 to 20 cells")
+    infos = {path: probe(path, cancel=cancel) for path in dict.fromkeys(path for path, _, _ in cells)}
+    if not all(i["width"] for i in infos.values()):
+        raise ValueError(f"{next(p for p, i in infos.items() if not i['width'])} has no picture")
+    tall = all(i["width"] < i["height"] for i in infos.values())
+    w, one = 180 if tall else 320, len({round(i["width"] / i["height"], 2) for i in infos.values()}) == 1
+    first = next(iter(infos.values()))
+    h = round(w * first["height"] / first["width"] / 2) * 2 if one else (320 if tall else 180)
+    if row_height:
+        # Keep the frame intact. A label over the picture can hide a logo or a subtitle.
+        aspect = max(i["width"] / i["height"] for i in infos.values())
+        w, h, one = min(480, max(180, round(row_height * aspect / 2) * 2)), row_height, False
+    args, parts = [ffmpeg(), "-v", "error", "-nostdin"], []
+    for i, (path, t, label) in enumerate(cells):
+        info = infos[path]
+        inputs, hold = held_frame(Path(path).expanduser().resolve(), min(t, info["duration"]), info)
+        args.extend(inputs)
+        text = label.replace("\\", "").replace("'", "").replace(":", "\\:").replace("%", "")
+        fit = f"scale={w}:{h}{sdr(info['hdr'])}" if one else (
+            f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2{sdr(info['hdr'])},"
+            f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2")
+        if row_height:
+            fit += f",pad={w}:{h+28}:0:28:color=0x131416"
+        parts.append(f"[{i}:v:0]{hold},{fit},drawtext=fontfile={FONT}:text='{text}':fontsize=16:"
+                     f"fontcolor=white:box=1:boxcolor=black@0.7:boxborderw=4:x=5:y=5[t{i}]")
+    if len(cells) > 1:
+        stride = h+28 if row_height else h
+        layout = "|".join(f"{(i % cols) * w}_{(i // cols) * stride}" for i in range(len(cells)))
+        parts.append("".join(f"[t{i}]" for i in range(len(cells))) + f"xstack=inputs={len(cells)}:layout={layout}:fill=black[o]")
+    r = capture(args + ["-filter_complex", ";".join(parts), "-map", "[o]" if len(cells) > 1 else "[t0]", "-frames:v", "1",
+                        "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "-"], cancel=cancel)
+    if not r.returncode and r.stdout:
+        return r.stdout
     raise RuntimeError(f"ffmpeg could not draw the sheet: {r.stderr.decode(errors='replace')[-300:]}")
 
 
@@ -384,3 +509,192 @@ def mp3(samples: np.ndarray) -> bytes:
     return subprocess.run([ffmpeg(), "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "1", "-i", "-",
                            "-b:a", "48k", "-f", "mp3", "-"],
                           input=samples.astype(np.float32).tobytes(), capture_output=True, check=True).stdout
+
+
+_SEQ_FILE_RE = re.compile(r"^([^%]*[^%\d]|)(\d+)(\.(?:png|webp))$", re.I)
+_SEQ_PATTERN_RE = re.compile(r"^([^%]*)(%(?:0[1-9][0-9]?)?d)([^%]*\.(?:png|webp))$", re.I)
+
+
+def is_sequence_pattern(path: Path) -> bool:
+    """Whether `path` looks like a numbered PNG or WebP printf pattern (e.g. street-%04d.png)."""
+    return "%" not in str(path.parent) and bool(_SEQ_PATTERN_RE.fullmatch(path.name))
+
+
+def inspect_sequence_pattern(path: Path) -> dict | None:
+    """Scan `path.parent` for frames matching a printf sequence pattern, returning a summary dict or None."""
+    m = _SEQ_PATTERN_RE.fullmatch(path.name)
+    if not m or "%" in str(path.parent) or not path.parent.is_dir():
+        return None
+    prefix, spec, suffix = m.groups()
+    hits: list[tuple[int, Path]] = []
+    for f in path.parent.iterdir():
+        if f.name.startswith(".") or not f.is_file():
+            continue
+        name = f.name
+        if not (name.startswith(prefix) and name.endswith(suffix)):
+            continue
+        mid = name[len(prefix):len(name) - len(suffix)]
+        if not mid or not mid.isdigit():
+            continue
+        num = int(mid)
+        if (spec % num) == mid:
+            hits.append((num, f))
+    if not hits:
+        return None
+    hits.sort(key=lambda x: x[0])
+    start, end = hits[0][0], hits[-1][0] + 1
+    count = len(hits)
+    return {
+        "kind": "sequence",
+        "pattern": str(path),
+        "start_number": start,
+        "count": count,
+        "end_number": end,
+        "missing": (end - start) - count,
+        "first": hits[0][1],
+    }
+
+
+def _infer_spec(run: list[tuple[int, str, Path]], parent: Path, prefix: str, suffix: str) -> str | None:
+    zp = [len(d) for _, d, _ in run if len(d) > 1 and d.startswith("0")]
+    if zp:
+        w = zp[0]
+        if len(set(zp)) == 1 and all((f"%0{w}d" % n) == d for n, d, _ in run):
+            return f"%0{w}d"
+        return None
+    lens = {len(d) for _, d, _ in run}
+    if len(lens) == 1:
+        w = next(iter(lens))
+        if w >= 2:
+            if ((parent / f"{prefix}%d{suffix}.made.json").exists()
+                    and not (parent / f"{prefix}%0{w}d{suffix}.made.json").exists()):
+                return "%d"
+            return f"%0{w}d"
+    min_w = min(lens)
+    if (min_w >= 2 and all((f"%0{min_w}d" % n) == d for n, d, _ in run)
+            and (parent / f"{prefix}%0{min_w}d{suffix}.made.json").exists()):
+        return f"%0{min_w}d"
+    if all(("%d" % n) == d for n, d, _ in run):
+        return "%d"
+    return None
+
+
+def _uniform_layout(run: list[tuple[int, str, Path]]) -> bool:
+    """Whether every frame in `run` is a readable single-frame image sharing one size and pixel layout."""
+    from . import sequence
+    expected = None
+    for _, _, f in run:
+        try:
+            st = f.stat()
+            rev = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+            layout = sequence.frame_layout(f, rev)
+        except (OSError, ValueError):
+            return False
+        if expected is not None and layout != expected:
+            return False
+        expected = layout
+    return expected is not None
+
+
+def _has_unnumbered_sibling(parent: Path, prefix: str, suffix: str, plain_lower: set[tuple[Path, str]]) -> bool:
+    """Whether an unnumbered sibling such as card.png exists beside card-2.png..card-4.png."""
+    stem = prefix.rstrip("-_. ")
+    if not stem:
+        return False
+    sibling = parent / f"{stem}{suffix}"
+    return (parent, sibling.name.lower()) in plain_lower or sibling.is_file()
+
+
+def _can_group_unrecorded(run: list[tuple[int, str, Path]], parent: Path, prefix: str, suffix: str,
+                          plain_lower: set[tuple[Path, str]]) -> bool:
+    if len(run) < 3:
+        return False
+    if _has_unnumbered_sibling(parent, prefix, suffix, plain_lower):
+        return False
+    if any(f.with_name(f.name + ".made.json").exists() for _, _, f in run):
+        return False
+    return _uniform_layout(run)
+
+
+def _seq_entry(pat: Path, run: list[tuple[int, str, Path]]) -> dict:
+    start, end = run[0][0], run[-1][0] + 1
+    count = len(run)
+    return {
+        "kind": "sequence",
+        "pattern": str(pat),
+        "start_number": start,
+        "count": count,
+        "end_number": end,
+        "missing": (end - start) - count,
+        "first": run[0][2],
+    }
+
+
+def group_media(files: list[Path]) -> list[Path | dict]:
+    """Group numbered PNG/WebP frame sequences into one entry per pattern; leave other files untouched."""
+    plain: list[Path] = []
+    buckets: dict[tuple[Path, str, str], list[tuple[int, str, Path]]] = {}
+    for f in files:
+        m = _SEQ_FILE_RE.fullmatch(f.name)
+        if m:
+            prefix, digits, suffix = m.groups()
+            buckets.setdefault((f.parent, prefix, suffix), []).append((int(digits), digits, f))
+        else:
+            plain.append(f)
+
+    plain_lower = {(f.parent, f.name.lower()) for f in plain}
+    entries: list[Path | dict] = list(plain)
+    for (parent, prefix, suffix), items in buckets.items():
+        items.sort(key=lambda x: (x[0], len(x[1]), x[1]))
+        # Split into groups if duplicate frame numbers exist with different padding.
+        if len({n for n, _, _ in items}) != len(items):
+            sub_groups: dict[int, list[tuple[int, str, Path]]] = {}
+            for item in items:
+                sub_groups.setdefault(len(item[1]), []).append(item)
+            chunks = list(sub_groups.values())
+        else:
+            chunks = [items]
+
+        for chunk in chunks:
+            runs: list[list[tuple[int, str, Path]]] = []
+            for item in chunk:
+                if runs and item[0] == runs[-1][-1][0] + 1:
+                    runs[-1].append(item)
+                else:
+                    runs.append([item])
+
+            whole_spec = _infer_spec(chunk, parent, prefix, suffix)
+            if whole_spec is not None:
+                whole_pat = parent / f"{prefix}{whole_spec}{suffix}"
+                if whole_pat.with_name(whole_pat.name + ".made.json").exists():
+                    entries.append(_seq_entry(whole_pat, chunk))
+                    continue
+                if (len(runs) == 1 or (whole_spec != "%d" and any(len(r) >= 2 for r in runs))) \
+                        and _can_group_unrecorded(chunk, parent, prefix, suffix, plain_lower):
+                    entries.append(_seq_entry(whole_pat, chunk))
+                    continue
+
+            by_pat: dict[Path, list[tuple[list[tuple[int, str, Path]], bool]]] = {}
+            for run in runs:
+                spec = _infer_spec(run, parent, prefix, suffix)
+                if spec is None:
+                    entries.extend(f for _, _, f in run)
+                    continue
+                pat = parent / f"{prefix}{spec}{suffix}"
+                has_record = pat.with_name(pat.name + ".made.json").exists()
+                if has_record or _can_group_unrecorded(run, parent, prefix, suffix, plain_lower):
+                    by_pat.setdefault(pat, []).append((run, has_record))
+                else:
+                    entries.extend(f for _, _, f in run)
+            for pat, grouped in by_pat.items():
+                if len(grouped) == 1:
+                    entries.append(_seq_entry(pat, grouped[0][0]))
+                else:
+                    merged = sorted((item for run, _ in grouped for item in run), key=lambda x: x[0])
+                    if any(hr for _, hr in grouped) or _can_group_unrecorded(merged, parent, prefix, suffix, plain_lower):
+                        entries.append(_seq_entry(pat, merged))
+                    else:
+                        entries.extend(f for _, _, f in merged)
+
+    entries.sort(key=lambda x: x["pattern"] if isinstance(x, dict) else str(x))
+    return entries

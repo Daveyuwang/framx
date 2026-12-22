@@ -1,15 +1,16 @@
 <section class="hero">
   <div class="lead">
     <div>
-      <h1>{{ tr("Edit video with your agent","和智能体一起剪视频") }}</h1>
-      <p>{{ tr("Give your agent a recording or a scene idea. Review the cut on your Mac, check the sound and captions, then compare revisions.", "从一段素材或一句想法开始。智能体剪出初版，你在 Mac 上核对字幕和声音，对比前后两版，再决定用哪一版。") }}</p>
+      <h1>{{ tr("Make and edit video in chat","在对话里做视频、剪片") }}</h1>
+      <p>{{ tr("Give Codex or Claude Code a recording or an idea. Get a finished video in the same chat. Open the edit on your Mac to adjust a shot, fix a caption or mark a frame for the next change.", "把一段素材或一个想法交给 Codex 或 Claude Code，在同一个对话里拿到成片。想亲手改时，在 Mac 上打开时间线，调镜头、改字幕，或在画面上标出下一处修改。") }}</p>
     </div>
     <div class="actions"><a class="primary" href="{{ url('quickstart') }}">{{ tr("Quickstart","快速上手") }}{{ icon("right") }}</a>
       <a href="{{ url('commands') }}">{{ tr("CLI & MCP","命令行与 MCP") }}</a></div>
   </div>
-  {{ screenshot('editor',
-      tr('In the editor, a Paris street folds overhead. Assistant has a request to zoom in on the last reflection with Keep audio mix selected.', '编辑器里，巴黎的街道翻到屋顶上方。右侧已勾选保留混音，准备让智能体拉近片尾倒影。'),
-      tr('Paris after rain. Four shots in 14.5 seconds.', '《雨后巴黎》，四个镜头，共 14.5 秒。')) }}
+  {% include 'examples.html' %}
+  {{ screenshot('shots',
+      tr('Frame 259 of the included sample. A point on the logo marks the requested change.', '在内置样片的第 259 帧，标出要移动的标志。'),
+      tr('Press M and click on the picture to tell your agent what to change.', '按 M，在画面上点出位置，告诉智能体怎么改。')) }}
 </section>
 <h2>{{ tr("Editing guides","剪辑指南") }}</h2>
 <div class="tasks">

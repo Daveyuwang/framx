@@ -1,0 +1,163 @@
+"""Per-destination shot and overlay framing. No layout can change timing, text, sources or the mix."""
+from copy import deepcopy
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+
+from . import delivery, headless, media, render, timeline
+
+
+def _fraction(x):
+    return type(x) in (float, int) and 0 <= x <= 1
+
+
+def _update(item, data, what, keys):
+    if not isinstance(data, dict) or not data or set(data) - keys:
+        raise ValueError(f"{what} only takes {', '.join(sorted(keys))}.")
+    if "fit" in data:
+        data = {**data, "fit": timeline.picture_fit(data["fit"])}
+    if "region" in data:
+        timeline.check_area(data["region"], f"{what} region")
+    if "background" in data and (not isinstance(data["background"], str)
+                                 or not re.fullmatch(r"#[\da-fA-F]{6}|blur", data["background"])):
+        raise ValueError(f"{what} background needs #RRGGBB or blur.")
+    if "box" in data:
+        timeline.check_area(data["box"], f"{what} box")
+        if isinstance(item.get("box"), dict):
+            raise ValueError(f"{what} already has a moving box. Edit its path on the original timeline.")
+    if "focus" in data:
+        point = data["focus"]
+        if not (isinstance(point, list) and len(point) == 2 and all(map(_fraction, point))):
+            raise ValueError(f"{what} focus needs [x, y] inside the picture, from 0 to 1.")
+        if data.get("fit", "crop") != "crop":
+            raise ValueError(f"{what} uses a focus point. Choose crop or omit focus.")
+        item["fit"] = "crop"
+    if "fit" in data and data["fit"] not in timeline.FITS:
+        raise ValueError(f"{what} fit needs auto, blur, pad or crop.")
+    item.update(deepcopy(data))
+
+
+def _anchor_captions(tl, original, size):
+    """Keep a custom subtitle baseline and type size with the fitted picture."""
+    style = tl.get("caption_style") or {}
+    if (not original or not tl.get("subtitles") or style.get("position") is None
+            or any(clip.get("caption_safe") or clip.get("camera") or timeline.split(clip) for clip in tl["video"])):
+        return
+    dimensions = re.fullmatch(r"\s*(\d{2,5})\s*[xX]\s*(\d{2,5})\s*", str(size))
+    if not dimensions:
+        return
+    w, h = (int(edge) // 2 * 2 for edge in dimensions.groups())
+    ow, oh = original
+    if min(w, h) < 16 or ow * h == w * oh:
+        return
+    look = timeline.caption_style(style, original)
+    scale = min(w / ow, h / oh)
+    height = oh * scale / h
+    style["position"] = round(.5 + (look["position"] - .5) * height, 5)
+    font = look.get("size", 1) * min(ow, oh) * scale / min(w, h)
+    font *= (1.1 if render.feed(ow, oh) else 1) / (1.1 if render.feed(w, h) else 1)
+    style["size"] = round(min(2, max(.5, font)), 3)
+
+
+def adapt(request, size, fit, layout=None, *, source_size=None, cancel=None):
+    """Materialize layout overrides into a normal editable timeline before preflight."""
+    fit = timeline.picture_fit(fit)
+    if fit not in timeline.FITS:
+        raise ValueError("Choose auto, blur, pad or crop.")
+    tl = deepcopy(request)
+    tl.update(size=size, fit=fit)
+    for clip in tl["video"]:
+        if not clip.get("camera") and not timeline.split(clip):
+            clip.pop("fit", None)
+    if fit in ("pad", "blur") and (not isinstance(layout, dict) or not layout.get("caption_style")):
+        _anchor_captions(tl, source_size, size)
+    if layout is None:
+        layout = {}
+    if not isinstance(layout, dict) or set(layout) - {"video", "overlays", "caption_style"}:
+        raise ValueError(f"{size} layout takes video and overlays maps keyed by zero-based index, and caption_style.")
+    for kind, entries in layout.items():
+        if kind == "caption_style":
+            if not isinstance(entries, dict) or not entries or set(entries) - {"size", "position", "area"}:
+                raise ValueError(f"{size} caption_style takes size, position and area.")
+            combined = {**(tl.get(kind) or {}), **deepcopy(entries)}
+            timeline.caption_style(combined)
+            tl[kind] = timeline.caption_position(combined)
+            continue
+        items = tl.get(kind) or []
+        if not isinstance(entries, dict):
+            raise ValueError(f"{size} {kind} needs a map keyed by zero-based index.")
+        for index, options in entries.items():
+            what = f"{size} {kind}[{index}]"
+            if not isinstance(index, str) or not re.fullmatch(r"0|[1-9][0-9]*", index) or int(index) >= len(items):
+                raise ValueError(f"No such {what}. Use a zero-based index from prepare_edit.")
+            item = items[int(index)]
+            if kind == "overlays":
+                keys = {"position", "size"} if "text" in item else {"box", "region"}
+                if "waveform" in item:
+                    keys = {"box"}
+            else:
+                if item.get("camera") or timeline.split(item) or not any(k in item for k in ("image", "source", "sequence")):
+                    raise ValueError(f"{what} has a camera move, a split view or no source picture. Keep its original framing.")
+                keys = {"fit", "focus", "background", "region"}
+                # An explicit framing decision overrides automatic chart protection.
+                item.pop("caption_safe", None)
+            _update(item, options, what, keys)
+    if fit == "auto":
+        from . import auto_frame
+        # Evaluate the final caption lane. Never override a user-chosen crop.
+        auto_frame.frame_presenters(tl, size, layout.get("video", {}), cancel=cancel)
+    return tl
+
+
+def check_times(times, clock, count):
+    """Bound the entire sheet before spending time on a single render."""
+    limit = min(6, 20 // count)
+    if not isinstance(times, list) or not 1 <= len(times) <= limit:
+        raise ValueError(f"For {count} sizes, supply 1 to {limit} preview times in seconds.")
+    return [_preview_index(at, clock) for at in times]
+
+
+def _preview_index(at, clock):
+    fps = timeline.rate(clock)
+    if type(at) not in (float, int) or not 0 <= at < clock["frames"] / fps:
+        raise ValueError("Choose a preview time in seconds inside the clip.")
+    return min(clock["frames"]-1, int(at * fps + 1e-7))
+
+
+def frame(request, at, clock, target, cancel=None):
+    k = _preview_index(at, clock)
+    fps = timeline.rate(clock)
+    media.check_cancel(cancel)
+    render.render_preview(request, target, [], [k, k+1], cancel=cancel)
+    return round(float(k / fps), 6)
+
+
+def preview(video, size, fit, version, layout, at):
+    """One draft frame for the local editor. Only offer the app's known destinations."""
+    if size not in headless.SIZES or not version:
+        raise ValueError("Reopen the clip and choose an output shape.")
+    path = Path(video).resolve(strict=True)
+    rec = headless._saved(path, delivery.version(path, version))
+    verify = headless.revision_guard(path, rec)
+    verify()
+    request = adapt(rec["request"], headless.SIZES[size], fit, layout, source_size=rec["timeline"]["size"])
+    with TemporaryDirectory(prefix="framx-framing-") as directory:
+        dest = Path(directory) / "frame.mp4"
+        frame(request, at, rec["timeline"], dest)
+        image = media.frames(dest, [0], width=540 if size in ("9:16", "4:5") else 800)[0][1]
+    verify()
+    return image
+
+
+def sheet(renderings, times, clock, report, cancel):
+    """A local proof from actual draft frames, before committing to all full-length encodes."""
+    check_times(times, clock, len(renderings))
+    with TemporaryDirectory(prefix="framx-versions-") as directory:
+        cells = []
+        for _, request in renderings:
+            for at in times:
+                report(.05 + .9 * len(cells) / (len(renderings)*len(times)), f"Previewing {request['size']}")
+                dest = Path(directory) / f"{len(cells)}.mp4"
+                actual = frame(request, at, clock, dest, cancel)
+                cells.append((str(dest), 0, f"{request['size']}  {actual:.2f} s"))
+        return media.grid(cells, cols=len(times), cancel=cancel, row_height=320)

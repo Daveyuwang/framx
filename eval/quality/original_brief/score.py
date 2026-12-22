@@ -9,19 +9,21 @@ from ..models import digest, read, save
 from ..self_review.score import analysis, check_ballot, require, summarize
 from .ballots import contrasts, outcomes
 from .films import AUTHOR, HERE, SPLITS, assignment
-from .run import BASE, PREVIEW, budget, methods, order, queue
+from .run import BASE, CAMERA, PREVIEW, RIDGE_BASE, V092, budget, methods, order, queue
 
 RESULTS = HERE.parents[1] / "results" / "0.9.2"
 
 
 def validate(records, cases):
     authors, trials, inputs = (records[k] for k in ("authors", "trials", "inputs"))
-    require(inputs["base"] == BASE and inputs["author"] == AUTHOR, "Unexpected comparator")
     split = inputs["split"]
+    base = RIDGE_BASE if split in V092 else BASE
+    require(inputs["base"] == base and inputs["author"] == AUTHOR, "Unexpected comparator")
     require(split in SPLITS and cases == read(HERE / f"{split}.json"), "Unexpected sample")
     files = ["sources.json", "protocol.md", split + ".json"]
-    if split == "canyon":
-        files.extend(["canyon.md", "canyon-sources.json"])
+    if split in ("canyon", *V092):
+        source = "camera" if split in CAMERA else split
+        files.extend([split + ".md", source + "-sources.json"])
     for filename in files:
         archived = inputs["files"]
         expected = archived.get(f"original_brief/{filename}", archived.get(filename))
@@ -37,25 +39,30 @@ def validate(records, cases):
             prompt, schema = assignment(case)
             require(author["prompt"] == digest(prompt) and author["schema"] == schema
                     and all(author[k] == v for k, v in AUTHOR.items()), "Unexpected author")
+            if author.get("timeouts"):
+                require(not any(k in author for k in ("movie", "answer", "stats")) and
+                        all(t == 90 for t in author["timeouts"]), "Invalid author timeout")
         else:
             require("answer" not in author and "stats" not in author, "Altered default")
+        if not author.get("movie"):
+            require(all(trials[f"{key}-{arm}"] == {"status": "missing"} for arm in methods(split)),
+                    "Missing original was counted")
+            continue
         for arm in methods(split):
             r = trials[f"{key}-{arm}"]
-            if not author.get("movie"):
-                require(r["status"] == "missing", "Missing original was counted")
-                continue
             require((r["brief"], r["movie"]) == (author["brief"], author["movie"]), "Different starting edit")
             if split != "dev":
                 require(r.get("native_base"), "No version-specific render record")
                 if "candidate" in r:
                     require(r["reused"] == "mix", "Unbalanced encoder cache")
             validate_trial(key, arm, r, trials)
-            if split == "canyon" and arm in PREVIEW:
-                require(not any("reused_from" in call for call in r["calls"]), "Unexpected shared review")
+            if split in ("canyon", "ridge") and arm in PREVIEW:
+                if split == "canyon":
+                    require(not any("reused_from" in call for call in r["calls"]), "Unexpected shared review")
                 if r["status"] == "proposed" and r["options"][0]["target"] == "t1":
                     require((r["guard"].get("title_context_min_ssim") or 0) >= self_review.MIN_SSIM,
                             "Missing native title check")
-        if trials[key + "-plain"]["calls"] and trials[key + "-checked"]["calls"]:
+        if "checked" in methods(split) and trials[key + "-plain"]["calls"] and trials[key + "-checked"]["calls"]:
             require(trials[key + "-plain"]["calls"][0]["image"] == trials[key + "-checked"]["calls"][0]["image"],
                     "Baseline input changed")
 
@@ -67,7 +74,8 @@ def validate_trial(key, arm, r, trials):
     require(len(calls) <= limit and (arm in PREVIEW or calls), "Unexpected review count")
     for c in calls:
         if peer := c.get("reused_from"):
-            require(arm in ("generic", "brief") and peer == key + ("-brief" if arm == "generic" else "-generic")
+            other = "previous" if key + "-previous" in trials else "generic"
+            require(arm in (other, "brief") and peer == key + ("-brief" if arm == other else "-" + other)
                     and {k: v for k, v in c.items() if k != "reused_from"} == trials[peer]["calls"][0],
                     "Incorrectly shared call")
     elapsed = r["measured"] + sum(c["seconds"] for c in calls if "reused_from" in c or c.get("resumed"))
@@ -136,6 +144,31 @@ def group(pairs):
     return stats
 
 
+def camera_decision(comparisons, timing, status, checks, delivery):
+    first, prior = (comparisons["brief_vs_" + k] for k in ("original", "previous"))
+    current, baseline = (timing[k]["all"] for k in ("brief", "previous"))
+    if not current["n"]:
+        return dict(advance=False, any_adverse=False, controls=False, endpoints=None,
+                    extra_seconds=None, extra_tokens=None)
+    seconds = round(current["seconds"]["mean"] - baseline["seconds"]["mean"], 3)
+    tokens = None if current["unknown"]["total"] + baseline["unknown"]["total"] else round(
+        current["tokens"]["mean"] - baseline["tokens"]["mean"], 3)
+    adverse = bool(first["any_adverse"] or prior["any_adverse"])
+    errors = sum(counts.get(k, 0) for counts in status.values() for k in ("timeout", "invalid", "missing"))
+    controls = all(delivery[k + "-brief"]["decision"] == "kept" for k in ("m11", "m12"))
+    preserved = True
+    for name, row in delivery.items():
+        if row["decision"] == "proposed" and name.endswith("-brief"):
+            f = row["framing"]
+            preserved &= (f["before"][0] != f["after"][0] and f["before"][1] == f["after"][1]
+                          and f["rgb_mae"][0] > 0 and f["rgb_mae"][1] <= 4)
+    advance = (prior["win"] >= 2 and first["win"] >= 1 and not adverse and not errors and controls
+               and preserved and not checks["brief"]["regressions"] and seconds <= 8
+               and tokens is not None and tokens <= 4000)
+    return dict(advance=advance, any_adverse=adverse, controls=controls, endpoints=preserved,
+                extra_seconds=seconds, extra_tokens=tokens)
+
+
 def score(records, cases, delivery):
     validate(records, cases)
     results = outcomes(records, cases)
@@ -146,7 +179,7 @@ def score(records, cases, delivery):
         require(row["decision"] == r["status"], "Replay decision mismatch")
         if r["status"] == "proposed":
             require(row["candidate"] == r["candidate"] and row["guard"] == r["guard"], "Delivery changed")
-            if records["inputs"]["split"] == "canyon":
+            if records["inputs"]["split"] in ("canyon", *V092):
                 require(row["before_bytes"] > 0 and row["after_bytes"] > 0, "Missing file sizes")
             require(sorted((Counter(row["after"]) - Counter(row["before"])).elements()) == row["added"],
                     "Incorrect new findings")
@@ -174,21 +207,37 @@ def score(records, cases, delivery):
                            regressions=sum(bool(r["added"]) or not r["audio_packets_equal"] for r in proposed))
     scoring = [v for section in ("ballots", "calibration") for pair in records[section].values()
                if isinstance(pair, dict) for v in pair["votes"]]
-    overhead = dict(judging=costs([([v], v["seconds"]) for v in scoring]),
-                    authors=costs([([r["stats"]], r["stats"]["seconds"])
-                                   for r in records["authors"].values() if "stats" in r]))
+    authors = [([r["stats"]], r["stats"]["seconds"]) for r in records["authors"].values() if "stats" in r]
+    authors.extend(([{}], t) for r in records["authors"].values() for t in r.get("timeouts", []))
+    overhead = dict(judging=costs([([v], v["seconds"]) for v in scoring]), authors=costs(authors))
     actual = sum(v["n"] for v in overhead.values()) + sum(
         d["all"]["calls"]["total"] - d["shared"] for d in timing.values() if d["all"]["n"])
     require(actual <= budget(records["inputs"]["split"]), "Model budget exceeded")
     primary = comparisons["brief_vs_original"]
-    threshold = len(cases) == 36 and primary["win"] >= 11 and cohorts["authored"]["brief"]["win"] >= 1
-    new, base = (timing[arm]["all"] for arm in ("brief", "checked"))
     eligible = not (primary["loss"] or primary["missing"] or checks["brief"]["regressions"])
-    decision = dict(gain=bool(threshold and eligible and primary["test"]["p"] < .05),
-                    any_adverse=bool(primary["any_adverse"]),
-                    faster=new["seconds"]["median"] < base["seconds"]["median"],
-                    cheaper=None if new["unknown"]["total"] + base["unknown"]["total"] else
-                    new["tokens"]["mean"] < base["tokens"]["mean"])
+    new = timing["brief"]["all"]
+    if records["inputs"]["split"] in CAMERA:
+        decision = camera_decision(comparisons, timing, status, checks, delivery)
+        if records["inputs"]["split"] == "neutral":
+            decision.update(advance=False, diagnostic=True)
+    elif records["inputs"]["split"] == "ridge":
+        prior, plain = comparisons["brief_vs_previous"], timing["plain"]["all"]
+        text_free = any(not cases[k]["title"] and v == "win" for k, v in prior["cases"].items())
+        cheaper = None if new["unknown"]["total"] + plain["unknown"]["total"] else (
+            new["tokens"]["mean"] < plain["tokens"]["mean"])
+        faster = new["seconds"]["mean"] < plain["seconds"]["mean"]
+        decision = dict(advance=bool(eligible and prior["win"] >= 2 and text_free and not prior["loss"]
+                                     and not any(v["missing"] for v in comparisons.values()) and faster and cheaper),
+                        any_adverse=bool(primary["any_adverse"] or prior["any_adverse"]),
+                        faster=faster, cheaper=cheaper)
+    else:
+        threshold = len(cases) == 36 and primary["win"] >= 11 and cohorts["authored"]["brief"]["win"] >= 1
+        base = timing["checked"]["all"]
+        decision = dict(gain=bool(threshold and eligible and primary["test"]["p"] < .05),
+                        any_adverse=bool(primary["any_adverse"]),
+                        faster=new["seconds"]["median"] < base["seconds"]["median"],
+                        cheaper=None if new["unknown"]["total"] + base["unknown"]["total"] else
+                        new["tokens"]["mean"] < base["tokens"]["mean"])
     return dict(decision=decision, comparisons=comparisons, cohorts=cohorts, status=status, delivery=checks,
                 costs=timing, overhead=overhead, model_calls=actual)
 

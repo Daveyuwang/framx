@@ -19,19 +19,12 @@ def tally(records, checks=None):
     overlap = records[0]["overlap"]
     original_brief = arms == ["original", "brief"]
     if original_brief:
-        from .original_brief.watch import movies as brief_pairs
+        from .original_brief.watch import studies
         if checks is not None or overlap:
             raise ValueError("Use the fixed original brief comparison.")
-        movies = brief_pairs()
-        if fingerprint(arms, movies) != records[0]["fingerprint"]:
-            from .original_brief.score import RESULTS as study
-            followup = study / "canyon" / "records.json"
-            if followup.exists():
-                data = read(followup)
-                movies = brief_pairs(data)
-                if fingerprint(arms, movies) != records[0]["fingerprint"]:
-                    from .original_brief.recheck import current
-                    movies = brief_pairs(current(data, read(followup.with_name("current.json"))))
+        movies = next((m for m in studies() if fingerprint(arms, m) == records[0]["fingerprint"]), None)
+        if movies is None:
+            raise ValueError("Use ballots from the same comparison and exports.")
     elif review:
         from .self_review.watch import movies as reviewed
         if checks is not None or overlap:

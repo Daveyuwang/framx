@@ -1,6 +1,43 @@
 # Graphics Made with Code
 
-Draw graphics with any tool you have, such as a script with Pillow, Cairo or matplotlib, a page in a headless browser, or an animation library. framx reads the frames you write, places and times them on the timeline, composites them with the footage, text and captions, and checks the result. It adds no look of its own.
+Start with a motion title for animated type. Save each line as text so a wording or size change can rebuild the composition. For custom illustrations, draw graphics with any tool you have, such as a script with Pillow, Cairo or matplotlib, a page in a headless browser, or an animation library. framx reads the frames you write, places and times them on the timeline, composites them with the footage, text and captions, and checks the result.
+
+## Motion titles
+
+For a fast local animated opening, chapter break or closing title, send a timeline like this to `edit_video`. Without music or voice, a standalone motion title or graphic made from numbered frames has no audio stream. Keep sequences, scripts and other dependencies in a stable project directory. A temporary path can prevent later revisions. No external footage or extra software is needed. Use purpose and size deliberately.
+
+```json
+{
+  "size": "1280x720",
+  "fps": 30,
+  "video": [
+    {"title": ["Sound in orbit", "A pocket speaker"], "duration": 3,
+     "motion": {"style": "orbit", "label": "MONO / 01", "accent": "#FF602D"},
+     "background": "#111214", "story": "Introduce the dial"}
+  ]
+}
+```
+
+The first line is the headline. Up to three more lines are supporting text. Use a short phrase. For a single line, still pass an array so a revision can address `/video/0/title/0`. The optional small label is separate. Use a solid six-digit hex background. Check actual frames for glyph support, breaks and reading time. For a revision pass the MP4 as `video` and specify `replace_text=["Old","New"]` or a new `size`.
+
+- `ripple` draws expanding water rings behind serif type. Use it for an invitation, a poster or a reflective title. Two to four Chinese characters stack vertically on tall posters. Keep the date and venue on separate lines so each can change independently.
+- `marquee` reveals a star, skyline and headline on a theatre stage. Use it for shows and events. The stage changes layout with the frame.
+- `orbit` rotates rings around a central opening. Try it as a match cut from a dial or a lens.
+- `wave` moves a field of lines. Add `"sync":"mix"` to turn the soundtrack's measured frequency bands into motion. A waveform overlay can also plot the amplitude directly.
+
+For an audio-reactive title, set the duration to the desired sound length. The text, picture and audio remain separate. Pass the resulting movie as `video` with `replace_text` or a new `size` for subsequent changes.
+
+```json
+{
+  "size": "1080x1080",
+  "video": [{"title": ["Night shift", "Live at 8"], "duration": 5,
+             "background": "#141738", "motion": {"style": "wave", "accent": "#B0D9FF", "sync": "mix"}}],
+  "audio": [{"source": "/path/intro.wav", "role": "music"}]
+}
+```
+- `stack` separates and turns layers. Use it to introduce sections or steps.
+
+Give the sound a separate audio track. Titles adjust layout per size and stay editable in **Shots**. For more complex changes, use `prepare_edit` on the saved film, then `edit_video` with a new output, `base`, exact version and a targeted replacement. The project export includes ProRes motion clips, title markers and the OTIO settings. For a product demo, real footage of the action should carry the story.
 
 ## A shot in 3D
 
@@ -34,3 +71,13 @@ Save editable geometry, camera curves, timing parameters, seeds, dependency vers
 - **The result:** `check_video` on the full render, then `frames` or `shots` on the stretches the graphics carry. Its measurements give the contrast of each text overlay against the picture under it and name an opaque overlay on a flat ground, often a picture that lost its alpha. After `adopt`, it also reports an overlay whose transparent parts the change drew opaque.
 
 `export` writes each sequence as a ProRes 4444 MOV with alpha for the editing app. The `.fcpxml` keys a moving box on every frame of its move, and the `.otio` keeps the move only in framx's metadata. Its notes name what an editing app shows differently, such as an overlay drawn above the captions.
+
+## Linked shots
+
+Connect a 3D or code-rendered shot to the edit by adding an optional `"shot"` block inside the sequence's `<pattern>.made.json` (or a rendered movie's `<file>.made.json`). Because framx never launches Blender, Remotion or other scene renderers, your project scripts render the files and write the record, and framx exchanges state through those records alone. In contrast, a `.made.json` file without `"shot"` behaves as an ordinary provenance record.
+
+- **Required fields and units:** `id` (non-empty shot name shared by takes of one shot), `take` (non-empty take label), `stage` (`"preview"` or `"final"`), `frames` (`[first, end)` half-open nonnegative integer frame numbers, covering `first` through `end - 1`), `fps` (rational string from `1` to `120` fps, such as `"24"` or `"30000/1001"`, not a bare number or decimal), `size` (`[width, height]` final target pixels, each at least `16`) and `alpha` (`true` or `false`). During normalization, framx rejects only contradictions that break timing or compositing: unknown keys, bad types, `frames` mismatching a sequence's `[start_number, end_number)`, `fps` or `alpha` disagreeing with the media, `"final"` dimensions differing from `size`, `"preview"` aspect ratios diverging from `size`, or marks and ranges outside `frames`.
+- **Optional fields:** `project` (scene or script path), `inputs` (object mapping source file paths to `[size_bytes, mtime_ns]` nonnegative integer pairs from `stat`), `timing` (mark names mapped to integer or float frame numbers inside `[first, end)`), `protect` (list of `[start, end)` integer frame ranges inside `[first, end)`), `params` (JSON object of scene settings), `base` (`{"take": str, "pattern": path, "rendered": [[start, end), ...]}` for a partial re-render; `pattern` and `rendered` are optional) and `rebuild` (non-empty list of command strings printed as a hint, never executed by framx). Relative paths in `project`, `inputs` and `base.pattern` resolve against the `.made.json` folder.
+- **Preview vs final:** A `"final"` take must match `size` exactly, whereas a `"preview"` take may render smaller (or full-resolution clay) if its aspect ratio matches `size` to 1% or 2 px of even rounding. In addition, if a timeline omits `size` (or sets `"size": "source"`) and its first video or sequence clip is a `"preview"` shot, framx adopts `shot.size` as the output size; therefore, swapping preview frames for final frames preserves output size, framing and timing.
+- **Protected ranges, timing marks and partial re-renders:** List spans that the cut should keep whole in `protect` and key beats in `timing`. During rendering, framx maps marks onto output times (`0:09.0`, or `outside clip` if trimmed away), placing integer marks on exact output frames under `speed`, rate conversion and `reverse`. Furthermore, if a revised sequence declares `base.take`, `base.pattern` and `base.rendered` and every played frame outside `base.rendered` matches the unchanged base take on disk, dry runs and renders narrow `changed.ranges` to the re-rendered output frames so `preview_frames` can target that window.
+- **Checks and reports:** `media` groups numbered PNG or WebP sequences into one entry per pattern (keeping independent numbered stills separate), shows missing frame counts on gaps, and appends shot id, take, stage and freshness (`fresh`, `incomplete` or `stale`) for sequences and linked movies. In turn, dry runs, `preview_frames` runs and full renders print marks and next-step notes for preview takes, frames changed on disk, modified `inputs` (with `rebuild`), playback outside `frames`, trimmed `protect` ranges and `timing` marks that shifted from the previous render; however, a full render clears `frames_changed` once it encodes the current files on disk. Similarly, `check_video` adds a `shots:` measurement line and raises `shot_stale` (tier `never`, cannot be accepted: files changed on disk after rendering), plus three clip-tier findings acceptable in the app: `shot_preview`, `shot_source_changed` (printing `rebuild`) and `shot_timing`. Finally, `export` stores `id`, `take`, `stage`, optional `project` and `timing` in `.otio` clip `framx` metadata with warnings for preview, stale or timing issues, whereas version history saves sequence identities and shot marks so `revert` warns if files on disk changed.

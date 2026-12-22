@@ -4,8 +4,8 @@
   <figure class="screen screen-{{ name }}">
     <a href="{{ src }}">
       <picture>
-        {% if name == 'editor' %}
-        <source media="(prefers-color-scheme: light)" srcset="{{ prefix }}assets/editor-light.png">
+        {% if name in ('editor', 'shots') %}
+        <source data-light media="(prefers-color-scheme: light)" srcset="{{ prefix }}assets/{{ name }}-light.png">
         {% endif %}
         <img src="{{ src }}" alt="{{ alt }}" width="{{ size[0] }}" height="{{ size[1] }}"
              {% if home %}fetchpriority="high"{% else %}loading="lazy"{% endif %}>
@@ -18,7 +18,7 @@
 {% macro guide_screen(slug, anchor) %}
   {% if (slug, anchor) == ('create', 'idea') %}
     {{ screenshot('new-clip',
-        tr('New clip with a 12-second brief, one saved rule and Codex selected.', '新建片段时，时长选了 12 秒，用途下方列出一条已保存的规则，智能体选了 Codex。'),
+        tr('Edit options for a 12-second scene with a request to see the plan first.', '展开剪辑选项，片长为 12 秒，已勾选先看方案。'),
         tr('Ask for a plan before the first render.', '勾选后，先看方案，再决定怎么拍。')) }}
   {% elif (slug, anchor) == ('create', 'prompts') %}
     {{ screenshot(tr('video-prompts', 'video-prompts-zh'),
@@ -38,8 +38,8 @@
         tr('Expand “2 reviews” to see both sources.', '展开 2 reviews，就能看到两条依据。')) }}
   {% elif (slug, anchor) == ('cut', 'music') %}
     {{ screenshot('editor',
-        tr('Four shots over the music waveform. The playhead crosses the third shot at 7.7 seconds.', '四个镜头下方是配乐波形，橙色播放头停在全片第 7.7 秒，正放到第三个镜头。'),
-        tr('The vertical lines mark the beats at 132 BPM.', '配乐每分钟 132 拍，竖线标出每一拍。')) }}
+        tr('A title selected over a blue jellyfish. The video, text and music each have their own track.', '在蓝色水母的画面上选中了标题，画面、文字和配乐各占一条轨道。'),
+        tr('Drag the title on the picture. The music stays in place.', '直接在画面上拖动标题，下方的配乐保持原位。')) }}
   {% elif (slug, anchor) == ('create', 'preview') %}
     {% include 'player.html' %}
   {% endif %}

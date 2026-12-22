@@ -2,7 +2,30 @@
 
 [Project home](../README.md) | [Architecture](../docs/ARCHITECTURE.md)
 
+## Real three-turn comparisons
+
+[Codex with framx, ffmpeg-skill and no video skill](results/0.9.3/agents/README.md) reports delivery and blind preferences separately, including the pairs that still need human playback. It also covers installation, first calls and three creation tasks with video-shotcraft. Run `python -m eval.replay_agents` offline to check the counts and recompute the results.
+
+[Codex alone and with framx](codex_rounds/README.md) compares delivery quality, elapsed time and reported token use across an initial request, a revision and a new conversation. The user prompts never name the editor. Replay the published measurements locally or inspect the [evaluation rules](codex_rounds/protocol.md).
+
+## Check the chat workflow
+
+From the repository root on an Apple silicon Mac with the project environment, use a fresh directory for each run.
+
+```sh
+uv run python eval/agent_workflow.py /tmp/framx-demo
+uv run python eval/codex_discovery.py
+```
+
+- [The workflow](agent_workflow.py) uses a real MCP client with isolated local data and the bundled [Mono source](../src/framx/sample/README.md). It renders a 12-second product film, recovers its timeline, changes one headline with the mix and surrounding picture protected, reads it back, previews framing and exports vertical and square versions. All four renders must contain 360 frames and pass local checks. Both versions must pass the mix comparison. Play `Mono v2.mp4`, inspect `Framing.jpg`, `Social/Comparison.jpg` and `Results.json`. The folder contains the sources and state needed to reopen the timeline.
+- [The discovery check](codex_discovery.py) requires the Codex CLI. It inspects local skill and MCP tool lists through the [Codex app server](https://learn.chatgpt.com/docs/app-server) in temporary trusted projects. It checks both skill names in a checkout and again after a user installation in a temporary home.
+- Neither exercise sends a model turn or measures automatic routing. For a speech cut, follow the [local verification recipe](../.claude/skills/verify-framx/features/headless.md). For historical model comparisons, see [the benchmark summaries](../docs/evidence.md).
+
 ## Does a visual review improve the cut?
+
+The [camera movement pilot](results/0.9.3/camera/README.md) compares a new opening crop with 0.9.2. On 12 agent edits, one pan tied and 11 files matched. Two upward reveals won in a separate check that started from full-frame footage.
+
+The [0.9.3 pilot](results/0.9.3/README.md) tests whether a different crop, title duration or cut point improves an agent's first edit. It compares the same films with 0.9.2 and a one-pass critique.
 
 The [0.9.2 study](results/0.9.2/README.md) tests the first cut with the original brief alone. It separates default titles, authored edits and shots without text, and reports review time and token use. [Verify the results or watch the edits](quality/original_brief/README.md).
 
@@ -45,7 +68,7 @@ In the earlier ablation, framx located 17/18 faults. Removing trim alignment red
 
 ## Editing with an agent
 
-For framx 0.4.0, Claude Code (Sonnet 5.5) edited ten briefs three ways: with no editing tools of its own, with framx 0.3.0 and with framx 0.4.0. Five briefs ran three times in each arm and five once, 60 runs in all: an explainer drawn with code, a product demo from a screen recording, a talk mixed with generated pictures, a montage cut to a song, and spoken clips. framx's `check_video` read every output file the same way, without the render record. [Method and every run](runs/AGENTS.md#framx-040-against-030-and-the-bare-agent)
+For framx 0.4.0, Claude Code (Sonnet 5.5) edited ten briefs three ways: with no editing tools of its own, with framx 0.3.0 and with framx 0.4.0. Five briefs ran three times in each arm and five once, 60 runs in all: an explainer drawn with code, a product demo from a screen recording, a talk mixed with generated pictures, a montage cut to a song, and spoken clips. framx's `check_video` read every output file the same way, without the render record. [Method and every run](runs/EDITING.md#framx-040-against-030-and-the-bare-agent)
 
 | Eight briefs not used to build 0.4.0, 18 runs per arm | Bare agent | framx 0.3.0 | framx 0.4.0 |
 | --- | --- | --- | --- |
@@ -62,13 +85,13 @@ In a [later blind review](results/0.9.0/editing/README.md), two models saw the r
 
 On review, 29 of the check's 39 findings on these briefs were wrong: most were other text low in the frame, such as the recorded app's interface or a chart's labels, read as captions. The audiovisual judge picked the intact clip in both orders on 3 of 14 damaged controls, below the required 12, so the edits have no audiovisual ranking. On the two spoken briefs, a transcript judge preferred the bare agent's clip to 0.4.0's in 3 of 4 pairs, and 0.4.0's to 0.3.0's in 3 of 4.
 
-**framx 0.5.0 against 0.4.4.** In framx 0.4.0's 18 runs on the eight briefs above, the results of `frames` and `shots`, mostly pictures, added about 28% of the input tokens and the agent's thinking an estimated 22 to 24%; framx's instructions, skill and tool definitions together added about 11%. Replayed with 0.5.0's changes, the same calls take 0.16% fewer tokens, and 4.3% less time because indexing no longer waits for the shots' measurement. In a live comparison with two runs of each version on each of two briefs, 0.5.0's agents asked for pictures with about half as many pixels. On the product demo they used 42% fewer megapixels of pictures and 10% fewer input tokens, at about the same price. On the talk, both 0.5.0 runs took a detour through crops that cut off part of the speaker and cost 2.5 and 2.3 times as much as 0.4.4's, which two runs cannot pin on the version. Scored without the render record, both 0.5.0 clips of the talk were NOT READY for sound that stops while still loud. Both stops came from silence that framx left before some joins, in 0.4.4 and in the pre-release 0.5.0 these runs used. The released 0.5.0 fills that silence with the clip's own sound. Rendered again with an earlier version of that fix, whose sound differs from the release's only in the last 5 ms of each clip, both clips are READY. [Method, replay and every run](runs/AGENTS.md#framx-050-against-044)
+**framx 0.5.0 against 0.4.4.** In framx 0.4.0's 18 runs on the eight briefs above, the results of `frames` and `shots`, mostly pictures, added about 28% of the input tokens and the agent's thinking an estimated 22 to 24%; framx's instructions, skill and tool definitions together added about 11%. Replayed with 0.5.0's changes, the same calls take 0.16% fewer tokens, and 4.3% less time because indexing no longer waits for the shots' measurement. In a live comparison with two runs of each version on each of two briefs, 0.5.0's agents asked for pictures with about half as many pixels. On the product demo they used 42% fewer megapixels of pictures and 10% fewer input tokens, at about the same price. On the talk, both 0.5.0 runs took a detour through crops that cut off part of the speaker and cost 2.5 and 2.3 times as much as 0.4.4's, which two runs cannot pin on the version. Scored without the render record, both 0.5.0 clips of the talk were NOT READY for sound that stops while still loud. Both stops came from silence that framx left before some joins, in 0.4.4 and in the pre-release 0.5.0 these runs used. The released 0.5.0 fills that silence with the clip's own sound. Rendered again with an earlier version of that fix, whose sound differs from the release's only in the last 5 ms of each clip, both clips are READY. [Method, replay and every run](runs/EDITING.md#framx-050-against-044)
 
-**Earlier rounds.** framx 0.2 against the bare agent on eight spoken and montage briefs, one run each: in round one framx finished faster on 7 of 8 and used 42% fewer input tokens, not counting a bare run that stopped without reporting them. Blind reviewers of contact sheets preferred the bare clips in 13 of 16 picks in round one, and the framx clips in 9 of 16 in each of the two rounds after its captions changed. [Earlier rounds](runs/AGENTS.md#claude-code-with-and-without-framx)
+**Earlier rounds.** framx 0.2 against the bare agent on eight spoken and montage briefs, one run each: in round one framx finished faster on 7 of 8 and used 42% fewer input tokens, not counting a bare run that stopped without reporting them. Blind reviewers of contact sheets preferred the bare clips in 13 of 16 picks in round one, and the framx clips in 9 of 16 in each of the two rounds after its captions changed. [Earlier rounds](runs/EDITING.md#claude-code-with-and-without-framx)
 
-**Agent setup.** In one run with a fresh home directory, DeepSeek Harness installed framx from its setup instructions and delivered a checked 20-second vertical clip in about six minutes. It used the CLI while the MCP tools loaded. [Setup run](runs/AGENTS.md#set-up-by-another-agent)
+**Agent setup.** In one run with a fresh home directory, DeepSeek Harness installed framx from its setup instructions and delivered a checked 20-second vertical clip in about six minutes. It used the CLI while the MCP tools loaded. [Setup run](runs/EDITING.md#set-up-by-another-agent)
 
-**Generated material.** Three briefs called for pictures the recording could not supply. Blind reviewers picked the generation-enabled clips in 12 of 12 reviews, with order reversed. The agent used the generator in two briefs and drew cards in the third. Generation cost about 21 yuan, with one run per brief and configuration. [Generation comparison](runs/AGENTS.md#with-a-generator-for-pictures-and-shots)
+**Generated material.** Three briefs called for pictures the recording could not supply. Blind reviewers picked the generation-enabled clips in 12 of 12 reviews, with order reversed. The agent used the generator in two briefs and drew cards in the third. Generation cost about 21 yuan, with one run per brief and configuration. [Generation comparison](runs/EDITING.md#with-a-generator-for-pictures-and-shots)
 
 ## Creative brief with no source footage
 

@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const dist = path.join(__dirname, "dist");
-const mime = { ".html":"text/html", ".css":"text/css", ".js":"text/javascript", ".woff2":"font/woff2", ".svg":"image/svg+xml", ".png":"image/png" };
+const mime = { ".jpg":"image/jpeg", ".mp4":"video/mp4", ".html":"text/html", ".css":"text/css", ".js":"text/javascript", ".woff2":"font/woff2", ".svg":"image/svg+xml", ".png":"image/png" };
 const server = http.createServer((req, res) => {
   const file = path.resolve(dist, req.url.slice("/framx/".length) + (req.url.endsWith("/") ? "index.html" : ""));
   if (!req.url.startsWith("/framx/") || !file.startsWith(dist+path.sep) || !fs.existsSync(file)) {
@@ -40,7 +40,7 @@ async function test(browser, origin) {
         await img.scrollIntoViewIfNeeded();
         await img.evaluate(el => el.decode());
         assert.ok(await img.evaluate(el => el.alt && el.naturalWidth === +el.getAttribute("width")
-          && el.naturalHeight === +el.getAttribute("height") && el.currentSrc === el.closest("a").href));
+          && el.naturalHeight === +el.getAttribute("height") && el.currentSrc === el.closest("a").href), url);
       }
       for (const width of [1440,1024,768,390,320]) {
         await page.setViewportSize({width,height:810});
@@ -52,6 +52,38 @@ async function test(browser, origin) {
   }
   console.log(slugs.length*2 + " pages checked at five widths.");
 
+  for (const lang of ["en","zh"]) {
+    await page.goto(root+lang+"/#examples");
+    const videos = page.locator(".examples video");
+    assert.equal(await videos.count(),6);
+    assert.ok(await videos.evaluateAll(nodes => nodes.every(v=>v.paused && v.controls && v.preload==="none")));
+    for (const [i,d] of [6,110/24,7,6,6,5].entries()) {
+      const video=videos.nth(i);
+      await video.scrollIntoViewIfNeeded();
+      const length=await video.evaluate(async v=>{
+        const image=new Image();
+        image.src=v.poster;
+        await image.decode();
+        v.muted=true;
+        await v.play();
+        return v.duration;
+      });
+      assert.ok(Math.abs(length-d)<.001);
+      assert.equal(await videos.evaluateAll(nodes=>nodes.filter(v=>!v.paused).length),1);
+    }
+    await videos.last().evaluate(v=>v.pause());
+    assert.ok((await page.locator("#afterglow a").getAttribute("href")).endsWith("drift.mp4"));
+    if (process.env.FRAMX_TEST_CAPTURE) {
+      await page.goto(root+lang+"/#examples");
+      await page.evaluate(()=>document.fonts.ready);
+      for (const width of [1440,390]) {
+        await page.setViewportSize({width,height:900});
+        await page.locator("#examples").evaluate(n=>n.scrollIntoView());
+        await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/site-"+lang+"-"+width+".png"});
+      }
+    }
+  }
+  await page.setViewportSize({width:320,height:810});
   await page.goto(root+"zh/");
   const screen = page.locator(".screen a");
   const viewer = page.locator("#viewer");
@@ -60,16 +92,16 @@ async function test(browser, origin) {
   const dimensions = await thumbnail.boundingBox();
   await thumbnail.tap({position:{x:Math.floor(dimensions.width*0.92), y:50}});
   await viewer.waitFor();
-  assert.ok((await viewer.locator("img").getAttribute("src")).endsWith("/editor-light.png"));
+  assert.ok((await viewer.locator("img").getAttribute("src")).endsWith("/shots-light.png"));
   const viewport = viewer.locator(".viewport");
   assert.ok(await viewport.evaluate(el => el.scrollWidth > el.clientWidth && el.scrollLeft > 0.8 * (el.scrollWidth - el.clientWidth)));
   await page.locator("#zoom").tap();
   assert.ok(await viewport.evaluate(el => el.scrollWidth === el.clientWidth));
   await viewer.locator(".close").tap();
   await page.locator("#theme").tap();
-  await page.waitForFunction(() => document.querySelector(".screen img").currentSrc.endsWith("/editor.png"));
+  await page.waitForFunction(() => document.querySelector(".screen img").currentSrc.endsWith("/shots.png"));
   await screen.press("Enter");
-  assert.ok((await viewer.locator("img").getAttribute("src")).endsWith("/editor.png"));
+  assert.ok((await viewer.locator("img").getAttribute("src")).endsWith("/shots.png"));
   await page.keyboard.press("Escape");
   assert.ok(await screen.evaluate(el => el === document.activeElement));
   await page.locator("#theme").tap();

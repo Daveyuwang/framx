@@ -1,0 +1,110 @@
+{
+  "m01": {
+    "kind": "solo",
+    "size": "540x960",
+    "sources": [
+      "g082"
+    ],
+    "title": "",
+    "brief": "Start down at creek level and look up until we discover the waterfall between the rocks."
+  },
+  "m02": {
+    "kind": "solo",
+    "size": "720x720",
+    "sources": [
+      "g087"
+    ],
+    "title": "",
+    "brief": "从瀑布往下看，顺着水流落到脚边的小溪。"
+  },
+  "m03": {
+    "kind": "solo",
+    "size": "960x540",
+    "sources": [
+      "g101"
+    ],
+    "title": "",
+    "brief": "Lift the view from the snowy ravine to the sunlit canyon rim. Make the climb feel tall."
+  },
+  "m04": {
+    "kind": "solo",
+    "size": "540x960",
+    "sources": [
+      "g054"
+    ],
+    "title": "",
+    "brief": "沿河道往上看，慢慢展开峡谷的纵深。"
+  },
+  "m05": {
+    "kind": "solo",
+    "size": "960x540",
+    "sources": [
+      "g079"
+    ],
+    "title": "",
+    "brief": "Pan left from the hikers at the cliff dwellings to the open river valley."
+  },
+  "m06": {
+    "kind": "solo",
+    "size": "720x720",
+    "sources": [
+      "g097"
+    ],
+    "title": "",
+    "brief": "镜头往右扫过落日下的峡谷，让远处的红岩一层一层展现出来。"
+  },
+  "m07": {
+    "kind": "solo",
+    "size": "960x540",
+    "sources": [
+      "g098"
+    ],
+    "title": "",
+    "brief": "Drift right from the dark ravine into the sunlit ridges. Let the distance unfold slowly."
+  },
+  "m08": {
+    "kind": "solo",
+    "size": "540x960",
+    "sources": [
+      "g099"
+    ],
+    "title": "",
+    "brief": "从左边的积雪开始，向右看进日出中的峡谷。"
+  },
+  "m09": {
+    "kind": "solo",
+    "size": "720x720",
+    "sources": [
+      "g105"
+    ],
+    "title": "",
+    "brief": "Glide left along the red cliffs at dawn. Let the rock faces emerge from shadow."
+  },
+  "m10": {
+    "kind": "solo",
+    "size": "960x540",
+    "sources": [
+      "g167"
+    ],
+    "title": "",
+    "brief": "从红色的崖壁向右看，最后让视线落在远处的平顶山。"
+  },
+  "m11": {
+    "kind": "solo",
+    "size": "540x960",
+    "sources": [
+      "g078"
+    ],
+    "title": "",
+    "brief": "Keep the framing fixed. Let the hikers moving up to the ruins show the scale."
+  },
+  "m12": {
+    "kind": "solo",
+    "size": "720x720",
+    "sources": [
+      "g104"
+    ],
+    "title": "",
+    "brief": "固定机位，不要推拉，安静地看雪落在峡谷边。"
+  }
+}

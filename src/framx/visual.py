@@ -15,7 +15,7 @@ import json
 import os
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -23,13 +23,13 @@ from pathlib import Path
 import numpy as np
 
 from .edit import cache_dir
-from .media import capture, check_cancel, ffmpeg, sdr
+from .media import capture, check_cancel, ffmpeg, held_frame, sampled_pictures, sdr
 
 MODEL = "google/siglip2-base-patch16-256"
 REVISION = "3f9f96cb90da5dbc758b01813f2f6f1aee24c1ab"
 FILES = ["config.json", "model.safetensors", "tokenizer.json"]
 BITS = 8  # the smallest precision whose vectors match the publisher's (tests/test_visual.py)
-VERSION = 1  # of visual.npy and visual.json
+VERSION = 2  # Keyframes now use the picture displayed at the requested time, including screen holds.
 SIZE, WIDTH, CAP = 256, 768, 1500  # input pixels, vector size, keyframes per video
 EOS = 1
 
@@ -66,11 +66,11 @@ def frames(src, times: list[float], hdr: str | None = None, cancel=None, threads
     from PIL import Image
 
     def grab(t):
-        for seek in (t, t - 0.5, t - 2.0):
-            r = capture([ffmpeg(), "-v", "error", "-ss", f"{max(0.0, seek):.3f}", "-i", str(src), "-frames:v", "1",
-                         *(["-vf", sdr(hdr)[1:]] if hdr else []), "-f", "image2pipe", "-c:v", "ppm", "pipe:1"], cancel=cancel)
-            if not r.returncode and r.stdout:
-                return np.asarray(Image.open(io.BytesIO(r.stdout)).convert("RGB").resize((SIZE, SIZE), Image.BILINEAR))
+        args, hold = held_frame(src, t, max_tail=2)
+        r = capture([ffmpeg(), "-v", "error", *args, "-frames:v", "1", "-vf", f"{hold}{sdr(hdr)}",
+                     "-f", "image2pipe", "-c:v", "ppm", "pipe:1"], cancel=cancel)
+        if not r.returncode and r.stdout:
+            return np.asarray(Image.open(io.BytesIO(r.stdout)).convert("RGB").resize((SIZE, SIZE), Image.BILINEAR))
         return None
     # Only a few grabs wait in the queue: a reader left running at exit, as index_video leaves one, makes Python run
     # every queued grab before it can end.
@@ -227,6 +227,7 @@ def _towers():
 
 
 _held, _hold = {}, threading.Lock()
+_run = threading.Lock()  # one model call at a time: index_video's reading of pictures can run beside a search
 
 
 def tower(part: str, report=lambda frac, msg: None):
@@ -275,8 +276,13 @@ def _tokenizer():
     with _hold:
         if "tokenizer" not in _held:
             tok = Tokenizer.from_file(str(model_path() / "tokenizer.json"))
-            tok.no_padding()  # the file pads to 64 itself; the end token must follow the words
-            tok.no_truncation()
+            # Append EOS before padding. Tokenizers 1.x runs encoding on a compiled tokenizer.
+            if hasattr(tok, "compile"):
+                tok.padding = tok.truncation = None
+                tok = tok.compile()
+            else:
+                tok.no_padding()
+                tok.no_truncation()
             _held["tokenizer"] = tok
         return _held["tokenizer"]
 
@@ -296,7 +302,8 @@ def embed_images(pictures, batch=16, report=lambda frac, msg: None, cancel=None,
     def flush():
         check_cancel(cancel)
         x = mx.array(np.stack(chunk).astype(np.float32) / 127.5 - 1.0).astype(mx.float16)  # 1/255, mean and std 0.5
-        out.append(_unit(model(x)))
+        with _run:
+            out.append(_unit(model(x)))
         chunk.clear()
         if total:
             done = sum(map(len, out))
@@ -316,7 +323,8 @@ def embed_text(queries: list[str], report=lambda frac, msg: None) -> np.ndarray:
     import mlx.core as mx
     model, tok = tower("text", report), _tokenizer()
     rows = [tok.encode(q.lower(), add_special_tokens=False).ids[:63] + [EOS] for q in queries]
-    return _unit(model(mx.array([r + [0] * (64 - len(r)) for r in rows])))
+    with _run:
+        return _unit(model(mx.array([r + [0] * (64 - len(r)) for r in rows])))
 
 
 def _load(folder: Path) -> tuple[np.ndarray, dict] | None:
@@ -328,6 +336,17 @@ def _load(folder: Path) -> tuple[np.ndarray, dict] | None:
     same = isinstance(record, dict) and [record.get(k) for k in ("version", "model", "revision", "bits")] == [
         VERSION, MODEL, REVISION, BITS]
     return (vectors, record) if same and vectors.shape == (len(record["keyframes"]), WIDTH) else None
+
+
+def ready(folder: Path) -> bool:
+    """Whether a video's keyframes are read: their vectors made by this model, precision and version, which _load
+    checks in full. Their vectors stay on disk."""
+    try:
+        record = json.loads((folder / "visual.json").read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(record, dict) and [record.get(k) for k in ("version", "model", "revision", "bits")] == [
+        VERSION, MODEL, REVISION, BITS] and (folder / "visual.npy").is_file()
 
 
 def ensure(src, info: dict, folder: Path, shots: list[dict], cancel=None, report=lambda frac, msg: None):
@@ -365,16 +384,16 @@ def of(idx, cancel=None, report=lambda frac, msg: None):
     return ensure(idx.source, idx.meta, idx.dir, idx.shots, cancel, report)
 
 
-def rank(indexes: list, query: str, top: int, report=lambda frac, msg: None, cancel=None) -> list[tuple]:
+def rank(indexes: list, query: str, top: int, report=lambda frac, msg: None, cancel=None, vector=None) -> list[tuple]:
     """The shots of these indexed videos whose closest keyframe looks most like the query, best first, as (score,
     index, shot, time of that keyframe). Videos without a picture are left out; a video without vectors gets them
-    here, and progress, once reported, ends at 1."""
+    here, and progress, once reported, ends at 1. vector is the query's, when the caller has embedded it."""
     last = [1.0]
 
     def note(frac, msg):
         last[0] = frac
         report(frac, msg)
-    q = embed_text([query], note)[0]
+    q = embed_text([query], note)[0] if vector is None else vector
     found = []
     for k, idx in enumerate(indexes):
         got = of(idx, cancel, lambda f, msg, k=k: note((k + f) / len(indexes), msg))
@@ -389,3 +408,39 @@ def rank(indexes: list, query: str, top: int, report=lambda frac, msg: None, can
     if last[0] < 1:
         report(1.0, "done")
     return sorted(found, key=lambda x: -x[0])[:top]
+
+
+DENSE = 2.0  # pictures a second that search with ranges scores inside a shot
+_dense, _dense_lock = OrderedDict(), threading.Lock()  # the vectors of recent ranges, by file, its change time and range
+
+
+def dense(src, info: dict, a: float, b: float, cancel=None) -> tuple[np.ndarray, np.ndarray]:
+    """The pictures of [a, b] DENSE times a second, from one decode of that range, and their unit vectors: (times,
+    vectors), to score a shot's moments against a query. Each picture is brought to SDR and taken whole, as keyframes
+    are. The vectors of the last 32 ranges stay in memory."""
+    from PIL import Image
+    p = Path(src).expanduser().resolve()
+    key = (str(p), p.stat().st_mtime_ns, round(a, 3), round(b, 3))
+    with _dense_lock:
+        if key in _dense:
+            _dense.move_to_end(key)
+            return _dense[key]
+    scale = min(1.0, 512 / max(info["width"], info["height"]))  # 2x the model's input, then resized as keyframes are
+    w, h = (max(2, round(v * scale / 2) * 2) for v in (info["width"], info["height"]))
+    args, frames_filter = sampled_pictures(p, a, b - a, DENSE, info)
+    r = capture([ffmpeg(), "-v", "error", "-nostdin", *args, "-map", "0:v:0",
+                 "-vf", f"{frames_filter},scale={w}:{h}:flags=area{sdr(info.get('hdr'))},format=rgb24", "-f", "rawvideo", "-"],
+                cancel=cancel)
+    n = len(r.stdout) // (w * h * 3)
+    if r.returncode or not n:
+        log = r.stderr.decode("utf-8", errors="replace").strip()[-300:]
+        raise RuntimeError(f"ffmpeg could not read the pictures of {p.name} from {a:.2f} to {b:.2f} s"
+                           + (f": {log}" if log else ": none there"))
+    frames = np.frombuffer(r.stdout, np.uint8, n * w * h * 3).reshape(n, h, w, 3)
+    pictures = (np.asarray(Image.fromarray(f).resize((SIZE, SIZE), Image.BILINEAR)) for f in frames)
+    got = (a + np.arange(n) / DENSE, embed_images(pictures, cancel=cancel))
+    with _dense_lock:
+        _dense[key] = got
+        while len(_dense) > 32:
+            _dense.popitem(last=False)
+    return got

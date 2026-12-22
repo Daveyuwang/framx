@@ -1,0 +1,329 @@
+{
+  "m01-brief": {
+    "decision": "proposed",
+    "before_bytes": 1618514,
+    "after_bytes": 1486823,
+    "framing": {
+      "before": [
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "after": [
+        [
+          0.068965517,
+          0.137931034,
+          0.931034483,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "rgb_mae": [
+        18.8898,
+        2.9843
+      ]
+    },
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "28aa7ac7a909f4c743c528ba47e7344f68b7f6ba42730f63342c3494426c1ab9",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  },
+  "m01-previous": {
+    "decision": "kept"
+  },
+  "m02-brief": {
+    "decision": "declined"
+  },
+  "m02-previous": {
+    "decision": "kept"
+  },
+  "m03-brief": {
+    "decision": "proposed",
+    "before_bytes": 1744155,
+    "after_bytes": 1397931,
+    "framing": {
+      "before": [
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "after": [
+        [
+          0.068965517,
+          0.137931034,
+          0.931034483,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "rgb_mae": [
+        31.0635,
+        3.2746
+      ]
+    },
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "346a2172fd86459ffbd61896f60eb16bf3ec3e95806d7fc49c92991f6c4f3d48",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  },
+  "m03-previous": {
+    "decision": "kept"
+  },
+  "m04-brief": {
+    "decision": "kept"
+  },
+  "m04-previous": {
+    "decision": "kept"
+  },
+  "m05-brief": {
+    "decision": "declined"
+  },
+  "m05-previous": {
+    "decision": "kept"
+  },
+  "m06-brief": {
+    "decision": "proposed",
+    "before_bytes": 719336,
+    "after_bytes": 771668,
+    "framing": {
+      "before": [
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "after": [
+        [
+          0.0,
+          0.068965517,
+          0.862068966,
+          0.931034483
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "rgb_mae": [
+        15.8322,
+        1.8353
+      ]
+    },
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "fe155b2a16f0ebe7908bad4e3df9828b89c1a864454e8604e2ec9b670a98032c",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  },
+  "m06-previous": {
+    "decision": "kept"
+  },
+  "m07-brief": {
+    "decision": "proposed",
+    "before_bytes": 664229,
+    "after_bytes": 746601,
+    "framing": {
+      "before": [
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "after": [
+        [
+          0.0,
+          0.068965517,
+          0.862068966,
+          0.931034483
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "rgb_mae": [
+        22.1334,
+        1.9863
+      ]
+    },
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "0c54c955f73f423266babc5f705cdcedf869686ef2f1046b526ebc45597deb96",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  },
+  "m07-previous": {
+    "decision": "kept"
+  },
+  "m08-brief": {
+    "decision": "proposed",
+    "before_bytes": 784174,
+    "after_bytes": 833385,
+    "framing": {
+      "before": [
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "after": [
+        [
+          0.0,
+          0.068965517,
+          0.862068966,
+          0.931034483
+        ],
+        [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ]
+      ],
+      "rgb_mae": [
+        26.4258,
+        1.984
+      ]
+    },
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "8b348002ad068aa154d1d36f899263e426edf9cf3d2338fdb46cce91d171c059",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  },
+  "m08-previous": {
+    "decision": "kept"
+  },
+  "m09-brief": {
+    "decision": "declined"
+  },
+  "m09-previous": {
+    "decision": "kept"
+  },
+  "m10-brief": {
+    "decision": "timeout"
+  },
+  "m10-previous": {
+    "decision": "kept"
+  },
+  "m11-brief": {
+    "decision": "kept"
+  },
+  "m11-previous": {
+    "decision": "kept"
+  },
+  "m12-brief": {
+    "decision": "kept"
+  },
+  "m12-previous": {
+    "decision": "kept"
+  }
+}

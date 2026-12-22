@@ -50,6 +50,22 @@ class Evidence(unittest.TestCase):
                     choices = assignment(c)[1]["properties"]["title"]["properties"]
                     self.assertEqual(set(choices), {"x", "y", "start", "end", "size", "backing", "fade"})
 
+    def test_ridge_compares_authored_cuts_on_new_sources(self):
+        cases, sources = read(HERE / "ridge.json"), read(HERE / "ridge-sources.json")
+        keys = [s for case in cases.values() for s in case["sources"]]
+        self.assertEqual(len(keys), 18)
+        self.assertEqual(set(keys), set(sources))
+        self.assertEqual(len({s["sha256"] for s in sources.values()}), 18)
+        self.assertTrue(set(sources).isdisjoint(SOURCES | CANYON))
+        self.assertTrue({s["sha256"] for s in sources.values()}.isdisjoint(
+            s["sha256"] for s in (SOURCES | CANYON).values()))
+        for kind in ("solo", "pair"):
+            rows = [c for c in cases.values() if c["kind"] == kind]
+            self.assertEqual(len(rows), 6)
+            self.assertEqual(sum(not c["title"] for c in rows), 3)
+            self.assertTrue(all(c.get("design") for c in rows if c["title"]))
+            self.assertEqual(sum(any("\u4e00" <= ch <= "\u9fff" for ch in c["brief"]) for c in rows), 3)
+
     def test_keeps_are_in_the_denominator_but_never_count_as_wins(self):
         with patch("subprocess.run", side_effect=AssertionError("Offline only")):
             result = self.recount()
@@ -62,6 +78,78 @@ class Evidence(unittest.TestCase):
         self.assertEqual(result["costs"]["brief"]["active"]["n"], 8)
         self.assertFalse(result["decision"]["gain"])
         self.assertGreater(primary["loss_upper_95_changed"], primary["loss_upper_95"])
+
+    def test_pilot_counts_timeouts_and_charges_both_methods_for_the_shared_vote(self):
+        root = watch.RIDGE
+        with patch("subprocess.run", side_effect=AssertionError("Offline only")):
+            result = score.recount(root)
+        self.assertEqual(result, read(root / "scores.json"))
+        self.assertFalse(result["decision"]["advance"])
+        self.assertIsNone(result["decision"]["cheaper"])
+        self.assertEqual(result["overhead"]["authors"]["unknown"]["total"], 2)
+        self.assertEqual(result["costs"]["brief"]["all"]["unknown"]["total"], 1)
+        self.assertEqual(result["costs"]["previous"]["shared"], 1)
+        prior = result["comparisons"]["brief_vs_previous"]
+        self.assertEqual((prior["same"], prior["missing"]), (11, 1))
+        self.assertEqual(prior["test"]["n"], 0)
+        data = read(root / "records.json")
+        self.assertEqual(set(watch.movies(data)), {"r12"})
+        cases = read(HERE / "ridge.json")
+        data["trials"]["r12-previous"]["calls"][0]["image"] = "different preview"
+        with self.assertRaisesRegex(ValueError, "Incorrectly shared call"):
+            score.validate(data, cases)
+
+    def test_camera_pilot_is_held_out_and_keeps_both_bookends_in_the_comparison(self):
+        old = SOURCES | CANYON | read(HERE / "ridge-sources.json")
+        sources = read(HERE / "camera-sources.json")
+        self.assertEqual(len({v["sha256"] for v in (old | sources).values()}), len(old) + 12)
+        data = read(watch.CAMERA / "records.json")
+        cases = read(HERE / "camera.json")
+        self.assertEqual({s for case in cases.values() for s in case["sources"]}, set(sources))
+        with patch("subprocess.run", side_effect=AssertionError("Offline only")):
+            result = score.recount(watch.CAMERA)
+        self.assertEqual(result, read(watch.CAMERA / "scores.json"))
+        self.assertFalse(result["decision"]["advance"])
+        self.assertTrue(result["decision"]["controls"])
+        self.assertTrue(result["decision"]["endpoints"])
+        comparison = result["comparisons"]["brief_vs_previous"]
+        self.assertEqual((comparison["tie"], comparison["same"]), (1, 11))
+        self.assertEqual(set(watch.movies(data)), {"m07"})
+        delivery = read(watch.CAMERA / "delivery.json")
+        delivery["m07-brief"]["framing"]["after"][1][0] += .02
+        self.assertFalse(score.score(data, cases, delivery)["decision"]["endpoints"])
+
+    def test_neutral_comparison_reuses_trims_without_authored_zoom(self):
+        cases = read(HERE / "camera.json")
+        neutral = read(HERE / "neutral.json")
+        authors = read(watch.CAMERA / "records.json")["authors"]
+        self.assertEqual(set(cases), set(neutral))
+        for k, case in cases.items():
+            start = authors[k]["answer"]["shots"][0]["start"]
+            self.assertEqual(neutral[k], dict(case, kind="default", start=start, size="960x540"))
+        root = watch.CAMERA / "neutral"
+        with patch("subprocess.run", side_effect=AssertionError("Offline only")):
+            result = score.recount(root)
+        self.assertEqual(result, read(root / "scores.json"))
+        self.assertTrue(result["decision"]["diagnostic"])
+        self.assertFalse(result["decision"]["advance"])
+        self.assertIsNone(result["decision"]["extra_tokens"])
+        comparison = result["comparisons"]["brief_vs_previous"]
+        self.assertEqual([comparison[k] for k in ("win", "tie", "unresolved", "same")], [2, 2, 1, 7])
+
+    def test_a_missing_first_cut_skips_every_reviewer_including_the_second_vote(self):
+        key = next(k for k, c in self.cases.items() if c["kind"] != "default")
+        author = self.data["authors"][key]
+        for name in ("movie", "answer", "stats"):
+            del author[name]
+        author["timeouts"] = [90]
+        for name in self.data["trials"]:
+            if name.startswith(key + "-"):
+                self.data["trials"][name] = {"status": "missing"}
+        score.validate(self.data, self.cases)
+        self.data["trials"][key + "-brief"] = {"status": "kept"}
+        with self.assertRaisesRegex(ValueError, "Missing original"):
+            score.validate(self.data, self.cases)
 
     def test_frozen_first_pass_and_archive(self):
         root = score.RESULTS
@@ -78,8 +166,12 @@ class Evidence(unittest.TestCase):
                 archive.recount(data)
 
     def test_viewers_can_vote_only_on_exact_changed_pairs(self):
-        versions = watch.movies()
-        self.assertEqual(set(versions), {"t01", "t03", "t04", "t08", "t09", "t10"})
+        self.assertEqual(set(watch.movies()), {"t01", "t03", "t04", "t08", "t09", "t10"})
+        for versions in watch.studies():
+            with self.subTest(pairs=len(versions)):
+                self.check_ballot(versions)
+
+    def check_ballot(self, versions):
         keys = list(versions)
         arms = watch.ARMS
         row = dict(version=2, kind="human", arms=arms, overlap=False, seed=42,
@@ -87,7 +179,7 @@ class Evidence(unittest.TestCase):
         for case, swap in zip(keys, arrange(keys, row["seed"]), strict=True):
             order = arms[::-1] if swap else arms
             row["votes"].append(dict(case=case, display=order, choice="A", preferred=order[0]))
-        self.assertEqual(tally([row])["ballots"], 1)
+        self.assertEqual(set(tally([row])["cases"]["brief"]), set(keys))
         with self.assertRaises(ValueError):
             tally([row, row])
         row["fingerprint"] = "changed"

@@ -18,17 +18,28 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, checks, cloud, edit, feedback, lessons, proposals, review, runs
+from . import __version__, app_media, checks, cloud, edit, feedback, lessons, library_search, local_cut, proposals, review, runs, saved_comparison
 from .runs import uid
 from .agent_settings import settings, settings_path as settings_path, update_settings, resolve
 
 UI = Path(__file__).with_name("ui")
-ASSETS = {"/review-card.html": "text/html; charset=utf-8", "/app.css": "text/css; charset=utf-8", "/app.js": "text/javascript; charset=utf-8",
-          "/video-prompts.js": "text/javascript; charset=utf-8",
-          "/api.js": "text/javascript; charset=utf-8", "/draft.js": "text/javascript; charset=utf-8",
-          "/timeline.js": "text/javascript; charset=utf-8", "/editor.js": "text/javascript; charset=utf-8",
-          "/draft-preview.js": "text/javascript; charset=utf-8", "/proposal.js": "text/javascript; charset=utf-8",
-          "/agents.svg": "image/svg+xml", "/inter.woff2": "font/woff2"}
+# A closed list. A file placed beside the app cannot become a server route.
+UI_MODULES = """
+    api app i18n clip-library compare draft draft-model draft-preview editor editor-assistant editor-checks
+    editor-assets editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
+    editor-stage stage-geometry stage-layers stage-media
+    editor-timeline editor-utils editor-viewer frame-notes framing handoff memory motion-title new-clip proposal quick-cut
+    settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
+""".split()
+ASSETS = {
+    **{f"/{name}.js": "text/javascript; charset=utf-8" for name in UI_MODULES},
+    "/en.json": "application/json; charset=utf-8",
+    "/zh.json": "application/json; charset=utf-8",
+    "/app.css": "text/css; charset=utf-8",
+    "/review-card.html": "text/html; charset=utf-8",
+    "/agents.svg": "image/svg+xml",
+    "/inter.woff2": "font/woff2",
+}
 SHAPES = ("source", "1920x1080", "1080x1920", "1080x1350", "1080x1080")
 
 
@@ -80,15 +91,23 @@ def add_video(path: str) -> dict:
         rows = json.loads(vp.read_text()) if vp.exists() else []
         rows = [r for r in rows if r["path"] != str(p)]
         rows.append({"path": str(p), "added": time.time(), "duration": info["duration"],
-                     "size": f"{info['width']}x{info['height']}"})
+                     "size": f"{info['width']}x{info['height']}", "audio": bool(info["audio"])})
         feedback._write(vp, rows)
     return next(v for v in videos() if v["path"] == str(p))
 
 
-def clips(*, with_checks=False) -> list[dict]:
+def clips(*, with_checks=False, query=None, clip_id=None) -> list[dict]:
     """Every video framx rendered that still exists, newest first."""
+    term = library_search.query_term(query) if query is not None else None
+    # A clip ID is the first 10 digits of the 12-digit render record key.
+    # A single thumbnail or video range should read only the matching record.
+    pattern = "*.json"
+    if clip_id is not None:
+        if not re.fullmatch(r"[0-9a-f]{10}", clip_id):
+            return []
+        pattern = clip_id + "??.json"
     out = []
-    for path in (edit.cache_dir() / "renders").glob("*.json"):
+    for path in (edit.cache_dir() / "renders").glob(pattern):
         try:
             rec = json.loads(path.read_text())
             o = Path(rec["output"])
@@ -104,6 +123,8 @@ def clips(*, with_checks=False) -> list[dict]:
                "source_name": Path(files[0]).name if len(files) == 1 else f"{len(files)} files" if files else "titles",
                "size": st.get("size"), "purpose": st.get("purpose"), "duration": round(rec["timeline"]["duration"], 2),
                "captions": st.get("captions"), "time": stat.st_mtime}
+        if term and not library_search.select(row, rec, stat, term):
+            continue
         if with_checks:
             report = checks.latest(path, str(stat.st_mtime_ns)) if stat.st_mtime_ns == rec.get("mtime") else None
             row["issues"] = len(report["findings"]) if report else None
@@ -112,7 +133,7 @@ def clips(*, with_checks=False) -> list[dict]:
 
 
 def clip(cid: str) -> dict:
-    found = next((c for c in clips() if c["id"] == cid), None)
+    found = next((c for c in clips(clip_id=cid) if c["id"] == cid), None)
     if not found:
         raise LookupError("no such clip: it may have been moved or deleted")
     return found
@@ -128,7 +149,8 @@ def clip_state(cid: str) -> dict:
     # Nanosecond timestamps exceed the exact integer range in a browser.
     version = str(st["version"])
     check = checks.latest(review.record_path(c["output"]), version) if str(Path(c["output"]).stat().st_mtime_ns) == version else None
-    st.update(id=cid, version=version, check=check, source_id=first["source_id"] if first else None, runs=runs.for_output(c["output"]))
+    st.update(library=feedback.library_overrides(), id=cid, version=version, check=check,
+              source_id=first["source_id"] if first else None, runs=runs.for_output(c["output"]))
     return st
 
 
@@ -207,11 +229,15 @@ def thumb(path: str, t: float) -> bytes:
     from .media import frames
     p = Path(path)
     st = p.stat()
-    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{t:.1f}|sdr".encode()).hexdigest()[:16]
+    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{t:.6f}|hold".encode()).hexdigest()[:16]
     cached = edit.cache_dir() / "thumbs" / f"{key}.jpg"
     if not cached.exists():
         cached.parent.mkdir(parents=True, exist_ok=True)
-        cached.write_bytes(frames(p, [t], 480)[0][1])
+        picture = frames(p, [t], 480)[0][1]
+        with tempfile.TemporaryDirectory(dir=cached.parent) as folder:
+            temp = Path(folder) / cached.name
+            temp.write_bytes(picture)
+            temp.replace(cached)
     return cached.read_bytes()
 
 
@@ -274,7 +300,17 @@ def services() -> dict:
         maker = {"configured": bool(cfg), **(generate.describe(cfg) if cfg else {})}
     except ValueError as e:
         maker = {"configured": False, "error": str(e)}
-    return {"cloud": listener, "generator": maker}
+    speech = {"configured": False}
+    if os.getenv("FRAMX_VOICE_PROVIDER", "").strip().lower() == "elevenlabs":
+        try:
+            limits = generate.limits()
+            if os.getenv("FRAMX_VOICE_API_KEY", "").strip():
+                speech = {"configured": True, "chars": limits["voice_chars"], "daily": limits["daily_voice_chars"]}
+            else:
+                speech["error"] = "FRAMX_VOICE_API_KEY"
+        except ValueError as e:
+            speech["error"] = str(e)
+    return {"cloud": listener, "generator": maker, "voice_cloud": speech}
 
 
 def about(*, quick=False) -> dict:
@@ -286,6 +322,7 @@ def about(*, quick=False) -> dict:
 PICK = {"video": ("Choose a video to edit", '{"public.movie"}'),
         "reference": ("Choose a finished video as a reference", '{"public.movie"}'),
         "music": ("Choose music or other sound", '{"public.audio"}'),
+        "assets": ("Choose videos, pictures or sounds", '{"public.movie", "public.image", "public.audio"}'),
         "more": ("Choose more videos and pictures to use", '{"public.movie", "public.image"}'),
         "picture": ("Choose a picture to put over the video", '{"public.image"}')}
 
@@ -293,7 +330,7 @@ PICK = {"video": ("Choose a video to edit", '{"public.movie"}'),
 def pick(kind="video") -> list[str]:
     """The Mac's own file picker; empty when the user cancels. "more" takes several files."""
     prompt, types = PICK[kind]
-    many = " with multiple selections allowed" if kind == "more" else ""
+    many = " with multiple selections allowed" if kind in ("more", "assets") else ""
     script = (f'set chosen to (choose file with prompt "{prompt}" of type {types}{many})\n'
               'if class of chosen is not list then set chosen to {chosen}\nset out to ""\n'
               'repeat with f in chosen\nset out to out & POSIX path of f & linefeed\nend repeat\nout')
@@ -313,7 +350,8 @@ def picked(path: str) -> dict:
         info = probe(path)
     except ValueError:
         return {}
-    return {"still": path.lower().endswith(IMAGES), "duration": info["duration"], "video": bool(info["width"])}
+    return {"still": path.lower().endswith(IMAGES), "duration": info["duration"], "video": bool(info["width"]),
+            "audio": bool(info["audio"]), "picture": [info["width"], info["height"]] if info["width"] else None}
 
 
 def known_path(path: str) -> bool:
@@ -363,14 +401,41 @@ class App:
     """One server per process; the MCP server starts it on the first review call."""
 
     def __init__(self):
+        from .app_jobs import TranscriptJobs, VersionJobs
         self.server, self.key, self.lock = None, secrets.token_urlsafe(16), threading.Lock()
+        self.version_jobs = VersionJobs()
+        self.transcript_jobs = TranscriptJobs()
         self.proposals = {}
         self.models = {}  # the model of the harness session that opened the app, per agent
         self._waiter_lock = threading.Lock()
+        self.sources = app_media.Sources()
+        self.title_audio = deque(maxlen=32)
         self.opened = deque(maxlen=32)
         self.opened_changed = threading.Condition()
         self._waiters: dict[tuple[str, str], tuple[threading.Event, float]] = {}
         self._published = False
+
+    def edit_state(self, cid):
+        return self.sources.attach(clip_state(cid))
+
+    def media_entry(self, path):
+        return {"path": path, "name": Path(path).name, "media_id": self.sources.register(path), **picked(path)}
+
+    def remember_sound(self, path):
+        source = Path(path).resolve(strict=True)
+        token = secrets.token_urlsafe(18)
+        with self._waiter_lock:
+            self.title_audio.append((token, source, saved_comparison.stamp(source.stat())))
+        return token
+
+    def chosen_sound(self, token):
+        if token is None:
+            return None
+        with self._waiter_lock:
+            for key, path, stamp in self.title_audio:
+                if token == key and path.is_file() and not path.is_symlink() and saved_comparison.stamp(path.stat()) == stamp:
+                    return path
+        raise ValueError("That soundtrack changed or is no longer available. Choose it again.")
 
     def review_first_cut(self, run, target):
         """Only the new output and the agent selected at creation have permission for this one pass."""
@@ -562,18 +627,27 @@ def handler(app: App):
                 return self.reply(403, b"Open framx with the address `framx app` printed.", "text/plain; charset=utf-8")
             if path == "/":
                 cookie = f"framx{self.port}={app.key}; Path=/; HttpOnly; SameSite=Strict"
-                # Only the allowlisted mode is embedded. Apply it before the stylesheet's first paint.
-                page = (UI / "index.html").read_bytes().replace(b"{{appearance}}", settings()["appearance"].encode())
+                # Both values are allowlisted before embedding them in the local page.
+                prefs = settings()
+                page = (UI / "index.html").read_bytes().replace(b"{{appearance}}", prefs["appearance"].encode())
+                page = page.replace(b"{{language}}", prefs["language"].encode())
                 return self.reply(200, page, "text/html; charset=utf-8", [("Set-Cookie", cookie)])
             parts = path.strip("/").split("/")
             if parts[0] != "api" or len(parts) < 2:
                 return self.reply(404, b"not found", "text/plain")
             post = self.command == "POST"
             what, rid, sub = parts[1], parts[2] if len(parts) > 2 else None, parts[3] if len(parts) > 3 else None
-            if what == "home":
+            if what in ("home", "agents"):
                 prefs = settings()
-                return self.send_json({"videos": videos(), "clips": clips(with_checks=True), "runs": runs.recent(12),
-                                       "agents": runs.statuses(), "settings": prefs, "models": models(app.models, prefs, choices=False)})
+                data = {"settings": prefs}
+                if what == "home":
+                    data.update(library=feedback.library_overrides(), videos=videos(), clips=clips(with_checks=True),
+                                runs=runs.recent(12), exports=app.version_jobs.active())
+                if what == "agents" or not query.get("quick"):
+                    data.update(agents=runs.statuses(), models=models(app.models, prefs, choices=False))
+                return self.send_json(data)
+            if what == "find-clips" and post:
+                return self.send_json({"clips": clips(with_checks=True, query=self.body().get("query") or "")})
             if what == "about":
                 if query.get("fresh"):
                     runs.statuses(fresh=True)
@@ -584,22 +658,92 @@ def handler(app: App):
                 if query.get("models"):
                     return self.send_json({"settings": prefs, "models": models(app.models, prefs)})
                 return self.send_json(prefs)
+            if what == "source" and rid and not post:
+                path, proof = app.sources.lookup(rid)
+                if sub == "thumb":
+                    if proof != saved_comparison.stamp(path.stat()):
+                        raise ValueError("The source changed. Reopen this clip.")
+                    return self.reply(200, thumb(str(path), 0), "image/jpeg")
+                return self.file(str(path), proof=proof, ctype=app_media.TYPES[path.suffix.lower()])
+            if what == "import" and post:
+                if self.headers.get("X-Framx-Import") != "local" or self.headers.get("Origin") != "http://" + self.headers["Host"]:
+                    return self.reply(403, b"Open this project in the local editor.", "text/plain")
+                size = int(self.headers.get("Content-Length") or 0)
+                target = app_media.import_file(self.rfile, query.get("name", [""])[0], size,
+                                               Path(settings()["clips"]).expanduser() / "Assets")
+                return self.send_json(app.media_entry(target))
             if what == "pick" and post:
-                kind = self.body().get("kind", "video")
+                request = self.body()
+                kind = request.get("kind", "video")
                 chosen = pick(kind if kind in PICK else "video")
                 if kind == "video":
                     return self.send_json({"video": add_video(chosen[0]) if chosen else None})
-                return self.send_json({"files": [{"path": f, "name": Path(f).name, **picked(f)} for f in chosen]})
+                if kind == "music" and request.get("forTitle") is True:
+                    return self.send_json({"files": [{"name": Path(f).name, "sound": app.remember_sound(f), **picked(f)}
+                                                     for f in chosen]})
+                return self.send_json({"files": [app.media_entry(f) for f in chosen]})
             if what == "videos" and post and not rid:
                 return self.send_json({"video": add_video(self.body()["path"])})
+            if what == "motion-title" and post:
+                form = self.body()
+                soundtrack = app.chosen_sound(form.get("sound"))
+                if rid == "preview":
+                    return self.reply(200, local_cut.title_plan(form, preview=True, soundtrack=soundtrack), "video/mp4")
+                if not rid:
+                    movie = local_cut.new_title(Path(settings()["clips"]).expanduser().resolve(), form, soundtrack=soundtrack)
+                    return self.send_json({"id": uid(movie)})
+            if what == "sample":
+                if post and not rid:
+                    self.body()
+                    movie = local_cut.sample(Path(settings()["clips"]).expanduser().resolve())
+                    return self.send_json({"id": uid(movie)})
+                if not post and rid == "video":
+                    return self.file(str(local_cut.MOVIE))
+                if not post and rid == "thumb":
+                    shot = local_cut.SHOTS[int(query["i"][0])]
+                    return self.reply(200, thumb(str(local_cut.MOVIE), shot["frame"]), "image/jpeg")
+                if not post and not rid:
+                    return self.send_json({"shots": local_cut.SHOTS})
             if what == "videos" and rid:
                 v = find_video(rid)
+                if sub == "info":
+                    from .media import probe
+                    info = probe(v["path"])
+                    return self.send_json({"name": v["name"], "duration": info["duration"], "fps": info["fps"],
+                                           "audio": info["audio"], "source": v["path"], "library": feedback.library_overrides(),
+                                           "version": str(Path(v["path"]).stat().st_mtime_ns),
+                                           "size": f'{info["width"]}×{info["height"]}'})
+                if sub == "speech":
+                    if not post:
+                        return self.send_json(app.transcript_jobs.read(v["path"]))
+                    body = self.body()
+                    if body.get("cancel"):
+                        return self.send_json(app.transcript_jobs.state(rid, cancel=body["cancel"]))
+                    return self.send_json(app.transcript_jobs.start(v["path"], body.get("version")))
+                if sub == "select" and post:
+                    from . import delivery, passages
+                    body = self.body()
+                    delivery.version(Path(v["path"]), body.get("version"))
+                    idx = edit.Index(v["path"])
+                    if "remove" in body:
+                        ranges, _ = passages.removals(idx, body["remove"])
+                        return self.send_json({"ranges": ranges, "preview": passages.join_preview(ranges, idx.meta["duration"])})
+                    return self.send_json({"ranges": passages.resolve(idx, body.get("selection"))})
+                if sub == "cut" and post:
+                    body = self.body()
+                    movie = local_cut.cut(Path(settings()["clips"]).expanduser().resolve(), v["path"],
+                                          body.get("ranges"), body.get("version"),
+                                          captions=body.get("captions", False), transcript=body.get("transcript"))
+                    return self.send_json({"id": uid(movie)})
                 if sub == "sentence-audio":
                     return self.reply(200, sentence_audio(v["path"], int(query["i"][0])), "audio/wav")
                 if sub == "file":
                     return self.file(v["path"])
                 if sub == "thumb":
-                    return self.reply(200, thumb(v["path"], min(30.0, v.get("duration", 10.0) * 0.1)), "image/jpeg")
+                    t = float(query["t"][0]) if query.get("t") else min(30.0, v.get("duration", 10.0) * 0.1)
+                    if not 0 <= t <= v.get("duration", 86400):
+                        raise ValueError("Choose a time in the source video.")
+                    return self.reply(200, thumb(v["path"], t), "image/jpeg")
                 return self.send_json(transcript(rid, words=query.get("words") == ["1"]))
             if what == "video-prompts" and post and not rid:
                 from . import prompts
@@ -657,7 +801,7 @@ def handler(app: App):
                         result = proposal.accept()
                         app.proposals.pop(rid, None)
                     try:
-                        state = clip_state(uid(proposal.output))
+                        state = app.edit_state(uid(proposal.output))
                     finally:
                         proposal.close()
                     return self.send_json({**result, "state": state})
@@ -705,14 +849,37 @@ def handler(app: App):
                         return self.send_json({"ok": True})
                     done = app.wait_done(rid, query["eid"][0], float(query.get("timeout", ["5"])[0]))
                     return self.send_json({"done": done})
+                if sub == "framing" and post:
+                    from . import framing
+                    body = self.body()
+                    image = framing.preview(clip(rid)["output"], body.get("size"), body.get("fit", "blur"),
+                                            body.get("version"), body.get("layout"), body.get("at"))
+                    return self.reply(200, image, "image/jpeg")
+                if sub == "versions":
+                    if not post:
+                        return self.send_json(app.version_jobs.state(rid))
+                    body = self.body()
+                    if body.get("cancel"):
+                        return self.send_json(app.version_jobs.state(rid, cancel=body["cancel"]))
+                    return self.send_json(app.version_jobs.start(clip(rid)["output"], body))
                 c = clip(rid)
                 if sub is None:
-                    return self.send_json({**clip_state(rid), "reviewing": app.reviewing(rid, query.get("eid", [None])[0])})
+                    return self.send_json({**app.edit_state(rid), "reviewing": app.reviewing(rid, query.get("eid", [None])[0])})
                 if sub == "card" and not post:
                     from .mcp_app import review_card_payload
                     return self.send_json(review_card_payload(c["output"], scrub=query.get("scrub") == ["1"], local=True))
+                if sub == "comparison" and not post:
+                    rec = review.record(c["output"])
+                    if query.get("version") != [str(rec["mtime"])] or not rec.get("revision"):
+                        raise ValueError("This edit changed. Reopen the saved clip to compare versions.")
+                    data = saved_comparison.read(rec, playback=True)
+                    if not data["available"]:
+                        raise ValueError(data["reason"])
+                    data["base"]["id"] = uid(rec["revision"]["base"]["output"])
+                    data["candidate"]["id"] = rid
+                    return self.send_json(data)
                 if sub == "video":
-                    return self.file(c["output"])
+                    return self.file(c["output"], proof=query.get("proof", [None])[0], version=query.get("version", [None])[0])
                 if sub == "thumb":  # the rendered video at a time, by default near its start
                     t = float(query["t"][0]) if query.get("t") else min(1.5, c["duration"] / 2)
                     return self.reply(200, thumb(c["output"], min(t, max(0.0, c["duration"] - 0.05))), "image/jpeg")
@@ -743,7 +910,7 @@ def handler(app: App):
                         except Exception as err:
                             # Rendering and the review log have already succeeded. Retry just the check.
                             r["check_error"] = str(err)
-                    r["state"] = clip_state(rid)
+                    r["state"] = app.edit_state(rid)
                     r["notified"] = app.notify_done(rid, body.get("eid"))
                     return self.send_json(r)
                 if sub == "done" and post:
@@ -755,7 +922,7 @@ def handler(app: App):
                         return self.send_json(export(c["output"]))
                 if sub == "revert" and post:
                     r = review.revert(c["output"], str(self.body().get("id") or ""), app.lock)
-                    r["state"] = clip_state(rid)
+                    r["state"] = app.edit_state(rid)
                     return self.send_json(r)
                 if sub == "check":
                     output = Path(c["output"])
@@ -870,6 +1037,9 @@ def handler(app: App):
                 run = runs.new_run(agent, video, want, purpose, length, size, output_for(video, purpose, count),
                                    model=app.models.get(agent), more=more, music=music, talk=b.get("talk") is not False,
                                    propose=not video and b.get("propose") is True)
+                if b.get("access") == "own" and run.meta.get("access") == "full":
+                    # Keep the permissions shown at submit, even if another tab enabled full access.
+                    run.set(access="own")
                 if auto:
                     target = run.meta["output"]
                     run.after_render = lambda finished: app.review_first_cut(finished, target)
@@ -887,6 +1057,8 @@ def handler(app: App):
             text = " ".join(str(b.get("text") or "").split())
             if not text:
                 raise ValueError("say what to change")
+            if "marks" in b and ("saved_version" not in b or b["marks"] is None):
+                raise ValueError("Frame notes need a saved version.")
             if "draft" in b or "saved_version" in b:
                 saved = "saved_version" in b
                 if saved and "draft" in b:
@@ -898,7 +1070,8 @@ def handler(app: App):
                     raise ValueError("Include the current draft's clips.")
                 agent = b.get("agent") or settings()["agent"]
                 proposal = proposals.Proposal(c["output"], body, text, agent, app.models.get(agent),
-                                              saved=saved, rules=b.get("rules"), visual=visual, original_brief=original)
+                                              saved=saved, rules=b.get("rules"), visual=visual, original_brief=original, marks=b.get("marks"),
+                                              allow_visual_review=b.get("allow_visual_review") is True)
                 with app.lock:
                     app.proposals[proposal.run.id] = proposal
                     proposal.worker.start()
@@ -965,9 +1138,17 @@ def handler(app: App):
                     shutil.copyfileobj(video, self.wfile)
                 self.wfile.write(tail)
 
-        def file(self, path: str):
-            ctype = "video/webm" if path.lower().endswith(".webm") else "video/mp4"  # Chrome plays H.264 .mov as mp4
-            size = os.path.getsize(path)
+        def file(self, path: str, proof=None, version=None, ctype=None):
+            with open(path, "rb") as media:
+                stat = os.fstat(media.fileno())
+                if version is not None and version != str(stat.st_mtime_ns):
+                    raise ValueError("The video changed. Reopen it to add a frame note.")
+                if proof is not None and proof != saved_comparison.stamp(stat):
+                    raise ValueError("The source changed. Reopen this clip." if ctype else "The video changed. Reopen the comparison.")
+                return self.stream(media, stat.st_size, ctype)
+
+        def stream(self, media, size, ctype=None):
+            ctype = ctype or ("video/webm" if media.name.lower().endswith(".webm") else "video/mp4")
             rng = self.headers.get("Range")
             rng_clean = (rng or "").strip()
             single_bytes = rng_clean.startswith("bytes=") and "," not in rng_clean
@@ -997,15 +1178,15 @@ def handler(app: App):
                 self.send_response(200)
             self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Type", ctype)
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Content-Length", str(end - start + 1))
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            with open(path, "rb") as f:
-                f.seek(start)
-                left = end - start + 1
-                while left > 0 and (chunk := f.read(min(1 << 16, left))):
-                    self.wfile.write(chunk)
-                    left -= len(chunk)
+            media.seek(start)
+            left = end - start + 1
+            while left > 0 and (chunk := media.read(min(1 << 16, left))):
+                self.wfile.write(chunk)
+                left -= len(chunk)
 
         def handle_one(self):
             try:

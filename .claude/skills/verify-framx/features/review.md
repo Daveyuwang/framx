@@ -4,6 +4,7 @@ The app shows a rendered clip as passages of words. The user takes a passage out
 
 ## Sub-features
 
+- `node tests/timeline_browser.cjs` trims V1, T1, ST and M1 on real media. Check **Snap**, **Split**, **Fit**, cancellation and independent frame count after saving.
 - `review-open` shows the clip's passages, each with a `Remove` button.
 - `review-save` renders the changed clip to the same file.
 - `review-log` lists the change under `What changed` with an edit cost, and `framx feedback` reports it.
@@ -22,6 +23,10 @@ Preconditions: `vv doctor` passes, and [clip](clip.md) rendered `$D/clips/clip.m
 - **Open.** Open the address `vv up` prints, then `#/clip/<id>` with the id from `vv api home` (`clips[0].id`). Two buttons named `Remove` and one named `Save and render` appear.
 - **Edit.** Click the second `Remove`. Its name becomes `Restore`.
 - **Preview (from a fresh clip in a separate tab).** Move the second passage up and click **Preview changes**. The draft should start with that passage. Close the preview and play the second row. Check that it starts at the cut, with the first passage from the original. Before saving, reopen the clip in another tab and confirm it still plays in the original order.
+- **Language.** Run `node tests/locale_browser.cjs` and the stage and timeline suites. Switch languages on a second port. Check an English title in a Chinese interface, preserve unsaved text on another tab and copy a protected edit to chat.
+- **Assets.** With a visual cut, drop an image in Assets. Import a second camera angle. Preview it and drag it onto the picture. Add the logo at the playhead. Insert another shot, undo and check the original files in the saved timeline. Verify the buttons repeat the workflow on a phone with `node tests/assets_browser.cjs`.
+- **Mark a detail.** Press M. Use the existing picture and scrub one frame at a time in the strip underneath. Escape restores the playhead. Editing the file after opening the strip must block attachment and reopening. Run `node tests/frame_notes_browser.cjs` to verify both checks.
+- **Live draft.** Run `node tests/stage_browser.cjs`. Edit a supplied subtitle while paused and check the main picture updates before a render. Drag a title and logo, resize them, move the subtitle and crop the source. Check undo, safe guides and playback on a phone. Save, read the timeline in a fresh client and compare the actual picture and mix.
 - **Edit from playback.** Add a spoken sentence from **Source transcript**. Preview the draft, pause on a word in that sentence and choose **Edit here**. The word menu should open on that word in the added row. Choose **End the passage here**, save, and compare the last spoken word and the exported subtitle with that cut.
 - **Listen before adding.** On a clean clip, open **Source transcript** and play a sentence by its time. Switch to a second sentence while the first plays. Its original audio should stop at its own cut, with **Save and render** still disabled. Add the sentence while listening, then undo. The clip should return to its saved state.
 - **Save.** Find `Save and render` again and click it. After about 5 s a heading `What changed` appears, with two `dropped "…"` lines and `Edit cost 12`. Take a screenshot into `$E`.
@@ -55,12 +60,22 @@ In a host that supports MCP Apps, `review` also returns a card ([`review-card.ht
 - `feedback` shows a review once. A second call says `no new review`, so capture the first.
 - Removing the only passage fails with "keep at least one clip".
 
+## Edit a visual cut
+
+1. Open a four-shot cut without speech or a conversation. Select shot two on V1. Check the thumbnail, filename, source range and speed in **Inspector**. Press **Play from here** on the thumbnail.
+2. Open **Clip actions** with Enter. Move the clip earlier, then later. Reopen the menu and choose **Remove clip**. Focus should land on **Restore**. Select another shot, check its number against V1 and restore the removed shot. Check Undo and Redo.
+3. Select the music track and verify **Sound** opens and the track is in view. Change volume and fade, save and reopen. Check both themes at 1440, 900 and 390px, including a long transition name.
+
 ## Review a proposed edit
 
-1. In Assistant open **Protect parts of the edit**, select **Keep the audio mix** and request two separated title changes. Test a saved clip and then a draft with an unsaved closing title.
+1. In **Assistant**, open **Protect**, select **Keep the audio mix** and request two separated title changes. Test a saved clip and then a draft with an unsaved closing title.
 2. With a planted level change, the first excerpt should contain the sustained audio violation. Check **Before** and **After**, **Next**, **Previous**, **Full video** and **Back to changes** by keyboard. On a comparable edit choose **Play A/B**. Confirm the same segment plays on both sides before advancing. Pick a topic and return to **All changes**. A deletion opens on **Before**. A missing common clock opens a full review.
 3. **Use this cut** stays disabled when protections fail or are uncertain. Open **Request a repair** and try a failed reply, then a repair that restores the original audio. The earlier attempt survives a failed reply. Successful repair starts again from the original.
 4. Choose **Keep my draft** and check Undo. Then accept a clean proposal, reopen the clip and check the movie, captions, words and history. A question needs only its answer. A suggested preference requires **Keep preference**.
+
+## Review a visual goal
+
+Type a question in **Assistant**, switch panels and return. The draft should survive and nothing should be sent. Lock the picture under **Protect**, ask whether the title spoils the reveal and check that the reply cites a timestamp with no save action. Unlock the picture. Use the same input for a direct edit and for a request to review the reveal and suggest a fix. Compare each proposal. Run `node tests/self_review_browser.cjs` and `node tests/brief_review_browser.cjs` for both entry points.
 
 ## Appearance and settings
 

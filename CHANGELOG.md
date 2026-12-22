@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.3 (unreleased)
+
+- Run `framx sample` and ask your agent for an edit. In the app, choose footage and describe a clip in one place. See [six edits and their requests](docs/examples/README.md).
+- Reopen an earlier export from a new chat. Edit titles, cuts and sound, deliver multiple versions, and compare the decoded picture, mix and captions. MCP advertises [eight tools by default](docs/tools.md#choose-a-tool). Additional tools remain available by name or with `FRAMX_MCP_FULL=1`.
+- Switch between Chinese and English. Import media in Assets, trim and split on a zoomable timeline, and drag text, pictures and crops on a live canvas. Press M to mark a frame. New installations use the agent’s own permissions for unattended runs.
+- Trim one range with `--codec copy` to keep the original picture and sound. If the range does not start on a keyframe, framx names the nearest times that do. Speeds now go up to 100x.
+- Drag one end of a spoken clip in Studio and the other end stays in place when you save, including a pause before the first word.
+- Exports finish sooner. The default check decodes the movie, reads written subtitles and finds clipping and long silences. Use `--check full` to also compare captions with the speech and look for people cut by a crop.
+- Remove long pauses, clean dialogue, stabilize footage, apply a color look or a cube LUT, and edit captions with word-level timing. Ask for `remove_silence`, `voice_clean`, `stabilize` or `look` by name, since tool definitions leave them out. Export an experimental Jianying draft with separate audio stems.
+- Choose a local or explicitly configured voice and image or video provider. [Check provider access and costs](docs/tools.md#create-material-from-a-description) before generating material.
+
 ## 0.9.2 (2026-12-14)
 
 - In **New clip**, choose **Self-review the first cut** to check a short visual edit against your original request. The first cut stays available while the check runs. Open **Assistant → Compare cuts** to decide whether to use a suggestion.
@@ -83,7 +94,7 @@
 - Added [design guidelines](docs/design-guidelines.md) covering layout, visual tokens, keyboard behaviour and verification checks for both interfaces.
 
 **Evaluation**
-- framx 0.5.0 against 0.4.4, in [`eval/runs/AGENTS.md`](eval/runs/AGENTS.md#framx-050-against-044): where the tokens and time of framx 0.4.0's runs in the release evaluation went, those runs replayed with 0.5.0's changes, and a live comparison on two briefs, two runs of each version on each brief.
+- framx 0.5.0 against 0.4.4, in [`eval/runs/EDITING.md`](eval/runs/EDITING.md#framx-050-against-044): where the tokens and time of framx 0.4.0's runs in the release evaluation went, those runs replayed with 0.5.0's changes, and a live comparison on two briefs, two runs of each version on each brief.
 
 ## 0.4.4 (2026-12-06)
 

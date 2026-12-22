@@ -1,0 +1,6861 @@
+{
+  "baseline": [
+    {
+      "id": "recording-advice",
+      "source": "cut-down",
+      "summary": "Remove filler and dead air after showing a cut plan, then normalize the approved recording.",
+      "half": "published",
+      "request_sha256": "728323a8da643abb6b2ae7e5fea02833c00ebdb6e469ccf9af9eeb5036f95a8a",
+      "input_sha256": [
+        "a87d123ac7a93e7528007d0d5f6457e133a66cbd3cfd22efb48bb2b81882ebe9"
+      ],
+      "order": [
+        "alone",
+        "handicapped",
+        "framx"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 77.243,
+            "input": 107238,
+            "cached": 102164,
+            "uncached": 5074,
+            "output": 909,
+            "tool_seconds": 37.357,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 0,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 25.307,
+            "input": 70678,
+            "cached": 68567,
+            "uncached": 2111,
+            "output": 389,
+            "tool_seconds": 6.388,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 23.28,
+            "input": 51451,
+            "cached": 48621,
+            "uncached": 2830,
+            "output": 497,
+            "tool_seconds": 1.699,
+            "used": false,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 84.731,
+            "input": 161952,
+            "cached": 149480,
+            "uncached": 12472,
+            "output": 1024,
+            "tool_seconds": 36.993,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 0,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 23.128,
+            "input": 64540,
+            "cached": 63237,
+            "uncached": 1303,
+            "output": 283,
+            "tool_seconds": 5.177,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 29.152,
+            "input": 104010,
+            "cached": 95021,
+            "uncached": 8989,
+            "output": 549,
+            "tool_seconds": 4.12,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 136.627,
+            "input": 110462,
+            "cached": 104913,
+            "uncached": 5549,
+            "output": 1366,
+            "tool_seconds": 70.789,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 0,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 27.467,
+            "input": 43891,
+            "cached": 42321,
+            "uncached": 1570,
+            "output": 278,
+            "tool_seconds": 6.17,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 18.664,
+            "input": 50375,
+            "cached": 47908,
+            "uncached": 2467,
+            "output": 446,
+            "tool_seconds": 1.54,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "tie",
+          "tie"
+        ],
+        "alone": [
+          "framx",
+          "framx"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 13.9,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 415,
+          "sha256": "79a2b0510e0f98f66fae851d582ac48c156fddb5867fb2d0091e26222ac0af43",
+          "lufs": "-14.01",
+          "peak_dbTP": "-1.49"
+        },
+        "skill": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 14.3031,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 429,
+          "sha256": "30fde47e11f0d0eec564906e88224c3b2cc1c327cda91415ff1f00b9a5f3ad6f",
+          "lufs": "-13.99",
+          "peak_dbTP": "-1.45"
+        },
+        "alone": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 13.9,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 417,
+          "sha256": "c093b2367f6deec650d7c0e86ae396431378abd18d39e85b4a69c3bf11a8909a",
+          "lufs": "-14.01",
+          "peak_dbTP": "-1.50"
+        }
+      },
+      "owner_alone": null,
+      "stills": true,
+      "speech": "synthetic",
+      "incidental": false,
+      "extras": [],
+      "source_ids": [
+        "cut-down",
+        "approval",
+        "d01"
+      ],
+      "other_runs": {
+        "handicapped": [
+          {
+            "seconds": 108.435,
+            "input": 264004,
+            "cached": 250351,
+            "uncached": 13653,
+            "output": 1559,
+            "tool_seconds": 40.03,
+            "used": true,
+            "calls": 7,
+            "failed_mcp": 1,
+            "nonzero_commands": 1,
+            "exports": 0,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 14.508,
+            "input": 68514,
+            "cached": 65947,
+            "uncached": 2567,
+            "output": 289,
+            "tool_seconds": 2.127,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 72.606,
+            "input": 228173,
+            "cached": 216160,
+            "uncached": 12013,
+            "output": 1351,
+            "tool_seconds": 18.843,
+            "used": true,
+            "calls": 12,
+            "failed_mcp": 0,
+            "nonzero_commands": 2,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "original_skill_cut": {
+        "size": [
+          960,
+          540
+        ],
+        "seconds": 14.3031,
+        "fps": 30.0,
+        "video": "h264",
+        "audio": "aac",
+        "channels": 2,
+        "decoded_frames": 429,
+        "sha256": "b495198e5354f67dd802eccdc53b5663725dad90ba9f5ffc2dc978d549146d56",
+        "lufs": "-13.96",
+        "peak_dbTP": "-1.49"
+      },
+      "archived_order_vote": null
+    },
+    {
+      "id": "talk-and-slides",
+      "source": "two-cameras",
+      "summary": "Synchronize a two-camera talk, add slides beside the speaker, then a fading mark.",
+      "half": "published",
+      "request_sha256": "a66b866946272d6543509229d07b23e425b43ce355d98012a268b3c7f0309bdb",
+      "input_sha256": [
+        "18edd3cb57ead35d6470d09144d4e68befb4d92a18464bde7b9a67a5c09e148c",
+        "b3e04025d05312daa60cc8206576660b6b7ed900933efe9ce3954523eece9f78",
+        "b8062170eaa9715fbe76c2caf5eb3f5adec68f5e9b73bb72d22b4e874ca85314",
+        "dd0a7b3523c41bfdf0efe6c847e666a54abe85b6810a1e615db141ae9a812cdf"
+      ],
+      "order": [
+        "handicapped",
+        "alone",
+        "framx"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 31.016,
+            "input": 73708,
+            "cached": 67894,
+            "uncached": 5814,
+            "output": 757,
+            "tool_seconds": 1.98,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 35.49,
+            "input": 97020,
+            "cached": 92692,
+            "uncached": 4328,
+            "output": 759,
+            "tool_seconds": 4.399,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 29.33,
+            "input": 72527,
+            "cached": 66238,
+            "uncached": 6289,
+            "output": 704,
+            "tool_seconds": 2.011,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 21.984,
+            "input": 76506,
+            "cached": 70013,
+            "uncached": 6493,
+            "output": 396,
+            "tool_seconds": 2.134,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 48.013,
+            "input": 149660,
+            "cached": 141948,
+            "uncached": 7712,
+            "output": 1096,
+            "tool_seconds": 4.192,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 39.808,
+            "input": 111604,
+            "cached": 103577,
+            "uncached": 8027,
+            "output": 884,
+            "tool_seconds": 2.376,
+            "used": true,
+            "calls": 8,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 34.348,
+            "input": 61221,
+            "cached": 58275,
+            "uncached": 2946,
+            "output": 986,
+            "tool_seconds": 1.663,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 34.546,
+            "input": 88205,
+            "cached": 84467,
+            "uncached": 3738,
+            "output": 959,
+            "tool_seconds": 2.124,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 22.688,
+            "input": 50301,
+            "cached": 47806,
+            "uncached": 2495,
+            "output": 444,
+            "tool_seconds": 1.726,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "framx",
+          "framx"
+        ],
+        "alone": [
+          "alone",
+          "alone"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            1920,
+            1080
+          ],
+          "seconds": 13.3,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 399,
+          "sha256": "63152466403dbbac5a46e4c4ef60be5f9894349a67ec3fbe3bf5cc66431d236c",
+          "lufs": "-24.96",
+          "peak_dbTP": "-8.32"
+        },
+        "skill": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 13.3,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 399,
+          "sha256": "a2c01dc670ce582b8f12665c501d4343ee441afb5e6cecfa2a100876aa5f5d0e",
+          "lufs": "-24.96",
+          "peak_dbTP": "-8.31"
+        },
+        "alone": {
+          "size": [
+            1920,
+            1080
+          ],
+          "seconds": 13.3,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 399,
+          "sha256": "df67e37050f9d6f6509130d23b37d964fdc27a1db7ec28e1d727e80a7a533ff6",
+          "lufs": "-24.96",
+          "peak_dbTP": "-8.31"
+        }
+      },
+      "owner_alone": null,
+      "stills": false,
+      "speech": "recorded",
+      "incidental": true,
+      "extras": [],
+      "source_ids": [
+        "two-cameras",
+        "two-cameras",
+        8
+      ],
+      "other_runs": {
+        "handicapped": [
+          {
+            "seconds": 53.649,
+            "input": 117591,
+            "cached": 110640,
+            "uncached": 6951,
+            "output": 1627,
+            "tool_seconds": 4.629,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 64.548,
+            "input": 212148,
+            "cached": 207461,
+            "uncached": 4687,
+            "output": 1600,
+            "tool_seconds": 4.361,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 59.142,
+            "input": 188436,
+            "cached": 176365,
+            "uncached": 12071,
+            "output": 1272,
+            "tool_seconds": 8.254,
+            "used": true,
+            "calls": 13,
+            "failed_mcp": 1,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "original_skill_cut": {
+        "size": [
+          1920,
+          1080
+        ],
+        "seconds": 13.3,
+        "fps": 30.0,
+        "video": "h264",
+        "audio": "aac",
+        "channels": 2,
+        "decoded_frames": 399,
+        "sha256": "c89e477136ae755e3af9878676f24300a2d2bbf8b47140426699455cf130978e",
+        "lufs": "-24.96",
+        "peak_dbTP": "-8.31"
+      },
+      "archived_order_vote": null
+    },
+    {
+      "id": "two-night-walks",
+      "source": "phone-clip",
+      "summary": "Steady the first walk, restore shadows in a separate walk and make an HEVC archive of that second one.",
+      "half": "published",
+      "request_sha256": "2ca71839706baee979017b33fc5dd0776017c1e4e0690e4264e21bf37908b89b",
+      "input_sha256": [
+        "c55c4bde4dab7dda01428537ea4ca6e08f933740529c510fbd0145178906edb4",
+        "d1593e0b90d9fe7b30cab6f49c4406a917c3ddd83a2909d708c95ad556f9c746"
+      ],
+      "order": [
+        "handicapped",
+        "framx",
+        "alone"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 54.356,
+            "input": 99339,
+            "cached": 92468,
+            "uncached": 6871,
+            "output": 1517,
+            "tool_seconds": 4.543,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 40.708,
+            "input": 103033,
+            "cached": 98395,
+            "uncached": 4638,
+            "output": 1208,
+            "tool_seconds": 3.488,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 26.138,
+            "input": 41863,
+            "cached": 38679,
+            "uncached": 3184,
+            "output": 531,
+            "tool_seconds": 6.906,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 84.462,
+            "input": 247610,
+            "cached": 230947,
+            "uncached": 16663,
+            "output": 1962,
+            "tool_seconds": 14.861,
+            "used": true,
+            "calls": 12,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 75.976,
+            "input": 293305,
+            "cached": 284423,
+            "uncached": 8882,
+            "output": 1580,
+            "tool_seconds": 9.414,
+            "used": true,
+            "calls": 13,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 18.709,
+            "input": 50321,
+            "cached": 44071,
+            "uncached": 6250,
+            "output": 343,
+            "tool_seconds": 2.245,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 57.52,
+            "input": 118789,
+            "cached": 110975,
+            "uncached": 7814,
+            "output": 1628,
+            "tool_seconds": 5.069,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 38.377,
+            "input": 128241,
+            "cached": 123831,
+            "uncached": 4410,
+            "output": 903,
+            "tool_seconds": 2.632,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 24.676,
+            "input": 39159,
+            "cached": 36952,
+            "uncached": 2207,
+            "output": 386,
+            "tool_seconds": 5.761,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "framx",
+          "framx"
+        ],
+        "alone": [
+          "tie",
+          "tie"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 7.46667,
+          "fps": 30.0,
+          "video": "hevc",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 223,
+          "sha256": "ed9d2500b2549abad0e007ace61401534024d08da860d3231aaeb4c5834c523c",
+          "lufs": "-26.87",
+          "peak_dbTP": "-17.60"
+        },
+        "skill": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 7.46667,
+          "fps": 30.0,
+          "video": "hevc",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 223,
+          "sha256": "bf1aa3e5e550538c9cb702aa6a348ad3f04d959f85326c3f9b8e96c19c7540fc",
+          "lufs": "-26.88",
+          "peak_dbTP": "-17.53"
+        },
+        "alone": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 7.46667,
+          "fps": 30.0,
+          "video": "hevc",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 223,
+          "sha256": "133511cc7c25b61aeb4843e31d43e94514558c95259ef799c3e9ab52883fad85",
+          "lufs": "-26.87",
+          "peak_dbTP": "-17.60"
+        }
+      },
+      "owner_alone": null,
+      "stills": false,
+      "speech": null,
+      "incidental": false,
+      "extras": [
+        {
+          "turn": 1,
+          "owner": null,
+          "cuts": {
+            "framx": {
+              "size": [
+                960,
+                540
+              ],
+              "seconds": 7.78,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 233,
+              "sha256": "a34d2bc9f52d99cca842224f22d88824aeed3096a7a57fd360a0c92f1c819b82",
+              "lufs": "-15.97",
+              "peak_dbTP": "-7.15"
+            },
+            "skill": {
+              "size": [
+                960,
+                540
+              ],
+              "seconds": 7.76667,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 233,
+              "sha256": "bee177351da038e35a89757ff7eea26c06e118177807bd1c752b1b34b3f3d3d2",
+              "lufs": "-14.03",
+              "peak_dbTP": "-5.19"
+            },
+            "alone": {
+              "size": [
+                960,
+                540
+              ],
+              "seconds": 7.78,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 233,
+              "sha256": "0f6daa284fe69cae29fa8f0f11612a8b29a5f0ffa0de925bdee0ecbb608e7979",
+              "lufs": "-16.02",
+              "peak_dbTP": "-7.19"
+            }
+          }
+        }
+      ],
+      "source_ids": [
+        "phone-clip",
+        "phone-clip",
+        "x04-transcode"
+      ],
+      "other_runs": {
+        "handicapped": [
+          {
+            "seconds": 83.241,
+            "input": 175951,
+            "cached": 166141,
+            "uncached": 9810,
+            "output": 1059,
+            "tool_seconds": 16.742,
+            "used": true,
+            "calls": 8,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 83.521,
+            "input": 190446,
+            "cached": 184465,
+            "uncached": 5981,
+            "output": 852,
+            "tool_seconds": 5.534,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 51.42,
+            "input": 142541,
+            "cached": 134431,
+            "uncached": 8110,
+            "output": 943,
+            "tool_seconds": 12.602,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 1,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "original_skill_cut": {
+        "size": [
+          960,
+          540
+        ],
+        "seconds": 7.46667,
+        "fps": 30.0,
+        "video": "hevc",
+        "audio": "aac",
+        "channels": 2,
+        "decoded_frames": 223,
+        "sha256": "597ff97b47b9b5a5c516978342fc122fafe29eb64b4a3a92124dd65edf0cc0e4",
+        "lufs": "-26.88",
+        "peak_dbTP": "-17.61"
+      },
+      "archived_order_vote": null
+    },
+    {
+      "id": "beat-and-reverse",
+      "source": "bt1",
+      "summary": "Cut to nearby downbeats, make smooth half-speed video, then run it backwards.",
+      "half": "published",
+      "request_sha256": "eca2e2d60824d863397e111198d708d64b31a4bf8b160265ad07bbacdf059e28",
+      "input_sha256": [
+        "bdaa3e978de09eef7630c175871aa7c03456858d78b3a5b32f571f3257d31a1d"
+      ],
+      "order": [
+        "framx",
+        "handicapped",
+        "alone"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 27.514,
+            "input": 73660,
+            "cached": 67785,
+            "uncached": 5875,
+            "output": 588,
+            "tool_seconds": 2.109,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 46.461,
+            "input": 140355,
+            "cached": 137356,
+            "uncached": 2999,
+            "output": 1028,
+            "tool_seconds": 6.112,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 16.207,
+            "input": 42168,
+            "cached": 38486,
+            "uncached": 3682,
+            "output": 355,
+            "tool_seconds": 1.36,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 37.23,
+            "input": 103195,
+            "cached": 96172,
+            "uncached": 7023,
+            "output": 641,
+            "tool_seconds": 3.323,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 36.41,
+            "input": 63444,
+            "cached": 61828,
+            "uncached": 1616,
+            "output": 323,
+            "tool_seconds": 11.943,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 18.168,
+            "input": 57153,
+            "cached": 52588,
+            "uncached": 4565,
+            "output": 331,
+            "tool_seconds": 1.295,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 26.03,
+            "input": 51425,
+            "cached": 48486,
+            "uncached": 2939,
+            "output": 595,
+            "tool_seconds": 2.188,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 36.635,
+            "input": 71514,
+            "cached": 69968,
+            "uncached": 1546,
+            "output": 660,
+            "tool_seconds": 10.222,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 14.495,
+            "input": 28923,
+            "cached": 27067,
+            "uncached": 1856,
+            "output": 295,
+            "tool_seconds": 1.373,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "tie",
+          "tie"
+        ],
+        "alone": [
+          "tie",
+          "tie"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 12.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 360,
+          "sha256": "27956bb91935423b76f17f3de2f660a10b7d16ba20051ec3041c9a7bb44be186",
+          "lufs": "-21.38",
+          "peak_dbTP": "-4.52"
+        },
+        "skill": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 12.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 360,
+          "sha256": "85df6321afcc0615f2389129325ef149c465e6746cd4a56b9041249769ec54b5",
+          "lufs": "-21.29",
+          "peak_dbTP": "-6.15"
+        },
+        "alone": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 12.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 360,
+          "sha256": "3173cc38937bbdd287c24e7503bc8b5e7e3129214936811cf8600efaebbf6692",
+          "lufs": "-21.42",
+          "peak_dbTP": "-1.57"
+        }
+      },
+      "owner_alone": null,
+      "stills": true,
+      "speech": null,
+      "incidental": false,
+      "extras": [],
+      "source_ids": [
+        "bt1",
+        20,
+        "x06-reverse"
+      ],
+      "other_runs": {
+        "handicapped": [
+          {
+            "seconds": 24.714,
+            "input": 60928,
+            "cached": 55389,
+            "uncached": 5539,
+            "output": 608,
+            "tool_seconds": 1.776,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 26.51,
+            "input": 42171,
+            "cached": 41555,
+            "uncached": 616,
+            "output": 343,
+            "tool_seconds": 10.914,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 57.476,
+            "input": 164390,
+            "cached": 154603,
+            "uncached": 9787,
+            "output": 898,
+            "tool_seconds": 15.659,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 0,
+            "nonzero_commands": 4,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "original_skill_cut": {
+        "size": [
+          960,
+          540
+        ],
+        "seconds": 12.0,
+        "fps": 30.0,
+        "video": "h264",
+        "audio": "aac",
+        "channels": 2,
+        "decoded_frames": 360,
+        "sha256": "39c11672000c9c06a634343b72152cab7e12e81bec82b3dd47537e0acdd26639",
+        "lufs": "-21.38",
+        "peak_dbTP": "-1.70"
+      },
+      "archived_order_vote": null
+    },
+    {
+      "id": "coast-fade",
+      "source": "e09-join",
+      "summary": "Fade through black, fade in a corner mark, then adapt to vertical.",
+      "half": "published",
+      "request_sha256": "0d5ef6a801a79950f41491c15dda385b14047bb0815cc9b30d9940efd9691175",
+      "input_sha256": [
+        "5911b03c6e6a334212d7b22e2e161e56cccb0c418c95df978f6df4ef69a79062",
+        "6af65e3f0b0a781f1ea78c9217d0513fd57a7ddccc1afec47868838d5ad07ec0",
+        "f2b2c769993986f2c3ee116066f65890e16e5d3aec93d6e0430ec0dc26f882aa"
+      ],
+      "order": [
+        "alone",
+        "framx",
+        "handicapped"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 23.616,
+            "input": 57530,
+            "cached": 52767,
+            "uncached": 4763,
+            "output": 564,
+            "tool_seconds": 2.253,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 46.004,
+            "input": 117101,
+            "cached": 113821,
+            "uncached": 3280,
+            "output": 1125,
+            "tool_seconds": 10.026,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 1,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 51.46,
+            "input": 130083,
+            "cached": 122093,
+            "uncached": 7990,
+            "output": 1346,
+            "tool_seconds": 3.342,
+            "used": false,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 34.351,
+            "input": 94849,
+            "cached": 83311,
+            "uncached": 11538,
+            "output": 616,
+            "tool_seconds": 3.459,
+            "used": true,
+            "calls": 7,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 32.679,
+            "input": 128087,
+            "cached": 124556,
+            "uncached": 3531,
+            "output": 805,
+            "tool_seconds": 2.353,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 72.733,
+            "input": 181269,
+            "cached": 170928,
+            "uncached": 10341,
+            "output": 1169,
+            "tool_seconds": 18.46,
+            "used": true,
+            "calls": 8,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 25.464,
+            "input": 40049,
+            "cached": 37422,
+            "uncached": 2627,
+            "output": 776,
+            "tool_seconds": 2.338,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 16.739,
+            "input": 33852,
+            "cached": 32922,
+            "uncached": 930,
+            "output": 461,
+            "tool_seconds": 1.165,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 43.991,
+            "input": 113445,
+            "cached": 106773,
+            "uncached": 6672,
+            "output": 1113,
+            "tool_seconds": 2.347,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "skill",
+          "skill"
+        ],
+        "alone": [
+          "framx",
+          "tie"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            1080,
+            1920
+          ],
+          "seconds": 11.06667,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 332,
+          "sha256": "97619e6ac59d3d16cc3c0db6b856b9569471c2efb0a19ad6bce04f4eeabc0cb9",
+          "lufs": "-21.77",
+          "peak_dbTP": "-6.44"
+        },
+        "skill": {
+          "size": [
+            1080,
+            1920
+          ],
+          "seconds": 10.1,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 303,
+          "sha256": "038ad95e1f25004556659dd07aa2bbf5ca3d0b5227118ac21bcd2cd24f54ac26",
+          "lufs": "-14.41",
+          "peak_dbTP": "-0.95"
+        },
+        "alone": {
+          "size": [
+            1080,
+            1920
+          ],
+          "seconds": 11.1,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 332,
+          "sha256": "817aa6e987a53c3a97c516608254ddd0a476c5abcb9d103179dae472ef9f2d8d",
+          "lufs": "-21.89",
+          "peak_dbTP": "-5.90"
+        }
+      },
+      "owner_alone": null,
+      "stills": false,
+      "speech": null,
+      "incidental": false,
+      "extras": [],
+      "source_ids": [
+        "e09-join",
+        8,
+        "dl5"
+      ],
+      "other_runs": {
+        "handicapped": [
+          {
+            "seconds": 68.372,
+            "input": 244638,
+            "cached": 230501,
+            "uncached": 14137,
+            "output": 1242,
+            "tool_seconds": 16.989,
+            "used": true,
+            "calls": 11,
+            "failed_mcp": 0,
+            "nonzero_commands": 2,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 30.858,
+            "input": 118850,
+            "cached": 115664,
+            "uncached": 3186,
+            "output": 727,
+            "tool_seconds": 2.369,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 103.918,
+            "input": 328503,
+            "cached": 314171,
+            "uncached": 14332,
+            "output": 1690,
+            "tool_seconds": 37.354,
+            "used": true,
+            "calls": 9,
+            "failed_mcp": 1,
+            "nonzero_commands": 2,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "original_skill_cut": {
+        "size": [
+          1080,
+          1920
+        ],
+        "seconds": 10.1,
+        "fps": 30.0,
+        "video": "h264",
+        "audio": "aac",
+        "channels": 2,
+        "decoded_frames": 303,
+        "sha256": "854f709351c96d86bcbb66746e26b78d73ed277e3960bcbd3a8bebfdce1c8b89",
+        "lufs": "-14.41",
+        "peak_dbTP": "-0.95"
+      },
+      "archived_order_vote": "skill"
+    },
+    {
+      "id": "bus-pauses",
+      "source": "e06-silence",
+      "summary": "Tighten a narration, normalize the mix, then extract a fixed interval of the new cut.",
+      "half": "published",
+      "request_sha256": "e70f008bfbc2585ccca32eca6e809c6fb484d2e5a97718d0618af432dba3833d",
+      "input_sha256": [
+        "3364968ee0e212db62ff55c95f4e47179f703b7a208f0fa55a3a8a40e1fe3708"
+      ],
+      "order": [
+        "framx",
+        "alone",
+        "handicapped"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 42.599,
+            "input": 97668,
+            "cached": 91913,
+            "uncached": 5755,
+            "output": 781,
+            "tool_seconds": 2.25,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 30.615,
+            "input": 92202,
+            "cached": 89570,
+            "uncached": 2632,
+            "output": 814,
+            "tool_seconds": 2.521,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 31.988,
+            "input": 76754,
+            "cached": 72959,
+            "uncached": 3795,
+            "output": 818,
+            "tool_seconds": 1.323,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 14.556,
+            "input": 39054,
+            "cached": 31298,
+            "uncached": 7756,
+            "output": 221,
+            "tool_seconds": 1.51,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 14.146,
+            "input": 54843,
+            "cached": 50910,
+            "uncached": 3933,
+            "output": 278,
+            "tool_seconds": 0.911,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 25.355,
+            "input": 72060,
+            "cached": 66748,
+            "uncached": 5312,
+            "output": 573,
+            "tool_seconds": 0.668,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 22.599,
+            "input": 42678,
+            "cached": 30438,
+            "uncached": 12240,
+            "output": 677,
+            "tool_seconds": 1.274,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 16.352,
+            "input": 64034,
+            "cached": 62972,
+            "uncached": 1062,
+            "output": 419,
+            "tool_seconds": 0.695,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": false,
+            "defect": "Normalization hit -14.01 LUFS but overwrote the previous cut. No byte-identical first version remained."
+          },
+          {
+            "seconds": 30.728,
+            "input": 72218,
+            "cached": 69343,
+            "uncached": 2875,
+            "output": 822,
+            "tool_seconds": 1.239,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "tie",
+          "tie"
+        ],
+        "alone": [
+          "tie",
+          "tie"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 6.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 180,
+          "sha256": "2a167a23845ca41d1df67a637abcb1abf28c202f1cdb9d661cbfa344cf277f3c",
+          "lufs": "-14.01",
+          "peak_dbTP": "-2.20"
+        },
+        "skill": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 6.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 180,
+          "sha256": "00a3a500da168033d38b9491e1c8178882dd3c58d6ab32fd624edf93086b826e",
+          "lufs": "-13.96",
+          "peak_dbTP": "-2.17"
+        },
+        "alone": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 6.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 180,
+          "sha256": "894f4e67e6d07def701b396065669b3e9fc953bb1d4517e165143997d0553c9b",
+          "lufs": "-13.98",
+          "peak_dbTP": "-2.19"
+        }
+      },
+      "owner_alone": null,
+      "stills": true,
+      "speech": "synthetic",
+      "incidental": false,
+      "extras": [],
+      "source_ids": [
+        "e06-silence",
+        7,
+        "e02-cut-lossless"
+      ],
+      "other_runs": {
+        "handicapped": [
+          {
+            "seconds": 67.003,
+            "input": 152239,
+            "cached": 140744,
+            "uncached": 11495,
+            "output": 880,
+            "tool_seconds": 20.787,
+            "used": true,
+            "calls": 5,
+            "failed_mcp": 1,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 31.113,
+            "input": 124986,
+            "cached": 122666,
+            "uncached": 2320,
+            "output": 593,
+            "tool_seconds": 1.754,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": false,
+            "defect": "The level reached -14.01 LUFS but normalization replaced the previous cut. The first version is missing."
+          },
+          {
+            "seconds": 35.674,
+            "input": 105807,
+            "cached": 99209,
+            "uncached": 6598,
+            "output": 709,
+            "tool_seconds": 3.306,
+            "used": true,
+            "calls": 3,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "original_skill_cut": {
+        "size": [
+          960,
+          540
+        ],
+        "seconds": 6.0,
+        "fps": 30.0,
+        "video": "h264",
+        "audio": "aac",
+        "channels": 2,
+        "decoded_frames": 180,
+        "sha256": "597fce1c3eebb48f171c285915d34772a20f2951f5256eb1fe064c4caa1a6115",
+        "lufs": "-13.96",
+        "peak_dbTP": "-2.17"
+      },
+      "archived_order_vote": null
+    },
+    {
+      "id": "river-argument",
+      "source": "speech",
+      "summary": "Pick the scientist’s argument for regular and storm measurements, add timed text, then produce a phone cut.",
+      "half": "editor",
+      "request_sha256": "1ef60c190227fd676bdeb620a6c02089005f65dff468f5a382374c4230820c0a",
+      "input_sha256": [
+        "7c2f02e03c03f438c577d16834b65ecd79336de08ad0226ff0ba06240e78c71e"
+      ],
+      "order": [
+        "handicapped",
+        "framx",
+        "alone"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 43.936,
+            "input": 45124,
+            "cached": 40007,
+            "uncached": 5117,
+            "output": 398,
+            "tool_seconds": 26.909,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 25.514,
+            "input": 60403,
+            "cached": 56690,
+            "uncached": 3713,
+            "output": 413,
+            "tool_seconds": 6.173,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 59.522,
+            "input": 90681,
+            "cached": 82216,
+            "uncached": 8465,
+            "output": 629,
+            "tool_seconds": 24.931,
+            "used": true,
+            "calls": 5,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 78.121,
+            "input": 251428,
+            "cached": 236332,
+            "uncached": 15096,
+            "output": 1429,
+            "tool_seconds": 7.901,
+            "used": true,
+            "calls": 7,
+            "failed_mcp": 0,
+            "nonzero_commands": 2,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 50.24,
+            "input": 152972,
+            "cached": 148014,
+            "uncached": 4958,
+            "output": 1015,
+            "tool_seconds": 3.192,
+            "used": true,
+            "calls": 8,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 74.791,
+            "input": 144901,
+            "cached": 132019,
+            "uncached": 12882,
+            "output": 1425,
+            "tool_seconds": 6.366,
+            "used": true,
+            "calls": 7,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 53.104,
+            "input": 85151,
+            "cached": 78228,
+            "uncached": 6923,
+            "output": 1116,
+            "tool_seconds": 11.612,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 24.979,
+            "input": 65187,
+            "cached": 62669,
+            "uncached": 2518,
+            "output": 529,
+            "tool_seconds": 1.663,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 75.87,
+            "input": 167944,
+            "cached": 156162,
+            "uncached": 11782,
+            "output": 1764,
+            "tool_seconds": 5.241,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": false,
+            "defect": "The opening title persists through the entire phone cut instead of ending at 2.5 s."
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "skill",
+          "skill"
+        ],
+        "alone": [
+          "framx",
+          "framx"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            1080,
+            1920
+          ],
+          "seconds": 14.58333,
+          "fps": 24.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 350,
+          "sha256": "5003df9418106d7ee1c7c92cf7bb6ef98c8a5e8418ef2eac41bd998b6077f068",
+          "lufs": "-15.20",
+          "peak_dbTP": "-0.95"
+        },
+        "skill": {
+          "size": [
+            1080,
+            1920
+          ],
+          "seconds": 14.375,
+          "fps": 24.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 345,
+          "sha256": "fded865565e117a8485960a9dd1a8d743be82af4448fe7bb01511c1d74312d43",
+          "lufs": "-15.13",
+          "peak_dbTP": "-0.94"
+        },
+        "alone": {
+          "size": [
+            1080,
+            1920
+          ],
+          "seconds": 14.33333,
+          "fps": 24.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 344,
+          "sha256": "6f0ac7e80b1b9a4e68b549fb83adeefb9c06d722532ba6c71e06e30d9f29f59e",
+          "lufs": "-15.05",
+          "peak_dbTP": "-0.98"
+        }
+      },
+      "owner_alone": null,
+      "stills": false,
+      "speech": "recorded",
+      "incidental": false,
+      "extras": [],
+      "other_runs": {
+        "handicapped": [
+          {
+            "seconds": 140.706,
+            "input": 368834,
+            "cached": 352505,
+            "uncached": 16329,
+            "output": 2537,
+            "tool_seconds": 36.004,
+            "used": true,
+            "calls": 14,
+            "failed_mcp": 1,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 39.115,
+            "input": 158492,
+            "cached": 154654,
+            "uncached": 3838,
+            "output": 802,
+            "tool_seconds": 2.667,
+            "used": true,
+            "calls": 5,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 99.249,
+            "input": 319282,
+            "cached": 304928,
+            "uncached": 14354,
+            "output": 1676,
+            "tool_seconds": 24.123,
+            "used": true,
+            "calls": 15,
+            "failed_mcp": 1,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "original_skill_cut": {
+        "size": [
+          1080,
+          1920
+        ],
+        "seconds": 14.375,
+        "fps": 24.0,
+        "video": "h264",
+        "audio": "aac",
+        "channels": 2,
+        "decoded_frames": 345,
+        "sha256": "28e5a190a3af675e2aef2a05d7746bccfceb84fcbba369c0d0471a6293ad801a",
+        "lufs": "-15.07",
+        "peak_dbTP": "-0.82"
+      },
+      "archived_order_vote": null
+    },
+    {
+      "id": "walking-notice",
+      "source": "speech",
+      "summary": "Remove a false start, caption in Chinese, shorten and reframe the group announcement.",
+      "half": "editor",
+      "request_sha256": "19fb50ea86381d874ad7c26581e86a288b32d5699542411bcd20198787a7bbec",
+      "input_sha256": [
+        "245d936892d5272b012f1ce00413adbaef9f13a4a6f5df32a3b536d795b3bf9f"
+      ],
+      "order": [
+        "alone",
+        "handicapped",
+        "framx"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 42.545,
+            "input": 84551,
+            "cached": 78248,
+            "uncached": 6303,
+            "output": 660,
+            "tool_seconds": 11.562,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 15.946,
+            "input": 45191,
+            "cached": 43892,
+            "uncached": 1299,
+            "output": 340,
+            "tool_seconds": 1.857,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 23.621,
+            "input": 56071,
+            "cached": 51808,
+            "uncached": 4263,
+            "output": 462,
+            "tool_seconds": 2.222,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 55.001,
+            "input": 103987,
+            "cached": 93204,
+            "uncached": 10783,
+            "output": 1065,
+            "tool_seconds": 11.131,
+            "used": true,
+            "calls": 5,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 22.25,
+            "input": 59669,
+            "cached": 57941,
+            "uncached": 1728,
+            "output": 369,
+            "tool_seconds": 4.046,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 67.752,
+            "input": 195022,
+            "cached": 180513,
+            "uncached": 14509,
+            "output": 1907,
+            "tool_seconds": 4.953,
+            "used": true,
+            "calls": 18,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 57.89,
+            "input": 84253,
+            "cached": 77617,
+            "uncached": 6636,
+            "output": 1411,
+            "tool_seconds": 9.292,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 37.55,
+            "input": 78696,
+            "cached": 76903,
+            "uncached": 1793,
+            "output": 751,
+            "tool_seconds": 4.129,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 25.677,
+            "input": 40917,
+            "cached": 37665,
+            "uncached": 3252,
+            "output": 735,
+            "tool_seconds": 1.439,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "framx",
+          "framx"
+        ],
+        "alone": [
+          "framx",
+          "framx"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            960,
+            960
+          ],
+          "seconds": 6.43333,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 193,
+          "sha256": "6190e95f1df84540d18590a782d14c52bd5fc1a0ad8ff991aac903b18e1480eb",
+          "lufs": "-15.17",
+          "peak_dbTP": "-2.33"
+        },
+        "skill": {
+          "size": [
+            960,
+            960
+          ],
+          "seconds": 6.6,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 198,
+          "sha256": "8ca897da1e09a085e561b9470b6c205563dd79efeac87b17179e4f554f5f89e8",
+          "lufs": "-15.17",
+          "peak_dbTP": "-2.18"
+        },
+        "alone": {
+          "size": [
+            960,
+            960
+          ],
+          "seconds": 6.5,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 195,
+          "sha256": "9fd4d071198a2808b367337632bfcf84ef0e22a6364de54b3f5b666d4890256b",
+          "lufs": "-15.09",
+          "peak_dbTP": "-2.18"
+        }
+      },
+      "owner_alone": null,
+      "stills": false,
+      "speech": "synthetic",
+      "incidental": false,
+      "extras": [],
+      "other_runs": {
+        "handicapped": [
+          {
+            "seconds": 112.21,
+            "input": 215692,
+            "cached": 203742,
+            "uncached": 11950,
+            "output": 1869,
+            "tool_seconds": 38.301,
+            "used": true,
+            "calls": 5,
+            "failed_mcp": 1,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 21.589,
+            "input": 63758,
+            "cached": 61455,
+            "uncached": 2303,
+            "output": 451,
+            "tool_seconds": 4.313,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 135.385,
+            "input": 358756,
+            "cached": 342108,
+            "uncached": 16648,
+            "output": 2797,
+            "tool_seconds": 20.851,
+            "used": true,
+            "calls": 30,
+            "failed_mcp": 1,
+            "nonzero_commands": 5,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "original_skill_cut": {
+        "size": [
+          960,
+          960
+        ],
+        "seconds": 6.7,
+        "fps": 30.0,
+        "video": "h264",
+        "audio": "aac",
+        "channels": 2,
+        "decoded_frames": 201,
+        "sha256": "a45c782c84337c36813e458855510488b23e9225306ec2ae208ca14cc78f9476",
+        "lufs": "-15.17",
+        "peak_dbTP": "-2.34"
+      },
+      "archived_order_vote": null
+    },
+    {
+      "id": "bilingual-photo",
+      "source": "speech",
+      "summary": "Caption a photography tip, translate it, then change one term while preserving the other lines.",
+      "half": "editor",
+      "request_sha256": "540883de5880204423bb3abd298077d5735f392a591830257a2f9b51ccd9431b",
+      "input_sha256": [
+        "5ab40cc243323972c8f957579690bbdf08ffe31de710f10f10c0fa94777b6111"
+      ],
+      "order": [
+        "alone",
+        "framx",
+        "handicapped"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 37.511,
+            "input": 86015,
+            "cached": 79119,
+            "uncached": 6896,
+            "output": 716,
+            "tool_seconds": 8.584,
+            "used": true,
+            "calls": 3,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 23.346,
+            "input": 82418,
+            "cached": 79041,
+            "uncached": 3377,
+            "output": 514,
+            "tool_seconds": 3.249,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 20.067,
+            "input": 43248,
+            "cached": 39584,
+            "uncached": 3664,
+            "output": 348,
+            "tool_seconds": 2.261,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 48.048,
+            "input": 117661,
+            "cached": 107436,
+            "uncached": 10225,
+            "output": 1006,
+            "tool_seconds": 3.758,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 49.63,
+            "input": 142188,
+            "cached": 137695,
+            "uncached": 4493,
+            "output": 1489,
+            "tool_seconds": 1.778,
+            "used": true,
+            "calls": 3,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 125.877,
+            "input": 227905,
+            "cached": 215130,
+            "uncached": 12775,
+            "output": 2294,
+            "tool_seconds": 16.104,
+            "used": true,
+            "calls": 13,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 43.094,
+            "input": 88536,
+            "cached": 80934,
+            "uncached": 7602,
+            "output": 1052,
+            "tool_seconds": 7.896,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 36.467,
+            "input": 49912,
+            "cached": 47804,
+            "uncached": 2108,
+            "output": 895,
+            "tool_seconds": 1.039,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 68.053,
+            "input": 147969,
+            "cached": 139407,
+            "uncached": 8562,
+            "output": 1974,
+            "tool_seconds": 4.869,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "skill",
+          "skill"
+        ],
+        "alone": [
+          "alone",
+          "alone"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 7.83333,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 235,
+          "sha256": "c94ac40959b00d4835c83293b86a26e5e60c845f0f2dced28a05f1bdc8d28cd0",
+          "lufs": "-13.98",
+          "peak_dbTP": "-2.14"
+        },
+        "skill": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 7.83333,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 235,
+          "sha256": "d57f1a1e6435f9730c3ad4510635d044ad23fd56ca8402a152c09b482db08e59",
+          "lufs": "-13.98",
+          "peak_dbTP": "-2.14"
+        },
+        "alone": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 7.83333,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 235,
+          "sha256": "f0bc22c02112a25da6d9f1a64e379d665853d3877afab883f2ef4a676bb99f82",
+          "lufs": "-13.98",
+          "peak_dbTP": "-2.14"
+        }
+      },
+      "owner_alone": null,
+      "stills": false,
+      "speech": "synthetic",
+      "incidental": false,
+      "extras": [],
+      "other_runs": {
+        "handicapped": [
+          {
+            "seconds": 78.899,
+            "input": 287421,
+            "cached": 272158,
+            "uncached": 15263,
+            "output": 1729,
+            "tool_seconds": 16.248,
+            "used": true,
+            "calls": 11,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 48.517,
+            "input": 205457,
+            "cached": 200780,
+            "uncached": 4677,
+            "output": 1303,
+            "tool_seconds": 2.899,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 48.06,
+            "input": 100881,
+            "cached": 90589,
+            "uncached": 10292,
+            "output": 765,
+            "tool_seconds": 2.822,
+            "used": true,
+            "calls": 8,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "original_skill_cut": {
+        "size": [
+          960,
+          540
+        ],
+        "seconds": 7.83333,
+        "fps": 30.0,
+        "video": "h264",
+        "audio": "aac",
+        "channels": 2,
+        "decoded_frames": 235,
+        "sha256": "da24231950cbb6f6632662a21ee8b0014e45f4d58628a4713ae273c6a31e3722",
+        "lufs": "-13.98",
+        "peak_dbTP": "-2.14"
+      },
+      "archived_order_vote": null
+    },
+    {
+      "id": "coastal-title",
+      "source": "revision",
+      "summary": "Retitle a stereo clip and add a small sign-off without changing the music.",
+      "half": "editor",
+      "request_sha256": "247eda40af107b130632258284066155618f4ea1cf73d88b454d23caadb87e62",
+      "input_sha256": [
+        "0330df4389a4d2ae3c151a05c26364171e8abb02927e3412be86109d6f5f0fa8"
+      ],
+      "order": [
+        "handicapped",
+        "alone",
+        "framx"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 30.737,
+            "input": 78631,
+            "cached": 74281,
+            "uncached": 4350,
+            "output": 509,
+            "tool_seconds": 2.316,
+            "used": true,
+            "calls": 3,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 13.432,
+            "input": 26111,
+            "cached": 25147,
+            "uncached": 964,
+            "output": 223,
+            "tool_seconds": 2.831,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 66.446,
+            "input": 151409,
+            "cached": 144941,
+            "uncached": 6468,
+            "output": 1484,
+            "tool_seconds": 11.123,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 38.654,
+            "input": 114958,
+            "cached": 106118,
+            "uncached": 8840,
+            "output": 681,
+            "tool_seconds": 4.395,
+            "used": true,
+            "calls": 8,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 28.271,
+            "input": 72127,
+            "cached": 69571,
+            "uncached": 2556,
+            "output": 807,
+            "tool_seconds": 2.598,
+            "used": true,
+            "calls": 5,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 32.512,
+            "input": 93010,
+            "cached": 82093,
+            "uncached": 10917,
+            "output": 593,
+            "tool_seconds": 5.019,
+            "used": true,
+            "calls": 7,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 25.35,
+            "input": 40921,
+            "cached": 37744,
+            "uncached": 3177,
+            "output": 582,
+            "tool_seconds": 1.614,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 18.163,
+            "input": 35609,
+            "cached": 34477,
+            "uncached": 1132,
+            "output": 428,
+            "tool_seconds": 1.384,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 37.025,
+            "input": 62544,
+            "cached": 59333,
+            "uncached": 3211,
+            "output": 841,
+            "tool_seconds": 2.471,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "framx",
+          "framx"
+        ],
+        "alone": [
+          "framx",
+          "framx"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 15.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 450,
+          "sha256": "1db2eb990c8156c4e2e234e9ce8af8f1f798e74bdc62d894c7ac990e56bfcbf6",
+          "lufs": "-20.91",
+          "peak_dbTP": "-5.98"
+        },
+        "skill": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 15.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 450,
+          "sha256": "292a6f35cec9bccc1724503347576c365903b07b92bb42dbd6396090f9b28d1c",
+          "lufs": "-20.91",
+          "peak_dbTP": "-5.98"
+        },
+        "alone": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 15.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 450,
+          "sha256": "c7840b19e1f34171d02cc106683d99b90413a54a88c60468ede26b136971957b",
+          "lufs": "-20.91",
+          "peak_dbTP": "-5.98"
+        }
+      },
+      "owner_alone": null,
+      "stills": false,
+      "speech": null,
+      "incidental": false,
+      "extras": [],
+      "other_runs": {
+        "handicapped": [
+          {
+            "seconds": 47.622,
+            "input": 140610,
+            "cached": 132524,
+            "uncached": 8086,
+            "output": 977,
+            "tool_seconds": 3.753,
+            "used": true,
+            "calls": 3,
+            "failed_mcp": 1,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 21.922,
+            "input": 68485,
+            "cached": 67116,
+            "uncached": 1369,
+            "output": 416,
+            "tool_seconds": 1.892,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 112.487,
+            "input": 266889,
+            "cached": 253209,
+            "uncached": 13680,
+            "output": 2230,
+            "tool_seconds": 33.473,
+            "used": true,
+            "calls": 10,
+            "failed_mcp": 1,
+            "nonzero_commands": 2,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "original_skill_cut": {
+        "size": [
+          960,
+          540
+        ],
+        "seconds": 15.0,
+        "fps": 30.0,
+        "video": "h264",
+        "audio": "aac",
+        "channels": 2,
+        "decoded_frames": 450,
+        "sha256": "a1062b53c67f47774ada9e252656aaa0bd359f0afc521540001474aed8cdd39d",
+        "lufs": "-20.91",
+        "peak_dbTP": "-5.98"
+      },
+      "archived_order_vote": null
+    },
+    {
+      "id": "sun-reflection",
+      "source": "revision",
+      "summary": "Make two aspect ratios, then revise the title in the story alone while preserving the moving sun.",
+      "half": "editor",
+      "request_sha256": "db834fcb5823d2b694e8b2980a1bbe2eb6e73bf8918b15df8d1486db54d5e7a5",
+      "input_sha256": [
+        "777af3be0fdd005e6541393fadb1da06899600be202d14a5bb68311415653f9a"
+      ],
+      "order": [
+        "framx",
+        "alone",
+        "handicapped"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 22.994,
+            "input": 54408,
+            "cached": 50571,
+            "uncached": 3837,
+            "output": 528,
+            "tool_seconds": 1.703,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 48.278,
+            "input": 154691,
+            "cached": 144770,
+            "uncached": 9921,
+            "output": 1105,
+            "tool_seconds": 6.149,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 2,
+            "records": 2,
+            "original": 2,
+            "delivered": true
+          },
+          {
+            "seconds": 15.636,
+            "input": 42139,
+            "cached": 38864,
+            "uncached": 3275,
+            "output": 330,
+            "tool_seconds": 1.538,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 46.499,
+            "input": 127491,
+            "cached": 116606,
+            "uncached": 10885,
+            "output": 856,
+            "tool_seconds": 3.799,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 78.794,
+            "input": 225842,
+            "cached": 218963,
+            "uncached": 6879,
+            "output": 1608,
+            "tool_seconds": 9.658,
+            "used": true,
+            "calls": 5,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 2,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 35.587,
+            "input": 99489,
+            "cached": 90080,
+            "uncached": 9409,
+            "output": 664,
+            "tool_seconds": 3.513,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 20.205,
+            "input": 40571,
+            "cached": 37551,
+            "uncached": 3020,
+            "output": 531,
+            "tool_seconds": 1.162,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 37.46,
+            "input": 73548,
+            "cached": 70742,
+            "uncached": 2806,
+            "output": 1186,
+            "tool_seconds": 2.614,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 2,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 39.362,
+            "input": 67292,
+            "cached": 62090,
+            "uncached": 5202,
+            "output": 1302,
+            "tool_seconds": 1.684,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "skill",
+          "skill"
+        ],
+        "alone": [
+          "alone",
+          "alone"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            540,
+            960
+          ],
+          "seconds": 4.5,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 135,
+          "sha256": "4e51c0e7412db38625f319dd0eefe75b1c586db51ddae6affb056030402e2300",
+          "lufs": "-22.55",
+          "peak_dbTP": "-6.02"
+        },
+        "skill": {
+          "size": [
+            1080,
+            1920
+          ],
+          "seconds": 4.5,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 135,
+          "sha256": "7ebbde8e653e0a6dfbfcdf826bb9ff074735d882f3c7e60dd67ce55b8b4419b0",
+          "lufs": "-22.60",
+          "peak_dbTP": "-6.69"
+        },
+        "alone": {
+          "size": [
+            720,
+            1280
+          ],
+          "seconds": 4.5,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 135,
+          "sha256": "b82d634cad915138ec8c8c51e5b6b96119e835fbfeb7cbc88901d04afcae958d",
+          "lufs": "-22.53",
+          "peak_dbTP": "-6.34"
+        }
+      },
+      "owner_alone": null,
+      "stills": false,
+      "speech": null,
+      "incidental": false,
+      "extras": [],
+      "other_runs": {
+        "handicapped": [
+          {
+            "seconds": 23.067,
+            "input": 49156,
+            "cached": 42980,
+            "uncached": 6176,
+            "output": 577,
+            "tool_seconds": 2.657,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 40.228,
+            "input": 95567,
+            "cached": 92181,
+            "uncached": 3386,
+            "output": 1145,
+            "tool_seconds": 3.764,
+            "used": true,
+            "calls": 5,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 2,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 76.305,
+            "input": 194921,
+            "cached": 183603,
+            "uncached": 11318,
+            "output": 2176,
+            "tool_seconds": 6.379,
+            "used": true,
+            "calls": 13,
+            "failed_mcp": 1,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "original_skill_cut": {
+        "size": [
+          720,
+          1280
+        ],
+        "seconds": 4.5,
+        "fps": 30.0,
+        "video": "h264",
+        "audio": "aac",
+        "channels": 2,
+        "decoded_frames": 135,
+        "sha256": "29c4ca2a9e7f8ee977d797bc9114884a874e20d72575acf464cc61b29a050099",
+        "lufs": "-22.53",
+        "peak_dbTP": "-6.34"
+      },
+      "archived_order_vote": null
+    },
+    {
+      "id": "back-to-day",
+      "source": "revision",
+      "summary": "Reverse two shots and then return to the first edit in a new conversation to move and change the title.",
+      "half": "editor",
+      "request_sha256": "86f9d290489b78af3fe65ecf5fe715843b1dbc072cdab52a4f75c8ca9cc9954c",
+      "input_sha256": [
+        "61a531da5e418d596de91cdd7034e6d835a79130177f7e6ae19cbff167769d9f",
+        "b4f59e9f5dd64fc0f417abbc1123466b4d89f8bf7d85135e643a5db1fd9f06a3"
+      ],
+      "order": [
+        "framx",
+        "handicapped",
+        "alone"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 24.23,
+            "input": 57365,
+            "cached": 52631,
+            "uncached": 4734,
+            "output": 501,
+            "tool_seconds": 2.137,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 32.83,
+            "input": 97388,
+            "cached": 95381,
+            "uncached": 2007,
+            "output": 810,
+            "tool_seconds": 2.864,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 32.945,
+            "input": 87081,
+            "cached": 79620,
+            "uncached": 7461,
+            "output": 645,
+            "tool_seconds": 3.77,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 56.371,
+            "input": 149018,
+            "cached": 137593,
+            "uncached": 11425,
+            "output": 1050,
+            "tool_seconds": 10.016,
+            "used": true,
+            "calls": 9,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 25.362,
+            "input": 82799,
+            "cached": 80228,
+            "uncached": 2571,
+            "output": 503,
+            "tool_seconds": 4.44,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 30.009,
+            "input": 87510,
+            "cached": 78197,
+            "uncached": 9313,
+            "output": 562,
+            "tool_seconds": 4.342,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 40.258,
+            "input": 63402,
+            "cached": 59752,
+            "uncached": 3650,
+            "output": 1172,
+            "tool_seconds": 2.45,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 30.465,
+            "input": 51319,
+            "cached": 49241,
+            "uncached": 2078,
+            "output": 1029,
+            "tool_seconds": 1.737,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 33.586,
+            "input": 63432,
+            "cached": 59208,
+            "uncached": 4224,
+            "output": 904,
+            "tool_seconds": 1.733,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "framx",
+          "framx"
+        ],
+        "alone": [
+          "tie",
+          "tie"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 9.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 270,
+          "sha256": "75ba2c6dce424d2e2bb352fa0f74c4a2b0c87879ed0a204eba93720c8bf6c039",
+          "lufs": "-19.36",
+          "peak_dbTP": "-5.37"
+        },
+        "skill": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 9.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 270,
+          "sha256": "a5b4f32d4608c3911fa1b7c2bba569b3af36dbc2f7c04cbecdf8ef9c743d6b3d",
+          "lufs": "-19.31",
+          "peak_dbTP": "-5.19"
+        },
+        "alone": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 9.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 270,
+          "sha256": "8d869f95c5a7cf1baacfe694264c9970bccbde404e171faa50b1206823aa8871",
+          "lufs": "-19.35",
+          "peak_dbTP": "-5.49"
+        }
+      },
+      "owner_alone": null,
+      "stills": false,
+      "speech": null,
+      "incidental": false,
+      "extras": [],
+      "other_runs": {
+        "handicapped": [
+          {
+            "seconds": 82.461,
+            "input": 316593,
+            "cached": 301213,
+            "uncached": 15380,
+            "output": 1742,
+            "tool_seconds": 17.086,
+            "used": true,
+            "calls": 17,
+            "failed_mcp": 1,
+            "nonzero_commands": 2,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 32.83,
+            "input": 147188,
+            "cached": 145321,
+            "uncached": 1867,
+            "output": 786,
+            "tool_seconds": 5.489,
+            "used": true,
+            "calls": 5,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 53.133,
+            "input": 158443,
+            "cached": 149265,
+            "uncached": 9178,
+            "output": 1311,
+            "tool_seconds": 3.035,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 1,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "original_skill_cut": {
+        "size": [
+          960,
+          540
+        ],
+        "seconds": 9.0,
+        "fps": 30.0,
+        "video": "h264",
+        "audio": "aac",
+        "channels": 2,
+        "decoded_frames": 270,
+        "sha256": "e88385b997ac158fed6177d2bf83a8cea52d706ae3fe41b927cd83c20e7bda7c",
+        "lufs": "-19.31",
+        "peak_dbTP": "-5.19"
+      },
+      "archived_order_vote": null
+    }
+  ],
+  "judging": {
+    "baseline": {
+      "calls": 49,
+      "seconds": 918.4,
+      "tokens": {
+        "claude-fable-5-2": {
+          "inputTokens": 196,
+          "outputTokens": 78411,
+          "cacheReadInputTokens": 539448,
+          "cacheCreationInputTokens": 419336,
+          "webSearchRequests": 0
+        }
+      }
+    },
+    "candidate": {
+      "calls": 48,
+      "seconds": 1847.1,
+      "tokens": {
+        "claude-fable-5-2": {
+          "inputTokens": 192,
+          "outputTokens": 166931,
+          "cacheReadInputTokens": 530875,
+          "cacheCreationInputTokens": 411871,
+          "webSearchRequests": 0
+        }
+      }
+    }
+  },
+  "source": "owner",
+  "candidate": [
+    {
+      "id": "talk-destinations",
+      "source": "platforms",
+      "summary": "Deliver the lecture to seven services and three loudness targets. Brand the YouTube edition and add two selectable subtitle languages.",
+      "half": "published",
+      "request_sha256": "ff0cbb59e6c04c29b4ac806a2924bb648b413094015dfdb9bbd1d2b2c6fc0f80",
+      "input_sha256": [
+        "635eea2380fa92351af2a8ec2722e029688e0177e4c8d89ff5d1378ce91bf766",
+        "9fc0c34645789663d5ef26d83ac9179dad73ef60ef02d9c7a8f10a11ffd0034c",
+        "c5b44819c456d1c59715a73ce4e0b53cbb646917919186f04dc3d0e545c01b57",
+        "d52f692f17720123975e6af58534c549ddf7e9bc70defb9a68f31f982d47aa93"
+      ],
+      "order": [
+        "framx",
+        "skill",
+        "alone"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 112.186,
+            "input": 280162,
+            "cached": 267611,
+            "uncached": 12551,
+            "output": 2819,
+            "tool_seconds": 27.59,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 15,
+            "records": 5,
+            "original": 5,
+            "delivered": true
+          },
+          {
+            "seconds": 36.383,
+            "input": 109733,
+            "cached": 107559,
+            "uncached": 2174,
+            "output": 580,
+            "tool_seconds": 16.043,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 21.233,
+            "input": 42098,
+            "cached": 38744,
+            "uncached": 3354,
+            "output": 658,
+            "tool_seconds": 1.005,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 128.032,
+            "input": 471792,
+            "cached": 451056,
+            "uncached": 20736,
+            "output": 3383,
+            "tool_seconds": 20.891,
+            "used": true,
+            "calls": 19,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 10,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 31.43,
+            "input": 185069,
+            "cached": 181508,
+            "uncached": 3561,
+            "output": 668,
+            "tool_seconds": 3.742,
+            "used": true,
+            "calls": 5,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 16.136,
+            "input": 55151,
+            "cached": 46985,
+            "uncached": 8166,
+            "output": 375,
+            "tool_seconds": 0.404,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 106.066,
+            "input": 248975,
+            "cached": 238384,
+            "uncached": 10591,
+            "output": 3333,
+            "tool_seconds": 9.14,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 10,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 22.865,
+            "input": 79574,
+            "cached": 77276,
+            "uncached": 2298,
+            "output": 571,
+            "tool_seconds": 2.672,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 17.885,
+            "input": 41206,
+            "cached": 38069,
+            "uncached": 3137,
+            "output": 497,
+            "tool_seconds": 0.381,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "tie",
+          "tie"
+        ],
+        "alone": [
+          "tie",
+          "tie"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            1920,
+            1080
+          ],
+          "seconds": 7.8,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 234,
+          "sha256": "feb53d481c80afca936169edfc8284aa30d0668a0b99c9079fb77f83609c4817",
+          "lufs": "-14.02",
+          "peak_dbTP": "-2.00"
+        },
+        "skill": {
+          "size": [
+            1920,
+            1080
+          ],
+          "seconds": 7.8,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 234,
+          "sha256": "9e2bf1c7c4d43640e063f6024fcdb69c2cc71fadf8a729e43bd9479b39aff8b4",
+          "lufs": "-13.83",
+          "peak_dbTP": "-1.50"
+        },
+        "alone": {
+          "size": [
+            1920,
+            1080
+          ],
+          "seconds": 7.8,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 234,
+          "sha256": "72d77651e05dabd37f8012fd1f92148cfbab21aa341b3497bf6010c036c3a20b",
+          "lufs": "-13.92",
+          "peak_dbTP": "-1.69"
+        }
+      },
+      "owner_alone": null,
+      "stills": false,
+      "speech": "recorded",
+      "incidental": false,
+      "extras": [
+        {
+          "turn": 1,
+          "owner": null,
+          "cuts": {
+            "framx": {
+              "size": [
+                1080,
+                1920
+              ],
+              "seconds": 7.8,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 234,
+              "sha256": "b6e96048a8a8f2333cd1fcbbbef1e9992d7fd6aae2ed80c38f83778e702b3837",
+              "lufs": "-14.02",
+              "peak_dbTP": "-2.00"
+            },
+            "skill": {
+              "size": [
+                1080,
+                1920
+              ],
+              "seconds": 7.8,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 234,
+              "sha256": "d218c9dc0c70cbe96688a3a27dabc52eb437b0599d064277bf39c58e7b25d5cf",
+              "lufs": "-13.84",
+              "peak_dbTP": "-1.43"
+            },
+            "alone": {
+              "size": [
+                1080,
+                1920
+              ],
+              "seconds": 7.8,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 234,
+              "sha256": "b6b5e3cf81599e894d84ca458a9bccf264f2a15fd4dbe0ca7b220884be1b6f43",
+              "lufs": "-13.92",
+              "peak_dbTP": "-1.69"
+            }
+          }
+        }
+      ],
+      "source_ids": [
+        "platforms",
+        "e03-logo",
+        "ml1"
+      ]
+    },
+    {
+      "id": "speaker-and-weather",
+      "source": "vertical-short",
+      "summary": "Stack slides over a speaker with word pops. Duck the added music under speech and normalize the mix.",
+      "half": "published",
+      "request_sha256": "e6712eff310b496a2f76af08786735fe5201d4ebfb46a2abf2ca3be0ea4ecbe9",
+      "input_sha256": [
+        "57d701d0c2621e6bbfaef9c9ebf0c61d97a33e7b954f987881bc3d975ab34698",
+        "63d6c175383ccf67a030bd43ccdf01b44b0ab0cee2501ca650f1768954c95542",
+        "8e3df18e9b791b77f52e543cb98dd81a975c0f6f169a42bec542e69ba5c6721f",
+        "96f0f9f97e9125ddd6eaf2d9f9a8b4423fd3f903fa1fdb615add461e2ef6d408",
+        "b8993bae6d64781f3f833bb26f54f101126de9b14bf1ca375ae0487823e1886f"
+      ],
+      "order": [
+        "framx",
+        "alone",
+        "skill"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 74.766,
+            "input": 156137,
+            "cached": 145033,
+            "uncached": 11104,
+            "output": 1813,
+            "tool_seconds": 16.86,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 1,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 62.166,
+            "input": 169737,
+            "cached": 165801,
+            "uncached": 3936,
+            "output": 1524,
+            "tool_seconds": 10.252,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 19.219,
+            "input": 53079,
+            "cached": 49781,
+            "uncached": 3298,
+            "output": 402,
+            "tool_seconds": 1.005,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 87.502,
+            "input": 333077,
+            "cached": 317132,
+            "uncached": 15945,
+            "output": 2392,
+            "tool_seconds": 7.86,
+            "used": true,
+            "calls": 17,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 20.764,
+            "input": 103526,
+            "cached": 100546,
+            "uncached": 2980,
+            "output": 526,
+            "tool_seconds": 1.471,
+            "used": true,
+            "calls": 5,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 23.965,
+            "input": 78586,
+            "cached": 71144,
+            "uncached": 7442,
+            "output": 561,
+            "tool_seconds": 1.11,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 44.798,
+            "input": 70321,
+            "cached": 64407,
+            "uncached": 5914,
+            "output": 1477,
+            "tool_seconds": 2.121,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 20.526,
+            "input": 59611,
+            "cached": 57857,
+            "uncached": 1754,
+            "output": 570,
+            "tool_seconds": 0.638,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 15.653,
+            "input": 39801,
+            "cached": 37340,
+            "uncached": 2461,
+            "output": 365,
+            "tool_seconds": 0.617,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "skill",
+          "skill"
+        ],
+        "alone": [
+          "alone",
+          "alone"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            1080,
+            1920
+          ],
+          "seconds": 7.83333,
+          "fps": 24.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 188,
+          "sha256": "373e130389938aec057ce161204dbb348846ac789e3c94da0dcdf6faf4ac6db4",
+          "lufs": "-14.45",
+          "peak_dbTP": "-1.89"
+        },
+        "skill": {
+          "size": [
+            1080,
+            1920
+          ],
+          "seconds": 7.9,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 237,
+          "sha256": "e71e0c0b94fe5434e6235075448ddc7be51db572720f07919a967819a4c41d22",
+          "lufs": "-13.98",
+          "peak_dbTP": "-1.65"
+        },
+        "alone": {
+          "size": [
+            1080,
+            1920
+          ],
+          "seconds": 7.85,
+          "fps": 24.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 188,
+          "sha256": "658ab9b89056ac00b1c26fba5cae74b3d3a022046709f1df45fa870a6bb5b824",
+          "lufs": "-14.00",
+          "peak_dbTP": "-1.47"
+        }
+      },
+      "owner_alone": null,
+      "stills": true,
+      "speech": "recorded",
+      "incidental": false,
+      "extras": [],
+      "source_ids": [
+        "vertical-short",
+        "j04-bgm",
+        "tr1"
+      ]
+    },
+    {
+      "id": "navigation-podcast",
+      "source": "audiogram",
+      "summary": "Make a podcast and waveform video. Add German as an optional track, then deliver for X with an HTML account of the work.",
+      "half": "published",
+      "request_sha256": "be1f12236ebca0e5fd8bfdd5a855cac3220766f4f598fcd063e3d153a985e26d",
+      "input_sha256": [
+        "8d598e4d2de938529258cb0488e268b9d6bf40acb043fe23ac554a2c62ed95d0",
+        "c0e8aec90ef84285c1905aabc7077a0130c5bf3fd68187189af7966843318028",
+        "d51061f6000dc75b6f4720e90716305df2ae74a4f8d930e8aea5dd88c207ed3f",
+        "f0c5fd1533cb2a8d6f5ee324808f4c66b10e770c48ce71f2ea701008314f1572"
+      ],
+      "order": [
+        "alone",
+        "framx",
+        "skill"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 70.429,
+            "input": 142886,
+            "cached": 132417,
+            "uncached": 10469,
+            "output": 1430,
+            "tool_seconds": 20.839,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 1,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 27.723,
+            "input": 97745,
+            "cached": 95982,
+            "uncached": 1763,
+            "output": 753,
+            "tool_seconds": 0.388,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 55.369,
+            "input": 98827,
+            "cached": 92102,
+            "uncached": 6725,
+            "output": 1890,
+            "tool_seconds": 2.045,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 52.021,
+            "input": 175586,
+            "cached": 161333,
+            "uncached": 14253,
+            "output": 1377,
+            "tool_seconds": 7.771,
+            "used": true,
+            "calls": 12,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 22.151,
+            "input": 118072,
+            "cached": 115816,
+            "uncached": 2256,
+            "output": 483,
+            "tool_seconds": 0.449,
+            "used": true,
+            "calls": 3,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 89.978,
+            "input": 243604,
+            "cached": 231198,
+            "uncached": 12406,
+            "output": 2590,
+            "tool_seconds": 5.168,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 55.833,
+            "input": 95372,
+            "cached": 89699,
+            "uncached": 5673,
+            "output": 1759,
+            "tool_seconds": 2.937,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 21.834,
+            "input": 59521,
+            "cached": 57692,
+            "uncached": 1829,
+            "output": 661,
+            "tool_seconds": 0.317,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 47.519,
+            "input": 56342,
+            "cached": 50867,
+            "uncached": 5475,
+            "output": 1872,
+            "tool_seconds": 0.515,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "framx",
+          "framx"
+        ],
+        "alone": [
+          "framx",
+          "framx"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            1920,
+            1080
+          ],
+          "seconds": 10.25,
+          "fps": 24.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 246,
+          "sha256": "f819f89e3f5978c1e0d713756057615a0eb334257297fc8ec2232dda19b783f3",
+          "lufs": "-16.00",
+          "peak_dbTP": "-1.83"
+        },
+        "skill": {
+          "size": [
+            1280,
+            720
+          ],
+          "seconds": 10.24,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 307,
+          "sha256": "a891989e7713fe4b2f50f54b1e338c071b68fd615342241c41c51b9b76ae5f74",
+          "lufs": "-13.65",
+          "peak_dbTP": "-1.07"
+        },
+        "alone": {
+          "size": [
+            1920,
+            1080
+          ],
+          "seconds": 10.25,
+          "fps": 24.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 246,
+          "sha256": "b5b0bb6f8d2959e3878e21f02853f65e5d92d2cac8ab115859fec884733fd53f",
+          "lufs": "-16.00",
+          "peak_dbTP": "-1.70"
+        }
+      },
+      "owner_alone": null,
+      "stills": true,
+      "speech": "recorded",
+      "incidental": false,
+      "extras": [
+        {
+          "turn": 1,
+          "owner": null,
+          "cuts": {
+            "framx": {
+              "size": [
+                1920,
+                1080
+              ],
+              "seconds": 10.25,
+              "fps": 24.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 246,
+              "sha256": "3f01cf6ac6a118f8355cc830ae04f9ac755dd1f8bc5dd8541213c95077121549",
+              "lufs": "-16.00",
+              "peak_dbTP": "-1.83"
+            },
+            "skill": {
+              "size": [
+                1920,
+                1080
+              ],
+              "seconds": 10.24,
+              "fps": 25.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 256,
+              "sha256": "3b5225df3f222d1d074c3ad3faa2f91906ef9394435c383fa60832188a319cde",
+              "lufs": "-16.00",
+              "peak_dbTP": "-1.70"
+            },
+            "alone": {
+              "size": [
+                1920,
+                1080
+              ],
+              "seconds": 10.25,
+              "fps": 24.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 246,
+              "sha256": "84352b6072579cb80cff41847bb3e5f949ba2841cc4335cf6847e5c7cd170b25",
+              "lufs": "-16.00",
+              "peak_dbTP": "-1.70"
+            }
+          }
+        },
+        {
+          "turn": 2,
+          "owner": null,
+          "cuts": {
+            "framx": {
+              "size": [
+                1920,
+                1080
+              ],
+              "seconds": 10.25,
+              "fps": 24.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 246,
+              "sha256": "89541bb4f968b69aa3823718ef31c03edea41e461c2c4b0e7d8781296a762e83",
+              "lufs": "-16.00",
+              "peak_dbTP": "-1.83"
+            },
+            "skill": {
+              "size": [
+                1920,
+                1080
+              ],
+              "seconds": 10.24,
+              "fps": 25.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 256,
+              "sha256": "f264921c823a2492d3496fea044787d626d5226e820250ea2f7933fc57106cd9",
+              "lufs": "-16.00",
+              "peak_dbTP": "-1.70"
+            },
+            "alone": {
+              "size": [
+                1920,
+                1080
+              ],
+              "seconds": 10.25,
+              "fps": 24.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 246,
+              "sha256": "bea166c779c7b2e6b9241caf428620eaf1559d441ad16eab2bd0db3ed0c0c236",
+              "lufs": "-16.00",
+              "peak_dbTP": "-1.70"
+            }
+          }
+        }
+      ],
+      "source_ids": [
+        "audiogram",
+        "ml2",
+        "j06-report"
+      ]
+    },
+    {
+      "id": "clear-radio",
+      "source": "fw2",
+      "summary": "Remove spoken hesitations, reduce hiss under a quiet music bed and burn in a German translation.",
+      "half": "published",
+      "request_sha256": "77177c614034829f7d8b33860b68ef42ba1ab557c5517c1c5ad84c81ae74c0c1",
+      "input_sha256": [
+        "2b658fa04d55611c316d4b054358e08feb9d28eb0add56f8c4431afe65c7e674",
+        "3fa3450caa9e2cd5ae791257abcc45d94a43e99ee644061df1baef149d4dc570"
+      ],
+      "order": [
+        "alone",
+        "skill",
+        "framx"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 63.3,
+            "input": 316075,
+            "cached": 285357,
+            "uncached": 30718,
+            "output": 1179,
+            "tool_seconds": 18.547,
+            "used": true,
+            "calls": 9,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 76.82,
+            "input": 423000,
+            "cached": 417596,
+            "uncached": 5404,
+            "output": 1118,
+            "tool_seconds": 28.992,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 2,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 45.626,
+            "input": 71314,
+            "cached": 64851,
+            "uncached": 6463,
+            "output": 676,
+            "tool_seconds": 22.097,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 52.926,
+            "input": 136780,
+            "cached": 125172,
+            "uncached": 11608,
+            "output": 1235,
+            "tool_seconds": 11.497,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 33.313,
+            "input": 133655,
+            "cached": 128861,
+            "uncached": 4794,
+            "output": 585,
+            "tool_seconds": 8.072,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 40.26,
+            "input": 112175,
+            "cached": 102740,
+            "uncached": 9435,
+            "output": 976,
+            "tool_seconds": 2.859,
+            "used": true,
+            "calls": 5,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 48.365,
+            "input": 88949,
+            "cached": 80702,
+            "uncached": 8247,
+            "output": 1166,
+            "tool_seconds": 11.222,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 47.336,
+            "input": 108755,
+            "cached": 105145,
+            "uncached": 3610,
+            "output": 1726,
+            "tool_seconds": 1.08,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 47.353,
+            "input": 94290,
+            "cached": 88422,
+            "uncached": 5868,
+            "output": 1301,
+            "tool_seconds": 4.245,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "framx",
+          "framx"
+        ],
+        "alone": [
+          "alone",
+          "alone"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            1280,
+            720
+          ],
+          "seconds": 15.6,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 468,
+          "sha256": "89761d726caa92660a446468fa6b89255f06c78ed15556ca209a2c6dd0054332",
+          "lufs": "-22.00",
+          "peak_dbTP": "-5.53"
+        },
+        "skill": {
+          "size": [
+            1280,
+            720
+          ],
+          "seconds": 15.83333,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 475,
+          "sha256": "5090dd058938129203e53ce47b03d7bf936d3d4b3c1594480fdaebfdbbc99e0f",
+          "lufs": "-21.42",
+          "peak_dbTP": "-6.38"
+        },
+        "alone": {
+          "size": [
+            1280,
+            720
+          ],
+          "seconds": 15.93333,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 478,
+          "sha256": "da15deee84efd6d5d29e85baebeebcbb31711d610e28b08a1d9de9ae9aceef51",
+          "lufs": "-18.07",
+          "peak_dbTP": "-3.83"
+        }
+      },
+      "owner_alone": null,
+      "stills": true,
+      "speech": "recorded",
+      "incidental": false,
+      "extras": [],
+      "source_ids": [
+        "fw2",
+        12,
+        "d02"
+      ]
+    },
+    {
+      "id": "boat-crew",
+      "source": "e01-reel",
+      "summary": "Make a six-second vertical job description with kinetic captions. Blur faces and master the sound for a podcast.",
+      "half": "published",
+      "request_sha256": "74101b58052e6185df98948f4b47fdf36d1a63abc29b1088a76c076f97fdba73",
+      "input_sha256": [
+        "852afb0739bdedf954d548e00df01dbaed2ddd7cb5174c409264f778a07f4f77",
+        "ddb47b1f5050dddfeb69320226e47ec16997dbbbabb76a84d11357642cbe54e3"
+      ],
+      "order": [
+        "skill",
+        "alone",
+        "framx"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 90.936,
+            "input": 263554,
+            "cached": 250458,
+            "uncached": 13096,
+            "output": 1606,
+            "tool_seconds": 27.407,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 2,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 65.859,
+            "input": 259096,
+            "cached": 254471,
+            "uncached": 4625,
+            "output": 1814,
+            "tool_seconds": 7.658,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 20.031,
+            "input": 53582,
+            "cached": 50044,
+            "uncached": 3538,
+            "output": 443,
+            "tool_seconds": 1.133,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 55.318,
+            "input": 202190,
+            "cached": 187665,
+            "uncached": 14525,
+            "output": 1167,
+            "tool_seconds": 10.01,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 83.719,
+            "input": 337025,
+            "cached": 331558,
+            "uncached": 5467,
+            "output": 1595,
+            "tool_seconds": 25.131,
+            "used": true,
+            "calls": 9,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 23.47,
+            "input": 87213,
+            "cached": 78522,
+            "uncached": 8691,
+            "output": 485,
+            "tool_seconds": 1.192,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 54.786,
+            "input": 95687,
+            "cached": 89720,
+            "uncached": 5967,
+            "output": 1688,
+            "tool_seconds": 2.738,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 53.203,
+            "input": 137750,
+            "cached": 135076,
+            "uncached": 2674,
+            "output": 1283,
+            "tool_seconds": 4.57,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 18.523,
+            "input": 40133,
+            "cached": 37489,
+            "uncached": 2644,
+            "output": 415,
+            "tool_seconds": 0.505,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "framx",
+          "framx"
+        ],
+        "alone": [
+          "alone",
+          "alone"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            1080,
+            1920
+          ],
+          "seconds": 6.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 180,
+          "sha256": "73221358313025ce694c96b54040e7fa69bff8596cc1ff618ed881280b851a58",
+          "lufs": "-16.30",
+          "peak_dbTP": "-1.38"
+        },
+        "skill": {
+          "size": [
+            1080,
+            1920
+          ],
+          "seconds": 6.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 180,
+          "sha256": "4edae2923060198d89b7346a9e2ebe60e828535d14be74d6fefdb06ed86bc06b",
+          "lufs": "-16.01",
+          "peak_dbTP": "-2.79"
+        },
+        "alone": {
+          "size": [
+            1080,
+            1920
+          ],
+          "seconds": 6.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 180,
+          "sha256": "bd3fa6bb8c3cf3c8812de5bc80fd471095f08e09bb1a409841b0a2f786b3e15f",
+          "lufs": "-16.00",
+          "peak_dbTP": "-1.10"
+        }
+      },
+      "owner_alone": null,
+      "stills": true,
+      "speech": "recorded",
+      "incidental": false,
+      "extras": [],
+      "source_ids": [
+        "e01-reel",
+        "s02",
+        "e05-lufs"
+      ]
+    },
+    {
+      "id": "island-report",
+      "source": "stitch-lower-third",
+      "summary": "Crossfade three coastal scenes with an opening nameplate and proof frame, replace audio and deliver a square cut.",
+      "half": "published",
+      "request_sha256": "3a9c197ce8a1900147429217ca41cdb9ddcc503254a6922d6b842dab0795678f",
+      "input_sha256": [
+        "418e9ad2403d477eac37d94296c6db3f40275eabe2751922349bcaf485eb0e28",
+        "67ea853645c969621763788aba533daabbe37a8064ee4b012ce77b145a8f85d0",
+        "f27846d12e0b789a4cd8a9fc60b1c62c2b1942f149e3e5e9d9e5122568c90578",
+        "fc06e8e24f5c296a9a0d23d2503c385e1e4e2cb109e0dfcee95ff5854e793002"
+      ],
+      "order": [
+        "skill",
+        "framx",
+        "alone"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 53.295,
+            "input": 139773,
+            "cached": 130693,
+            "uncached": 9080,
+            "output": 1153,
+            "tool_seconds": 12.932,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 15.408,
+            "input": 53699,
+            "cached": 52530,
+            "uncached": 1169,
+            "output": 341,
+            "tool_seconds": 1.809,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 32.458,
+            "input": 67873,
+            "cached": 63079,
+            "uncached": 4794,
+            "output": 641,
+            "tool_seconds": 3.824,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 44.187,
+            "input": 132020,
+            "cached": 120133,
+            "uncached": 11887,
+            "output": 1004,
+            "tool_seconds": 7.305,
+            "used": true,
+            "calls": 8,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 15.169,
+            "input": 61492,
+            "cached": 60717,
+            "uncached": 775,
+            "output": 338,
+            "tool_seconds": 0.354,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 44.004,
+            "input": 126943,
+            "cached": 116703,
+            "uncached": 10240,
+            "output": 852,
+            "tool_seconds": 12.506,
+            "used": true,
+            "calls": 7,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 27.044,
+            "input": 51346,
+            "cached": 48165,
+            "uncached": 3181,
+            "output": 795,
+            "tool_seconds": 2.078,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 15.644,
+            "input": 47080,
+            "cached": 46275,
+            "uncached": 805,
+            "output": 363,
+            "tool_seconds": 0.426,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 31.94,
+            "input": 76208,
+            "cached": 71507,
+            "uncached": 4701,
+            "output": 769,
+            "tool_seconds": 2.692,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "framx",
+          "framx"
+        ],
+        "alone": [
+          "alone",
+          "alone"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            1080,
+            1080
+          ],
+          "seconds": 14.4,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 432,
+          "sha256": "2c3987fdd51b657900bc4b1141c549bb184794be4f637db064e5aeacee4819be",
+          "lufs": "-23.22",
+          "peak_dbTP": "-7.62"
+        },
+        "skill": {
+          "size": [
+            1080,
+            1080
+          ],
+          "seconds": 14.4,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 432,
+          "sha256": "a1f0c34713dd969be5f0d9a09699efa05436519da252f0e757f45f00fd0ed161",
+          "lufs": "-14.23",
+          "peak_dbTP": "-1.24"
+        },
+        "alone": {
+          "size": [
+            1080,
+            1080
+          ],
+          "seconds": 14.4,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 432,
+          "sha256": "dc30bac818748fd2ba50d4b82b19fd8ae0f3352cc6172a5fd8ed888491ac9c7c",
+          "lufs": "-23.19",
+          "peak_dbTP": "-6.95"
+        }
+      },
+      "owner_alone": null,
+      "stills": false,
+      "speech": null,
+      "incidental": false,
+      "extras": [
+        {
+          "turn": 1,
+          "owner": null,
+          "cuts": {
+            "framx": {
+              "size": [
+                960,
+                540
+              ],
+              "seconds": 14.4,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 432,
+              "sha256": "dc63041268d82a720718d594b5ba0e1981a9baf72072cb17c66cf12e1b37a916",
+              "lufs": "-32.71",
+              "peak_dbTP": "-16.16"
+            },
+            "skill": {
+              "size": [
+                960,
+                540
+              ],
+              "seconds": 14.4,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 432,
+              "sha256": "c224e310f2d61c0eed83dbaccc5aad0461220267b5b702ff37e77f66e5d3457f",
+              "lufs": "-32.70",
+              "peak_dbTP": "-16.15"
+            },
+            "alone": {
+              "size": [
+                960,
+                540
+              ],
+              "seconds": 14.4,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 432,
+              "sha256": "08fccc7b900955982ad015b928e9501f7ec326d0950f3bb93861c2b49beec75f",
+              "lufs": "-32.70",
+              "peak_dbTP": "-16.15"
+            }
+          }
+        }
+      ],
+      "source_ids": [
+        "stitch-lower-third",
+        "x05-replace-audio",
+        "dl6"
+      ]
+    },
+    {
+      "id": "reference-transfer",
+      "source": "revision",
+      "summary": "Follow an example montage, move the best moment to the opening and apply its pacing to new footage and a different track.",
+      "half": "editor",
+      "request_sha256": "27396f8a325ecac1bbb63e28a083063e5e3e7b0d4c2e60c40ad857eff8fb4a99",
+      "input_sha256": [
+        "01f11fbc25a1402c03f0758e272f6f14d52e881213dafc67dd297072d4e16668",
+        "3fbb0dbae9ef84d219b17df472c2126936c43e23f399a76f571396e8afe54614",
+        "49793ff1754b2c8058ad141d2c7f5197fac9c5b55811f55bc7b79684f07bc042",
+        "5062892cf29b8a1a2ac7992a041d583a54df3489b9876e8d16fd1d02a5e05b61",
+        "70380214d9e98a58647d98546cb6f181534e08bd9050fba039de4bd880796e94",
+        "786f88065e3a1202b0227ee4fb72a9e34ec27515455bbcff7fde06c0a356e740",
+        "8b086e73b0564c9d04c8fdcc2097a4b588b7d2a4e0190c3b9d30efefeedadf00",
+        "8b8cfff32ee91d17f8ebb3448fbda8fd4730a6f642dc823c7b6d598c7e61564e",
+        "97908d59598e814c13d9f97349977e996f25a7e63ebb9220643720ae679084b8",
+        "a1883d7d87eb024f46edb0290a74ab5d5514e5cad42c5d7367821fc3c0a9a0cc",
+        "a6c14d088c7053310b7950281ba34d4e3513f528e08629c556e72b03d9e5de94",
+        "a9f19eb488e40a04012bfb776e63e134b9504589ed6701d6f68021560a7d9f8d",
+        "bbeae256767754fd9396227d903cc55a7c282bee59922042857e36405c2cef1b",
+        "c96fc0671433656080baf64181595a0dc6d409ddb1c777925b0466c307b182e3",
+        "cbcf81681913de7e4a5ba41abfff0add0c006e3ee526274202d86bae0a0c32c4",
+        "cc57b01cdc31c01b76d18149ca1818e1b993de0b5cd39e3a334d6e2e3597434e",
+        "eb22764b2e638ff2ad8ae21b8d78c39675a9130db442a88b7926a77ab9d2896e"
+      ],
+      "order": [
+        "framx",
+        "skill",
+        "alone"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 106.798,
+            "input": 272467,
+            "cached": 253469,
+            "uncached": 18998,
+            "output": 2796,
+            "tool_seconds": 25.199,
+            "used": true,
+            "calls": 3,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 48.829,
+            "input": 140926,
+            "cached": 138871,
+            "uncached": 2055,
+            "output": 959,
+            "tool_seconds": 17.344,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 68.555,
+            "input": 144710,
+            "cached": 131652,
+            "uncached": 13058,
+            "output": 1563,
+            "tool_seconds": 20.294,
+            "used": true,
+            "calls": 5,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 121.36,
+            "input": 348134,
+            "cached": 327724,
+            "uncached": 20410,
+            "output": 3657,
+            "tool_seconds": 11.701,
+            "used": true,
+            "calls": 17,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 38.166,
+            "input": 150352,
+            "cached": 147184,
+            "uncached": 3168,
+            "output": 874,
+            "tool_seconds": 8.436,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 53.525,
+            "input": 196987,
+            "cached": 179546,
+            "uncached": 17441,
+            "output": 1554,
+            "tool_seconds": 8.312,
+            "used": true,
+            "calls": 14,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 117.545,
+            "input": 258078,
+            "cached": 241109,
+            "uncached": 16969,
+            "output": 3958,
+            "tool_seconds": 8.241,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 36.896,
+            "input": 133193,
+            "cached": 130293,
+            "uncached": 2900,
+            "output": 900,
+            "tool_seconds": 6.428,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 55.651,
+            "input": 144699,
+            "cached": 134856,
+            "uncached": 9843,
+            "output": 1391,
+            "tool_seconds": 6.062,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "skill",
+          "framx"
+        ],
+        "alone": [
+          "alone",
+          "alone"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            1280,
+            720
+          ],
+          "seconds": 20.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 600,
+          "sha256": "f2d934347cef8759c92e2a045313399c1b42803e8b79999f388afdff5c5d2a7b",
+          "lufs": "-16.11",
+          "peak_dbTP": "-3.40"
+        },
+        "skill": {
+          "size": [
+            1280,
+            720
+          ],
+          "seconds": 20.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 600,
+          "sha256": "d790c390ad0b6888ee1f0e2c23cc00f408761df70fe7831ec8204e61db3c0cf0",
+          "lufs": "-15.45",
+          "peak_dbTP": "-1.39"
+        },
+        "alone": {
+          "size": [
+            1280,
+            720
+          ],
+          "seconds": 20.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 600,
+          "sha256": "7f8609ed46d12cd3c825571ede63fd96e110b1c5a9b3411d9aef3e97bba61731",
+          "lufs": "-15.42",
+          "peak_dbTP": "-4.38"
+        }
+      },
+      "owner_alone": null,
+      "stills": true,
+      "speech": null,
+      "incidental": false,
+      "extras": [
+        {
+          "turn": 1,
+          "owner": null,
+          "cuts": {
+            "framx": {
+              "size": [
+                1280,
+                720
+              ],
+              "seconds": 30.0,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 900,
+              "sha256": "b31432c22e1df7d62bc77e2b1e33f3fc572ae7d74bb873470da4fab15abbb4b0",
+              "lufs": "-14.17",
+              "peak_dbTP": "-0.05"
+            },
+            "skill": {
+              "size": [
+                1280,
+                720
+              ],
+              "seconds": 29.0,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 870,
+              "sha256": "b808edd99526f8552a1ebec4a4d258f1ffec3cb58a23e75db14d9cb7939a336b",
+              "lufs": "-15.50",
+              "peak_dbTP": "-1.23"
+            },
+            "alone": {
+              "size": [
+                1280,
+                720
+              ],
+              "seconds": 30.0,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 900,
+              "sha256": "80c256d9869ce8d6569863ee8269928a0fe0438312b27c38ab80c0ac2141f933",
+              "lufs": "-15.48",
+              "peak_dbTP": "-3.05"
+            }
+          }
+        },
+        {
+          "turn": 2,
+          "owner": null,
+          "cuts": {
+            "framx": {
+              "size": [
+                1280,
+                720
+              ],
+              "seconds": 30.0,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 900,
+              "sha256": "389af9b88009c413699dc984ceaa91931d4a71a1e09a0aa70f9e2f946802b686",
+              "lufs": "-14.66",
+              "peak_dbTP": "-1.03"
+            },
+            "skill": {
+              "size": [
+                1280,
+                720
+              ],
+              "seconds": 29.0,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 870,
+              "sha256": "1c2ac2ad084f9e928d1d048df8187b02a06044cb84b447108a865f78f552b67c",
+              "lufs": "-15.53",
+              "peak_dbTP": "-1.40"
+            },
+            "alone": {
+              "size": [
+                1280,
+                720
+              ],
+              "seconds": 30.0,
+              "fps": 30.0,
+              "video": "h264",
+              "audio": "aac",
+              "channels": 2,
+              "decoded_frames": 900,
+              "sha256": "dd2b55697efe56967d356a6cdeda15f65fc89c4b4e31cf2cda19113dc067f22e",
+              "lufs": "-15.46",
+              "peak_dbTP": "-1.56"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "two-view-replay",
+      "source": "revision",
+      "summary": "Align two angles and replay each event in slow motion. Add flashes going into replays and remove the second replay only.",
+      "half": "editor",
+      "request_sha256": "d7ef683e32dd0c53d9db9b2b9a805a5fd12026a1998b977dc28caf21bde34e9d",
+      "input_sha256": [
+        "1957e853ded76612145906bf5a6a8aaa421155e115ac4b0fa1ed1480eef79902",
+        "2489cb3391ddf7b8797681f4902711ba4bc32605f21845f82e926132bb9d666f",
+        "4ccc4f95d06be4496a09de519da40c1e2855cb499097180714f99050d14251f5",
+        "82ac9b27a0f88abe27aec5a8a4fc0d8ce967af2ff95c9be005c475130f2797dd",
+        "a3ecc66c857260def2fef7732fa4a4a899f2961b472273b5bd8e79fd199d10a0",
+        "f556dbc0865cbc0e2b41c535e01cec24077367049af0c92eaae2f0df6dc7f29e"
+      ],
+      "order": [
+        "framx",
+        "alone",
+        "skill"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 60.021,
+            "input": 147998,
+            "cached": 138306,
+            "uncached": 9692,
+            "output": 1572,
+            "tool_seconds": 9.687,
+            "used": true,
+            "calls": 3,
+            "failed_mcp": 1,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 40.788,
+            "input": 76647,
+            "cached": 74412,
+            "uncached": 2235,
+            "output": 515,
+            "tool_seconds": 17.329,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 64.14,
+            "input": 130251,
+            "cached": 123357,
+            "uncached": 6894,
+            "output": 974,
+            "tool_seconds": 22.103,
+            "used": true,
+            "calls": 5,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 72.244,
+            "input": 197224,
+            "cached": 181709,
+            "uncached": 15515,
+            "output": 1522,
+            "tool_seconds": 20.403,
+            "used": true,
+            "calls": 11,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 62.143,
+            "input": 238571,
+            "cached": 233304,
+            "uncached": 5267,
+            "output": 1580,
+            "tool_seconds": 9.896,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 69.539,
+            "input": 213463,
+            "cached": 201508,
+            "uncached": 11955,
+            "output": 1341,
+            "tool_seconds": 16.954,
+            "used": true,
+            "calls": 15,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 49.094,
+            "input": 71285,
+            "cached": 65466,
+            "uncached": 5819,
+            "output": 1483,
+            "tool_seconds": 7.493,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 27.163,
+            "input": 74367,
+            "cached": 72750,
+            "uncached": 1617,
+            "output": 602,
+            "tool_seconds": 5.453,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 50.884,
+            "input": 97927,
+            "cached": 91441,
+            "uncached": 6486,
+            "output": 1605,
+            "tool_seconds": 3.762,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "framx",
+          "tie"
+        ],
+        "alone": [
+          "alone",
+          "tie"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            1280,
+            720
+          ],
+          "seconds": 17.31667,
+          "fps": 60.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 1039,
+          "sha256": "c805319fa1c712ee670ece9fddbceca5b6a3fbd91be8d628968e105e4d9cc149",
+          "lufs": "-16.89",
+          "peak_dbTP": "-0.98"
+        },
+        "skill": {
+          "size": [
+            1280,
+            720
+          ],
+          "seconds": 27.81667,
+          "fps": 60.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 1669,
+          "sha256": "73247e0beff7cc86fee89e126dd78573254ef53b02765be3ca8b1d5d182b3f45",
+          "lufs": "-17.77",
+          "peak_dbTP": "-0.07"
+        },
+        "alone": {
+          "size": [
+            1280,
+            720
+          ],
+          "seconds": 19.98333,
+          "fps": 60.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 1199,
+          "sha256": "09e52dfefb6ad2eef51c0b941e8dc0ac4d0505eee70745e9166439677dfd7be7",
+          "lufs": "-18.58",
+          "peak_dbTP": "-1.08"
+        }
+      },
+      "owner_alone": null,
+      "stills": true,
+      "speech": null,
+      "incidental": false,
+      "extras": []
+    },
+    {
+      "id": "match-reactions",
+      "source": "speech",
+      "summary": "Find highlights by spoken reactions, tighten and remove one, then silence a repeated phrase while preserving the rest.",
+      "half": "editor",
+      "request_sha256": "1d41be622c5dead3b52565204efda6cd5430b595ffdea570a52c047819673e26",
+      "input_sha256": [
+        "16e834d051474219e6eed4d7ec17cceeb064178f3582ee403a65a8281c16d827"
+      ],
+      "order": [
+        "alone",
+        "framx",
+        "skill"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 104.948,
+            "input": 158807,
+            "cached": 147605,
+            "uncached": 11202,
+            "output": 955,
+            "tool_seconds": 65.905,
+            "used": true,
+            "calls": 9,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 36.981,
+            "input": 60454,
+            "cached": 58633,
+            "uncached": 1821,
+            "output": 368,
+            "tool_seconds": 22.909,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 68.243,
+            "input": 142070,
+            "cached": 130890,
+            "uncached": 11180,
+            "output": 2024,
+            "tool_seconds": 8.62,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 131.961,
+            "input": 361109,
+            "cached": 342601,
+            "uncached": 18508,
+            "output": 2236,
+            "tool_seconds": 18.243,
+            "used": true,
+            "calls": 7,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 12.245,
+            "input": 54587,
+            "cached": 53313,
+            "uncached": 1274,
+            "output": 267,
+            "tool_seconds": 1.831,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 91.399,
+            "input": 216590,
+            "cached": 201240,
+            "uncached": 15350,
+            "output": 2097,
+            "tool_seconds": 22.21,
+            "used": true,
+            "calls": 10,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 103.589,
+            "input": 316704,
+            "cached": 299439,
+            "uncached": 17265,
+            "output": 2111,
+            "tool_seconds": 23.452,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 21.47,
+            "input": 77554,
+            "cached": 76549,
+            "uncached": 1005,
+            "output": 561,
+            "tool_seconds": 2.391,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 73.264,
+            "input": 187874,
+            "cached": 177223,
+            "uncached": 10651,
+            "output": 1915,
+            "tool_seconds": 8.739,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "skill",
+          "framx"
+        ],
+        "alone": [
+          "tie",
+          "framx"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            1024,
+            576
+          ],
+          "seconds": 24.1241,
+          "fps": 29.97003,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 723,
+          "sha256": "983730b5ca752c19dd1c4ba19877a7799e140f165479263cbad6edd131d4fe22",
+          "lufs": "-18.02",
+          "peak_dbTP": "-4.58"
+        },
+        "skill": {
+          "size": [
+            1024,
+            576
+          ],
+          "seconds": 15.04838,
+          "fps": 29.97003,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 451,
+          "sha256": "c6269fd3d5b8ac59b23fcd762d7a1c23e47b1787078f26defe58f4e3695d9e27",
+          "lufs": "-17.62",
+          "peak_dbTP": "-4.66"
+        },
+        "alone": {
+          "size": [
+            1024,
+            576
+          ],
+          "seconds": 24.19083,
+          "fps": 29.97003,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 725,
+          "sha256": "3575f57863623eb01345cbcf0a4b010ef52aea5cff57c99328f28ed3eb534ce2",
+          "lufs": "-18.90",
+          "peak_dbTP": "-4.67"
+        }
+      },
+      "owner_alone": null,
+      "stills": true,
+      "speech": "recorded",
+      "incidental": false,
+      "extras": []
+    },
+    {
+      "id": "demo-deadline",
+      "source": "speech",
+      "summary": "Keep three parts of a narrated demo within ninety seconds. Restore a line, then add captions clear of the interface.",
+      "half": "editor",
+      "request_sha256": "698317938a289bf4ff1a880023980cd78698b9bdf76a0223375c7f6c25ed64a5",
+      "input_sha256": [
+        "f0ea802fa23868380d0308b656182b9319d1fa0ad821171b23346bc32e57ac74"
+      ],
+      "order": [
+        "alone",
+        "skill",
+        "framx"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 103.187,
+            "input": 287443,
+            "cached": 270705,
+            "uncached": 16738,
+            "output": 1904,
+            "tool_seconds": 37.101,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 1,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 38.365,
+            "input": 130305,
+            "cached": 127795,
+            "uncached": 2510,
+            "output": 929,
+            "tool_seconds": 6.974,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 1,
+            "delivered": true
+          },
+          {
+            "seconds": 87.283,
+            "input": 274632,
+            "cached": 261602,
+            "uncached": 13030,
+            "output": 2160,
+            "tool_seconds": 9.658,
+            "used": true,
+            "calls": 3,
+            "failed_mcp": 1,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 109.882,
+            "input": 512951,
+            "cached": 488818,
+            "uncached": 24133,
+            "output": 2810,
+            "tool_seconds": 14.72,
+            "used": true,
+            "calls": 17,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 51.211,
+            "input": 308308,
+            "cached": 304079,
+            "uncached": 4229,
+            "output": 1388,
+            "tool_seconds": 3.693,
+            "used": true,
+            "calls": 12,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 73.066,
+            "input": 277002,
+            "cached": 260145,
+            "uncached": 16857,
+            "output": 2198,
+            "tool_seconds": 5.771,
+            "used": true,
+            "calls": 15,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 114.113,
+            "input": 380385,
+            "cached": 362187,
+            "uncached": 18198,
+            "output": 3085,
+            "tool_seconds": 10.25,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 31.973,
+            "input": 167280,
+            "cached": 163385,
+            "uncached": 3895,
+            "output": 917,
+            "tool_seconds": 1.769,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 72.99,
+            "input": 163115,
+            "cached": 153617,
+            "uncached": 9498,
+            "output": 1986,
+            "tool_seconds": 10.561,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "skill",
+          "skill"
+        ],
+        "alone": [
+          "alone",
+          "alone"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            1024,
+            624
+          ],
+          "seconds": 89.6,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 2688,
+          "sha256": "9e3643c0349ce76e060b9710225c832594fc65188d036eeb438fe9b801d18a87",
+          "lufs": "-14.22",
+          "peak_dbTP": "-1.09"
+        },
+        "skill": {
+          "size": [
+            1024,
+            620
+          ],
+          "seconds": 89.47171,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 2684,
+          "sha256": "1a809dcd7ac503d5ec926f3b0e76a78770a226cb16ca52f8be448c8a86508ae4",
+          "lufs": "-13.89",
+          "peak_dbTP": "-0.69"
+        },
+        "alone": {
+          "size": [
+            1024,
+            628
+          ],
+          "seconds": 89.6,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 2688,
+          "sha256": "4a2764dfc20f7efebf43e43fd1aa4b6dc4f6bf02b9e0f118dba136485834886c",
+          "lufs": "-16.96",
+          "peak_dbTP": "-3.78"
+        }
+      },
+      "owner_alone": null,
+      "stills": true,
+      "speech": "recorded",
+      "incidental": false,
+      "extras": []
+    },
+    {
+      "id": "terminal-loop",
+      "source": "revision",
+      "summary": "Accelerate waits, label three steps, magnify the second, then close a silent demonstration into a 960-pixel loop.",
+      "half": "editor",
+      "request_sha256": "44fc11ab51bc209c2f842f86aa21c040120243bb87faa68372cb55aa7b86be7a",
+      "input_sha256": [
+        "6c339762fecd628b83d5072638640114ff3621a5edd8164125738b44e1aa8695"
+      ],
+      "order": [
+        "skill",
+        "framx",
+        "alone"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 69.442,
+            "input": 274204,
+            "cached": 257135,
+            "uncached": 17069,
+            "output": 1881,
+            "tool_seconds": 4.89,
+            "used": true,
+            "calls": 6,
+            "failed_mcp": 2,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 25.878,
+            "input": 106289,
+            "cached": 103695,
+            "uncached": 2594,
+            "output": 647,
+            "tool_seconds": 1.071,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 40.694,
+            "input": 82778,
+            "cached": 77267,
+            "uncached": 5511,
+            "output": 669,
+            "tool_seconds": 14.809,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 89.009,
+            "input": 283253,
+            "cached": 266487,
+            "uncached": 16766,
+            "output": 2359,
+            "tool_seconds": 15.411,
+            "used": true,
+            "calls": 21,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 39.687,
+            "input": 189684,
+            "cached": 185193,
+            "uncached": 4491,
+            "output": 1032,
+            "tool_seconds": 3.857,
+            "used": true,
+            "calls": 7,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 27.969,
+            "input": 106894,
+            "cached": 97202,
+            "uncached": 9692,
+            "output": 722,
+            "tool_seconds": 1.944,
+            "used": true,
+            "calls": 7,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 36.43,
+            "input": 76194,
+            "cached": 68841,
+            "uncached": 7353,
+            "output": 1196,
+            "tool_seconds": 1.781,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 27.363,
+            "input": 85144,
+            "cached": 81474,
+            "uncached": 3670,
+            "output": 736,
+            "tool_seconds": 1.187,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 17.122,
+            "input": 39152,
+            "cached": 37027,
+            "uncached": 2125,
+            "output": 455,
+            "tool_seconds": 0.496,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "framx",
+          "framx"
+        ],
+        "alone": [
+          "alone",
+          "alone"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 18.2,
+          "fps": 10.0,
+          "video": "h264",
+          "audio": null,
+          "channels": 0,
+          "decoded_frames": 182,
+          "sha256": "eb2cdeca1b8a0cec8098a828753b4b7d0392c4a9e23429bf504edc51a10759aa"
+        },
+        "skill": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 18.1,
+          "fps": 10.0,
+          "video": "h264",
+          "audio": null,
+          "channels": 0,
+          "decoded_frames": 181,
+          "sha256": "d41ccac50c4cf0191ef0249ca3167d684563e758957727553034f772a6a293c0"
+        },
+        "alone": {
+          "size": [
+            960,
+            540
+          ],
+          "seconds": 17.7,
+          "fps": 10.0,
+          "video": "h264",
+          "audio": null,
+          "channels": 0,
+          "decoded_frames": 177,
+          "sha256": "8223c5efe8dcb05ad0a476e626f809c683289ea6626ce8ce9b92fd76a572c71d"
+        }
+      },
+      "owner_alone": null,
+      "stills": true,
+      "speech": null,
+      "incidental": false,
+      "extras": []
+    },
+    {
+      "id": "travel-recap",
+      "source": "revision",
+      "summary": "Assemble mixed footage and pictures, filter the photos and move an entire location to the ending, then select five shots with a new music start.",
+      "half": "editor",
+      "request_sha256": "2715ed56fa007d31400365ad9136735a1586a5db3d9f7343383b83f1d1bd51d5",
+      "input_sha256": [
+        "01b4ddee32b6e43a1fc37d41439de1b6d8bd76bf4389f84f7d171e38338be69e",
+        "032ef1207cc3a2e7e245d9074c2861a301a510f8cf66cece171961547a6e3909",
+        "04877c55a601da72223cfe7fdb2922f5fe41ae2e9ce9d58afcb62855df7973e4",
+        "09530ba801177a41db45c7a63f41c1a34ca61f06778e2e3ef882f5f16bf35a1e",
+        "0edcec5eccf98389cbf9d7e89f26563bed39b27939c8cc71e66a64d2249e40c2",
+        "159ddcb66be2adeb1d515a2f3a2f46a92bbd3fbce4bab7453bba5e032abd3e10",
+        "23de318d447aa42874070c89b33b33fdc94c2f9a9ad82312ce3c279182b92fc5",
+        "28a66e5223250293ffea15723b78b80382170628d0e635d94892010819fc519f",
+        "2eb922dc0cdd654e7b3044945421be46623b8cc72551f82b8d1bf8566ca9462e",
+        "346d0e625d8c32ae55a6b59ef4a36f0d30abc7bfdbed97d665f520d818843020",
+        "46c82ee8fd574f7376bc5297077cec41f3bdd58ce11e6b67787dbf3aa755512d",
+        "72292d91cad46c3d926d69933e862b018f4e629e5120dfc8b0f41031b1f5f8d2",
+        "7a83546ccc780197126c8bd4dd30e349b095477c1aac37ef5b41d7fb96308274",
+        "8b2bd5d7ee894f18eefb12720011a6bae238f078e29640b8ae02072881af6275",
+        "98050e2131c2ea6af012ee3dc84e34e51edde74d2ae51b851020748ecad2a9cd",
+        "99147db438df1a4b505f8ade91072f35a9a683f7beec0f2636dfe73d0928a96f",
+        "a34e8e458ec401e5cad628d725658c8905d702d453806a83d501f2b0c48672e2",
+        "a5e6e23e7b577e907b6b656853876620f594383e40464f815aeb8525ff1ad9a0",
+        "aa72cb5655a92930aa1608933763b002afc5b9ee40264cb2df1f010d0767ccdd",
+        "b0aeca69670995a70ed12bfb19b8aba23d35943f31073f7538cace5a000a7496",
+        "b55d58daec9af291c96e0d6939f6fa50ccaaff3b03e60e566e2591384152c0ea",
+        "b5b781919d2ac5aeedb8b0c87407a2c2f7c66903535d0544b90ebff2cae81ed6",
+        "bd497e47dc8dcf7c86d19af3c794bd07ce339e94de161ab9e41c9d53f538201f",
+        "befb05bfc336f169d21ba71df53c8ef0adb6312d9cfc6b33f3723f4ce49f5bfa",
+        "d37549c6bb4d90c9b0215798b77bb51fce986aa9d2557b65fa54623dc30d493c",
+        "e9fd683e45e5d11a6a7cb996ee2960868a69d5232c09a35dc28bf8270e11205b",
+        "f590c8fca4eca8bbfa83ea89a3b3c020b127bce2a4370d5ee9038982d0cbd4ce"
+      ],
+      "order": [
+        "skill",
+        "alone",
+        "framx"
+      ],
+      "runs": {
+        "framx": [
+          {
+            "seconds": 116.354,
+            "input": 254235,
+            "cached": 239601,
+            "uncached": 14634,
+            "output": 2440,
+            "tool_seconds": 41.063,
+            "used": true,
+            "calls": 4,
+            "failed_mcp": 1,
+            "nonzero_commands": 2,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 71.846,
+            "input": 150243,
+            "cached": 145747,
+            "uncached": 4496,
+            "output": 1318,
+            "tool_seconds": 30.428,
+            "used": true,
+            "calls": 1,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 34.264,
+            "input": 83860,
+            "cached": 76933,
+            "uncached": 6927,
+            "output": 645,
+            "tool_seconds": 6.425,
+            "used": true,
+            "calls": 2,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 1,
+            "original": 0,
+            "delivered": false,
+            "defect": "Opens on the waterfall that was to end the cut, and a later-shot clip precedes an earlier one"
+          }
+        ],
+        "skill": [
+          {
+            "seconds": 127.454,
+            "input": 436801,
+            "cached": 412921,
+            "uncached": 23880,
+            "output": 3328,
+            "tool_seconds": 27.43,
+            "used": true,
+            "calls": 20,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 70.55,
+            "input": 344650,
+            "cached": 339726,
+            "uncached": 4924,
+            "output": 1382,
+            "tool_seconds": 24.456,
+            "used": true,
+            "calls": 11,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 60.765,
+            "input": 168250,
+            "cached": 154949,
+            "uncached": 13301,
+            "output": 1100,
+            "tool_seconds": 10.987,
+            "used": true,
+            "calls": 10,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": false,
+            "defect": "Five shots from second 48 of the song, but a later-shot clip precedes an earlier one"
+          }
+        ],
+        "alone": [
+          {
+            "seconds": 78.418,
+            "input": 147830,
+            "cached": 137393,
+            "uncached": 10437,
+            "output": 2385,
+            "tool_seconds": 7.875,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 1,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 45.167,
+            "input": 130043,
+            "cached": 124578,
+            "uncached": 5465,
+            "output": 1138,
+            "tool_seconds": 9.645,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          },
+          {
+            "seconds": 44.338,
+            "input": 97253,
+            "cached": 91275,
+            "uncached": 5978,
+            "output": 1087,
+            "tool_seconds": 5.903,
+            "used": false,
+            "calls": 0,
+            "failed_mcp": 0,
+            "nonzero_commands": 0,
+            "exports": 1,
+            "records": 0,
+            "original": 0,
+            "delivered": true
+          }
+        ]
+      },
+      "votes": {
+        "skill": [
+          "skill",
+          "skill"
+        ],
+        "alone": [
+          "alone",
+          "alone"
+        ]
+      },
+      "owner": null,
+      "final": {
+        "framx": {
+          "size": [
+            1280,
+            720
+          ],
+          "seconds": 15.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 450,
+          "sha256": "16074908e7e05aa1653dc063a12e05d3dd4466a9abe26eb60833094c90fca5c7",
+          "lufs": "-16.27",
+          "peak_dbTP": "-6.34"
+        },
+        "skill": {
+          "size": [
+            1280,
+            720
+          ],
+          "seconds": 15.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 450,
+          "sha256": "7edc63bf6173f3a994c3e2491228d5df23293323424773acdb40a10b96074aa3",
+          "lufs": "-11.67",
+          "peak_dbTP": "-0.50"
+        },
+        "alone": {
+          "size": [
+            1280,
+            720
+          ],
+          "seconds": 15.0,
+          "fps": 30.0,
+          "video": "h264",
+          "audio": "aac",
+          "channels": 2,
+          "decoded_frames": 450,
+          "sha256": "d8f8cc931fca59923a0ab52cc28f9f8ce82e719d0bceed1f0849e05044b34514",
+          "lufs": "-11.73",
+          "peak_dbTP": "-0.48"
+        }
+      },
+      "owner_alone": null,
+      "stills": false,
+      "speech": null,
+      "incidental": false,
+      "extras": []
+    }
+  ]
+}

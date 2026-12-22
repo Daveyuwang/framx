@@ -1,5 +1,6 @@
 import copy
 import unittest
+from unittest.mock import patch
 
 from framx import review_intent as intent, self_review
 
@@ -13,6 +14,20 @@ def scene():
 
 
 class Brief(unittest.TestCase):
+    @patch.dict("os.environ", FRAMX_REVIEW_ALTERNATIVES="camera")
+    def test_camera_needs_one_direction_and_respects_authored_constraints(self):
+        n = dict(scene(), overlays=[])
+        n["video"][0]["zoom"] = [1.16, 1.]
+        for brief, axis in (("Look up at the tower.", (1, -1)), ("往下看小溪", (1, 1)),
+                            ("Glide left.", (0, -1)), ("镜头向右扫", (0, 1))):
+            self.assertEqual(intent.options(n, intent.read(brief)), [intent.Option("camera", "v1", axis)])
+        for text in ("Do not tilt up.", "Look up without zooming.", "Pan right, keep the framing.",
+                     "Look up and tilt down.", "往上看，固定机位", "不要往下看", "向左看，慢慢拉远"):
+            self.assertFalse(intent.options(n, intent.read(text)), text)
+        for change in (dict(focus="follow"), dict(reverse=True), dict(speed=.8), dict(fit="blur")):
+            altered = dict(n, video=[dict(n["video"][0], **change)])
+            self.assertFalse(intent.options(altered, intent.read("Tilt up.")))
+
     def test_negative_constraints_take_priority_in_both_languages(self):
         for brief in ("Draw me close. No zoom, keep the title centered throughout.",
                       "标题全程居中，固定镜头，突出近景。", "Keep everything unchanged.",
@@ -100,6 +115,91 @@ class Brief(unittest.TestCase):
         for y in (.095, .096, .901, .905):
             n["overlays"][0].update(position=[.5, y], end=2)
             self.assertFalse(intent.title_options(n, intent.read("Portrait")))
+
+    def test_authored_cut_experiment_is_opt_in(self):
+        n = dict(scene(), overlays=[], size=[360, 640])
+        n["video"][0]["zoom"] = [1.16, 1]
+        brief = intent.read("Show how tiny the boats look.")
+        with patch.dict("os.environ") as env:
+            env.pop("FRAMX_REVIEW_ALTERNATIVES", None)
+            self.assertFalse(intent.options(n, brief))
+            env["FRAMX_REVIEW_ALTERNATIVES"] = "1"
+            self.assertEqual(intent.options(n, brief)[0].move, "fit")
+            env["FRAMX_REVIEW_ALTERNATIVES"] = "0"
+            self.assertFalse(intent.options(n, brief))
+
+    @patch.dict("os.environ", FRAMX_REVIEW_ALTERNATIVES="1")
+    def test_named_title_can_make_room_without_changing_its_design(self):
+        n = scene()
+        n["video"][0]["zoom"] = [1.15, 1.09]
+        o = n["overlays"][0]
+        o.update(start=1.2, end=4.8, fade=.5, size=.095, position=[.5, .7])
+        before = copy.deepcopy(n)
+        brief = intent.read("拍一部叫《雪山》的冬日短片。")
+        option, = intent.options(n, brief)
+        self.assertEqual((option.move, option.values), ("time", (1.2, 3.9)))
+        frames = [70, 102]
+        change, _ = intent.apply(option, 102, self_review.choices(n, frames), frames, n, n)
+        self.assertEqual(change, {"overlays": [dict(o, end=3.9)]})
+        self.assertEqual(n, before)
+        for text in ("片名《雪山》全程显示", "《雪山》标题显示三秒", "A film called 雪山. Keep the title.",
+                     "A film called Snow", "《雪山》片名放在底部"):
+            with self.subTest(text=text):
+                self.assertNotIn("time", [o.move for o in intent.options(n, intent.read(text))])
+        for values in (dict(start=2, end=4.3), dict(position=[.15, .7]), dict(background="#131311FF")):
+            offered = intent.options(dict(n, overlays=[dict(o, **values)]), brief)
+            self.assertNotIn("time", [option.move for option in offered])
+
+    @patch.dict("os.environ", FRAMX_REVIEW_ALTERNATIVES="1")
+    def test_title_reveal_must_stay_on_its_side_of_the_cut(self):
+        n = scene()
+        first = n["video"][0]
+        first.update(zoom=[1.06, 1], frames=72)
+        n["video"].append(dict(first, start=72))
+        o = n["overlays"][0]
+        o.update(start=3.2, end=6, fade=.35, size=.135)
+        goal = intent.read("做个叫《雪山》的短片")
+        option, = intent.options(n, goal)
+        a, b = option.values
+        self.assertEqual(b, 6)
+        self.assertGreater(a, 3.2)
+        self.assertGreaterEqual(b - a - 2 * o["fade"], 1.2 - .001)
+        o.update(start=.1, end=2.8)
+        option, = intent.options(n, goal)
+        self.assertEqual(option.values[0], .1)
+        self.assertLess(option.values[1], 2.8)
+        o.update(start=1.4, end=4.6)
+        self.assertFalse(intent.options(n, goal))
+
+    @patch.dict("os.environ", FRAMX_REVIEW_ALTERNATIVES="1")
+    def test_fallback_protects_explicit_framing_and_uses_the_existing_anchor(self):
+        n = dict(scene(), overlays=[], size=[360, 640])
+        shot = n["video"][0]
+        shot.update(zoom=[1.16, 1])
+        options = lambda text: intent.options(n, intent.read(text))
+        self.assertEqual(options("Show the height of the cliff."), [intent.Option("frame", "v1", (.55, .45, 1, 1))])
+        self.assertEqual(options("Show how tiny the boats look.")[0].move, "fit")
+        for text in ("Keep the framing.", "Don't crop.", "Zoom out slowly.", "推近看船。", "保持原构图"):
+            self.assertFalse(options(text), text)
+        for text in ("Show a tiny boat without blurred borders.", "小船很渺小，不要虚化。"):
+            self.assertNotIn("fit", [opt.move for opt in options(text)])
+        for bad in (dict(speed=1.3), dict(reverse=True), dict(focus="follow"), dict(zoom=[1.6, 1.2]),
+                    dict(fit="blur"), dict(frames=30)):
+            altered = dict(n, video=[dict(shot, **bad)])
+            self.assertFalse(intent.options(altered, intent.read("Show the height.")), bad)
+
+    @patch.dict("os.environ", FRAMX_REVIEW_ALTERNATIVES="1")
+    def test_earlier_reveal_respects_locked_speed_and_cut_points(self):
+        n = dict(scene(), overlays=[])
+        shot = n["video"][0]
+        shot.update(zoom=[1.08, 1], frames=67)
+        n["video"].append(dict(shot, start=67, frames=77))
+        opt, = intent.options(n, intent.read("Finish with a crash."))
+        self.assertEqual(opt, intent.Option("pace", "v1", (2.25,)))
+        for brief in ("Keep the pace. Finish with a crash.", "Cut at 0:03. Strong finish.",
+                      "最后一幕保留原速", "最后落地，保持原节奏"):
+            self.assertFalse(intent.options(n, intent.read(brief)), brief)
+        self.assertFalse(intent.options(dict(n, fade_out=.3), intent.read("A strong finish.")))
 
     def test_avoid_risky_or_unsupported_material(self):
         n = scene()

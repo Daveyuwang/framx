@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="referrer" content="no-referrer" />
+    <title>成片对照 · framx</title>
+    <link rel="icon" type="image/svg+xml" href="mark.svg" />
+    <link rel="stylesheet" href="studio.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="wrap toolbar">
+        <div class="brand">
+          <img src="mark.svg" width="19" height="19" alt="" /><b>framx</b><span>剪辑实验室</span>
+        </div>
+        <nav id="views" aria-label="切换视图">
+          <button data-view="films">成片对照</button><button data-view="table">逐轮数据</button
+          ><button data-view="method">评测方法</button>
+        </nav>
+        <label class="pick"
+          ><select id="runs" aria-label="选择实验轮次"></select
+          ><i data-i="down"></i
+        ></label>
+      </div>
+    </header>
+    <main class="wrap">
+      <section id="films" aria-label="成片对照">
+        <div id="cases" class="casebar" role="group" aria-label="选择任务"></div>
+        <div class="heading">
+          <h1 id="title" tabindex="-1"></h1>
+          <div id="turns" class="segment" role="group" aria-label="对话轮次">
+            <button data-turn="0">首剪</button><button data-turn="1">继续修改</button
+            ><button data-turn="2">新会话接手</button>
+          </div>
+          <button class="quiet" id="blind" aria-pressed="false" title="隐藏来源和评语，按随机顺序看片">
+            <i data-i="mask"></i><span>盲看</span>
+          </button>
+        </div>
+        <div id="prompt" class="brief"></div>
+        <div class="screen" id="screen">
+          <div id="switches" class="switches"></div>
+          <div class="players" id="players"></div>
+          <div class="transport">
+            <button id="play" class="icon" title="同步播放或暂停 · 空格" aria-label="同步播放"></button>
+            <button id="restart" class="icon secondary" title="回到开头" aria-label="回到开头">
+              <i data-i="restart"></i>
+            </button>
+            <span id="now" class="digits">0:00.0</span>
+            <input type="range" id="seek" min="0" max="1" step=".001" value="0" aria-label="同时定位两部成片" />
+            <span id="end" class="digits">0:00.0</span>
+            <select id="speed" title="两版播放速度" aria-label="两版播放速度">
+              <option value="0.25">¼×</option>
+              <option value="0.5">½×</option>
+              <option value="1" selected>1×</option>
+              <option value="1.5">1.5×</option>
+              <option value="2">2×</option>
+            </select>
+            <button id="mute" class="icon" title="静音" aria-label="静音"></button>
+            <button id="focus" class="icon secondary" title="放大两版 · F" aria-label="放大两版">
+              <i data-i="focus"></i>
+            </button>
+          </div>
+        </div>
+        <p id="alert" role="status" hidden></p>
+        <details id="cueReview" hidden>
+          <summary><span id="cueHeading"></span></summary>
+          <div id="cueRows"></div>
+          <p id="cueTip" class="caption"></p>
+        </details>
+        <div id="details"></div>
+      </section>
+      <section id="table" hidden></section>
+      <section id="method" hidden></section>
+    </main>
+    <footer class="wrap"><span>Codex · GPT-6.3 Astra · Medium</span><span id="stamp"></span></footer>
+    <dialog id="handoff" aria-labelledby="nextTitle">
+      <div class="nextTop">
+        <h2 id="nextTitle">继续剪辑</h2>
+        <button id="closeHandoff" aria-label="关闭" title="关闭 · Esc">×</button>
+      </div>
+      <p class="context" id="fromMovie"></p>
+      <div class="responses routes">
+        <button data-route="app" class="quiet" aria-pressed="true">打开编辑器</button
+        ><button data-route="agent" class="quiet" aria-pressed="false">交给 Codex</button>
+      </div>
+      <p id="how"></p>
+      <textarea id="payload" readonly spellcheck="false" aria-label="本机命令或修改请求"></textarea>
+      <div class="nextBottom"><span role="status" id="copied"></span><button id="takeText">复制命令</button></div>
+      <p class="caption">
+        这台 Mac 上的独立工程保留原素材和编辑记录。修改工作副本不会覆盖评测样片。此页面不会自动执行命令或发送消息。
+      </p>
+    </dialog>
+    <script src="projects.js"></script>
+    <script src="origins.js"></script>
+    <script src="quality.js"></script>
+    <script src="cues.js"></script>
+    <script src="lettering.js"></script>
+    <script src="actions.js"></script>
+    <script src="latency.js"></script>
+    <script src="data.js"></script>
+    <script src="studio.js"></script>
+  </body>
+</html>

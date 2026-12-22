@@ -135,7 +135,7 @@ The schedule calls for 60 author sessions and 72 review sessions. Re-running a s
 
 ## Inspect the earlier editing study
 
-The [earlier benchmark](../runs/AGENTS.md#framx-040-against-030-and-the-bare-agent) used speech, screen captures, sports and generated material. The public archive contains decisions and fingerprints. The original video files and transcripts stay out of the repository.
+The [earlier benchmark](../runs/EDITING.md#framx-040-against-030-and-the-bare-agent) used speech, screen captures, sports and generated material. The public archive contains decisions and fingerprints. The original video files and transcripts stay out of the repository.
 
 For a local listening test, point `RUNS` at the original directory containing `<run>/clip.mp4`. Preparation reads local videos and uses the cached Whisper model. The HTML file uses adjacent anonymous links to the original files. Keep them together on the same machine.
 

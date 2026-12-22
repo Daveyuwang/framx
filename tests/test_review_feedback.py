@@ -11,6 +11,35 @@ from tests.helpers import IsolatedTestCase, ass, make_index, make_music, make_vi
 
 class TestReviewAndFeedback(IsolatedTestCase):
 
+    def test_track_trim_save_keeps_media_offsets_type_scale_and_source_bounds(self):
+        source = str(make_video(self.media_dir / "take.mp4", duration=5, fps=24))
+        out = str(self.root / "output.mp4")
+        render.render_timeline({"size": "640x360", "fps": 24, "captions": False, "loudness": False,
+                                "video": [{"source": source, "in": 0, "out": 4, "mute": True}],
+                                "audio": [{"source": source, "in": .25, "role": "music", "start": .5, "end": 3.5}],
+                                "overlays": [{"text": "Cut", "last": 1, "size": .08},
+                                             {"source": source, "start": .5, "end": 3, "in": .25}]}, out)
+        state = review.state(out)
+        for track in (state["clips"][0], state["audio"][0], state["overlays"][1]):
+            self.assertAlmostEqual(track["source_duration"], 5, places=1)
+        body = {"clips": [{"i": 0, "in": .5, "out": 4}],
+                "audio": [{"i": 0, "start": 1, "end": 3.5, "in": .75}],
+                "overlays": [{"i": 0, "start": 3, "end": 4, "size": .1, "position": [.45, .25]},
+                             {"i": 1, "start": 1, "end": 3, "in": .75}]}
+        saved = review.save(out, body, threading.Lock())["state"]
+        self.assertEqual(saved["frames"], 84)
+        self.assertEqual(saved["overlays"][0]["start"], 2.5)
+        self.assertEqual(saved["overlays"][0]["size"], .1)
+        self.assertEqual(saved["overlays"][0]["position"], [.45, .25])
+        self.assertEqual(saved["overlays"][1]["in"], .75)
+        self.assertEqual(saved["audio"][0]["in"], .75)
+        self.assertEqual(saved["audio"][0]["role"], "music")
+        # A subsequent timing change should detach the title from the end.
+        body["overlays"][0].update(start=1.5, end=2.5)
+        moved = review.save(out, body, threading.Lock())["state"]["overlays"][0]
+        self.assertEqual((moved["start"], moved["end"]), (1.5, 2.5))
+        self.assertNotIn("end_offset", moved)
+
     def test_review_save_preserves_text_overlay_position(self):
         """review.save keeps an edited text overlay position instead of dropping it."""
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
@@ -103,6 +132,31 @@ class TestReviewAndFeedback(IsolatedTestCase):
                                      "settings": {**settings, "length": 9.0}}, threading.Lock())
         self.assertIn("change the length", str(err.exception))
         self.assertEqual(review.record(str(fresh))["settings"]["length"], 5.0)
+
+    def test_review_save_moves_only_the_end_the_user_changed(self):
+        """The page sends both word numbers of a spoken clip. The end still on its saved word keeps its saved time."""
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        make_index(src, sample_words())
+        out = self.root / "clip.mp4"
+        # Both ends sit off the word edges (0.13 and 2.75): a pause before the first word and one after the last.
+        render.render_timeline({"size": "640x360", "fps": 30, "captions": False,
+                                "video": [{"source": str(src), "in": 0, "out": 2.95}]}, out)
+        rec, st = review.record(str(out)), review.state(str(out))
+        self.assertEqual((st["clips"][0]["first"], st["clips"][0]["last"]), (0, 3))
+
+        def ends(*rows):
+            body = {"settings": st["settings"], "clips": [{"i": 0, "first": a, "last": b} for a, b in rows]}
+            return [(c["in"], c["out"]) for c in review._edited_timeline(rec, body, edit.Index)["video"]]
+
+        self.assertEqual(ends((0, 1)), [(0, 1.27)])
+        self.assertEqual(ends((2, 3)), [(1.53, 2.95)])
+        self.assertEqual(ends((1, 2)), [(0.64, 2.04)])
+        self.assertEqual(ends((0, 3)), [(0, 2.95)])
+        self.assertEqual(ends((0, 1), (2, 3)), [(0, 1.27), (1.53, 2.95)])  # split between the sentences
+        saved = review.save(str(out), {"clips": [{"i": 0, "first": 0, "last": 1}], "settings": st["settings"]},
+                            threading.Lock())
+        self.assertAlmostEqual(media.probe(out)["duration"], 1.27, delta=0.05)
+        self.assertEqual(saved["state"]["clips"][0]["in"], 0)
 
     def test_review_save_preserves_per_clip_focus_on_unrelated_edit(self):
         """An unrelated review save does not wipe clip-level focus overrides."""

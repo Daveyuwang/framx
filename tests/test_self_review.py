@@ -11,7 +11,7 @@ from unittest import TestCase, mock
 
 from PIL import Image
 
-from framx import proposals, render, review, review_agent, review_frames, revision, self_review, timeline
+from framx import proposals, render, review, review_agent, review_frames, revision, runs, self_review, timeline
 from tests.helpers import IsolatedTestCase, make_video
 
 
@@ -109,6 +109,38 @@ class SelfReview(IsolatedTestCase):
                                kw.pop("agent", "codex"), None, saved=kw.pop("saved", True), visual=True, **kw)
         self.addCleanup(p.close)
         return p
+
+    def test_assistant_only_delegates_an_available_review_on_its_own(self):
+        lock = {"version": 1, "preserve": [{"track": "picture"}]}
+        for agent, allow, rules, reply in [
+            ("codex", False, None, {"visual_review": "feedback"}),
+            ("dsh", True, None, {"visual_review": "feedback"}),
+            ("claude", True, lock, {"visual_review": "suggest"}),
+            ("codex", True, None, {"visual_review": "brief"}),
+            ("codex", True, None, {"visual_review": "feedback", "changes": {"video": []}}),
+        ]:
+            with self.subTest(agent=agent, allow=allow, rules=rules, reply=reply):
+                p = proposals.Proposal(self.out, {"version": self.version}, "Does this work?", agent, None,
+                                       saved=True, rules=rules, allow_visual_review=allow)
+                self.addCleanup(p.close)
+                with self.assertRaisesRegex(ValueError, "unavailable review"):
+                    p.finish(json.dumps(reply))
+                self.assertFalse(p.visual)
+                self.assertFalse(p.before.exists())
+                self.assertIsNone(p.comparison)
+
+    def test_assistant_uses_the_recorded_brief_for_an_original_brief_review(self):
+        brief = "Keep everything unchanged."
+        runs.new_run("codex", str(self.src), brief, None, None, None, str(self.out.resolve()))
+        p = proposals.Proposal(self.out, {"version": self.version}, "对照原来的要求看看能不能改进。",
+                               "codex", None, saved=True, allow_visual_review=True)
+        self.addCleanup(p.close)
+        summary = p.finish('{"visual_review":"brief"}')
+        self.assertEqual(p.request_text, brief)
+        self.assertEqual(p.stats["mode"], "brief")
+        self.assertEqual(p.stats["turns"], [])
+        self.assertIn("Kept your edit", summary)
+        self.assertEqual(self.out.read_bytes(), self.original)
 
     def exercise(self, p, edit=None, vote=None, side="B"):
         calls = []

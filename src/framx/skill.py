@@ -8,16 +8,9 @@ from pathlib import Path
 ROOT = Path(__file__).parent / "skills" / "framx"
 CANONICAL = ROOT / "SKILL.md"
 REFERENCES_DIR = ROOT / "references"
-INTRO = "Its tools come from framx's MCP server (`framx mcp`). If they are not loaded in this session yet, each tool is also a " \
-        "`framx` command in the shell (`framx --help`), so you can start at once."
-NO_REQUEST = ("**No request** (the user only asked for framx): open the framx app with the framx `app` tool (or `framx app`). Pass "
-              "`model` as your own model id, which your system prompt names, so clips")
-MISSING = ("If neither the framx tools nor the `framx` command exist, framx is not installed: follow "
-           "https://github.com/Daveyuwang/framx/blob/main/AGENT_SETUP.md, which installs it, registers it with your harness "
-           "(`framx init`) and checks the setup (`framx doctor`).")
-PLUGIN_MISSING = ("If the framx tools are missing, framx is not installed: tell the user to run "
-                  "`uv tool install framx` and start a new session.")
-DESCRIPTION_END = "edit of video files on this Mac."
+INTRO = "Use MCP (`framx mcp`). In a shell each tool is also a `framx` command (`framx --help`)."
+TASK = "create-and-edit-video-with-framx"
+TASK_FILE = ROOT.parent / TASK / "SKILL.md"
 HARNESSES = ("generic", "claude", "codex")
 
 
@@ -71,30 +64,24 @@ def text(harness: str = "generic", plugin: bool = True) -> str:
     s = CANONICAL.read_text()
     if harness == "generic":
         return s
-    if harness == "claude":
-        rep = [(DESCRIPTION_END + "\n---", DESCRIPTION_END[:-1] + ", or types /framx.\n"
-                'argument-hint: "[the video you want and any files to use] (nothing opens the app)"\n---')]
-        if plugin:
-            rep += [(INTRO, "Its tools come from the framx server this plugin starts.\n\nThe request: $ARGUMENTS"),
-                    (NO_REQUEST, "**No request**: open the framx app with the framx `app` tool. Pass `model` as your own model id, "
-                                 "which your system prompt names (such as claude-opus-5-5), so clips"),
-                    (MISSING, PLUGIN_MISSING)]
-        else:
-            rep += [(INTRO, INTRO + "\n\nThe request: $ARGUMENTS")]
-    elif harness == "codex":
-        rep = [(DESCRIPTION_END + "\n---", DESCRIPTION_END[:-1] + ", or invokes the framx skill.\n---")]
-        if plugin:
-            rep += [(INTRO, "Its tools come from the framx server this plugin starts."),
-                    (NO_REQUEST, "**No request** (the user only invoked this skill): open the framx app with the framx `app` tool. "
-                                 "Pass `model` as your own model id, which your system prompt names (such as gpt-6.2-sol), so clips"),
-                    (MISSING, PLUGIN_MISSING)]
-    else:
+    if harness not in HARNESSES:
         raise ValueError(f"harness: give one of {', '.join(HARNESSES)}, not {harness!r}")
-    for a, b in rep:
-        if a not in s:
-            raise RuntimeError(f"the canonical skill no longer has {a[:50]!r}: update skill.text")
-        s = s.replace(a, b, 1)
-    return s
+    header, body = s.split("\n---\n", 1)
+    if harness == "claude":
+        header += '\nargument-hint: "[the video you want and any files to use] (nothing opens the app)"'
+    intro = ("Use the framx tools this plugin starts, or the framx CLI if a tool is unavailable." if plugin else INTRO)
+    if harness == "claude":
+        intro += "\n\nThe request is $ARGUMENTS"
+    if INTRO not in body:
+        raise RuntimeError("update skill.INTRO to match the canonical skill")
+    return header + "\n---\n" + body.replace(INTRO, intro, 1)
+
+
+def installation(harness: str = "generic", plugin: bool = True) -> dict[str, str]:
+    """Keep the familiar command and a task-named entry for hosts that discover skills by name."""
+    files = {f"framx/{rel}": text for rel, text in bundle(harness, plugin=plugin).items()}
+    files[f"{TASK}/SKILL.md"] = TASK_FILE.read_text()
+    return files
 
 
 def _atomic_write(target: Path, content: str):
@@ -106,8 +93,8 @@ def _atomic_write(target: Path, content: str):
 
 
 def install(folder, harness: str = "generic", plugin: bool = True) -> Path:
-    """Write SKILL.md and its references/ under <folder>/framx/, replacing older copies atomically. Returns SKILL.md."""
-    base = Path(folder).expanduser() / "framx"
-    for rel, content in bundle(harness, plugin=plugin).items():
+    """Install both entry points atomically per file. Return the canonical SKILL.md path."""
+    base = Path(folder).expanduser()
+    for rel, content in installation(harness, plugin=plugin).items():
         _atomic_write(base / rel, content)
-    return base / "SKILL.md"
+    return base / "framx" / "SKILL.md"

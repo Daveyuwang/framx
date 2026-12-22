@@ -1,0 +1,163 @@
+{
+  "trial": {
+    "movie": "089d6e5e4f0f18bbc82b6c4c7657ccbeae3f4bb98bccdaf081633b182ac3a405",
+    "brief": "1f0bfa7eb321c758feebaa3210a0a478d81bc67898ee5691bed2d3f81ddc209c",
+    "calls": [
+      {
+        "prompt": "0c0f677b7e8c6a18fda80f240bd165850a30446a8978fa980ec35afc99b0e1fe",
+        "schema": "73cf7260db95dec19829119c91d5388f9e663c11b52b17ae41a6f944912ae001",
+        "image": "7c98b2012dedee2ab1adb3fbe8f5f98d6fa922459627c53f2a91d2cdfe320236",
+        "prompt_bytes": 614,
+        "image_bytes": 193266,
+        "seconds": 12.622,
+        "usage": {
+          "input_tokens": 6463,
+          "cached_input_tokens": 0,
+          "cache_write_input_tokens": 0,
+          "output_tokens": 332,
+          "reasoning_output_tokens": 273
+        },
+        "served": [],
+        "answer": {
+          "choice": "A",
+          "risk": false,
+          "frame": 0,
+          "reason": "开场露出更多峡谷岩壁和树木，缓缓仰望的行程更长，更显石塔高耸。"
+        }
+      }
+    ],
+    "native_base": true,
+    "options": [
+      {
+        "move": "frame",
+        "target": "v1",
+        "values": [
+          0.741,
+          1.0,
+          1.28,
+          1.0
+        ],
+        "frame": 0,
+        "reason": "local"
+      }
+    ],
+    "evidence": [
+      [
+        0,
+        36,
+        72
+      ]
+    ],
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "verification": "not_requested",
+    "changes": [
+      {
+        "track": "picture",
+        "kind": "replace",
+        "before_frames": [
+          0,
+          140
+        ],
+        "after_frames": [
+          0,
+          140
+        ],
+        "before_s": [
+          0.0,
+          5.833333333333333
+        ],
+        "after_s": [
+          0.0,
+          5.833333333333333
+        ],
+        "id": "d1",
+        "evidence": [
+          "decoded"
+        ]
+      }
+    ],
+    "alignment": [
+      {
+        "before_s": [
+          0.0,
+          6.0
+        ],
+        "after_s": [
+          0.0,
+          6.0
+        ],
+        "frame_s": 0.041666666666666664,
+        "basis": "clock"
+      }
+    ],
+    "clipped": 0,
+    "reused": "mix",
+    "seconds": 14.054,
+    "measured": 14.054,
+    "status": "proposed",
+    "candidate": "f2272628fd8fc9dc0f31c5454b603ca862b0273ee1f6ff77d44332b52742d106"
+  },
+  "delivery": {
+    "decision": "proposed",
+    "before_bytes": 1638340,
+    "after_bytes": 1680099,
+    "framing": {
+      "before": [
+        [
+          0.615135776,
+          0.089655172,
+          0.887899784,
+          0.951724138
+        ],
+        [
+          0.582796875,
+          0.0,
+          0.899203125,
+          1.0
+        ]
+      ],
+      "after": [
+        [
+          0.634084351,
+          0.21875,
+          0.881276733,
+          1.0
+        ],
+        [
+          0.582796875,
+          0.0,
+          0.899203125,
+          1.0
+        ]
+      ],
+      "rgb_mae": [
+        47.7557,
+        2.3469
+      ]
+    },
+    "guard": {
+      "window_frames": [
+        0,
+        144
+      ],
+      "clock_equal": true,
+      "mix_equal": true,
+      "outside_exact": true,
+      "outside_min_ssim": null
+    },
+    "candidate": "f2272628fd8fc9dc0f31c5454b603ca862b0273ee1f6ff77d44332b52742d106",
+    "audio_packets_equal": true,
+    "before": [],
+    "after": [],
+    "added": []
+  }
+}

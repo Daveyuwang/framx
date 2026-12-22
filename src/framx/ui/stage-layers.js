@@ -1,0 +1,344 @@
+// Handles sit on the real frame. The original player already has its titles burned in,
+// so only the transparent hit regions appear until an edit activates the source view.
+import { tx } from "./i18n.js";
+import { h } from "./api.js";
+import { restyle } from "./draft.js";
+import { activeWord, captionStyle, speechCues, titlePoint, transformLayer } from "./stage-geometry.js";
+import { mediaURL, releaseMedia, syncMedia } from "./stage-media.js";
+
+// libass sizes the font's line box. CSS sizes its em. Measure each local face once.
+const fontScale = new Map();
+function em(face) {
+  if (!fontScale.has(face)) {
+    const ctx = document.createElement("canvas").getContext("2d");
+    ctx.font = "bold 100px " + face;
+    const box = ctx.measureText("Hg");
+    fontScale.set(face,100/((box.fontBoundingBoxAscent + box.fontBoundingBoxDescent) || 115));
+  }
+  return fontScale.get(face);
+}
+const pc = v => (v*100)+"%";
+const rect = (node, [x,y,w,h]) => Object.assign(node.style, {
+  left:pc(x), top:pc(y), width:pc(w), height:pc(h), transform:"none",
+});
+
+function applyLayer(d, item, patch) {
+  const { kind, index } = item;
+  if (kind === "subtitle") {
+    restyle(d.set, patch.size != null ? {size:patch.size} : {position:patch.position});
+  } else if (kind === "crop") {
+    const row = d.clips[index];
+    if (!row.camera) {
+      row.camera = { from:patch.point, to:[...patch.point], start:0, land:null, ease:"linear" };
+    } else if (item.key) row.camera[item.key] = patch.point;
+    else Object.assign(row.camera,{ from:patch.point, to:[...patch.point] });
+  } else {
+    const row = d.overlays[index];
+    for (const key of ["size","box","position"]) if (patch[key] != null) row[key] = patch[key];
+  }
+}
+
+function drawTitle(node, item, patch) {
+  const { row, original, edge } = item;
+  const { xy:[x,y], align } = titlePoint(patch?.position ? patch : row, original);
+  const size = patch?.size ?? (row.size === original?.size && original?.text_size || row.size || .06);
+  Object.assign(node.style, {
+    left:pc(x), top:pc(y), transform:"translate(-"+pc(align)+",-50%)", fontSize:(size*edge*em("Arial"))+"px", padding:row.background ? ".35em" : "0",
+    fontWeight:row.bold === false ? "normal":"bold", color:row.color || "white",
+    backgroundColor:row.background || "transparent",
+  });
+}
+function drawCaption(node, item, patch) {
+  const { style, edge, size } = item;
+  Object.assign(node.style, {
+    left:pc((1+style.left-style.right)/2), top:pc(patch?.position ?? style.bottom),
+    maxWidth:pc(1-style.left-style.right), transform:"translate(-50%,-100%)",
+    fontSize:edge*style.size*em(style.font || "Arial")*(patch?.size ?? size)/size+"px", color:style.color,
+    backgroundColor:style.background || "transparent", fontFamily:style.font || "Arial",
+  });
+}
+
+function geometry(node, item, patch) {
+  if (item.kind === "title") drawTitle(node,item,patch);
+  else if (item.kind === "subtitle") drawCaption(node,item,patch);
+  else rect(node,patch?.box || item.box);
+}
+
+function shape(root, node, item, corner) {
+  const frame = root.getBoundingClientRect();
+  const r = node.getBoundingClientRect();
+  const box = item.box || [(r.x-frame.x)/frame.width, (r.y-frame.y)/frame.height, r.width/frame.width, r.height/frame.height];
+  return { ...item, corner, box, frame };
+}
+
+function syncPicture(node, row, time, playing) {
+  const media = node.firstElementChild;
+  if (media?.tagName !== "VIDEO") return;
+  const speed = row.speed || 1;
+  const elapsed = (time-row.start)*speed;
+  const start = row.in || 0;
+  const span = row.source_duration - start;
+  syncMedia(media,start + (row.loop && span>0 ? elapsed%span : elapsed),speed,playing,0);
+}
+
+export function createLayers(root, context, studio, controls) {
+  const { draft, el, mutate, server, ui } = context;
+  const nodes = new Map();
+  const xGuide = h("i", { class: "stage-line x", hidden:true });
+  const yGuide = h("i", { class: "stage-line y", hidden:true });
+  root.append(xGuide,yGuide);
+  const clearLines = () => { xGuide.hidden = yGuide.hidden = true; };
+  let drag = null;
+  let last = null;
+  let cues = [];
+
+  function select(item, focus) {
+    const { kind,index } = item;
+    ui.selectedAudio = null;
+    ui.selectedSubtitle = kind === "subtitle" ? index : null;
+    ui.selectedOverlay = ["title","picture"].includes(kind) ? index : null;
+    if (kind === "crop") ui.selected = index;
+    ui.sideTab = ui.prevSideTab = "clip";
+    ui.pane = "side";
+    studio.viewer.drawTime();
+    if (focus) {
+      if (kind === "subtitle") studio.viewer.showSetting(index != null ? ".subtitle-editor textarea" : '[data-sec="captions"] > summary');
+      else if (kind !== "crop") studio.viewer.showSetting('[data-overlay="' + index + '"]');
+    }
+    studio.shell.drawTabs();
+  }
+
+  function commit(node, item, patch, keyboard = false) {
+    if (!patch || ui.busy) return;
+    select(item,false);
+    mutate(d => applyLayer(d,item,patch), { redrawSide:true, redrawScript:item.kind === "crop" });
+    const selector = item.kind === "crop" ? '[data-sec="framing"]' :
+      item.kind === "subtitle" ? (item.index != null ? '[data-sec="subtitles"]' : '[data-sec="captions"]') : '[data-sec="overlays"]';
+    const section = el.side.querySelector(selector);
+    if (section) {
+      section.open = true;
+      const target = section.querySelector('[data-overlay="' + item.index + '"]') || section;
+      const pane = section.closest(".pane");
+      if (pane) {
+        const top = target.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+        if (top < 0 || top + target.offsetHeight > pane.clientHeight) pane.scrollTop += top-36;
+      }
+    }
+    if (keyboard && node.isConnected) node.focus({ preventScroll:true });
+  }
+
+  function end(cancelled) {
+    if (!drag) return;
+    const { node, id, base, patch, moved } = drag;
+    drag = null;
+    if (node.hasPointerCapture(id)) node.releasePointerCapture(id);
+    clearLines();
+    node.classList.remove("transforming");
+    if (moved) {
+      if (!cancelled && patch) commit(node,base,patch);
+      else geometry(node,base);
+      controls.transient(false);
+    } else if (!cancelled) select(base,true);
+  }
+
+  function begin(e, node) {
+    if (ui.busy || drag || !e.isPrimary || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    controls.pause();
+    node.setPointerCapture(e.pointerId);
+    const base = shape(root,node,node.layer,e.target.dataset.corner);
+    drag = { node,id:e.pointerId,base,x:e.clientX,y:e.clientY };
+  }
+
+  function move(e) {
+    if (drag?.id !== e.pointerId) return;
+    const { node,x,y,base } = drag;
+    const { width,height } = base.frame;
+    if (!drag.moved) {
+      if (Math.hypot(e.clientX-x,e.clientY-y) < 3) return;
+      drag.moved = true;
+      node.classList.add("transforming");
+      controls.transient(true);
+    }
+    const patch = drag.patch = transformLayer(base,(e.clientX-x)/width,(e.clientY-y)/height,
+      e.altKey ? [0,0] : [Math.min(.03,5/width),Math.min(.03,5/height)]);
+    geometry(node,base,patch);
+    xGuide.hidden = patch.mark[0] == null;
+    yGuide.hidden = patch.mark[1] == null;
+    if (!xGuide.hidden) xGuide.style.left = pc(patch.mark[0]);
+    if (!yGuide.hidden) yGuide.style.top = pc(patch.mark[1]);
+  }
+
+  function keydown(e, node) {
+    if (ui.busy || drag || e.metaKey || e.ctrlKey) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      select(node.layer,true);
+      return;
+    }
+    const delta = { ArrowLeft:[-1,0], ArrowRight:[1,0], ArrowUp:[0,-1], ArrowDown:[0,1],
+      "+":[1,1], "=":[1,1], "-":[-1,-1] }[e.key];
+    if (!delta) return;
+    e.preventDefault();
+    e.stopPropagation();
+    controls.pause();
+    const [dx,dy] = delta;
+    const amount = e.shiftKey ? .05 : .005;
+    const base = shape(root,node,node.layer,dx && dy ? "se" : null);
+    if (base.kind === "subtitle" && !dy) return;
+    commit(node,base,transformLayer(base,amount*dx,amount*dy),true);
+  }
+
+  function layer(id, item, label) {
+    let node = nodes.get(id);
+    if (node && node.dataset.kind !== item.kind) {
+      releaseMedia(node);
+      node.remove();
+      node = null;
+    }
+    if (!node) {
+      node = h("div", { class:"stage-layer", role:"button", tabindex:0, "data-layer":id, "data-kind":item.kind,
+        title:tx("stageLayers.dragToMoveDragACorner") },
+        h("span", { class:"layer-content" }),
+        ["nw","ne","se","sw"].map(corner=>h("i", { "aria-hidden":"true", "data-corner":corner })));
+      node.addEventListener("pointerdown", e=>begin(e,node));
+      node.addEventListener("pointermove",move);
+      node.addEventListener("pointerup", e=>{ if (drag?.id===e.pointerId) end(false); });
+      for (const type of ["pointercancel","lostpointercapture"]) node.addEventListener(type,e=>{
+        if (drag?.id===e.pointerId) end(true);
+      });
+      node.addEventListener("keydown",e=>keydown(e,node));
+      node.addEventListener("click",e=>{ if (!e.detail) select(node.layer,true); });
+      root.append(node);
+      nodes.set(id,node);
+    }
+    node.setAttribute("aria-label",label);
+    node.layer = item;
+    return node;
+  }
+
+  function draw(t, frame, dims, playing, live, crop, margins, enabled) {
+    const d = draft(), st = server.clip, tl = ui.timeline;
+    const edge = Math.min(...dims);
+    const here = x => t>=x.start && t<x.end;
+    const tid = crop ? [] : tl.overlays.filter(here);
+    const sid = crop ? [] : tl.subtitles.filter(here);
+    if (last?.d !== d) cues = speechCues(st,d,tl);
+    const preset = d.set.caption_style?.preset;
+    const stacked = preset === "bilingual-stack";
+    const speech = !crop && live && d.set.captions && (stacked || !sid.length) && cues.find(([s,e])=>t>=s && t<e);
+    const word = activeWord(speech,t,preset);
+    const key = [tid.map(x=>x.draftOverlayIndex),sid.map(x=>x.index),speech?.[0],word?.i,crop?.index,crop?.key,
+      ui.selectedOverlay,ui.selectedSubtitle,edge,live,enabled,playing,margins.join(",")].join("|");
+    const unchanged = last?.key === key && last.d === d;
+    last = { key,d };
+    if (!unchanged) {
+      const keep = new Set();
+      root.classList.toggle("composed",live);
+      root.classList.toggle("layer-editing",!playing && enabled);
+      const put = (id, item, label, selected) => {
+        keep.add(id);
+        const node = layer(id,{ ...item,edge,margins },label);
+        node.tabIndex = playing || !enabled ? -1 : 0;
+        node.classList.toggle("active",selected && !playing);
+        if (drag?.node !== node || !drag.moved) geometry(node,node.layer);
+        return node;
+      };
+      if (crop) put("crop",crop,tx("ui.sourceCrop"),true);
+      for (const o of tid) {
+        const index = o.draftOverlayIndex;
+        if (o.kind === "waveform" || o.panel_box || o.moving || o.filtered) continue;
+        const text = o.kind === "text";
+        const item = { kind:text ? "title" : "picture",index,row:o,original:st.overlays[o.i],size:o.size ?? .06,box:o.box };
+        const node = put("overlay-"+index,item,text ? tx("stageLayers.moveTitle") + o.text : tx("stageLayers.move") + o.name,ui.selectedOverlay === index);
+        node.style.zIndex = text ? 5 : o.above_captions ? 6 : 2;
+        if (text) node.firstElementChild.textContent = o.text;
+        else if (live && mediaURL(o)) {
+          const url = mediaURL(o);
+          if (node.firstElementChild.getAttribute("src") !== url) {
+            releaseMedia(node);
+            const picture = o.still ? h("img", {alt:"",draggable:false}) :
+              h("video", {playsinline:true,muted:true,preload:"auto"});
+            picture.className = "layer-content";
+            picture.addEventListener("error",controls.failed);
+            picture.src = url;
+            node.querySelector("span")?.remove();
+            node.prepend(picture);
+          }
+          node.firstElementChild.style.objectFit = o.fit || "contain";
+          node.firstElementChild.style.mixBlendMode = o.blend==="add" ? "plus-lighter" : o.blend || "normal";
+        } else if (!live && node.querySelector("img,video")) {
+          releaseMedia(node);
+          node.prepend(h("span",{class:"layer-content"}));
+        }
+        node.firstElementChild.style.opacity = o.opacity ?? 1;
+      }
+      const style = captionStyle(st,d,frame);
+      for (const line of sid) {
+        const {index,text} = line;
+        const translation = stacked && d.set.captions;
+        const written = translation ? {...style,size:style.size*.78} : style;
+        const node = put("subtitle-"+index,{ kind:"subtitle",index,style:written,size:d.set.caption_style?.size || 1 },
+          tx("stageLayers.moveSubtitles"),ui.selectedSubtitle === index);
+        const content = node.firstElementChild;
+        content.textContent = text;
+        if (stacked && !translation && text.includes("\n")) {
+          const [top,...rest] = text.split("\n");
+          const line = h("span",{},rest.join("\n"));
+          line.style.fontSize = ".78em";
+          content.replaceChildren(top+"\n",line);
+        }
+      }
+      if (speech) {
+        const lift = stacked && tl.subtitles.length ? Math.max(1,...sid.map(x=>x.text.split("\n").length)) : 0;
+        const spoken = lift ? {...style,bottom:style.bottom - (lift*.93+.2)*style.size*Math.min(...frame)/frame[1]} : style;
+        const node = put("cue",{kind:"subtitle",index:null,style:spoken,size:d.set.caption_style?.size || 1},tx("stageLayers.moveCaptions"),false);
+        const content = node.firstElementChild;
+        content.textContent = word && preset === "word-pop" ? word.text : speech[2];
+        content.style.color = preset === "word-pop" && !d.set.caption_style?.keywords?.length
+          ? d.set.caption_style?.highlight || "" : "";
+        if (word && preset === "karaoke-highlight" && d.set.caption_style?.highlight !== false) {
+          const text = speech[2];
+          let at = 0;
+          for (let k=0;k<word.i;k++) {
+            const before = speech[3][k].w;
+            const found = text.indexOf(before,at);
+            if (found>=0) at = found+before.length;
+          }
+          const start = text.indexOf(word.text,at);
+          if (start>=0) {
+            const mark = h("span",{},word.text);
+            mark.style.color = d.set.caption_style?.highlight || "#FFD60A";
+            content.replaceChildren(text.slice(0,start),mark,text.slice(start+word.text.length));
+          }
+        }
+      }
+      for (const [id,node] of nodes) if (!keep.has(id)) {
+        if (drag?.node === node) end(true);
+        releaseMedia(node);
+        node.remove();
+        nodes.delete(id);
+      }
+    }
+    if (!live) return;
+    const content = nodes.get("cue")?.firstElementChild;
+    if (content) content.style.scale = word && preset === "word-pop" ? String(word.scale) : "";
+    for (const o of tid) {
+      const node = nodes.get("overlay-"+o.draftOverlayIndex);
+      if (!node) continue;
+      if (o.kind === "media" && !o.still) syncPicture(node,o,t,playing);
+      if (o.fade) {
+        const [a,b] = Array.isArray(o.fade) ? o.fade : [o.fade,o.fade];
+        node.firstElementChild.style.opacity = (o.opacity ?? 1)*Math.min(1,a ? (t-o.start)/a : 1,b ? (o.end-t)/b : 1);
+      }
+    }
+  }
+  function clear() {
+    end(true);
+    last = null;
+    for (const node of nodes.values()) { releaseMedia(node); node.remove(); }
+    nodes.clear();
+  }
+  return { draw, clear, cancel() { if (!drag) return false; end(true); return true; } };
+}

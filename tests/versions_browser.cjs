@@ -1,0 +1,162 @@
+// Browser export, reattach and cancel, with a local synthetic source and real encoding.
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright");
+const { spawn } = require("node:child_process");
+const { once } = require("node:events");
+
+const app = spawn("python", ["-u", "-c", `
+import os, sys, json, tempfile
+from pathlib import Path
+from framx import app, headless, local_cut, runs
+with tempfile.TemporaryDirectory() as root:
+    os.environ.update(FRAMX_CACHE=root+"/cache", FRAMX_DATA=root+"/data", FRAMX_NO_BROWSER="1")
+    runs.statuses = lambda: []
+    src = str(local_cut.MOVIE.resolve())
+    out = Path(root)/"Master.mp4"
+    headless.edit_video(out, timeline={"video":[
+        {"source":src,"in":.3,"out":1.3,"mute":True,"story":"Turn the dial"},
+        {"source":src,"in":8,"out":10,"mute":True,"story":"Reveal the speaker"}],
+        "audio":[{"source":src,"role":"music"}],"captions":False,
+        "overlays":[{"text":"Mono M01","position":"bottom","start":1,"end":3}]})
+    server = app.App()
+    print(server.url() + "#/clip/" + app.uid(out) + "/export")
+    sys.stdin.read()
+    server.server.shutdown()
+`], {stdio:["pipe","pipe","inherit"]});
+
+(async () => {
+  const [raw] = await Promise.race([once(app.stdout,"data"),once(app,"exit").then(()=>{throw Error("App exited");})]);
+  const url = raw.toString().trim();
+  const browser = await chromium.launch({channel:"chrome"});
+  const errors = [];
+  try {
+    const page = await browser.newPage({viewport:{width:1440,height:860},reducedMotion:"reduce",colorScheme:"dark"});
+    page.setDefaultTimeout(9000);
+    page.on("pageerror", e=>errors.push(e.message));
+    await page.goto(url);
+    const button = name => page.getByRole("button",{name,exact:true});
+    const sizes = page.getByRole("group",{name:"Output versions"});
+    const choose = ratio => sizes.getByRole("button",{name:ratio,exact:true});
+    const start = button("Create versions");
+    const capture = async name => {
+      await page.evaluate(()=>document.fonts.ready);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+      if (process.env.FRAMX_TEST_CAPTURE) await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/"+name+".png",fullPage:name!=="version-mobile"});
+    };
+    await sizes.waitFor();
+    assert.ok(await start.isDisabled());
+    await choose("9:16").press("Enter");
+    await choose("1:1").click();
+    assert.ok(await start.isEnabled());
+    await page.getByLabel("Version framing").selectOption("pad");
+    await capture("version-options");
+    await start.click();
+    const progress = page.getByRole("progressbar",{name:"Export progress"});
+    await progress.waitFor();
+    await button("Cancel export").click();
+    await page.getByText(/Stopped. Finished versions/).waitFor({timeout:15000});
+    await page.getByLabel("Version framing").selectOption("blur");
+    const framing = button("Check framing");
+    const dlg = page.getByRole("dialog",{name:"Check framing"});
+    const preview = dlg.getByRole("img",{name:"Draft of the selected version"});
+    const use = dlg.getByRole("button",{name:"Use framing"});
+    const draft = async (width,height) => {
+      await page.waitForFunction(([w,h])=>{
+        const dialog = document.querySelector(".framing-dialog");
+        const frame = dialog?.querySelector(".framing-picture img");
+        return frame && !frame.hidden && !dialog.querySelector(".primary").disabled &&
+          frame.naturalWidth === w && frame.naturalHeight === h;
+      },[width,height],{timeout:25000});
+      assert.ok(await preview.isVisible());
+      assert.ok(await dlg.evaluate(node=>node.scrollWidth <= node.clientWidth));
+    };
+    await framing.press("Enter");
+    await draft(540,960);
+    await dlg.getByLabel("Shot framing").selectOption("focus");
+    await dlg.getByLabel("Horizontal").press("ArrowRight");
+    await draft(540,960);
+    assert.equal(await dlg.getByLabel("Horizontal").inputValue(),"51");
+    assert.ok(!await dlg.getByLabel("Vertical").isVisible());
+    const area = await dlg.locator(".crop-source").boundingBox();
+    const point = k => [area.x+area.width*k,area.y+area.height/2];
+    await page.mouse.move(...point(.51));
+    await page.mouse.down();
+    await page.mouse.move(...point(.63),{steps:6});
+    await page.mouse.up();
+    await draft(540,960);
+    assert.equal(await dlg.getByLabel("Horizontal").inputValue(),"63");
+    await capture("framing-focus");
+    await dlg.getByRole("button",{name:"1:1",exact:true}).click();
+    await draft(800,800);
+    assert.equal(await dlg.getByLabel("Shot framing").inputValue(),"");
+    await dlg.getByRole("button",{name:"Shot 2",exact:true}).click();
+    await dlg.getByLabel("Text position").selectOption("top");
+    await draft(800,800);
+    await page.setViewportSize({width:390,height:844});
+    await page.emulateMedia({colorScheme:"light"});
+    await capture("framing-mobile");
+    await dlg.getByRole("button",{name:"9:16",exact:true}).click();
+    await dlg.getByLabel("Shot framing").selectOption("pad");
+    await dlg.getByText("Source area (%)",{exact:true}).click();
+    await dlg.getByLabel("Source area left percent").fill("20");
+    await dlg.getByText(/inside the frame/).waitFor();
+    assert.ok(await use.isDisabled());
+    await dlg.getByLabel("Source area width percent").fill("80");
+    await draft(540,960);
+    await page.setViewportSize({width:320,height:620});
+    assert.ok(await dlg.evaluate(node=>node.scrollWidth <= node.clientWidth));
+    await use.click();
+    await page.getByText(/Adjusted framing for/).waitFor();
+    await page.setViewportSize({width:1440,height:860});
+    await page.emulateMedia({colorScheme:"dark"});
+    await framing.press("Enter");
+    await draft(540,960);
+    assert.equal(await dlg.getByLabel("Horizontal").inputValue(),"63");
+    await dlg.getByLabel("Shot framing").selectOption("pad");
+    await dlg.getByRole("button",{name:"Reset 9:16"}).click();
+    await page.keyboard.press("Escape");
+    await dlg.waitFor({state:"detached"});
+    const limit = page.getByLabel("Limit per video (MB)");
+    await limit.fill("0");
+    await start.click();
+    assert.ok(await limit.evaluate(el => !el.checkValidity()));
+    assert.equal(await progress.count(),0);
+    await limit.fill("0.5");
+    await start.click();
+    await progress.waitFor();
+    await page.getByRole("link",{name:"Library", exact:true}).click();
+    const link = page.getByRole("link",{name:"Master.mp4",exact:true});
+    await link.first().click();
+    await page.waitForURL(/\/export$/);
+    await page.getByText("Video versions",{exact:true}).waitFor();
+    await page.waitForSelector(".version-progress, .version-result");
+    await capture("version-progress");
+    const vertical = page.getByRole("link",{name:"Open 1080x1920 version"});
+    await vertical.waitFor({timeout:45000});
+    await page.getByRole("link",{name:"Open 1080x1080 version"}).waitFor();
+    await page.waitForFunction(()=>[...document.querySelectorAll(".version-result img")].every(n=>n.naturalWidth>0));
+    assert.equal(await page.getByText(/Mix matched/).count(),2);
+    assert.equal(await page.locator(".version-result .file-bytes").count(),2);
+    for (const size of await page.locator(".file-bytes").allTextContents()) assert.ok(parseFloat(size) <= .5 && size.endsWith("MB"));
+    await vertical.scrollIntoViewIfNeeded();
+    await capture("version-results");
+    await page.setViewportSize({width:390,height:844});
+    await page.emulateMedia({colorScheme:"light"});
+    await vertical.evaluate(n=>n.scrollIntoView({block:"center", behavior:"instant"}));
+    assert.ok(await vertical.evaluate(n=>n.getBoundingClientRect().bottom<innerHeight));
+    await capture("version-mobile");
+    await vertical.press("Enter");
+    await page.waitForURL(/#\/clip\/[^/]+$/);
+    await page.locator(".clip.v").first().waitFor();
+    const id = page.url().split("/").at(-1);
+    const st = await (await page.request.get(new URL("/api/clips/"+id,url).href)).json();
+    assert.equal(st.size,"1080x1920");
+    assert.equal(st.clips.length,2);
+    assert.deepEqual(st.clips[0].own_focus,[.63,.5]);
+    assert.equal(st.clips[1].own_fit,"pad");
+    assert.equal(st.overlays[0].position,"bottom");
+    assert.equal(st.duration,3);
+    assert.deepEqual(errors,[]);
+    console.log("Version framing, crop drag, cancellation, reattach, playback, audio and editable timeline passed.");
+  } finally {await browser.close();}
+})().catch(e=>{console.error(e); process.exitCode=1;}).finally(()=>app.stdin.end());

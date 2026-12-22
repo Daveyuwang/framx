@@ -4,6 +4,8 @@ check_video and every saved report apply what the user accepted whenever they ar
 import ast
 import asyncio
 import json
+import os
+from unittest import mock
 import re
 import urllib.error
 import urllib.request
@@ -87,8 +89,11 @@ class TestAccept(IsolatedTestCase):
         self.assertEqual([c for c in calls if c[2] not in checks.TIERS], [])
         by_tier = {t: {k for k, x in checks.TIERS.items() if x == t} for t in ("never", "clip", "purpose")}
         self.assertEqual(by_tier["never"], {"frames_missing", "transparency_lost", "changed_after", "clipped_sound",
-                                            "caption_unread", "caption_words", "caption_carryover", "caption_timing"})
-        self.assertEqual(by_tier["clip"], {"caption_listen", "clipped_word", "flash", "subject_cut", "dead_air", "covers_captions"})
+                                            "caption_unread", "caption_words", "caption_carryover", "caption_timing",
+                                            "shot_stale"})
+        self.assertEqual(by_tier["clip"], {"caption_listen", "clipped_word", "flash", "subject_cut", "dead_air",
+                                           "covers_captions", "cue_lost",
+                                           "shot_preview", "shot_source_changed", "shot_timing"})
         self.assertEqual(by_tier["purpose"], {"still_picture", "missing_subtitle", "caption_under_buttons", "music_off_bar",
                                               "music_mid_phrase"})
         self.assertEqual(checks.tier("something_new"), "never")
@@ -173,7 +178,8 @@ class TestAccept(IsolatedTestCase):
         # no tool call the model can make accepts anything: the tool has no argument for a decision, the other ways
         # an agent sets what the user would (remember, index_video names, fix_words, adopt) leave the problems open,
         # and only the app's handler calls checks.decide
-        tools = asyncio.run(list_tools())
+        with mock.patch.dict(os.environ, {"FRAMX_MCP_FULL": "1"}):
+            tools = asyncio.run(list_tools())
         self.assertEqual(set(tools["ask_to_accept"].input_schema["properties"]), {"video", "problem", "why"})
         for name, args in (("ask_to_accept", {"video": str(out), "problem": 1, "why": "x", "scope": "purpose",
                                               "state": "accepted", "decided": {"by": "editor"}}),

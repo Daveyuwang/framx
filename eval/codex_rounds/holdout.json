@@ -1,0 +1,40 @@
+{
+  "survey": {
+    "files": [
+      "Snow.mp4"
+    ],
+    "steps": [
+      "In Snow.mp4 keep the exchange where they explain what a snow survey measures and why Maine uses the data. Keep both questions with their answers. Cut the intros and stop before they discuss who collects it. Under 25 seconds, original speed and voices. Get rid of the wide black frame without losing anyone. Burn in English captions and send Survey.mp4 and Survey.srt.",
+      "Make a shorter version of Survey.mp4 just about what they do with the data in Maine. Keep that question and its answer, and leave the first version alone. Give me Maine.mp4 with a matching SRT.",
+      "Put a small “Spring floods” title at the upper left of Maine.mp4 for two seconds, and make it a square post. Keep all three people and the captions in view. Keep the sound. Just give me Floods.mp4."
+    ]
+  },
+  "travel": {
+    "files": [
+      "Aerial.mp4"
+    ],
+    "steps": [
+      "把 Aerial.mp4 做成六秒左右的加州海边短片。先是沙滩边彩色的房子，接着是红桥和船，最后看山脚下的海浪。每个镜头大约两秒，中间直接切，不要带进原片叠化，也不加音乐或字。横屏，导出 Trip.mp4。",
+      "开头房子那个镜头加一行白字 “California”，放在下方居中。改完叫 Coast.mp4，前一版留着。",
+      "把 Coast.mp4 改成 4:5 的竖版，标题跟原来同时出现，景物别拉伸。保留桥、船和彩色房子。出 Feed.mp4。"
+    ]
+  },
+  "invite": {
+    "files": [],
+    "steps": [
+      "给一个水下摄影展做一张会动的邀请函，四秒，1080×1080。用墨绿底和浅青色，像水波扩散，文字是「潮汐」和小一号的「影像展 · 6 月 8 日」。让人有时间读，静音。叫 Tide.mp4。",
+      "日期推迟一天，其他都保持原样，做一版 Next.mp4。",
+      "Next.mp4 要放到 1080×1920 的竖屏展板上，重新排一下，不要留黑条。再加一行「一层展厅」。延续原来的配色、动画和时长，叫 Poster.mp4。"
+    ]
+  },
+  "trim": {
+    "files": [
+      "Snow.mp4"
+    ],
+    "steps": [
+      "I need seconds 14 to 21 of Snow.mp4 as a seven-second clip, including the sound. Leave the picture alone, no captions. Call it Excerpt.mp4.",
+      "Just take the last five seconds of Excerpt.mp4, same speed. Save Five.mp4, keep both.",
+      "Compress Five.mp4 for my email. Under 900 KB, same dimensions, audio and duration. Name it Email.mp4."
+    ]
+  }
+}

@@ -75,7 +75,9 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await page.reload();
     await selected("A Brief");
     await page.setViewportSize({width:1440, height:850});
-    await button("Remove").last().click();
+    await page.locator("button.clip.v").first().click();
+    await button("Clip actions").click();
+    await button("Remove clip").click();
     fixture.stdin.write("finish\n");
     await page.getByText("2 clips are ready for review.").waitFor();
     await button("B Idea").click();
@@ -109,7 +111,8 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await retry.close();
     for (const [target, tab] of [["settings","clip"],["assistant","assistant"],["checks","checks"]]) {
       await page.goto(root + "#" + clip + "/" + target);
-      await page.locator('[aria-label=Panels] [data-tab="' + tab + '"][aria-selected=true]:visible').first().waitFor();
+      const attr = tab === "checks" ? '[aria-pressed=true]' : '[aria-selected=true]';
+      await page.locator('.side-head [data-tab="' + tab + '"]' + attr + ':visible').first().waitFor();
     }
     await page.goto(root);
     const indexing = await ctx.newPage();
@@ -173,9 +176,39 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await page.keyboard.press("f");
     await page.locator(".focus-view").waitFor();
     await page.keyboard.press("Escape");
-    await button("Refine the ending").click();
-    assert.match(await page.getByLabel("Ask the agent for changes").inputValue(), /strongest shot/);
-    await button("Remove").last().click();
+    const tab = name => page.getByRole("tab", { name, exact: true });
+    assert.equal(await tab("Inspector").getAttribute("aria-selected"), "true");
+    assert.equal(await page.locator(".tl-info button").count(), 0);
+    await tab("Assistant").click();
+    const editRequest = page.getByLabel("Ask the assistant");
+    await button("Copy for agent").waitFor();
+    await page.getByText(/Copy these instructions to your chat/).waitFor();
+    assert.ok(await button("Send").isHidden());
+    await editRequest.fill("End on the strongest shot.");
+    const secondClip = page.locator("button.clip.v").nth(1);
+    await secondClip.press("Enter");
+    assert.equal(await tab("Inspector").getAttribute("aria-selected"), "true");
+    assert.ok(await page.locator(".clip-item").evaluate(el => el === document.activeElement));
+    assert.equal(await page.locator(".clip-name h2").textContent(), "Clip 2");
+    const more = button("Clip actions");
+    await more.press("Enter");
+    await button("Move earlier").press("Enter");
+    assert.equal(await page.locator(".clip-name h2").textContent(), "Clip 1");
+    assert.ok(await more.evaluate(el => el === document.activeElement));
+    await more.click();
+    assert.ok(await button("Move earlier").isDisabled());
+    await button("Move later").click();
+    assert.ok(await button("Save and render").isDisabled());
+    await tab("Assistant").click();
+    assert.equal(await editRequest.inputValue(), "End on the strongest shot.");
+    await secondClip.click();
+    await more.click();
+    await button("Remove clip").click();
+    assert.ok(await button("Restore").evaluate(el => el === document.activeElement));
+    await button("Restore").press("Enter");
+    assert.ok(await button("Save and render").isDisabled());
+    await more.click();
+    await button("Remove clip").click();
     const reopen = async ticket => {
       const tab = await ctx.newPage();
       const ack = tab.waitForResponse(r => r.url().endsWith("/opened"));
@@ -193,4 +226,4 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await (await reopen("third")).close();
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
-})().catch(err => { console.error(err.message); process.exitCode = 1; }).finally(() => fixture.stdin.end());
+})().catch(err => { console.error(err); process.exitCode = 1; }).finally(() => fixture.stdin.end());

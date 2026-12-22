@@ -17,8 +17,9 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
             purpose="LinkedIn launch", before={"fit":"crop","cuts":[[0,40]]},
             ops=[{"op":"set","field":"fit","from":"crop","to":"blur"},{"op":"drop","s":0}],
             seconds={"before":40,"after":26+2*i}, cost={"total":7+i,"words":6+i,"settings":1,"spellings":0}))
-    src = make_video(Path(folder)/"test.mp4", duration=6, fps=24)
-    feedback._write(app.videos_path(), [{"path":str(src), "size":"640x360", "duration":6, "added":1}])
+    # Keep both the 45 s default and the learned 27 s suggestion within the recording.
+    src = make_video(Path(folder)/"test.mp4", duration=50, fps=8)
+    feedback._write(app.videos_path(), [{"path":str(src), "size":"640x360", "duration":50, "added":1}])
     a=app.App()
     print(a.url("/remembers"))
     from framx.learning import learn_rules
@@ -143,6 +144,7 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await section("Saved").click();
     await p.goto(data.toString().trim().split("#")[0] + "#/new");
     const purpose = p.getByPlaceholder("LinkedIn reel for managers");
+    await p.locator(".brief-options > summary").click();
     const length = p.locator("#len");
     await purpose.fill("LinkedIn");
     await p.waitForFunction(() => document.getElementById("len")?.value === "27");
@@ -176,4 +178,4 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await btn("Resume").waitFor();
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
-})().catch(e => { console.error(e.message); process.exitCode = 1; }).finally(() => fixture.stdin.end());
+})().catch(e => { console.error(e.stack); process.exitCode = 1; }).finally(() => fixture.stdin.end());

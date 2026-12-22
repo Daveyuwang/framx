@@ -9,6 +9,7 @@ from . import feedback
 
 NAMES = {"claude": "Claude Code", "codex": "Codex", "dsh": "DeepSeek Harness", "opencode": "OpenCode"}
 APPEARANCES = ("system", "light", "dark")
+LANGUAGES = ("system", "en", "zh")
 PRESETS = {
     "claude": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
     "codex": ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra"],
@@ -26,13 +27,17 @@ def settings_path() -> Path:
 
 
 def settings() -> dict:
-    s = {"clips": str(Path.home() / "Movies" / "framx"), "agent": "claude", "access": "full",
-         "appearance": "system", "agents": {}}
+    s = {"clips": str(Path.home() / "Movies" / "framx"), "agent": "claude", "access": "own",
+         "appearance": "system", "language": "system", "agents": {}}
     path = settings_path()
     if path.exists():
         s.update(json.loads(path.read_text()))
+    if s.get("access") != "full":
+        s["access"] = "own"
     if s.get("appearance") not in APPEARANCES:
         s["appearance"] = "system"
+    if s.get("language") not in LANGUAGES:
+        s["language"] = "system"
     return s
 
 
@@ -148,11 +153,12 @@ def _change(prefs, agent, patch, session):
 
 def update_settings(body: dict, sessions=None) -> dict:
     """Merge a partial patch under the cross-process lock. Validate the entire change before writing."""
-    if not isinstance(body, dict) or body.keys() - {"appearance", "agent", "access", "clips", "agents"}:
+    if not isinstance(body, dict) or body.keys() - {"appearance", "language", "agent", "access", "clips", "agents"}:
         raise ValueError("Unknown framx setting.")
     with feedback.locked():
         s = settings()
-        for key, values in (("appearance", APPEARANCES), ("agent", tuple(NAMES)), ("access", ("own", "full"))):
+        for key, values in (("appearance", APPEARANCES), ("language", LANGUAGES),
+                            ("agent", tuple(NAMES)), ("access", ("own", "full"))):
             if key in body:
                 if body[key] not in values:
                     raise ValueError(f"Choose {key} from " + ", ".join(values) + ".")
