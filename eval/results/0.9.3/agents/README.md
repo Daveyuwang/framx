@@ -6,6 +6,8 @@ A blind reviewer working from frames and measurements preferred Codex alone to f
 
 Six of the requests came from the project owner and were written before the candidate was frozen. They ran on reserve public-domain footage. Two of them, reference-transfer and two-view-replay, used a simulated arena game in place of real match recordings, so they say nothing about real game highlights. Totals are given with and without those two.
 
+The study tested the candidate built at `28b5f0c`. Before release we made the default check lighter, allowed lossless trims and fixed two editing bugs. We have not repeated the study on that version, so its times may differ from those below.
+
 [Confirmation](#confirmation-on-the-candidate) · [Discovery](#discovery-before-the-product-changes) · [First requests](#first-requests-and-edit-continuity) · [Setup](#installation-and-first-revision) · [Regression](#regression-on-the-six-original-briefs) · [Creation](#creating-clips-from-a-description) · [Method](#how-to-read-the-results)
 
 **F** is Codex with framx. **S** adds ffmpeg-skill to Codex. **C** is Codex alone. In discovery **B2** is the skill with a working probe and **B** is its original run. Preference counts are **losses / ties / wins / undecided** from the perspective of F. The arrow separates the two order votes from the decision. An equals sign means a tie. A question mark means pending. The three digits show delivery by turn, with 1 for a pass and 0 for a miss.
