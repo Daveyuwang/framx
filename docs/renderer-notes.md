@@ -115,7 +115,7 @@ DaVinci Resolve 21.2.1 (free, macOS) imported two FCPXML 1.9 and two OTIO timeli
 | Output frame | framx render | Resolve FCPXML | Resolve OTIO |
 |---:|---|---|---|
 | 0 | A 30, padded | A 30, centered 12 px higher | A 30, same offset |
-| 15 | A 45, kite, subtitle | A 45, kite in its box, narration picture visible in the bars | A 45, large centered kite |
+| 15 | A 45, kite, subtitle | A 45, kite 40 px right of its box, narration picture visible in the bars | A 45, large centered kite |
 | 38 | A 68, kite, subtitle | A 68, kite darker than the reference | A 68, large centered kite |
 | 75 | A 105, voice over music | A 105, narration picture in the bars | A 105, black bars |
 | 82 | A 112 and B 66 dissolve | Both source numbers present, framing differs | Dissolve present, with the source labels overlapping |
@@ -132,5 +132,9 @@ Resolve imported the separate SRT as one editable subtitle on each 30 fps refere
 A second native FCPXML render used an audio element for narration taken from a video and an explicit scale on a fitted picture. The narration picture disappeared and the focused crop and held frame filled the canvas. The waveform comparison recovered the same voice and music gains as in the first FCPXML render. The one-frame retiming difference and the overlay blend differences remain visible in the native comparison.
 
 The 0.4.4 FCPXML export expresses the caption offset as a percentage of the fitted picture height. In the 640 × 480 edit, the 360-row picture occupied rows 72 through 431 in both the framx and Resolve renders on all 78 frames before the dissolve. The 0.4.3 Resolve render placed it on rows 60 through 419. A second native import matched the same edges with 320 × 180 and 1280 × 720 source clips.
+
+Resolve and Final Cut Pro read the position of a picture in different units. Both fit the picture to the frame and scale it around its middle. [Final Cut Pro](https://developer.apple.com/documentation/professional-video-applications/adjust-transform) moves it by hundredths of the frame’s height in both directions. Resolve then takes only the share of that distance that its fitted picture has of the frame’s width, or height. The Resolve renders of the 640 × 480 edit fit this rule. The padded picture needs −3.33 to move 12 px, and the focused crop is 1.5 px off. The square kite, whose fitted picture is 480 px wide, belongs in columns 127 to 199 and appeared in columns 168 to 239. A picture with the frame’s shape sits in the same place in both apps, which had hidden the difference.
+
+Exports now contain one FCPXML file for each app. A test lays the source pictures by each rule and compares them with the movie’s own frames, for crops that follow a subject, push-ins, cameras, padded pictures and overlays. In 209 random edits with sides of 360 to 640 px, all 5,160 compared pictures were within 4 px of their place. The renderer crops at even pixels, and a push-in enlarges that step. The keyframes and the new Resolve file have not been opened in an editor yet.
 
 The smaller edit used a gray PNG over two stills, with Multiply for the first second and Screen for the second. Its native size was 320 × 180 at 10 fps. All three original files were present. Resolve’s FCPXML render showed Media Offline in both halves. The OTIO render showed flat gray across the join, obscuring the title. With the importer defaults, the Quick Exports were 256 × 256, at 10 fps for FCPXML and 30 fps for OTIO. The cause of the offline stills is unresolved.

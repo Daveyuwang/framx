@@ -18,7 +18,7 @@ import numpy as np
 from PIL import Image
 
 from framx import capcheck, feedback, media, render, review, self_review, sound, timeline
-from framx.export import camera_place, export, picture_transform
+from framx.export import export
 from tests.helpers import IsolatedTestCase, make_music
 
 SIGMA, STEP = 6.0, 80  # soft dots on a grid in the marker picture, in its pixels
@@ -38,17 +38,19 @@ def markers(path: Path, size=(1280, 720), alpha=False) -> np.ndarray:
     return np.array([(x, y) for y in ys for x in xs])
 
 
-def off_by(frame: np.ndarray, dots: np.ndarray, window, picture) -> tuple[float, int]:
+def off_by(frame: np.ndarray, dots: np.ndarray, window, picture, inside=None) -> tuple[float, int]:
     """How far, in output pixels, the dots in a decoded grey frame sit from where `window` (left, top, right, bottom,
-    as shares of the picture) puts them, at most, and how many dots were measured."""
+    as shares of the picture) puts them, at most, and how many dots were measured, all of them `inside` a part of the
+    frame, in pixels, when one is given."""
     (pw, ph), (H, W) = picture, frame.shape
+    x0, y0, x1, y1 = inside or (0, 0, W, H)
     left, top, right, bottom = window
     sx, sy = W / ((right - left) * pw), H / ((bottom - top) * ph)  # output pixels per picture pixel
     r = max(3, math.ceil(3 * SIGMA * max(sx, sy)))
     worst, seen = 0.0, 0
     for x, y in dots:
         X, Y = (x - left * pw) * sx, (y - top * ph) * sy
-        if not (r + 1 < X < W - r - 1 and r + 1 < Y < H - r - 1):
+        if not (x0 + r + 1 < X < x1 - r - 1 and y0 + r + 1 < Y < y1 - r - 1):
             continue
         i, j = int(Y), int(X)
         patch = frame[i - r:i + r + 1, j - r:j + r + 1].astype(float)
@@ -365,39 +367,27 @@ class TestCameraReports(CameraMedia):
                       found[1]["detail"])
         self.assertTrue(all(re.search(r"cut by the frame's", f["detail"]) for f in found))  # as lessons reads subject_cut
 
-    def test_an_exported_project_keys_the_camera_on_every_frame_of_its_move(self):
+    def test_an_exported_project_keeps_the_camera(self):
         out = self.root / "camera.mp4"
         tl = {"size": "320x180", "fps": 15, "video": [
             {"source": self.video, "in": 0, "out": 2, "camera": MOVE},
             {"image": self.picture, "duration": 1, "transition": {"type": "fade", "duration": 0.4},
              "camera": {"from": [0.7, 0.5, 1.5], "to": [0.7, 0.5, 1.5]}}]}
         with mock.patch("framx.follow.subjects", return_value=[{}]):
-            n = render.render_timeline(tl, out)["timeline"]
+            render.render_timeline(tl, out)
         r = export(out)
-        root = ET.parse(r["fcpxml"]).getroot()
-        src = {"width": 1280, "height": 720}
-        place = lambda c, k: camera_place(c, k, src, (320, 180))
-        fmt = lambda p: (f"{p[1]:.4f} {p[2]:.4f}", f"{p[0]:.4f} {p[0]:.4f}")
+        root = ET.parse(r["fcpxml"]).getroot()  # tests/test_placement.py compares the places with the movie's frames
         moving, held = root.find(".//spine/asset-clip"), root.find(".//spine/clip")
         for el in (moving, held):  # in the order the DTD asks for
             self.assertEqual([c.tag for c in el][:2], ["adjust-conform", "adjust-transform"])
-        c = n["video"][0]
-        transform = moving.find("adjust-transform")
-        self.assertEqual((transform.get("position"), transform.get("scale")), fmt(place(c, 0)))
-        for name, i in (("position", 0), ("scale", 1)):  # a key on each of the move's frames 6 to 23, in the clip's time
-            keys = transform.findall(f"param[@name='{name}']/keyframeAnimation/keyframe")
-            self.assertEqual([seconds(k.get("time")) for k in keys], [Fraction(k, 15) for k in range(6, 24)])
-            self.assertEqual([k.get("value") for k in keys], [fmt(place(c, k))[i] for k in range(6, 24)])
+        for name in ("position", "scale"):  # keys from the first of the move's frames to the last, 6 to 23, in the clip's time
+            keys = moving.findall(f"adjust-transform/param[@name='{name}']/keyframeAnimation/keyframe")
+            times = [seconds(k.get("time")) * 15 for k in keys]
+            self.assertEqual((times[0], times[-1], times), (6, 23, sorted(times)))
             self.assertEqual({k.get("curve") for k in keys}, {"linear"})
-        transform = held.find("adjust-transform")  # from the middle of the fade on, as the editor places the clip
-        self.assertEqual((transform.get("position"), transform.get("scale")), fmt(place(n["video"][1], 3)))
-        self.assertIsNone(transform.find("param"))
-        # a held window is the crop picture_transform gives a clip filled to the frame around the same point
-        window = timeline.camera_window((640, 360), (360, 640), [0.2, 0.5, 1])
-        still = {"camera": {"frames": [0, 2], "windows": [window, window], "ease": "linear"}}
-        scale, x, y = camera_place(still, 0, {"width": 640, "height": 360}, (360, 640))
-        crop = picture_transform({"fit": "crop", "focus": [0.2, 0.5]}, {"width": 640, "height": 360}, (360, 640), None)
-        self.assertEqual((f"{scale:.6f} {scale:.6f}", f"{x:.4f} {y:.4f}"), (crop["scale"], crop["position"]))
+            self.assertEqual(keys[0].get("value"), moving.find("adjust-transform").get(name))
+        self.assertEqual(dict(held.find("adjust-transform").attrib), {"position": "-44.4444 0.0000", "scale": "1.500000 1.500000"})
+        self.assertIsNone(held.find("adjust-transform/param"))
 
         v1 = json.loads(Path(r["otio"]).read_text())["tracks"]["children"][0]["children"]
         cams = [x["metadata"]["framx"]["camera"] for x in v1 if x["OTIO_SCHEMA"] == "Clip.1"]
@@ -406,8 +396,7 @@ class TestCameraReports(CameraMedia):
         np.testing.assert_allclose(cams[0]["windows"], [[0, 1 / 6, 5 / 6, 5 / 6], [0.4, 0.15, 0.5, 0.5]])
         self.assertEqual(cams[1]["from"], [0.7, 0.5, 1.5])
         notes = "\n".join(r["notes"])
-        self.assertIn("The camera is position and scale in the .fcpxml (clips 1 and 2), keyed on every frame of a move; "
-                      "the .otio holds it only in the clip's framx metadata.", notes)
+        self.assertIn("The picture moves in clips 1 and 2. Both .fcpxml files have that as keys for its position and scale, the .otio does not.", notes)
         self.assertNotIn("Push-ins", notes)
 
     def test_the_app_shows_keeps_trims_splits_and_holds_the_camera(self):

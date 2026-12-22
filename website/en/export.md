@@ -22,8 +22,9 @@ Look for `clip project/` beside the movie. The project points back to the origin
 
 | File | Where to use it |
 | --- | --- |
-| `clip.fcpxml` | Final Cut Pro or DaVinci Resolve. Includes crop, overlays, levels and fades. |
-| `clip.otio` | Premiere Pro 26+ or DaVinci Resolve. Uses OpenTimelineIO. |
+| `clip.fcpxml` | Final Cut Pro. Includes crops, moves, overlays, levels and fades. |
+| `clip.resolve.fcpxml` | The same project for DaVinci Resolve. |
+| `clip.otio` | Premiere Pro 26+. Uses OpenTimelineIO and leaves out framing. |
 | `clip.srt` | Import captions or subtitles as a separate track when present. |
 | `clip.en.srt` | One file for each subtitle track viewers switch on, named by its language. |
 
@@ -31,6 +32,6 @@ Keep any `stills/` and `sequences/` folders with the project.
 
 ## Check the import {#check}
 
-Read the export notes. Compare the new timeline with the movie at transitions, text overlays and moving crops. Transitions become cross dissolves, text overlays become markers and subject tracking becomes a centered crop. Final loudness processing stays in the render.
+Read the export notes. Compare the new timeline with the movie at transitions, text overlays and moving crops. Crops that follow someone, push-ins and moving pictures become keyframes. Transitions become cross dissolves and text overlays become markers. Where the movie shows part of a picture, the project may show the rest beside it, and the notes name the clip. Final loudness processing stays in the render.
 
-The project has tested imports in DaVinci Resolve. Native import in Final Cut Pro and Premiere Pro remains unverified.
+Earlier projects were imported in DaVinci Resolve. The keyframes and native import in Final Cut Pro and Premiere Pro remain unverified.

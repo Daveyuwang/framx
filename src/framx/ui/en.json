@@ -613,7 +613,7 @@
   "layers.exportProject": "Export project",
   "layers.editingProject": "Editing project",
   "layers.saveToExportYourProject": "Save to export your project.",
-  "layers.exportsFcpxmlOpentimelineioAndAnySubtitles": "Exports FCPXML, OpenTimelineIO and any subtitles next to the video. The project links to your original media.",
+  "layers.exportsFcpxmlOpentimelineioAndAnySubtitles": "Writes .fcpxml for Final Cut Pro, .resolve.fcpxml for DaVinci Resolve, .otio for Premiere Pro and any subtitles next to the video. The project links to your original media.",
   "layers.whatDiffersFromTheRender": "What differs from the render",
   "subtitles.previousSubtitle": "Previous subtitle",
   "subtitles.nextSubtitle": "Next subtitle",

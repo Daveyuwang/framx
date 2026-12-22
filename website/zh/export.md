@@ -22,8 +22,9 @@ framx export clip.mp4
 
 | 文件 | 用途 |
 | --- | --- |
-| `clip.fcpxml` | 用于 Final Cut Pro 或达芬奇。保留裁切、叠加层位置、音量和淡入淡出。 |
-| `clip.otio` | 用于 Premiere Pro 26 及以上版本或达芬奇，采用 OpenTimelineIO 格式。 |
+| `clip.fcpxml` | 用于 Final Cut Pro。保留裁切、画面移动、叠加层位置、音量和淡入淡出。 |
+| `clip.resolve.fcpxml` | 同一个工程，用于达芬奇。 |
+| `clip.otio` | 用于 Premiere Pro 26 及以上版本，采用 OpenTimelineIO 格式，不含取景。 |
 | `clip.srt` | 有字幕时会导出，可以作为单独的字幕轨导入。 |
 | `clip.en.srt` | 可开关的字幕每种语言一个文件，按语言命名。 |
 
@@ -31,6 +32,6 @@ framx export clip.mp4
 
 ## 导入后重点看什么 {#check}
 
-先读导出说明，再对照成片看转场、叠字和跟随人物的画面。转场会变成交叉溶解，叠字会变成标记，跟随人物的裁切会变成居中裁切。最终响度处理只保留在成片里。
+先读导出说明，再对照成片看转场、叠字和跟随人物的画面。跟随人物的裁切、推近和移动的贴图会变成关键帧，转场会变成交叉溶解，叠字会变成标记。成片只露出一部分的画面，在工程里可能会露出其余部分，说明里会写明是哪个片段。最终响度处理只保留在成片里。
 
-项目已在达芬奇中测试导入。Final Cut Pro 和 Premiere Pro 的原生导入效果还有待验证。
+早先的工程在达芬奇里测试过导入。关键帧，以及 Final Cut Pro 和 Premiere Pro 的原生导入效果还有待验证。

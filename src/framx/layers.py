@@ -294,13 +294,21 @@ def showing(clip, n, block, cancel=None, k=None):
         part = x / pw, y / ph, (x + size[0]) / pw, (y + size[1]) / ph
     else:
         pw, ph = auto_frame.picture_size(clip, cancel)
+        if (safe := clip.get("caption_safe")) and block:
+            if safe == "lower_third" and .45 <= block[0] < block[1] <= .70:
+                return part, (0, 0, w, h)
+            if block[0] > .32:  # above the first line
+                room = int((block[0] - .025) * h) // 2 * 2
+                wide, high = render.fitted_size((pw, ph), (w, room), div=2)
+                x, y = (w - wide) / 2, min(room - high, (h - high) / 2) if h >= w else (room - high) / 2
+                return part, (x, y, x + wide, y + high)
         if clip["fit"] in ("pad", "blur"):
             size = pw, ph
         else:
             part = render.crop_window(clip, (w, h), (pw, ph), k, float(timeline.rate(n)))
             if follow.moves(clip):
                 _, native, window = render.follow_plan(clip, (w, h))
-                size = (w, h * native / window) if window > native + .01 else None
+                size = (w, round(round(w / window / 2) * ph / pw) * 2) if window > native + .01 else None
     x, y, across, down = render.placed_region(tuple(size), (w, h), block) if size else (0, 0, 1, 1)
     return part, (x * w, y * h, (x + across) * w, (y + down) * h)
 

@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 from framx import media, render
-from framx.export import box_place, export
+from framx.export import export
 from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
@@ -146,16 +146,13 @@ class TestExport(IsolatedTestCase):
         self.assertEqual([seconds(e.get("duration")) for e in passes], [Fraction(36, 30), Fraction(24, 30)])
         for e in passes:  # retimed, in the order the DTD asks for
             self.assertEqual([c.tag for c in e][:3], ["timeMap", "adjust-conform", "adjust-transform"])
-        # a key on each of the move's frames 15 to 29, in the clip's own time; it ends where a static box at `to` sits
-        place = lambda box: box_place({"box": box}, {"width": 60, "height": 40}, (320, 180))
+        # keys from the first of the move's frames to the last, 15 to 29, in the clip's own time; the second pass rests at `to`
         keys = passes[0].findall("adjust-transform/param[@name='position']/keyframeAnimation/keyframe")
-        self.assertEqual([seconds(k.get("time")) for k in keys], [Fraction(f - 6, 30) for f in range(15, 30)])
-        (s0, x0, y0), (s1, x1, y1) = place(move["from"]), place(move["to"])
-        self.assertEqual([keys[0].get("value"), keys[-1].get("value")], [f"{x0:.4f} {y0:.4f}", f"{x1:.4f} {y1:.4f}"])
-        scales = passes[0].findall("adjust-transform/param[@name='scale']/keyframeAnimation/keyframe")
-        self.assertEqual([scales[0].get("value"), scales[-1].get("value")], [f"{s0:.4f} {s0:.4f}", f"{s1:.4f} {s1:.4f}"])
-        self.assertEqual(passes[0].find("adjust-transform").get("position"), f"{x0:.4f} {y0:.4f}")
-        self.assertEqual(passes[1].find("adjust-transform").get("position"), f"{x1:.4f} {y1:.4f}")
+        self.assertEqual([seconds(keys[k].get("time")) for k in (0, -1)], [Fraction(15 - 6, 30), Fraction(29 - 6, 30)])
+        self.assertEqual([keys[k].get("value") for k in (0, -1)], ["-53.3333 -30.0000", "44.4444 30.0000"])
+        self.assertIsNone(passes[0].find("adjust-transform/param[@name='scale']"))  # both boxes have one size
+        self.assertEqual([dict(e.find("adjust-transform").attrib) for e in passes], [
+            {"position": "-53.3333 -30.0000", "scale": "0.200000 0.200000"}, {"position": "44.4444 30.0000", "scale": "0.200000 0.200000"}])
         self.assertIsNone(passes[1].find("adjust-transform/param"))
         fast = root.find(".//asset-clip[@lane='2']")
         self.assertIsNotNone(fast.find("timeMap"))
@@ -179,7 +176,8 @@ class TestExport(IsolatedTestCase):
         render.render_timeline({"size": "640x480", "fps": 30, "captions": False,
                                 "video": [{"source": str(self.talk), "in": 0, "out": 1, "fit": "pad", "mute": True}],
                                 "subtitles": [{"text": "Title", "start": 0.2, "end": 0.7}]}, out)
-        transform = ET.parse(export(out)["fcpxml"]).find(".//spine/asset-clip/adjust-transform")
+        r = export(out)
+        position = lambda kind: ET.parse(r[kind]).find(".//spine/asset-clip/adjust-transform").get("position")
         pixels = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(out), "-frames:v", "1",
                                           "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
         picture = np.frombuffer(pixels, np.uint8).reshape(480, 640, 3)
@@ -188,7 +186,8 @@ class TestExport(IsolatedTestCase):
         self.assertEqual(top, 72)
         self.assertEqual(height, 360)
         offset = (480 - height) / 2 - top
-        self.assertEqual(transform.get("position"), f"0.0000 {offset / height * 100:.4f}")
+        self.assertEqual(position("fcpxml"), f"0.0000 {offset / 480 * 100:.4f}")  # Final Cut Pro goes by the frame's height,
+        self.assertEqual(position("resolve"), f"0.0000 {offset / height * 100:.4f}")  # Resolve by the fitted picture's
 
     def test_voice_from_a_video_uses_only_its_audio_stream(self):
         out = self.root / "voice.mp4"

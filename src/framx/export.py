@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import edit, kinetic, records, render, sequence, sound, subtitle_tracks, timeline
+from . import edit, footage, kinetic, records, render, sequence, sound, subtitle_tracks, timeline
 from .media import bt709, ffmpeg, held_frame, probe, rate, sdr
 
 DISSOLVE = "FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265"  # Final Cut Pro's Cross Dissolve
@@ -80,52 +80,49 @@ def grab(path: str, t: float, dest: Path):
         raise RuntimeError(f"could not take a still of {Path(path).name} at {t:.2f} s: {r.stderr[-300:]}")
 
 
-def picture_transform(c: dict, src: dict, size, caption_block) -> dict:
-    """Place a fitted picture clear of captions or scale it to fill the frame around its focus point."""
-    W, H = size
-    sw, sh = src["width"], src["height"]
-    if not sw or not sh:
-        return {}
-    if c["fit"] != "crop":
-        if caption_block and c["fit"] in ("pad", "blur"):
-            _, top, _, height = render.placed_region((sw, sh), size, caption_block)
-            dy = (0.5 - top - height / 2) * 100
-            if height and abs(dy) > 0.01:
-                # Resolve applies position in percent of the fitted picture height.
-                return {"position": f"0.0000 {dy / height:.4f}"}
-        return {}
-    fill, fit = max(W / sw, H / sh), min(W / sw, H / sh)
-    scale = fill / fit
-    attrs = {"scale": f"{scale:.6f} {scale:.6f}"} if scale != 1 else {}
-    if isinstance(c["focus"], list) and not timeline.split(c):
-        ex, ey = sw * fill - W, sh * fill - H
-        left = min(max(c["focus"][0] * sw * fill - W / 2, 0), ex)
-        top = min(max(c["focus"][1] * sh * fill - H / 2, 0), ey)
-        dx, dy = (ex / 2 - left) / H * 100, (top - ey / 2) / H * 100
-        if abs(dx) > 0.01 or abs(dy) > 0.01:
-            attrs["position"] = f"{dx:.4f} {dy:.4f}"
-    return attrs
+def poses(c: dict, n: dict, frames: range, file: dict, first: int = 0, block=None) -> list[tuple[int, float, float, float]]:
+    """How an editor that fits a picture to the frame sets it to lie where the movie has it, over `frames` of a shot, or of an overlay
+    that starts at frame `first`: (frame, scale, x, y), with its middle x pixels right of the frame's and y above it. A move has a row
+    for each of its turns, with straight lines between them."""
+    (w, h), moving = n["size"], c.get("camera") or c.get("zoom") or c.get("move") or c.get("focus") == "follow"
+    if timeline.split(c):  # an editor has one picture, where the movie has two crops of it
+        c = {**c, "focus": [.5, .5]}
+    places = np.array([footage.placement(c, n, k, first, block)[0] for k in (frames if moving else frames[:1])])
+    fit = min(w / file["width"], h / file["height"])
+    left, top, right, bottom = places[turns := _turns(places)].T
+    return [*zip((frames[k] for k in turns), (right - left) / file["width"] / fit, (left + right - w) / 2, (h - top - bottom) / 2)]
 
 
-def camera_place(c: dict, k: int, src: dict, size) -> tuple[float, float, float]:
-    """The window a clip's camera shows at its k-th frame (timeline.camera_at), as Final Cut Pro places a clip fitted
-    to the frame: the scale and the picture's offset, in percent of the frame's height, right and up, that make the
-    window fill the frame."""
-    W, H = size
-    sw, sh = src["width"], src["height"]
-    left, top, right, bottom = timeline.camera_at(c, k)
-    s = W / ((right - left) * sw)  # frame pixels per pixel of the picture
-    return s / min(W / sw, H / sh), (0.5 - (left + right) / 2) * sw * s / H * 100, ((top + bottom) / 2 - 0.5) * sh * s / H * 100
+def _turns(places: np.ndarray, off: float = .5) -> list[int]:
+    """The rows of a path that it needs for straight lines between them to stay within `off` pixels of all others, from where it starts
+    to move to where it stops. One when it rests."""
+    if np.ptp(places, axis=0).max() <= off:
+        return [0]
+    away = lambda end: np.flatnonzero(np.abs(places - places[end]).max(axis=1) > .01)
+    span = int(away(0)[0]) - 1, int(away(-1)[-1]) + 1
+    keep, spans = {*span}, [span]
+    while spans:
+        a, b = spans.pop()
+        line = places[a] + (places[b] - places[a]) * (np.arange(b - a + 1) / (b - a))[:, None]
+        gaps = np.abs(places[a:b + 1] - line).max(axis=1)
+        if gaps[k := int(gaps.argmax())] > off:
+            keep.add(a + k)
+            spans += (a, a + k), (a + k, b)
+    return sorted(keep)
 
 
-def box_place(o: dict, src: dict, size) -> tuple[float, float, float]:
-    """An overlay drawn in its box, as Final Cut Pro places a connected clip fitted to the frame: its scale
-    and its centre's offset from the frame's, in percent of the frame's height, right and up."""
-    W, H = size
-    x, y, bw, bh = o["box"]
-    fit = min(W / src["width"], H / src["height"])
-    inside = min(bw * W / src["width"], bh * H / src["height"])
-    return inside / fit, (x + bw / 2 - 0.5) * W / H * 100, -(y + bh / 2 - 0.5) * 100
+def cut_away(n: dict) -> list[str]:
+    """The shots and overlays of which the movie shows a part, while an editor has the rest of the picture beside it."""
+    out = []
+    for name, track in (("clip", n["video"]), ("overlay", n["overlays"])):
+        for k, c in enumerate(track, 1):
+            if c["kind"] in ("title", "color", "text", "waveform") or c.get("motion") or timeline.split(c):
+                continue
+            whole, shown = footage.placement(c, n, 0, 0 if name == "clip" else timeline.overlay_frames(c, timeline.rate(n))[0])
+            seen = *(max(0, v) for v in whole[:2]), *map(min, whole[2:], n["size"])
+            if max(abs(a - b) for a, b in zip(seen, shown)) > 2:
+                out.append(f"{name} {k}")
+    return out
 
 
 def passes(o: dict, first: int, end: int, files: Files, fps: Fraction) -> list[tuple[int, int]]:
@@ -213,14 +210,14 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
         out.append("Waveforms of the sound are left out (" + "; ".join(
             f"overlay {k}, of the {o['waveform']}, {o['start']:.2f}-{o['end']:.2f} s" for k, o in waves)
             + "): draw them with the editor's own audio visualizer, or keep the render's picture.")
-    if any(c["kind"] == "clip" and c["focus"] == "follow" for c in video):
-        out.append(f"framx moved the crop to follow the subject in {clips(lambda c: c['kind'] == 'clip' and c['focus'] == 'follow')}; "
-                   "here the crop is centred, so reframe them.")
-    if any(c.get("zoom") for c in video):
-        out.append(f"Push-ins are left out ({clips(lambda c: c.get('zoom'))}).")
-    if any(c.get("camera") for c in video):
-        out.append(f"The camera is position and scale in the .fcpxml ({clips(lambda c: c.get('camera'))}), keyed on every "
-                   "frame of a move; the .otio holds it only in the clip's framx metadata.")
+    card = lambda c: c["kind"] in ("title", "color") or c.get("motion")
+    moves = lambda c: not card(c) and (c.get("camera") or c.get("zoom") or c.get("focus") == "follow")
+    if any(map(moves, video)):
+        out.append(f"The picture moves in {clips(moves)}. Both .fcpxml files have that as keys for its position and scale, the .otio does not.")
+    if any(card(c) and c.get("zoom") for c in video):
+        out.append(f"Push-ins behind a card are left out ({clips(lambda c: card(c) and c.get('zoom'))}).")
+    if beside := cut_away(n):
+        out.append(f"The movie shows a part of the picture in {', '.join(beside)}. Here the rest is beside it: crop it in the editor.")
     for k,c in enumerate(video, 1):
         if table := (c.get("look") or {}).get("lut"):
             out.append(f"Reapply {Path(table).name} to clip {k}.")
@@ -233,13 +230,10 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
             out.append(f"Overlay {k} uses {o['blend']} in FCPXML. In OTIO it is recorded in the clip's framx metadata.")
         if o.get("filters") and not o.get("auto_window"):
             out.append(f"Reapply overlay {k}'s ffmpeg filters in the editor: {o['filters']}.")
-        if o.get("fit") == "cover":
-            around = " around the point {:.0%} across and {:.0%} down its picture".format(*o["focus"]) if o.get("focus") else ""
-            out.append(f"Scale and crop overlay {k} to fill its box{around}, as it does in the render.")
         if o.get("fit") in ("pad", "blur"):
             out.append(f"Overlay {k} has a background of its own in the render. Here the shot shows beside it: put a background under it.")
         if o.get("move"):
-            out.append(f"Overlay {k} moves to another box: the .fcpxml keys its position and scale on every frame of the move; "
+            out.append(f"Overlay {k} moves to another box: the .fcpxml files have keys for its position and scale; "
                        "the .otio holds the move only in the clip's framx metadata.")
         if o.get("above_captions"):
             out.append(f"Overlay {k} covers the captions in the render, but an editor draws captions over every picture: "
@@ -380,6 +374,7 @@ def _project(out, rec, folder, *, draft=False):
     ai_files = _ai_material(original)
     shot_status = records.status(original, prev=prev_snap, check_prev_identity=False)
     n = {**original, "video": [dict(c) for c in original["video"]], "overlays": [dict(o) for o in original["overlays"]]}
+    render.keep_paths({}, n)
     stills_dir = folder / "stills"
     # ProRes 4444 carries the matte and rational frame rate into editors using AVFoundation.
     # Give each source revision its own name so existing projects keep their referenced media.
@@ -475,8 +470,15 @@ def _project(out, rec, folder, *, draft=False):
     if not stills and stills_dir.is_dir():
         stills_dir.rmdir()
     lines = render.subtitle_lines(n, rec.get("cues") or [])
+    # The renderer reserves the configured caption rows even when a particular cue only uses one.
+    block = None
+    own_cues = (n.get("caption_file") or {}).get("captions") or []
+    if (n["subtitles"] or len(rec.get("cues") or []) > len(own_cues)) and any(
+            c["fit"] in ("pad", "blur") and c["kind"] not in ("title", "color") for c in n["video"]):
+        look = render.caption_look(n, render.spoken_cjk(render.speech_of(n)) if n["subtitles"] else False)
+        block = render.caption_box(n, look, look["rows"])
     if draft_writer is not None:
-        return draft_writer.finish(items, stills, lines, rec, ai_files, shot_status)
+        return draft_writer.finish(items, stills, lines, rec, ai_files, shot_status, block)
     tracks = (rec.get("sound") or {}).get("tracks") or []
     if n["audio"] and (len(tracks) != len(n["audio"]) or any("level" not in t for t in tracks)):
         from .sound import mix  # rendered before framx kept each track's level: work it out again
@@ -487,18 +489,12 @@ def _project(out, rec, folder, *, draft=False):
     if srt:
         srt.write_text(edit.srt(lines))
     switched = subtitle_tracks.files([track for track in n.get("subtitle_tracks") or [] if track["lines"]], folder, out.stem)
-    paths = {"fcpxml": folder / f"{out.stem}.fcpxml", "otio": folder / f"{out.stem}.otio"}
-    # The renderer reserves the configured caption rows even when a particular cue only uses one.
-    block = None
-    own_cues = (n.get("caption_file") or {}).get("captions") or []
-    if (n["subtitles"] or len(rec.get("cues") or []) > len(own_cues)) and any(
-            c["fit"] in ("pad", "blur") and c["kind"] not in ("title", "color") for c in n["video"]):
-        look = render.caption_look(n, render.spoken_cjk(render.speech_of(n)) if n["subtitles"] else False)
-        block = render.caption_box(n, look, look["rows"])
+    paths = {"fcpxml": folder / f"{out.stem}.fcpxml", "resolve": folder / f"{out.stem}.resolve.fcpxml", "otio": folder / f"{out.stem}.otio"}
     req = rec.get("request")
-    paths["fcpxml"].write_text(fcpxml(n, items, stills, levels, ducks, out.stem, files, block, req=req))
+    for app in ("fcpxml", "resolve"):
+        paths[app].write_text(fcpxml(n, items, stills, levels, ducks, out.stem, files, block, req=req, resolve=app == "resolve"))
     paths["otio"].write_text(json.dumps(otio(n, items, stills, levels, out.stem, files, req=req, original=original), indent=1))
-    return {"folder": str(folder), "fcpxml": str(paths["fcpxml"]), "otio": str(paths["otio"]),
+    return {"folder": str(folder), **{kind: str(path) for kind, path in paths.items()},
             "srt": str(srt) if srt else None, **({"subtitle_tracks": [str(path) for path in switched]} if switched else {}),
             "stills": len(stills), "notes": notes_for(n, srt, levels, rec.get("outside"), req=req, ai_files=ai_files,
                                                       shots=shot_status, tracks=switched)}
@@ -511,8 +507,8 @@ def export_text(output, *, format="project") -> str:
                           "Experimental local JSON. Keep the original media in place. No desktop library was changed.",
                           f"{r['video']} picture, {r['text']} text and {r['audio']} sound tracks.",
                           *[f"- {note}" for note in r["notes"]]])
-    lines = [f"wrote {r['folder']}:", f"  {Path(r['fcpxml']).name}: open in Final Cut Pro or DaVinci Resolve",
-             f"  {Path(r['otio']).name}: open in Premiere Pro (26 or later) or DaVinci Resolve"]
+    lines = [f"wrote {r['folder']}:", *(f"  {Path(r[kind]).name}: open in {app}" for kind, app in (
+        ("fcpxml", "Final Cut Pro"), ("resolve", "DaVinci Resolve"), ("otio", "Premiere Pro (26 or later)")))]
     if r["srt"]:
         lines.append(f"  {Path(r['srt']).name}: the captions")
     lines += [f"  {Path(path).name}: a subtitle track" for path in r.get("subtitle_tracks") or []]
@@ -525,7 +521,8 @@ def export_text(output, *, format="project") -> str:
 # --- FCPXML ---
 
 def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: str, files: Files, caption_block=None,
-           req: dict | None = None) -> str:
+           req: dict | None = None, resolve: bool = False) -> str:
+    """The project for Final Cut Pro, or for DaVinci Resolve, which reads positions in another unit."""
     fps, (W, H) = timeline.rate(n), n["size"]
     frame = lambda f: Fraction(f) / fps
     on_frames = lambda t: Fraction(round(Fraction(t) * fps)) / fps
@@ -572,12 +569,24 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
         return (ET.Element("clip", duration=secs(dur), tcFormat="NDF", **attrs),
                 ET.Element("video", ref=asset(path), offset="0s", duration=secs(dur)))
 
-    def keyed(transform: ET.Element, times: list, places: list):
-        """A key on every frame of a move, (scale, x, y) at each time, so the editor shows the render's easing."""
-        for name, value in (("position", lambda p: f"{p[1]:.4f} {p[2]:.4f}"), ("scale", lambda p: f"{p[0]:.4f} {p[0]:.4f}")):
-            anim = ET.SubElement(ET.SubElement(transform, "param", name=name), "keyframeAnimation")
-            for t, p in zip(times, places):
-                ET.SubElement(anim, "keyframe", time=secs(t), value=value(p), curve="linear")
+    def arrange(el: ET.Element, c: dict, f: dict, frames: range, start: Fraction, first: int = 0, block=None):
+        """The picture where the movie has it, with keys for a move."""
+        ET.SubElement(el, "adjust-conform", type="fit")
+        # Final Cut Pro counts a position in hundredths of the frame's height. Resolve does so too, and then takes only the share of it that the
+        # fitted picture has of the frame's width, or height.
+        fit = min(W / f["width"], H / f["height"])
+        across, down = (100 / H * W / f["width"] / fit, 100 / f["height"] / fit) if resolve else (100 / H, 100 / H)
+        rows = poses(c, n, frames, f, first, block)
+        values = {"position": [f"{x * across:.4f} {y * down:.4f}".replace("-0.0000", "0.0000") for _, _, x, y in rows],
+                  "scale": [f"{scale:.6f} {scale:.6f}" for _, scale, *_ in rows]}
+        if len(rows) == 1 and values == {"position": ["0.0000 0.0000"], "scale": ["1.000000 1.000000"]}:
+            return
+        transform = ET.SubElement(el, "adjust-transform", {name: value[0] for name, value in values.items()})
+        for name, value in values.items():
+            if len(set(value)) > 1:
+                anim = ET.SubElement(ET.SubElement(transform, "param", name=name), "keyframeAnimation")
+                for (k, *_), v in zip(rows, value):
+                    ET.SubElement(anim, "keyframe", time=secs(start + frame(k - frames[0])), value=v, curve="linear")
 
     def silence(keys: list, item: dict, level: float, start: Fraction, since: Fraction, speed: Fraction) -> list:
         """Volume keys that also take the level away where mute_at does. At `start` the element plays its file from `since`."""
@@ -644,17 +653,10 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
             path = str(stills[k]) if k in stills else c["image"]
             f, start = files(path), Fraction(0)
             el, inner = still(path, dur, offset=secs(at), name=timeline.name_of(c))
-        drawn_by_framx = c["kind"] in ("title", "color") or c.get("motion")
-        ET.SubElement(el, "adjust-conform", type="fit")
-        if c.get("camera"):  # the window from the clip's first frame here, keyed on every frame of its move
-            head, (a, b) = it["fade"], c["camera"]["frames"]
-            scale, x, y = camera_place(c, head, f, (W, H))
-            transform = ET.SubElement(el, "adjust-transform", position=f"{x:.4f} {y:.4f}", scale=f"{scale:.4f} {scale:.4f}")
-            keys = range(max(a, head), min(b, head + it["frames"]))
-            if len(keys) > 1 and c["camera"]["windows"][0] != c["camera"]["windows"][1]:
-                keyed(transform, [start + frame(t - head) for t in keys], [camera_place(c, t, f, (W, H)) for t in keys])
-        elif not drawn_by_framx and (transform := picture_transform(c, f, (W, H), caption_block)):
-            ET.SubElement(el, "adjust-transform", transform)
+        if c["kind"] in ("title", "color") or c.get("motion"):  # framx drew the whole frame
+            ET.SubElement(el, "adjust-conform", type="fit")
+        else:  # a reversed clip plays forward in this project, and so does its crop
+            arrange(el, {**c, "reverse": False}, f, range(it["fade"], it["fade"] + it["frames"]), start, block=caption_block)
         if c["kind"] == "clip" and not c["mute"] and (c["gain"] or c.get("mute_at")):
             volume(el, f"{c['gain']:g}dB", silence([], c, c["gain"], start, it["in"], speed))
         if c["kind"] != "clip":
@@ -682,7 +684,6 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
         if o["kind"] == "waveform":  # nothing in the project draws it: notes_for lists it
             continue
         f, speed = files(o["path"]), Fraction(str(o.get("speed", 1)))
-        move = timeline.overlay_frames(dict(zip(("start", "end"), o["move"]["during"])), fps) if o.get("move") else (0, 0)
         for f0, f1 in passes(o, first, end, files, fps):
             host, local = anchor(frame(f0))
             inner, start = None, Fraction(0)
@@ -697,13 +698,7 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
                     el.set("srcEnable", "video")
                 if speed != 1:
                     retime(el, f, speed)
-            place = lambda t: box_place({**o, "box": timeline.box_at(o, t, fps)}, f, (W, H))
-            scale, x, y = place(f0)
-            ET.SubElement(el, "adjust-conform", type="fit")
-            transform = ET.SubElement(el, "adjust-transform", position=f"{x:.4f} {y:.4f}", scale=f"{scale:.4f} {scale:.4f}")
-            keys = range(max(move[0], f0), min(move[1], f1))
-            if len(keys) > 1:
-                keyed(transform, [start + frame(t - f0) for t in keys], [place(t) for t in keys])
+            arrange(el, o, f, range(f0 - first, f1 - first), start, first, caption_block)
             mode = {"multiply": "4", "screen": "10", "add": "8"}.get(o.get("blend"))
             if mode or o["opacity"] < 1:
                 ET.SubElement(el, "adjust-blend", amount=f"{o['opacity']:g}", **({"mode": mode} if mode else {}))

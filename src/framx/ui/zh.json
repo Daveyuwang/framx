@@ -613,7 +613,7 @@
   "layers.exportProject": "导出项目",
   "layers.editingProject": "剪辑工程",
   "layers.saveToExportYourProject": "请先保存，再导出项目。",
-  "layers.exportsFcpxmlOpentimelineioAndAnySubtitles": "将 FCPXML、OpenTimelineIO 和字幕导出到视频所在文件夹。项目会引用原始素材。",
+  "layers.exportsFcpxmlOpentimelineioAndAnySubtitles": "在视频旁边写入项目文件：.fcpxml 用于 Final Cut Pro，.resolve.fcpxml 用于达芬奇，.otio 用于 Premiere Pro，有字幕时一并导出。项目会引用原始素材。",
   "layers.whatDiffersFromTheRender": "与渲染结果的差异",
   "subtitles.previousSubtitle": "上一条字幕",
   "subtitles.nextSubtitle": "下一条字幕",

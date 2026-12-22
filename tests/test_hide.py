@@ -206,6 +206,22 @@ class TestOnScreen(HideCase):
                 low = -(plain.shape[1] // 8)
                 np.testing.assert_array_equal(covered[:, low:], plain[:, low:])
 
+    def test_a_picture_that_framx_framed_by_itself(self):
+        product = self.media_dir / "product.mp4"  # stripes off the middle of a tall picture, on a plain ground
+        ffmpeg("-f", "lavfi", "-i", "color=0x172538:s=240x426:r=30:d=2", "-f", "lavfi", "-i", "color=white:s=160x182:r=30:d=2,drawgrid=w=8:h=8:t=2:color=black",
+               "-filter_complex", "[0][1]overlay=40:112", "-c:v", "libx264", "-qp", 6, "-pix_fmt", "yuv420p", product)
+        item, here = {"source": str(product), "fit": "auto"}, (.42, .4, .12, .2)
+        shot = {"size": "320x180", "video": [{**item, "out": 1}]}
+        layer = {"size": "320x180", "video": [{"color": "#404040", "duration": 1}], "overlays": [{**item, "start": 0, "end": 1, "fade": 0, "box": [0, 0, 1, 1]}]}
+        for edit, track in ((shot, "video"), (layer, "overlays")):
+            with self.subTest(track):
+                self.assertIn("auto_window", timeline.normalize({"captions": False, **edit})[track][0])
+                made, _ = self.hidden(edit, (here, 0, 1))
+                [area] = made[track][0]["hide"]
+                np.testing.assert_allclose(area["box"], (.357, .418, .228, .121), atol=.002)
+                self.assertGreater(grain(self.frames(edit, (4, 8)), here).min(), 60)
+                self.assertLess(grain(self.frames(made, (4, 8)), here).max(), 20)
+
     def test_the_picture_on_top_takes_the_area(self):
         movie, here = self.chequered(), [.3, .3, .2, .2]
         rows = lambda edit: [item.get("hide") for track in ("video", "overlays") for item in self.hidden(edit, (here, 0, 1))[0].get(track, [])]

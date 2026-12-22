@@ -132,8 +132,8 @@ const reply = async () => JSON.parse((await Promise.race([once(fixture.stdout, "
       root.querySelectorAll("[lang=en]").forEach(n=>{n.hidden=true;}); // the agent's text
       return [root.innerText,...[...root.querySelectorAll("[aria-label],[title]")].flatMap(n=>[n.ariaLabel,n.title])].join("\n");
     })).replace(part,"")
-      .replace(/Light \{0\} Play|English|LinkedIn|TikTok|Reels|Shorts|Inter|framx|FCPXML|OpenTimelineIO|\b(?:dB|dBFS|LUFS|BPM|MB|CC|ST|[LJ]-cut)\b|#\w{6}/g,"")
-      .replace(/(?:Cmd|Ctrl|Shift|Alt|Enter|Esc)\b|\/\S+|\w+\.png|\.\w{3}\b/g,"").match(/[A-Za-z]{2,}/g);
+      .replace(/Light \{0\} Play|English|LinkedIn|TikTok|Reels|Shorts|Inter|framx|Final Cut Pro|Premiere Pro|\b(?:dB|dBFS|LUFS|BPM|MB|CC|ST|[LJ]-cut)\b|#\w{6}/g,"")
+      .replace(/(?:Cmd|Ctrl|Shift|Alt|Enter|Esc)\b|\/\S+|\w+\.png|\.resolve\.fcpxml|\.fcpxml|\.otio|\.\w{3}\b/g,"").match(/[A-Za-z]{2,}/g);
     assert.equal(await english(""),null);
     await sizes(memory,"memory");
     await memory.goto(url+"#/remembers/suggestions");

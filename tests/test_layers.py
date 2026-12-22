@@ -210,7 +210,7 @@ class LayersTest(SessionTestCase):
         self.assertLess(np.abs(shot(self.root / "plain.mp4", 1)[20] - (32, 64, 128)).max(), 8)
         notes = " ".join(export.notes_for(timeline.normalize({**base, "overlays": [layer(image=halves), layer(source=clip, fit="cover", focus=[.75, .5])]}), None, []))
         self.assertIn("Overlay 1 has a background of its own", notes)
-        self.assertIn("around the point 75% across", notes)
+        self.assertNotIn("verlay 2", notes)  # it fills the frame there too
         for wrong, said in (({"fit": "blur"}, '"contain", "cover" or "auto"'), ({"fit": "cover", "focus": [2, .5]}, "focus")):
             with self.assertRaisesRegex(ValueError, said):
                 timeline.normalize({**base, "overlays": [layer(image=halves, **wrong)]})

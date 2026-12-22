@@ -139,7 +139,7 @@ For a shot, use `fit`, `focus`, `region` or `background`. Focus implies crop. Fo
 
 ## “给我一个能继续剪的剪映草稿。”
 
-Use `framx export cut.mp4 --format jianying` on the saved edit. Hand over the entire draft folder and keep the linked sources. The two JSON files describe the picture edit, editable text and separate WAV tracks. Explain the export notes. Plain JSON is experimental and native import is unverified. For FCPXML, OTIO and SRT use `framx export cut.mp4`.
+Use `framx export cut.mp4 --format jianying` on the saved edit. Hand over the entire draft folder and keep the linked sources. The two JSON files describe the picture edit, editable text and separate WAV tracks. Explain the export notes. Plain JSON is experimental and native import is unverified. For Final Cut Pro, DaVinci Resolve or Premiere Pro use `framx export cut.mp4`, which writes a file for each.
 
 ## Check what the audience will see and hear
 

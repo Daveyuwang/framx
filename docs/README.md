@@ -258,13 +258,14 @@ The resulting `clip project/` folder points back to the original source files. K
 
 | Output | Use |
 | --- | --- |
-| `clip.fcpxml` | Final Cut Pro or DaVinci Resolve. Keeps crop focus, overlay placement, audio levels, fades and music ducking. |
-| `clip.otio` | Premiere Pro 26+ or DaVinci Resolve. Carries the timeline in OpenTimelineIO format. |
+| `clip.fcpxml` | Final Cut Pro. Keeps crops, moves, overlay placement, audio levels, fades and music ducking. |
+| `clip.resolve.fcpxml` | The same project for DaVinci Resolve, which reads positions differently. |
+| `clip.otio` | Premiere Pro 26+. Carries the cuts, speeds and layers in OpenTimelineIO format, without framing. |
 | `clip.srt` | Import the captions and subtitles as a separate track when present. |
 | `clip.en.srt` | One file for each subtitle track viewers switch on, named by its language. |
 | `stills/` and `sequences/` | Created as needed for cards, held frames and ProRes 4444 renders of numbered image sequences. |
 
-Read the export notes and compare the imported timeline with the movie. Check framing, blends and retiming. Transitions become cross dissolves, text overlays become markers, subject-following crops become centered crops and a clip's camera becomes position and scale keyframes. In FCPXML, J and L cuts export as split clip audio without their 5 ms crossfades, and pinned cues connect to their clip (or to the clip playing at their start when a lead-in begins earlier). OTIO keeps both in `framx` metadata, and both formats omit lost cues. The final loudness pass and waveform overlays stay in the rendered video.
+Read the export notes and compare the imported timeline with the movie. Check framing, blends and retiming. A crop that follows someone, a push-in, a camera and an overlay that moves become position and scale keyframes in both FCPXML files. Pictures are placed and scaled, never cropped, so where the movie shows part of one inside the frame, the rest appears beside it. The notes name those clips. Transitions become cross dissolves and text overlays become markers. In FCPXML, J and L cuts export as split clip audio without their 5 ms crossfades, and pinned cues connect to their clip (or to the clip playing at their start when a lead-in begins earlier). OTIO keeps both in `framx` metadata, and both formats omit lost cues. The final loudness pass and waveform overlays stay in the rendered video.
 
 ### 剪映 / Jianying draft (experimental)
 
@@ -274,11 +275,11 @@ framx export clip.mp4 --format jianying
 
 Use the new folder as a separate project for tools that support plain [Jianying draft JSON](https://github.com/GuanYixuan/pyJianYingDraft). Each export writes `draft_content.json`, `draft_meta_info.json` and any generated media. Original pictures stay linked. The command leaves your desktop library alone. Keep the folder together with its linked files.
 
-Text and subtitles remain editable. Picture sound is muted because the separate 48 kHz WAV tracks already contain the mix, including fades and ducking. Voice cleanup combines the speech tracks. Transitions become cuts at their midpoints. Check colours, camera moves, motion, layer order and typography against the movie. Tests read both files, reconstruct the timeline and sum the WAV tracks. Opening in Jianying or CapCut remains unverified. This exporter targets the plain JSON layout only.
+Text and subtitles remain editable. Picture sound is muted because the separate 48 kHz WAV tracks already contain the mix, including fades and ducking. Voice cleanup combines the speech tracks. Crops and moves of a picture become position and scale keyframes. Transitions become cuts at their midpoints. Check colours, motion, layer order and typography against the movie. Tests read both files, reconstruct the timeline and sum the WAV tracks. Opening in Jianying or CapCut remains unverified. This exporter targets the plain JSON layout only.
 
 <details>
 <summary>Which imports have been tested?</summary>
 
-DaVinci Resolve 21.2.1 (free, macOS) imported two FCPXML and two OTIO timelines. The larger edit retained the source in-points, dissolve, held frame and title. Importing its SRT separately preserved caption text and timing in both formats. A smaller FCPXML timeline showed Media Offline. Native import into Final Cut Pro and Premiere Pro remains unverified. Mixed-frame-rate coverage is limited. [Frame, audio and subtitle results](renderer-notes.md#davinci-resolve-import)
+DaVinci Resolve 21.2.1 (free, macOS) imported two FCPXML and two OTIO timelines. The larger edit retained the source in-points, dissolve, held frame and title. Importing its SRT separately preserved caption text and timing in both formats. A smaller FCPXML timeline showed Media Offline. Native import into Final Cut Pro and Premiere Pro remains unverified. Mixed-frame-rate coverage is limited. Tests lay the source pictures where each project file puts them and compare the result with the movie’s frames. The separate file for Resolve and the keyframes have not been opened in an editor yet. [Frame, audio and subtitle results](renderer-notes.md#davinci-resolve-import)
 
 </details>

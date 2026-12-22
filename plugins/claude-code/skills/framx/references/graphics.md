@@ -70,7 +70,7 @@ Save editable geometry, camera curves, timing parameters, seeds, dependency vers
 - **A changed part:** After you redraw frames or change fields inside part of the edit, render `preview_frames: [start, end]` (output frames, end excluded) to a new file and look at it with `frames` before rendering the whole edit. A render or dry run to a file framx rendered before says which frames changed since then.
 - **The result:** `check_video` on the full render, then `frames` or `shots` on the stretches the graphics carry. Its measurements give the contrast of each text overlay against the picture under it and name an opaque overlay on a flat ground, often a picture that lost its alpha. After `adopt`, it also reports an overlay whose transparent parts the change drew opaque.
 
-`export` writes each sequence as a ProRes 4444 MOV with alpha for the editing app. The `.fcpxml` keys a moving box on every frame of its move, and the `.otio` keeps the move only in framx's metadata. Its notes name what an editing app shows differently, such as an overlay drawn above the captions.
+`export` writes each sequence as a ProRes 4444 MOV with alpha for the editing app. Both `.fcpxml` files have keyframes for a moving box, and the `.otio` keeps the move only in framx's metadata. Its notes name what an editing app shows differently, such as an overlay drawn above the captions.
 
 ## Linked shots
 

@@ -54,43 +54,52 @@ def _window(c) -> tuple | None:
     return x, y, w, h
 
 
-def _drawn(c, n, k, first, block, cancel):
-    """The part of its picture, after its filters, that a shot or an overlay shows at its k-th frame, as shares, and where in the
-    frame, in pixels, both as (left, top, right, bottom). A zoom is left out."""
+def placement(c, n, k, first=0, block=None, cancel=None):
+    """Where the whole picture of its file lies in the frame at the k-th frame of a shot, or of an overlay that starts at frame
+    `first`, and the part of the frame that shows it, both in pixels as (left, top, right, bottom)."""
     from . import auto_frame, layers, render, timeline
-    (w, h), c = n["size"], {**c, "source": file_of(c), "zoom": None}
+    (w, h), shot, window = n["size"], {**c, "source": file_of(c), "zoom": None}, _window(c) or (0, 0, 1, 1)
     if c["kind"] != "media":
-        return layers.showing(c, n, block, cancel, k)
-    size = auto_frame.picture_size(c, cancel)
-    if c.get("fit") in ("pad", "blur"):
-        x, y, across, down = render.placed_region(size, (w, h), block)
-        return (0, 0, 1, 1), (x * w, y * h, (x + across) * w, (y + down) * h)
-    x, y, across, down = (v * side for v, side in zip(timeline.box_at(c, first + k, timeline.rate(n)), (w, h, w, h)))
-    if c.get("fit") == "cover":
-        return render.crop_window({"focus": c.get("focus") or (.5, .5), "zoom": None}, (across, down), size, 0, 1), (x, y, x + across, y + down)
-    wide, high = render.fitted_size(size, (across, down))
-    left, top = x + (across - wide) / 2, y + (down - high) / 2
-    return (0, 0, 1, 1), (left, top, left + wide, top + high)
+        part, shown = layers.showing(shot, n, block, cancel, k)
+        if c.get("auto_window"):  # a part of the file already
+            window = 0, 0, 1, 1
+    else:
+        part, size = (0, 0, 1, 1), auto_frame.picture_size(shot, cancel)
+        x, y, across, down = render.placed_region(size, (w, h), block) if c.get("fit") in ("pad", "blur") else \
+            timeline.box_at(c, first + k, timeline.rate(n))
+        x, y, across, down = x * w, y * h, across * w, down * h
+        if c.get("fit") == "cover":
+            part = render.crop_window({"focus": c.get("focus") or (.5, .5), "zoom": None}, (across, down), size, 0, 1)
+        elif c.get("fit") not in ("pad", "blur"):
+            wide, high = render.fitted_size(size, (across, down))
+            x, y, across, down = x + (across - wide) / 2, y + (down - high) / 2, wide, high
+        shown = x, y, x + across, y + down
+    ends = []
+    for i in (0, 1):  # across, then down
+        size = (shown[i + 2] - shown[i]) / (part[i + 2] - part[i]) / window[i + 2]
+        start = shown[i] - (window[i] + part[i] * window[i + 2]) * size
+        ends.append((start, start + size))
+    whole = [end for side in zip(*ends) for end in side]
+    if c.get("zoom"):  # it enlarges the whole frame around its focus
+        z0, z1 = c["zoom"]
+        z = z0 + (z1 - z0) * min(k, c["frames"] - 1) / max(1, c["frames"] - 1)
+        fx, fy = (.5, .5) if c["focus"] == "follow" else c["focus"]
+        whole, shown = ([v * z - (z - 1) * point for v, point in zip(box, (fx * w, fy * h) * 2)] for box in (whole, shown))
+        shown = *(max(0, v) for v in shown[:2]), *map(min, shown[2:], (w, h))
+    return tuple(whole), tuple(shown)
 
 
 def _part(c, n, box, k, first, block, cancel):
     """The part of its file's picture that a shot or an overlay shows in a box of the frame at its k-th frame, as (left, top, right,
     bottom), and whether it fills the box. None when its picture lies beside the box."""
     (w, h), (x, y, across, down) = n["size"], box
-    if c.get("zoom"):  # it enlarges the whole frame around its focus
-        z0, z1 = c["zoom"]
-        z = z0 + (z1 - z0) * min(k, c["frames"] - 1) / max(1, c["frames"] - 1)
-        fx, fy = (.5, .5) if c["focus"] == "follow" else c["focus"]
-        x, y, across, down = (1 - 1 / z) * fx + x / z, (1 - 1 / z) * fy + y / z, across / z, down / z
-    part, place = _drawn(c, n, k, first, block, cancel)
-    window = not c.get("auto_window") and _window(c) or (0, 0, 1, 1)  # an automatic one is in the part already
+    whole, shown = placement(c, n, k, first, block, cancel)
     asked = x * w, y * h, (x + across) * w, (y + down) * h
-    seen = *map(max, asked[:2], place[:2]), *map(min, asked[2:], place[2:])
+    seen = *map(max, asked[:2], shown[:2]), *map(min, asked[2:], shown[2:])
     if seen[2] - seen[0] < 1 or seen[3] - seen[1] < 1:
         return None
-    share = lambda i, v: part[i] + (v - place[i]) / (place[i + 2] - place[i]) * (part[i + 2] - part[i])
     fills = c.get("fit") in ("pad", "blur") or all(abs(a - b) < 1 for a, b in zip(asked, seen))
-    return [window[i % 2] + window[i % 2 + 2] * share(i % 2, v) for i, v in enumerate(seen)], fills
+    return [(v - whole[i % 2]) / (whole[i % 2 + 2] - whole[i % 2]) for i, v in enumerate(seen)], fills
 
 
 def _unclear(c, raw, n) -> str | None:
