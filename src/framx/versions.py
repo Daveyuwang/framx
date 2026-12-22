@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from . import delivery, framing, headless, media, render, revision, sound, timeline
+from . import delivery, framing, headless, media, origin, render, revision, sound, timeline
 
 PROTECT_MIX = {"version": 1, "preserve": [{"track": "mix"}]}
 
@@ -147,8 +147,8 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
 
         preview = save_sheet
     if mode == "movie":
-        result["notes"].append("Reframing the supplied movie as one clip. Baked-in titles and captions stay "
-                               "inside the picture. Check their size and the mix comparison.")
+        result["notes"] += ["Reframing the supplied movie as one clip. Baked-in titles and captions stay "
+                            "inside the picture. Check their size and the mix comparison.", *origin.notes([src], cancel=cancel)]
     if max_bytes is not None:
         result["max_bytes"] = max_bytes
     if any(c.get("camera") for c in rec["request"]["video"]):

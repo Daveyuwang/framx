@@ -2187,6 +2187,21 @@ def has_edit(path):
     return record_path(path).is_file() or moved_record(path) is not None
 
 
+def saved_movies(likely):
+    """The records of movies that are still as framx wrote them. `likely` reads each record's text first, since parsing
+    them all takes longer."""
+    for path in (cache_dir() / "renders").glob("*.json"):
+        try:
+            text = path.read_bytes()
+            if not likely(text):
+                continue
+            rec = json.loads(text)
+            if all(rec[k] for k in ("request", "timeline", "rendered_at")) and rec["mtime"] == Path(rec["output"]).stat().st_mtime_ns:
+                yield rec
+        except (OSError, ValueError, KeyError):
+            continue  # the movie moved, or a much older framx made it
+
+
 def save_record(rec: Path, data: dict) -> list | None:
     """Write a render's record, keeping the one it replaces in its history. Returns the changes made outside framx
     that the replaced version had (adopt), read under the same lock as the write, so an adopt that landed while

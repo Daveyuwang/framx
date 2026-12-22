@@ -10,7 +10,8 @@ import re
 import unicodedata
 import wave
 
-from . import checks, delivery, edit, feedback, frame_notes, hand_edits, index, media, passages, phrasing, render, review, saved_comparison, timeline, timeline_diff
+from . import (checks, delivery, edit, feedback, frame_notes, hand_edits, index, media, origin, passages, phrasing, render,
+               review, saved_comparison, timeline, timeline_diff)
 
 SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1080x1080", "4:5": "1080x1350"}
 
@@ -403,6 +404,8 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
         # the same page as the dialogue instead of requiring a second search.
         if finding := shot_sheet.margins(path, meta, result.get("frame_times"), cancel):
             result.update(finding)
+        if not render.has_edit(path) and (edits := origin.notes([path], cancel=cancel)):
+            result["origin"] = edits[0]
     again = feedback.repeated(purpose)
     result["preferences"] = {"defaults": feedback.defaults(purpose), "confirmed": feedback.brief_rules(purpose),
                              **({"repeated": again} if again else {})}
@@ -952,13 +955,12 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                 # would. Explicit track changes use base and version.
                 if not captions or request.get("subtitles") or request.get("caption_file"):
                     captions = None
-    if video and replace_text is not None and not recovered:
-        raise ValueError("replace_text needs the original editable timeline. " +
-                         (fallback or "The supplied movie has no saved edit."))
-    if video and arrange and not recovered:
-        raise ValueError(fallback or "Pass a saved split screen with editable panels.")
-    if video and order is not None and not recovered:
-        raise ValueError(fallback or "order needs a saved timeline. Use cuts on raw footage.")
+    if video and not recovered and (replace_text is not None or arrange or order is not None):
+        why = fallback or " ".join(origin.notes([src], cancel=cancel))
+        if replace_text is not None:
+            raise ValueError("replace_text needs the original editable timeline. " + (why or "The supplied movie has no saved edit."))
+        raise ValueError(why or ("Pass a saved split screen with editable panels." if arrange else
+                                 "order needs a saved timeline. Use cuts on raw footage."))
     if base is not None:
         if timeline is not None and replace is not None:
             raise ValueError("Choose a complete timeline or replace paths.")
@@ -1166,10 +1168,10 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         if margins.get("margin_mark") or margins.get("margin_corner"):
             side = margins.get("margin_corner", "upper right")
             result["notes"].append(f"Retained a possible margin credit as an editable {side} overlay. Inspect its placement.")
-    if flatten and render.has_edit(src):
-        result["notes"].append(f"Flattened the saved picture and sound. Use {src.name} for earlier tracks.")
     if fallback:
         result["notes"].append(fallback)
+    elif not previous:
+        result["notes"] += origin.notes([clip.get("source") for clip in request["video"]], flatten, cancel)
     if previous and previous[1].get("renamed"):
         result["renamed"] = True
         result["notes"].append(f"This file is an exact copy of {previous[1]['renamed']}. Continued its saved edit.")
@@ -1267,6 +1269,8 @@ def summary(result, *, mcp=False):
         dims = f", {info['width']}x{info['height']} at {info['fps']:g} fps" if info.get("width") else ""
         audio = ", silent audio track" if info.get("silent_track") else ", audio" if info.get("audio") else ", silent"
         lines = [f"{result['video']} ({info['duration']:g} s{dims}{audio})\nversion {result['version']}"]
+        if result.get("origin"):
+            lines.append(result["origin"])
         if saved := result.get("hand_edits"):
             lines.append(f"The user changed this movie in Studio, {_change_list(saved)}")
         if edit := result.get("editable"):

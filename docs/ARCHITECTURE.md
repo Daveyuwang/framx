@@ -27,6 +27,8 @@ flowchart LR
 
 `hand_edits.py` finds changes saved in the app that a new edit would lose. An agent often exports to a new file from the timeline it remembers. The module looks for saved movies cut from the same footage, rebuilds their earlier versions from the record’s history and reports each change that the new edit still has the old way. It stores nothing and never blocks an export.
 
+`origin.py` names the edit behind a file that is used as footage. A new timeline can play a finished movie, or ffmpeg can replace its sound and copy the picture. The packets of a copied picture keep their SHA-256, so the module compares it with the saved movies of the same size and length. It reads the packets without decoding them and stores nothing.
+
 `saved_comparison.py` stores the previous movie’s identity, those timeline differences, playback windows, rule results and coverage with the local record for a new revision. It verifies both movies before returning the comparison. The editor binds its byte-range requests to the checked file identities and reuses the proposal player in read-only mode.
 
 `passages.py` numbers sentences against the whole source. Search changes which numbers are visible. A transcript ID combines the source identity, words with fixes and sentence boundaries. Selecting sentences in chat or in Quick cut uses the same guarded times. Consecutive numbers form one continuous source range.

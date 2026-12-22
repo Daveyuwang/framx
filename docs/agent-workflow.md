@@ -357,7 +357,9 @@ Progress updates go to stderr in a terminal. They stay out of captured logs by d
 
 **Copy for agent** includes a local file path, the saved version and the current request or selection. For a custom library the copied text also includes the selected `FRAMX_CACHE` or `FRAMX_DATA` paths. Set these only for the local CLI commands that handle this request. Use the same library for the next edit. The `open` command in an export result carries these paths too.
 
-A finished movie keeps its edit when it is renamed, copied or moved to another folder or disk. framx compares the file's length and SHA-256 with the movies it exported. The result reports `renamed`, and a note names the export it matches. A copy of an earlier version opens that version. Save revisions to a fresh path. The original record and its history stay as they are. This needs the exact bytes, so a remuxed or edited file cannot use it.
+A finished movie keeps its edit when it is renamed, copied or moved to another folder or disk. framx compares the file's length and SHA-256 with the movies it exported. The result reports `renamed`, and a note names the export it matches. A copy of an earlier version opens that version. Save revisions to a fresh path. The original record and its history stay as they are. This needs the exact bytes.
+
+If another tool copied the picture and changed only the sound, the subtitle tracks or the container, framx still finds the edit. `prepare-edit` and `edit-video` name that movie and what is different, so you can continue there and make the outside change again. The same note appears when a new timeline plays a finished edit as footage, since its shots, titles and captions are then only part of the picture. A picture that was encoded again has no link to its edit.
 
 If you expected a saved timeline, use `framx prepare-edit "/path/to/movie.mp4" --mode timeline --json`. A missing record can mean the other session uses a different library. Check the library and original assets before deciding to edit the finished movie as a single clip.
 

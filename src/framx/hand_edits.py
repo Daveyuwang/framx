@@ -5,9 +5,8 @@ that movie since. Its record holds the earlier versions, so nothing more is stor
 still has an old value has lost the change.
 """
 import json
-from pathlib import Path
 
-from . import edit, timeline, timeline_diff
+from . import render, timeline, timeline_diff
 
 SAME_MOVIE = .5  # of the picture. A separate cut of the same recording shares less
 
@@ -64,18 +63,8 @@ def _undone(rec, new):
 def _cuts_from(n):
     """Saved movies with any of the same footage, or the same words where a shot is only words. Newest first."""
     shown = {name for x in n["video"] for name in x.get("title") or [x.get("source") or x.get("image")]} - {None}
-    found = []
-    for path in (edit.cache_dir() / "renders").glob("*.json"):
-        try:
-            text = path.read_bytes()
-            if not any(json.dumps(x).encode() in text for x in shown):
-                continue
-            rec = json.loads(text)
-            if all(rec[k] for k in ("request", "timeline", "rendered_at")) and rec["mtime"] == Path(rec["output"]).stat().st_mtime_ns:
-                found.append(rec)
-        except (OSError, ValueError, KeyError):
-            continue  # the movie moved, or a much older framx made it
-    return sorted(found, key=lambda rec: -rec["rendered_at"])
+    names = [json.dumps(name).encode() for name in shown]
+    return sorted(render.saved_movies(lambda text: any(name in text for name in names)), key=lambda rec: -rec["rendered_at"])
 
 
 def _report(rec, rows):
