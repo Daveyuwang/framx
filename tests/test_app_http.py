@@ -802,11 +802,22 @@ class TestAppHTTP(IsolatedTestCase):
         hist_ids = [h["id"] for h in rev["state"]["history"]]
         self.assertEqual(hist_ids, ["v2", "v1"])
 
+        # The list of versions says what each save changed. The first one has nothing before it.
+        saves = self.get_json(f"/api/clips/{cid}/history")[1]
+        self.assertEqual(saves["version"], str(rev["state"]["version"]))
+        rows = {key: [(x["path"], x.get("action"), x.get("before"), x.get("after")) for x in save["edits"]] for key, save in saves["saves"].items()}
+        self.assertEqual(rows, {
+            "v2": [("/video/1", "removed", None, None), ("/captions", None, True, False), ("/focus", None, None, [.5, .5])],
+            "now": [("/video/1", "added", None, None), ("/captions", None, False, True), ("/focus", None, [.5, .5], None)]})
+        self.assertEqual(rev["state"]["saved"]["by"], "revert")
+
         # Reverting back to v2 restores the 1-clip edit.
         status, rev2 = self.post_json(f"/api/clips/{cid}/revert", {"id": "v2"})
         self.assertEqual(status, 200)
         self.assertEqual(len(rev2["state"]["clips"]), 1)
         self.assertFalse(rev2["state"]["settings"]["captions"])
+        src.rename(src.with_name("moved.mp4"))  # nothing to compare without the footage
+        self.assertEqual(self.get_json(f"/api/clips/{cid}/history")[1]["saves"], {"v2": None, "v3": None, "now": None})
 
     def test_saving_a_new_caption_size_keeps_the_agents_caption_look(self):
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)

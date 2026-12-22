@@ -16,21 +16,22 @@ const FIELDS = {
   fit: tx("ui.framing"), focus: tx("inspector.cropFocus"), camera: tx("compare.cameraMove"),
   transition: tx("clips.transition"), fade_in: tx("compare.fadeIn"), fade_out: tx("layers.fadeOut"),
   captions: tx("ui.captions"), caption_style: tx("inspector.captionPreset"), loudness: tx("compare.loudness"),
-  voice_clean: tx("layers.cleanVoice"), stabilize: tx("clips.stabilize"),
+  voice_clean: tx("layers.cleanVoice"), stabilize: tx("clips.stabilize"), from: tx("ui.from"), to: tx("layers.to"),
 };
+const named = key => FIELDS[key]?.toLowerCase() || (/^\d+$/.test(key) ? String(+key + 1) : key.replaceAll("_", " "));
 
 function shown(value) {
   if (typeof value === "boolean") return value ? tx("ui.on") : tx("ui.off");
   if (value == null) return tx("ui.none");
-  return Array.isArray(value) ? value.join(", ") : typeof value === "object" ? JSON.stringify(value) : String(value);
+  if (Array.isArray(value)) return value.map(shown).join(", ");
+  return typeof value === "object" ? Object.entries(value).map(([key, part]) => `${named(key)} ${shown(part)}`).join("; ") : String(value);
 }
 
 function editLine(edit) {
   const parts = edit.path.split("/").slice(1);
   const place = path => { const [, track, index] = path.split("/"); return `${TRACKS[track].toLowerCase()} ${+index + 1}`; };
   const listed = TRACKS[parts[0]] && parts[1];
-  const names = (listed ? parts.slice(2) : parts).map(part =>
-    FIELDS[part]?.toLowerCase() || (/^\d+$/.test(part) ? String(+part + 1) : part.replaceAll("_", " ")));
+  const names = (listed ? parts.slice(2) : parts).map(named);
   // A removed item is numbered as it was in the earlier version.
   const text = edit.action === "removed" && listed && !names.length ? tx("compare.original", place(edit.path))
     : [...(listed ? [place(edit.path)] : []), ...names].join(" ")
@@ -46,14 +47,20 @@ function editLine(edit) {
   return h("li", {}, facts([label, h("s", {}, before), h("b", {}, after)]));
 }
 
-export function savedNotes(result) {
-  const {edits, rules, coverage, changes, total_changes, total_edits} = result;
-  const failures = rules.filter(r => r.state !== "pass");
-  const details = h("details",{class:"saved-notes"},
-    h("summary",{}, total_edits === 1 ? tx("compare.1TimelineChange") : total_edits + tx("compare.timelineChanges"),
-      rules.length ? (failures.length ? tx("compare.reviewProtections") : tx("compare.protectionsPassed")) : ""),
+// What changed in the timeline, closed to its count. More goes in the summary and under the list.
+export function editList({ edits, total_edits }, summary = "", ...more) {
+  return h("details",{class:"saved-notes"},
+    h("summary",{}, total_edits === 1 ? tx("compare.1TimelineChange") : total_edits + tx("compare.timelineChanges"), summary),
     edits.length ? h("ul", {}, edits.map(editLine)) : null,
     total_edits > edits.length ? h("p",{class:"hint"}, tx("compare.showingTheFirst") + edits.length + tx("compare.changes")) : null,
+    more);
+}
+
+export function savedNotes(result) {
+  const {rules, coverage, changes, total_changes} = result;
+  const failures = rules.filter(r => r.state !== "pass");
+  const details = editList(result,
+    rules.length ? (failures.length ? tx("compare.reviewProtections") : tx("compare.protectionsPassed")) : "",
     rules.filter(r=>r.state==="pass").map(r => h("p",{},r.reason)),
     changes.length ? h("ul",{class:"measured"},changes.slice(0,12).map(c=>{
       const interval = c.after_s || c.before_s;

@@ -159,6 +159,8 @@ Review up to eight notes in **Assistant**. Select a note to change its time, poi
 
 ### Compare saved versions
 
+**Inspector → Earlier versions** lists the last 20 saves of the open movie. Expand a row to see what that save changed, with old and new values. **Revert** brings a version back and adds the one it replaces to the list.
+
 When a chat revision has its own file or a cut came from **Video versions**, open the new file and choose **Compare** in the top bar. The original file name opens the previous edit. Expand the change list to see the actual timeline changes, measured intervals and protection results. The player includes extra context for previewing a change. Use **Before** and **After** for playback, or **Play A/B** when highlights are available.
 
 Choose **Compare frames** to play both videos together or step through the shared section one frame at a time. Choose **After audio**, **Before audio** or **Muted** as you watch. For two videos with the same shape, **Split view** lets you drag across them. Press Space on either slider to play or pause. Use the arrow keys on the time slider to step, then choose **Back to player** to stay at that point. The comparison never replaces either movie. If either file moved or changed, the earlier verdict is unavailable. Use [a new comparison](tools.md#compare-two-deliveries) on the files you now have.

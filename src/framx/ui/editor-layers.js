@@ -1,5 +1,6 @@
 import { tx } from "./i18n.js";
 import { api, clock, h, icon, mins, plural, secs, shape, toast, when } from "./api.js";
+import { editList } from "./compare.js";
 import { captionStyle, shapeOf, titlePoint } from "./stage-geometry.js";
 import { clipChanged, deriveTimeline, followShots, restyle, said, strays, TEXT_POSITIONS } from "./draft.js";
 import { HOLD, PLACES, REV_BY, round2, sentenceCase } from "./editor-utils.js";
@@ -438,19 +439,39 @@ export function createLayers(context, studio) {
   }
 
   function versionsForm() {
-    const list = server.clip?.history || [];
-    if (!list.length) return [];
-    return [
-      h("div", { class: "items" }, list.map((rev) => h("div", { class: "ver-row" },
-        h("span", { class: "k" }, rev.id),
-        h("span", {}, h("b", {}, REV_BY[rev.by] || rev.by),
-          h("span", { class: "meta num" }, `${secs(rev.duration)}, ${shape(rev.size)}, ${plural(rev.clips, tx("ui.clipCount"))}, ${when(rev.time)}`),
-          rev.outside?.length ? h("span", { class: "meta" }, tx("layers.hadChangesMadeOutsideFramxRevert", rev.outside.join("; "))) : null),
+    const st = server.clip;
+    const row = (rev, note, action) => h("div", { class: "ver-row", "data-save": rev.id || "now" },
+      h("span", { class: "k" }, rev.id || tx("layers.now")),
+      h("span", {}, h("b", {}, REV_BY[rev.by] || rev.by),
+        h("span", { class: "meta num" }, `${secs(rev.duration)}, ${shape(rev.size)}, ${plural(rev.clips, tx("ui.clipCount"))}, ${when(rev.time)}`), note),
+      action);
+    return h("div", { class: "items" }, row({ ...st.saved, duration: st.duration, size: st.size, clips: st.clips.length }),
+      st.history.map(rev => row(rev,
+        rev.outside?.length ? h("span", { class: "meta" }, tx("layers.hadChangesMadeOutsideFramxRevert", rev.outside.join("; "))) : null,
         h("button", {
           class: "quiet small", type: "button", disabled: ui.busy,
           onclick: () => studio.project.revertTo(rev.id),
-        }, tx("ui.revert"))))),
-    ];
+        }, tx("ui.revert")))));
+  }
+
+  // What each save changed. framx rebuilds the earlier timelines for this, so it waits until the list is open.
+  let saves = null;
+  async function listSaves(section) {
+    const { version } = server.clip;
+    if (!section.open) return;
+    if (saves?.version !== version) saves = { version, found: api(`clips/${server.clipId}/history`) };
+    try {
+      const { version: read, saves: found } = await saves.found;
+      if (read !== version || section.querySelector(".saves")) return;
+      for (const [id, changes] of Object.entries(found)) {
+        section.querySelector(`[data-save="${id}"]`)?.append(h("div", { class: "saves" },
+          !changes ? h("p", { class: "hint" }, tx("layers.filesMoved"))
+            : changes.total_edits ? editList(changes) : h("p", { class: "hint" }, tx("layers.noTimelineChanges"))));
+      }
+    } catch (err) {
+      saves = null;
+      if (section.isConnected) toast(err.message, true);
+    }
   }
 
   function exportForm() {
@@ -487,6 +508,6 @@ export function createLayers(context, studio) {
 
   return {
     addSubtitleHere, atPlayhead, drawStrays, exportForm, pictureForm, previewSubtitle, removeSubtitle, selectSubtitle,
-    soundForm, strayNotice, textForm, subtitleMetrics, validLayers, versionsForm,
+    soundForm, strayNotice, textForm, subtitleMetrics, validLayers, listSaves, versionsForm,
   };
 }

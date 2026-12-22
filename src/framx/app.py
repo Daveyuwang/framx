@@ -922,6 +922,8 @@ def handler(app: App):
                     from .export import export
                     with app.lock:  # not while a save renders this clip again
                         return self.send_json(export(c["output"]))
+                if sub == "history" and not post:
+                    return self.send_json(review.history(c["output"]))
                 if sub == "revert" and post:
                     r = review.revert(c["output"], str(self.body().get("id") or ""), app.lock)
                     r["state"] = app.edit_state(rid)

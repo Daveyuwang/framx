@@ -193,6 +193,15 @@ async function workflow(browser,width,colorScheme,zh) {
     assert.equal(await text.inputValue(),"Turn it up.");
     assert.ok(await save.isDisabled());
     await capture("saved");
+    const versions=page.locator('[data-sec="versions"]'), now=versions.locator('[data-save="now"]');
+    await act(versions.locator("summary").first());
+    await act(now.locator(".saves summary"));
+    await now.getByText("#FFD60A",{exact:true}).waitFor();
+    const listed=await now.locator(".saves").innerText();
+    assert.match(listed,zh?/字幕 1 文字\s+One dial\.\s+Turn it up\./:/Subtitles 1 text\s+One dial\.\s+Turn it up\./);
+    assert.match(listed,zh?/镜头 1 运镜\s+无\s+从 0\.\d+, 0\.5, 1; 到 /:/Shot 1 camera move\s+None\s+from 0\.\d+, 0\.5, 1; to /);
+    assert.equal(await versions.locator('[data-save="v1"] .saves').count(),0);
+    await capture("versions");
     // Reuse the live player to annotate an exact location. Only the explicit handoff shares it.
     await act(button("Add frame note","添加画面批注"));
     const frame=button("Mark a point on the frame","标记画面中的位置");

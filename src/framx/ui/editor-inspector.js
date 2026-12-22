@@ -335,6 +335,8 @@ export function createInspector(context, studio) {
     const framingSec = ft && (scriptVisible || ft.idx === selIdx)
       ? section("framing", scriptVisible ? tx("inspector.framingClip", ft.idx + 1) : tx("ui.framing"), values.framing, studio.framing.framingForm(ft)) : null;
 
+    const earlier = st.history?.length ? section("versions", tx("inspector.earlierVersions"), values.versions, studio.layers.versionsForm()) : null;
+    earlier?.addEventListener("toggle", () => studio.layers.listSaves(earlier));
     const lines = d.subtitles.some((x) => !x.removed);
     studio.layers.drawStrays();
     pane.append(h("div", { class: "inspector" }, studio.layers.strayNotice,
@@ -381,7 +383,7 @@ export function createInspector(context, studio) {
         h("div", { class: "add-list" }, texts.add, lines ? null : addSubtitle,
           h("button", { type: "button", onclick: () => studio.clips.openTitle() }, icon("plus"), tx("inspector.addMotionTitle")), pictures.adds),
         h("p", { class: "hint" }, tx("inspector.aPictureSitsOverTheVideo"))),
-      st.history?.length ? section("versions", tx("inspector.earlierVersions"), values.versions, studio.layers.versionsForm()) : null,
+      earlier,
       section("export", tx("inspector.export"), values.export, studio.layers.exportForm()),
       section("next", tx("inspector.forNextTime"), values.next,
         h("label", { class: "field" }, h("span", { class: "field-label" }, tx("ui.note")),

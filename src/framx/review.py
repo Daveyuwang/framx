@@ -9,7 +9,7 @@ from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
-from . import edit, feedback, records, render, sequence, timeline
+from . import edit, feedback, records, render, sequence, timeline, timeline_diff
 from .media import probe
 from .records import made_note
 from .render import index_of, record_path, render_preview, render_timeline
@@ -369,6 +369,7 @@ def state(out: str) -> dict:
             "history": [{"id": h["id"], "time": h["time"], "by": h["by"], "duration": h["duration"],
                          "size": h["size"], "clips": h["clips"], "outside": h.get("outside") or []}
                         for h in reversed(rec.get("history") or [])],
+            "saved": {"by": rec.get("by") or "agent", "time": rec.get("rendered_at", rec["mtime"] / 1e9)},
             "reference_id": (ref := feedback.reference_for(out)) and ref["id"],
             "reviews": sum(e.get("kind", "review") != "proposal_rejected" for e in logged),
             "asks": [asked(e) for e in logged if e.get("kind") == "proposal_rejected" or e.get("outcome") == "accepted"],
@@ -1002,6 +1003,23 @@ def _snapshot_changes(hit: dict) -> tuple[list[str], list[str]]:
         if cur_stat != sh["identity"]:
             movie_changed.append(f"{track} (shot {sh['id']}, take {sh['take']}, {Path(sh['source']).name})")
     return seq_changed, movie_changed
+
+
+def history(out: str) -> dict:
+    """What each save of a movie changed, by version id, with "now" for the movie as it is. Earlier timelines are rebuilt
+    from their requests, so the page asks for this when its list opens. None when the files of a version have moved."""
+    rec = record(out)
+    found, before = {}, None
+    for i, save in enumerate([*(rec.get("history") or []), rec]):
+        try:
+            side = {"request": save["request"], "timeline": save.get("timeline") or timeline.normalize(save["request"])}
+        except (OSError, ValueError):
+            side = None
+        if i:
+            rows = timeline_diff.changes(before, side) if before and side else None
+            found[save.get("id", "now")] = None if rows is None else {"edits": rows[:timeline_diff.SHOWN], "total_edits": len(rows)}
+        before = side
+    return {"version": str(rec["mtime"]), "saves": found}
 
 
 def revert(out: str, rev_id: str, lock: threading.Lock) -> dict:

@@ -1056,6 +1056,9 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .ver-row:first-child { border-top: 0; padding-top: 0; }
 .ver-row .k { font-size: 12px; color: var(--faint); font-weight: 600; font-variant-numeric: tabular-nums; }
 .ver-row .meta { display: block; font-size: 12px; color: var(--muted); }
+.ver-row .saves { grid-column: 2 / -1; min-width: 0; font-size: 12px; }
+.ver-row .saves summary { width: fit-content; color: var(--muted); cursor: pointer; }
+.ver-row .saves li + li { margin-top: 4px; }
 .xfade { position: absolute; top: 3px; bottom: 3px; pointer-events: none; border-radius: 4px 0 0 4px; background: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.34) 0 2px, transparent 2px 5px); }
 .clip.subtitle { font-weight: 500; min-width: 4px; }
 .clip.subtitle:not(.rough) { background: var(--cc); color: var(--ink); }
