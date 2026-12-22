@@ -78,6 +78,19 @@ class Panels(IsolatedTestCase):
         self.assertEqual(n["overlays"][0]["box"], [0,.5,1,.5])
         self.assertEqual(n["overlays"][1]["box"], [0,0,1,.5])
 
+    def test_a_split_screen_that_was_cut_can_still_change_places(self):
+        label = {"panel": 1, "text": "CLOUD", "position": "top-left", "size": .09}
+        headless.edit_video(self.base, panels=self.spec, add_text=[label], size="640x180", fps=30, sidecars="none")
+        cut, swapped = self.root / "Cut.mp4", self.root / "Swapped.mp4"
+        told = headless.edit_video(cut, video=self.base, remove=[[.8, 1.3]], sidecars="none")
+        self.assertEqual(told["editable"]["panels"], {"layout": "columns", "slots": [0, 2]})
+        headless.edit_video(swapped, video=cut, panels={"order": [1, 0]}, sidecars="none")
+        *layers, text = review.record(swapped)["request"]["overlays"]
+        first, second = str(self.left.resolve()), str(self.right.resolve())
+        self.assertEqual([(o["source"], o["in"], o["start"], o["box"][0]) for o in layers],
+                         [(first, .2, 0, .5), (first, 1.5, .8, .5), (second, .85, 0, 0), (second, 2.15, .8, 0)])
+        self.assertEqual((text["panel"], text["end"]), (0, 1.5))
+
     def test_panel_label_backing_is_saved_once_and_respects_explicit_styling(self):
         request = {"overlays": [{"panel": 0, "text": "Old"}]}
         words = [{"panel": 0, "text": "One"}, {"panel": 1, "text": "Two", "background": "none"},

@@ -26,7 +26,7 @@ framx edit-video revised.mp4 --video titled.mp4 \
 
 录音搜索优先找整句，找不到时才按关键词匹配。看 `best_match` 和 `match_type`，连同上下文一起判断。加 `--listen hit.wav` 能从最佳匹配前一秒开始试听。MCP 对应 `listen_from="match"`。转写漏了标点时，framx 会尝试按原声停顿拆开长段。
 
-知道首尾两句原话时，可以用 `--quote-range "我们到达时" "收拾好行李"`，两句和中间内容都会保留。MCP 写成 `quotes={"from":"我们到达时","through":"收拾好行李"}`。保留开头、只改结尾时，省略 `from` 或使用 `--quote-range "" "收拾好行李"`。如果上一版用的是镜头原声，工具会按那一版的播放顺序查找。
+知道首尾两句原话时，可以用 `--quote-range "我们到达时" "收拾好行李"`，两句和中间内容都会保留。MCP 写成 `quotes={"from":"我们到达时","through":"收拾好行李"}`。保留开头、只改结尾时，省略 `from` 或使用 `--quote-range "" "收拾好行李"`。对已经剪好的视频，工具按播放顺序查找镜头原声和旁白，配乐在剪口处接着往下放。
 
 同一句说了几遍时，从 `prepare_edit` 的结果里选对应的句子编号，从 1 开始。在 `edit_video` 里传入原片、版本号以及 `selection`，其中包含 `transcript` 标识和按播放顺序排列的 `sentences` 数组。命令行用 `--selection pick.json`。相邻句之间保留原来的停顿。长录音可以先省略查询词，按各段原文样例和偏移量找内容。改过转写后重新读取。
 

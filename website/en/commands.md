@@ -26,7 +26,7 @@ The last command changes one exact editable match. Check `text_change.path` and 
 
 Search tries the whole phrase first, then keywords. Check `best_match`, `match_type` and the surrounding lines. Add `--listen hit.wav` to hear up to 20 seconds starting one second before the best speech match. In MCP, use `listen_from="match"`. When punctuation is missing, framx looks for pauses in long passages.
 
-Use `--quote-range "When we arrived" "we packed up"` to keep everything from the first phrase through the last. In MCP use `quotes={"from":"When we arrived","through":"we packed up"}`. To keep the beginning, omit `from` or use `--quote-range "" "we packed up"`. On a saved edit with direct clip sound, the search follows the current playback order.
+Use `--quote-range "When we arrived" "we packed up"` to keep everything from the first phrase through the last. In MCP use `quotes={"from":"When we arrived","through":"we packed up"}`. To keep the beginning, omit `from` or use `--quote-range "" "we packed up"`. On a saved edit, the search follows the clips and narration in playback order, and music plays on across the cut.
 
 When a take repeats, use the 1-based sentence numbers from `prepare_edit`. Pass the same video, version and `selection` with the transcript ID and numbers in playback order. The CLI accepts `--selection pick.json`. Adjacent sentences preserve their pause. For a long recording, leave the query empty for sample lines and offsets. Re-read the transcript after a correction.
 

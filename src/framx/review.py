@@ -405,36 +405,9 @@ def _current_render(out: str, body: dict) -> dict:
     return rec
 
 
-def _piece(c: dict, t0: float, length: float, speed: float, fps: float, frame) -> dict:
-    """The part of clip c's camera move a piece of the clip shows: the piece starts t0 seconds into c, lasts `length`
-    of c's seconds and plays at `speed` against c's. Its windows where the move starts and lands in it, and their
-    times, are c's. Its ease is the one of the four that keeps the picture nearest to where c has it, at most, in
-    widths of the window: exact for a whole move, a linear one, the start of an ease_in, the end of an ease_out, and
-    each half of an ease_in_out."""
-    (a, b) = c["camera"]["frames"]
-    last = t0 + max(0.0, length - 1 / fps)  # the piece's last frame
-    u0, u1 = (min(max(f / fps, t0), last) for f in (a, b - 1))  # where its move starts and lands, in c's seconds
-    point = lambda u: timeline.camera_point(c, u * fps, frame)
-    if (u1 - u0) * fps < 1:  # under two frames of the move: the window it shows most
-        held = point(u1 if u1 >= (b - 1) / fps - 1e-9 else u0)
-        return {"from": held, "to": held}
-    xs = [j / 50 for j in range(51)]
-    want = [timeline.camera_at(c, (u0 + (u1 - u0) * x) * fps) for x in xs]
-
-    def off(ease):  # how far the piece's window strays from c's with this ease, at most, in widths of the window
-        return max(max(abs((1 - e) * p + e * q - v) for p, q, v in zip(want[0], want[-1], w)) / (w[2] - w[0])
-                   for x, w in zip(xs, want) for e in (timeline.eased(x, ease),))
-    out = {"from": point(u0), "to": point(u1), "ease": min(timeline.CAMERA_EASES, key=off)}
-    if (u0 - t0) * fps >= 0.5:
-        out["start"] = round((u0 - t0) * speed, 3)
-    if (last - u1) * fps >= 0.5:
-        out["land"] = round((u1 - t0) * speed + 1 / fps, 3)
-    return out
-
-
 def _cameras(rec: dict, video: list[dict], origins: list[dict]):
     """Keep each camera on the picture it moves over after an edit in the app. Each part of a split clip takes its
-    piece of the move (_piece); a trimmed clip keeps its move, with start and land inside its new length; a frame held
+    piece of the move (timeline.camera_piece); a trimmed clip keeps its move, with start and land inside its new length; a frame held
     from a clip with a camera holds the window shown there, in the picture the clip's own filters make."""
     n, req = rec["timeline"], rec["request"]
     fps = float(timeline.rate(n))
@@ -482,7 +455,7 @@ def _cameras(rec: dict, video: list[dict], origins: list[dict]):
         length = (s_out - s_in) / speed if ranged else float(base.get("duration", c["frames"] / fps))
         if ranged and parts[int(row["i"])] > 1:  # one part of a split
             t0 = ((c["out"] - s_out) if c["reverse"] else (s_in - c["in"])) / c["speed"]
-            base["camera"] = _piece(c, t0, (s_out - s_in) / c["speed"], c["speed"] / speed, fps, n["size"])
+            base["camera"] = timeline.camera_piece(c, t0, (s_out - s_in) / c["speed"], c["speed"] / speed, fps, n["size"])
             continue
         cam = base["camera"]
         land = min(float(cam["land"]), length) if cam.get("land") is not None else None

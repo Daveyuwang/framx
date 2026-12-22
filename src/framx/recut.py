@@ -1,8 +1,18 @@
-"""Translate a trim, reorder or speed change on a delivery back to its original sources."""
+"""Translate a trim, reorder or speed change on a delivery back to its original sources.
+
+Every frame that stays looks as it did. Cards and stills get shorter, moving shots split at the cut with their zoom or
+camera where it was. Music and loops play straight on, and all other sound loses the part that was cut."""
 from copy import deepcopy
 import math
+import re
 
 from . import edit, timeline
+
+STATIC = ("title", "color", "image", "freeze")  # shots with a duration instead of a source range
+# ffmpeg filters that treat every moment alike, as long as no option counts time or frames.
+STEADY = set("""acompressor bass boxblur colorbalance colorchannelmixer colorkey colorlevels colortemperature chromakey crop curves
+    drawbox eq equalizer format gblur hflip highpass hue lowpass lut3d negate pad pan scale setsar transpose treble unsharp
+    vflip vibrance vignette volume""".split())
 
 
 class ComplexEdit(ValueError):
@@ -96,32 +106,260 @@ def one_range(n, *, cuts=None, remove=None, order=None, trim=None, speed=None, r
     return round(ranges[0][0] * timeline.rate(n)) if len(ranges) == 1 else None
 
 
-def can_recut(n, req, *, trim_track=False):
-    # A fixed, muted insert has its own picture clock, but can't change the mix.
-    # A path, dissolve or loop would need new handles at each cut.
-    def portable(o, raw):
-        return (o["kind"] == "text" or
-                # A source region turns into a crop filter during normalization.
-                # Only carry that crop, never an arbitrary temporal filter.
-                (o["kind"] == "media" and o["mute"] and not raw.get("filters")
-                 and not any(o.get(k) for k in ("loop", "sequence", "move", "link"))))
-    return not (any(req.get(k) for k in ("caption_file", "audition", "snap", "length", "fade_in", "fade_out", "filters"))
-            or (req.get("audio") and not (trim_track and len(req["audio"]) == 1 and timeline.continuous_track(n)))
-            or len(n["video"]) != len(req["video"])
-            or any(c["kind"] != "clip" or any(c.get(k) for k in (
-                "transition", "j_cut", "l_cut", "camera", "zoom", "link"))
-                   for c in n["video"])
-            or len(n["overlays"]) != len(req.get("overlays") or [])
-            or not all(portable(o, raw) for o, raw in zip(n["overlays"], req.get("overlays") or [], strict=True)))
+def copyable(n, req):
+    """Whether a trim of the delivered streams is the same as a trim of this edit: nothing in it fades or moves by
+    itself, so the new first and last frames are the old ones."""
+    return not (any(req.get(k) for k in ("snap", "fade_in", "fade_out", "filters"))
+                or req.get("audio") and not timeline.continuous_track(n)
+                or any(c["kind"] != "clip" or any(c.get(k) for k in ("transition", "j_cut", "l_cut", "camera", "zoom"))
+                       for c in n["video"])
+                or any(o["kind"] == "waveform" or o["kind"] == "media" and (not o["mute"] or raw.get("filters")
+                       or any(o.get(k) for k in ("loop", "sequence", "move")))
+                       for o, raw in zip(n["overlays"], req.get("overlays") or [])))
+
+
+def _steady(filters):
+    """Whether an ffmpeg chain does the same at every moment. Without certainty the answer is no."""
+    chain = filters or ""
+    return (set(re.findall(r"(?:^|[,;\]])\s*(\w+)", chain)) <= STEADY
+            and not re.search(r"enable|(?<![\w.])[tTnN](?![\w=])", chain))
+
+
+def obstacle(n, req):
+    """Why the tracks of this edit cannot follow a cut, or None when they can."""
+    tracks = [(n[name], req.get(name) or []) for name in ("video", "overlays", "audio")]
+    if any(len(made) != len(asked) for made, asked in tracks):
+        return "The saved record does not list the same shots, layers and sounds as its timeline."
+    if req.get("caption_file"):
+        return "Its caption file has fixed times. Use subtitles instead."
+    if req.get("audition"):
+        return "It holds takes to choose from. Settle on one first."
+    if any(item.get("link") for item in (*n["video"], *n["overlays"])):
+        return "It has a shot linked to another project."
+    if not all(_steady(item.get("filters")) for item in (req, *tracks[1][1], *tracks[2][1])):
+        return "Its filters count time from the start of the movie, a layer or a sound."
+
+
+def _bed(n, track):
+    """Music or a loop under the whole movie, which stays in place whatever happens to the shots."""
+    return ((track["role"] == "music" or track["loop"]) and not track["start"]
+            and abs(track["end"] - n["duration"]) < .001)
+
+
+def _stuck(n, req):
+    """Why the shots of this edit cannot change places, or None when they can."""
+    if any(c.get(k) for c in n["video"] for k in ("transition", "j_cut", "l_cut")):
+        return "Its transitions and split edits tie neighbouring shots together."
+    if not all(a.get("anchor") or _bed(n, a) for a in n["audio"]):
+        return "Its narration, sound effects or partial music would lose their place."
+
+
+def can_recut(n, req):
+    """Whether cuts, removals and trims keep every track of this edit."""
+    return obstacle(n, req) is None
+
+
+def can_order(n, req):
+    return len(n["video"]) > 1 and can_recut(n, req) and _stuck(n, req) is None
+
+
+def _clean_cuts(n, ranges):
+    """Move a cut that misses the edge of a shot by a frame onto it. One frame of another shot would flash."""
+    edges, close = sorted({t for span in timeline.times(n) for t in span}), 1.5 / float(timeline.rate(n))
+    clean = []
+    for a, b in ranges:
+        start = next((t for t in edges if a < t < a + close), a)
+        end = next((t for t in reversed(edges) if b - close < t < b), b)
+        clean.append((start, end) if end - start > close else (a, b))
+    return clean
+
+
+class _Kept:
+    """The parts of the old movie that stay and where they play in the new one."""
+
+    def __init__(self, ranges, factor, fps):
+        self.factor, self.fps, self.slack = factor, fps, float(1 / fps) / 2  # less than half a frame is nothing
+        self.parts, self.total = [], 0.
+        for a, b in ranges:
+            self.parts.append((a, b, self.total))
+            self.total += (b - a) / factor
+
+    def clock(self, seconds):
+        """Name a frame exactly. Rounding up by a microsecond would start a layer one frame late."""
+        exact = float(round(seconds * self.fps) / self.fps)
+        return exact if abs(seconds - exact) < 1e-5 else round(seconds, 6)
+
+    def at(self, t):
+        """Where a moment plays now. One that was cut out is at the join."""
+        return self.clock(next((start + max(0, t - a) / self.factor for a, b, start in self.parts if t <= b), self.total))
+
+    def has(self, t):
+        return any(a - self.slack <= t < b for a, b, _ in self.parts)
+
+    def pieces(self, start, end, joined=False):
+        """What is left of an interval, as old start, old end, new start and new end. `joined` returns one piece
+        where nothing comes between two."""
+        found = []
+        for a, b, at in self.parts:
+            t0, t1 = max(start, a), min(end, b)
+            if t1 - t0 < self.slack:
+                continue
+            left, right = (self.clock(at + (t - a) / self.factor) for t in (t0, t1))
+            if joined and found and abs(found[-1][3] - left) < 1e-5:
+                found[-1] = (*found[-1][:1], t1, found[-1][2], right)
+            else:
+                found.append((t0, t1, left, right))
+        return found
+
+
+def _fades(pair, item, piece, factor):
+    """What is left of a fade at each end. A newly exposed edge has none."""
+    t0, t1, start, end = piece
+    head = max(0, pair[0] - max(0, t0 - item["start"])) / factor
+    tail = max(0, pair[1] - max(0, item["end"] - t1)) / factor
+    scale = min(1, (end - start) / (head + tail)) if head + tail else 1
+    return [round(sec * scale, 6) for sec in (head, tail)]
+
+
+def _part(raw, clip, span, lo, hi, kept, size, frozen):
+    """The part of a shot between two moments of the old movie."""
+    item, (left, right), factor = deepcopy(raw), span, kept.factor
+    head, tail = lo - left >= kept.slack, right - hi >= kept.slack
+    if clip["kind"] in STATIC:
+        if head or tail or frozen or factor != 1:
+            item["duration"] = round((hi - lo) / factor, 6)
+    else:
+        rate = clip["speed"]
+        if frozen:  # snapping moved the cuts of this edit; keep them where they were delivered
+            item["in"], item["out"] = clip["in"], clip["out"]
+        # A head trim on a reversed shot shortens the end of the source.
+        near, far = ("out", "in") if clip["reverse"] else ("in", "out")
+        since = lambda t: round(clip[near] + (t - left) * (-rate if clip["reverse"] else rate), 6)
+        if head:
+            item[near] = since(lo)
+            if not _steady(raw.get("filters")):
+                raise ComplexEdit("A filter on one of its shots counts time from the start of that shot.")
+        if tail:
+            item[far] = since(hi)
+        if factor != 1:
+            item["speed"] = rate * factor
+    first = round((lo - left) * kept.fps)
+    count = round((hi - left) * kept.fps) - first
+    if clip.get("zoom") and (first or count != clip["frames"]):
+        z0, z1 = clip["zoom"]
+        item["zoom"] = [round(z0 + (z1 - z0) * k / max(1, clip["frames"] - 1), 9) for k in (first, first + count - 1)]
+    if clip.get("camera") and (first or count != clip["frames"] or factor != 1):
+        fps = float(kept.fps)
+        item["camera"] = timeline.camera_piece(clip, first / fps, count / fps, 1 / factor, fps, size)
+    return item
+
+
+def _shots(n, req, kept):
+    spans, frozen = timeline.times(n), bool(req.get("snap"))
+    slack, last, video = kept.slack, len(spans) - 1, []
+    cut = None  # the slot a range ended in, when it goes on in the next one
+    for a, b, _ in kept.parts:
+        resumed, cut = cut, None
+        for k, (raw, clip, (left, right)) in enumerate(zip(req["video"], n["video"], spans, strict=True)):
+            lo, hi, whole = max(a, left), min(b, right), False
+            if k < last and n["video"][k+1]["transition"] and a > spans[k+1][0] - slack:
+                hi = min(hi, spans[k+1][0])  # a part that starts in a dissolve starts with the new shot
+            if clip["transition"]:
+                over = left + float(clip["transition"]["frames"] / kept.fps)
+                whole = a < left - slack and b > over + slack
+                if a < left - slack and not whole:
+                    lo = max(lo, over)  # and one that ends in it ends with the old shot
+            here = hi - lo >= slack
+            for near, far in ((left - clip.get("j_cut", 0), left), (right, right + clip.get("l_cut", 0))):
+                heard = far > near and near < b - slack and far > a + slack
+                if heard and not (here and a < near + slack and b > far - slack):
+                    raise ComplexEdit("The cut falls where the sound of one shot plays over another.")
+            if not here:
+                continue
+            part = _part(raw, clip, (left, right), lo, hi, kept, n["size"], frozen)
+            for key, keep in (("transition", whole), ("j_cut", a < left - slack), ("l_cut", b > right + slack)):
+                if not keep:
+                    part.pop(key, None)
+            if resumed == k and clip["kind"] in STATIC and not (clip.get("zoom") or clip.get("camera")):
+                video[-1]["duration"] = round(video[-1]["duration"] + part["duration"], 6)
+            else:
+                video.append(part)
+            if right - hi >= slack:
+                cut = k
+            resumed = None
+    return video
+
+
+def _layers(n, req, kept):
+    layers = []
+    for raw, layer in zip(req.get("overlays") or [], n["overlays"], strict=True):
+        moving = layer["kind"] == "media" and not layer["still"]
+        plays = moving and not raw.get("loop")
+        rate = layer.get("speed", 1) * kept.factor
+        if moving and not .25 <= rate <= 4:
+            raise ComplexEdit("The new insert speed is outside 0.25 to 4. Use a complete timeline.")
+        for piece in kept.pieces(layer["start"], layer["end"], joined=not plays):
+            t0, _, start, end = piece
+            item = {**deepcopy(raw), "start": start, "end": end}
+            item.pop("last", None)
+            if plays:
+                item["in"] = round(layer["in"] + (t0 - layer["start"]) * layer.get("speed", 1), 9)
+            if moving and kept.factor != 1:
+                item["speed"] = rate
+            if layer.get("move"):
+                item["box"]["during"] = [kept.at(t) for t in layer["move"]["during"]]
+            if item.get("fade"):
+                fades = _fades(timeline.overlay_fades(layer), layer, piece, kept.factor)
+                if max(fades) > 5:
+                    raise ComplexEdit("Retiming would extend an overlay fade past five seconds.")
+                item["fade"] = fades[0] if fades[0] == fades[1] else fades
+            layers.append(item)
+    return layers
+
+
+def _sounds(n, req, kept, forward):
+    sounds = []
+    for raw, track in zip(req.get("audio") or [], n["audio"], strict=True):
+        item = deepcopy(raw)
+        if track.get("anchor"):  # finds its moment again, unless that was cut out
+            if track["lost"] or kept.has(track["anchor"]["resolved_at"]):
+                sounds.append(item)
+        elif not forward:
+            item.pop("end", None)  # a bed under everything
+            sounds.append(item)
+        elif track["role"] == "music" or track["loop"]:
+            start, end = kept.at(track["start"]), kept.at(track["end"])
+            if end - start < kept.slack:
+                continue
+            if start or "start" in item:
+                item["start"] = start
+            if item.get("end") is not None:
+                item["end"] = end
+            # A trim at the head takes the same seconds off the song, so shots stay on their beats.
+            skipped = kept.parts[0][0] - track["start"]
+            if skipped > 0 and not track["loop"]:
+                item["in"] = round(track["in"] + skipped * track["speed"], 6)
+            sounds.append(item)
+        else:
+            for piece in kept.pieces(track["start"], track["end"]):
+                t0, _, start, end = piece
+                part = {"role": track["role"], **deepcopy(item), "start": start, "end": end,
+                        "in": round(track["in"] + (t0 - track["start"]) * track["speed"], 6)}
+                for key, sec in zip(("fade_in", "fade_out"),
+                                    _fades((track["fade_in"], track["fade_out"]), track, piece, kept.factor)):
+                    if key in part:
+                        part[key] = sec
+                sounds.append(part)
+    return sounds
 
 
 def apply(record, *, cuts=None, remove=None, order=None, trim=None, speed=None, retime_to=None,
           words=None, max_pause=None):
-    """Keep overlay positions, wording and shot sound attached to the selected intervals."""
+    """Keep every track of a saved edit through a cut, a new order or a new speed."""
     n, req = record["timeline"], record["request"]
-    if not can_recut(n, req, trim_track=True):
-        raise ComplexEdit("This timeline needs a manual change to its tracks. Use a complete timeline, "
-                          "or video with flatten=true to cut the delivered picture and sound.")
+    advice = "Use a complete timeline, or video with flatten=true to cut the delivered picture and sound."
+    if why := obstacle(n, req):
+        raise ComplexEdit(f"This edit cannot follow the change. {why} {advice}")
     ranges, omitted = _ranges(n, cuts, remove, order, trim)
     if max_pause is not None:
         ranges = tighten(words, ranges, max_pause)
@@ -129,97 +367,37 @@ def apply(record, *, cuts=None, remove=None, order=None, trim=None, speed=None, 
     low, high = timeline.SPEED
     if not math.isfinite(factor) or not low <= factor <= high:
         raise ValueError(f"Choose speed from {low} to {high}.")
-    fps = timeline.rate(n)
-    frame = float(1 / fps)
-    spans = timeline.times(n)
-    video, overlays, subtitles, joins = [], [], [], []
-    words = []
-    posted = 0.
-    for a, b in ranges:
-        joins.append((a, b, posted))
-        for raw, clip, (left, right) in zip(req["video"], n["video"], spans, strict=True):
-            lo, hi = max(a, left), min(b, right)
-            if hi-lo < frame/2:
-                continue
-            item = deepcopy(raw)
-            rate = clip["speed"]
-            # A head trim on a reversed shot shortens the end of the source.
-            if clip["reverse"]:
-                if lo-left >= frame/2:
-                    item["out"] = round(clip["out"] - (lo-left)*rate, 6)
-                if right-hi >= frame/2:
-                    item["in"] = round(clip["out"] - (hi-left)*rate, 6)
-            else:
-                if lo-left >= frame/2:
-                    item["in"] = round(clip["in"] + (lo-left)*rate, 6)
-                if right-hi >= frame/2:
-                    item["out"] = round(clip["in"] + (hi-left)*rate, 6)
-            if factor != 1:
-                item["speed"] = rate * factor
-            video.append(item)
-
-        def carried(start, end):
-            t0, t1 = max(start, a), min(end, b)
-            if t1-t0 >= frame/2:
-                return {"start":round(posted + (t0-a)/factor, 6), "end":round(posted + (t1-a)/factor, 6)}
-
-        for raw, layer in zip(req.get("overlays") or [], n["overlays"], strict=True):
-            if window := carried(layer["start"], layer["end"]):
-                item = {**deepcopy(raw), **window}
-                item.pop("last", None)
-                if layer["kind"] == "media" and not layer["still"]:
-                    rate = layer.get("speed", 1)
-                    if not .25 <= rate * factor <= 4:
-                        raise ComplexEdit("The new insert speed is outside 0.25 to 4. Use a complete timeline.")
-                    item["in"] = round(layer["in"] + max(0, a-layer["start"])*rate, 9)
-                    if factor != 1:
-                        item["speed"] = rate * factor
-                if item.get("fade"):
-                    intro, outro = timeline.overlay_fades(layer)
-                    # A newly exposed edge inside a held layer has no new fade.
-                    head = max(0, intro - max(0, a - layer["start"])) / factor
-                    tail = max(0, outro - max(0, layer["end"] - b)) / factor
-                    length = window["end"] - window["start"]
-                    scale = min(1, length / (head + tail)) if head + tail else 1
-                    fades = [round(sec * scale, 6) for sec in (head, tail)]
-                    if max(fades) > 5:
-                        raise ComplexEdit("Retiming would extend an overlay fade past five seconds.")
-                    item["fade"] = fades[0] if fades[0] == fades[1] else fades
-                overlays.append(item)
-        for word in n.get("caption_words", []):
-            if window := carried(word["s"], word["e"]):
-                words.append({"w": word["w"], "s": window["start"], "e": window["end"]})
-        for start, end, text in n["subtitles"]:
-            if window := carried(start, end):
-                subtitles.append({**window, "text":text})
-        posted += (b-a) / factor
-    if not video:
-        raise ValueError("Keep at least one frame.")
+    if factor != 1 and req.get("audio"):
+        raise ComplexEdit(f"Its separate music or narration needs a new timing at another speed. {advice}")
+    ranges = _clean_cuts(n, ranges)
+    forward = order is None and all(a[1] <= b[0] + 1e-6 for a, b in zip(ranges, ranges[1:]))
+    if not forward and (why := _stuck(n, req)):
+        raise ComplexEdit(f"This edit cannot change its order. {why} {advice}")
+    kept = _Kept(ranges, factor, timeline.rate(n))
     # A new first source can have a different frame rate and size.
-    result = {**deepcopy(req), "fps":n["fps"], "size":"%dx%d" % tuple(n["size"]), "video":video}
+    result = {**deepcopy(req), "fps": n["fps"], "size": "%dx%d" % tuple(n["size"]), "video": _shots(n, req, kept)}
+    if not result["video"]:
+        raise ValueError("Keep at least one frame.")
+    for name in ("snap", "length"):  # the cuts were placed for the old running time
+        result.pop(name, None)
+    if "overlays" in req:
+        result["overlays"] = _layers(n, req, kept)
+    if "audio" in req:
+        result["audio"] = _sounds(n, req, kept, forward)
+    if "subtitles" in req:
+        result["subtitles"] = sorted(({"start": start, "end": end, "text": text} for s, e, text in n["subtitles"]
+                                      for _, _, start, end in kept.pieces(s, e, joined=True)), key=lambda line: line["start"])
     if "caption_words" in req:
-        if words:
-            result["caption_words"] = words
-        else:
+        result["caption_words"] = sorted(({"w": word["w"], "s": start, "e": end} for word in n["caption_words"]
+                                          for _, _, start, end in kept.pieces(word["s"], word["e"], joined=True)),
+                                         key=lambda word: word["s"])
+        if not result["caption_words"]:
             del result["caption_words"]
             result["captions"] = False
-    if req.get("audio"):
-        if order is not None and factor == 1 and n["audio"][0]["role"] == "music":
-            # A permutation of all muted shots keeps the complete bed in place.
-            # A rounding change would move its end by one frame. Refuse it.
-            if timeline.normalize(result)["frames"] != n["frames"]:
-                raise ComplexEdit("The new order changes the duration. Set the music timing explicitly.")
-        elif len(ranges) == 1 and order is None and factor == 1:
-            track = result["audio"][0]
-            track["in"] = round(n["audio"][0]["in"] + ranges[0][0], 6)
-            track.pop("end", None)  # The track runs to the new last picture.
-        else:
-            raise ComplexEdit("Trim one range or reorder all muted shots over the same music. "
-                              "For other changes set the soundtrack timing explicitly.")
-    if "overlays" in req:
-        result["overlays"] = overlays
-    if "subtitles" in req:
-        result["subtitles"] = subtitles
-    removed = [{"source": span, "at":round(next((t for a,b,t in joins if a >= span[1]), posted), 6)}
+    try:
+        timeline.normalize(result)
+    except ValueError as exc:
+        raise ComplexEdit(f"The cut leaves something that cannot play. {exc} {advice}") from exc
+    removed = [{"source": span, "at": round(next((t for a, b, t in kept.parts if a >= span[1]), kept.total), 6)}
                for span in omitted]
     return result, removed, factor

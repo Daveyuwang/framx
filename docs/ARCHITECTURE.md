@@ -23,6 +23,8 @@ flowchart LR
 
 `delivery.py` renders to a private staging folder, decodes the streams, verifies the frame count and publishes to fresh files. The saved record points back to the original sources. A full check records editorial findings separately. A plan uses a private record so a dry run leaves the user’s delivery directory untouched. `local_cut.py` shares this path for sample and range edits.
 
+`recut.py` turns a cut, new order or new speed on a finished movie into a new timeline from the original sources. It works on the saved request and its normalized form, writes no files and refuses what a timeline cannot express. `headless.py` then falls back to the delivered file and says why. Studio saves and chat cuts split a camera move with the same `timeline.camera_piece`.
+
 `timeline_diff.py` compares two saved requests item by item. It matches clips, titles and sounds by what they show or play, and uses the normalized timelines to ignore a value that is only written differently. It reads and writes no files. `delivery.py` puts its rows in the reply and in the record.
 
 `hand_edits.py` finds changes saved in the app that a new edit would lose. An agent often exports to a new file from the timeline it remembers. The module looks for saved movies cut from the same footage, rebuilds their earlier versions from the record’s history and reports each change that the new edit still has the old way. It stores nothing and never blocks an export.

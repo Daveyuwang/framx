@@ -423,6 +423,35 @@ def camera_point(c: dict, k: float, frame) -> list[float]:
     return [round((left + right) / 2, 6), round((top + bottom) / 2, 6), round(min(4.0, max(1.0, widest / (right - left))), 6)]
 
 
+def camera_piece(c: dict, t0: float, length: float, speed: float, fps: float, frame) -> dict:
+    """The part of clip c's camera move a piece of the clip shows: the piece starts t0 seconds into c, lasts `length`
+    of c's seconds and plays at `speed` against c's. Its windows where the move starts and lands in it, and their
+    times, are c's. Its ease is the one of the four that keeps the picture nearest to where c has it, at most, in
+    widths of the window: exact for a whole move, a linear one, the start of an ease_in, the end of an ease_out, and
+    each half of an ease_in_out."""
+    (a, b) = c["camera"]["frames"]
+    last = t0 + max(0.0, length - 1 / fps)  # the piece's last frame
+    u0, u1 = (min(max(f / fps, t0), last) for f in (a, b - 1))  # where its move starts and lands, in c's seconds
+    point = lambda u: camera_point(c, u * fps, frame)
+    if (u1 - u0) * fps < 1:  # under two frames of the move: the window it shows most
+        held = point(u1 if u1 >= (b - 1) / fps - 1e-9 else u0)
+        return {"from": held, "to": held}
+    xs = [j / 50 for j in range(51)]
+    want = [camera_at(c, (u0 + (u1 - u0) * x) * fps) for x in xs]
+
+    def off(ease):  # how far the piece's window strays from c's with this ease, at most, in widths of the window
+        return max(max(abs((1 - e) * p + e * q - v) for p, q, v in zip(want[0], want[-1], w)) / (w[2] - w[0])
+                   for x, w in zip(xs, want) for e in (eased(x, ease),))
+    # A time a little past its frame would start or land the move one frame late (overlay_frames), so round down.
+    ms = lambda seconds: math.floor(seconds * 1000 + 1e-6) / 1000
+    out = {"from": point(u0), "to": point(u1), "ease": min(CAMERA_EASES, key=off)}
+    if (u0 - t0) * fps >= 0.5:
+        out["start"] = ms((u0 - t0) * speed)
+    if (last - u1) * fps >= 0.5:
+        out["land"] = ms((u1 - t0) * speed + 1 / fps)
+    return out
+
+
 def keeps_audio_timing(filters: str | None) -> bool:
     """Whether source word and beat times can be reused after this simple FFmpeg filter chain."""
     if filters is None or filters == "":

@@ -51,27 +51,26 @@ def compose(options, size, fps, cancel):
             "size": canvas, "fps": 30 if fps is None else fps, "captions": False, "loudness": False}
 
 
+def _same(box, other):
+    return len(other) == 4 and all(isinstance(v, (int, float)) and abs(u-v) < .0001 for u, v in zip(box, other))
+
+
 def detect(request):
-    """Recognize ordinary front-to-back source layers. Return indices in screen order."""
+    """Recognize ordinary front-to-back source layers. Return the first layer of each panel in screen order.
+    A cut leaves several layers in one panel, one after the other."""
     background = request.get("video") or []
     if len(background) != 1 or not isinstance(background[0], dict) or "color" not in background[0]:
         return None
     if any(not isinstance(o, dict) for o in request.get("overlays") or []):
         return None
-    media_layers = [(i, o) for i, o in enumerate(request.get("overlays") or []) if "text" not in o]
-    count = len(media_layers)
-    if (not 2 <= count <= 4 or
-            any("source" not in o or o.get("move") or not isinstance(o.get("box"), list) for _, o in media_layers)):
+    layers = [(i, o) for i, o in enumerate(request.get("overlays") or []) if "text" not in o]
+    if any("source" not in o or o.get("move") or not isinstance(o.get("box"), list) for _, o in layers):
         return None
     for layout in _LAYOUTS:
-        if layout == "grid" and count != 4:
-            continue
-        def matches(box, other):
-            return len(other) == 4 and all(isinstance(b, (int, float)) and abs(a-b) < .0001 for a,b in zip(box, other))
-        boxes = _boxes(count, layout)
-        slots = [next((i for i,o in media_layers if matches(box, o["box"])), None) for box in boxes]
-        if None not in slots:
-            return {"layout": layout, "slots": slots}
+        for count in (4,) if layout == "grid" else (2, 3, 4):
+            found = [[i for i, o in layers if _same(box, o["box"])] for box in _boxes(count, layout)]
+            if all(found) and sum(map(len, found)) == len(layers):
+                return {"layout": layout, "slots": [here[0] for here in found]}
     return None
 
 
@@ -89,10 +88,10 @@ def arrange(request, options):
     boxes = _boxes(count, layout)
     request = deepcopy(request)
     layers = request["overlays"]
-    # Explicitly linked labels travel. A general heading stays on the canvas.
+    before = [layers[slot]["box"] for slot in slots]
     for layer in layers:
-        if "text" in layer and "panel" in layer:
+        if "text" not in layer:
+            layer["box"] = boxes[order.index(next(k for k, box in enumerate(before) if _same(box, layer["box"])))]
+        elif "panel" in layer:  # an explicitly linked label travels, a general heading stays on the canvas
             layer["panel"] = order.index(layer["panel"])
-    for i, old in enumerate(order):
-        layers[slots[old]]["box"] = boxes[i]
     return request

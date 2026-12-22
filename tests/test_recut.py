@@ -152,8 +152,7 @@ class TestRecut(IsolatedTestCase):
                          {"source":str(self.original), "in":.5, "out":2, "mute":True}]}
         base = self.root / "Both.mp4"
         first = headless.edit_video(base, timeline=spec, sidecars="none", check="media")
-        self.assertTrue(first["editable"]["can_trim_track"])
-        self.assertFalse(first["editable"]["can_recut"])
+        self.assertTrue(first["editable"]["can_recut"] and first["editable"]["can_order"])
         self.assertIn("--trim", headless.summary(first))
         self.assertIn("--order", headless.summary(first))
         record = review.record(base)
@@ -166,16 +165,9 @@ class TestRecut(IsolatedTestCase):
         with self.assertRaises(recut.ComplexEdit):
             recut.apply(record, order=[1,0])
         record["timeline"]["audio"][0]["role"] = "music"
-        for options in [{"order":[1,0], "speed":2}, {"speed":2}, {"cuts":[[0,1],[1.5,2]]}]:
+        for options in [{"order":[1,0], "speed":2}, {"speed":2}]:
             with self.subTest(options=options), self.assertRaises(recut.ComplexEdit):
                 recut.apply(record, **options)
-        for field in ("fade_in", "anchor", "loop", "duck", "lost"):
-            music = record["timeline"]["audio"][0]
-            value = music.get(field)
-            music[field] = True
-            with self.assertRaises(recut.ComplexEdit):
-                recut.apply(record, trim=[.3,.4])
-            music[field] = value
         result = self.root / "Trim.mp4"
         finding = {"kind":"music_off_bar", "title":"Music stops between bars", "detail":"Check the song end."}
         with patch.object(render, "off_the_bar", return_value=[finding]):
@@ -440,9 +432,10 @@ class TestRecut(IsolatedTestCase):
         self.assertEqual((faster["in"], faster["speed"], faster["end"]), (1.2, 2, .5))
         with self.assertRaises(recut.ComplexEdit):
             recut.apply(project, speed=6)
-        for field, value in (("loop", True), ("mute", False), ("sequence", {"fps": 25}), ("move", {"to": []})):
-            modified = {**project["timeline"], "overlays": [{**project["timeline"]["overlays"][0], field: value}, project["timeline"]["overlays"][1]]}
-            self.assertFalse(recut.can_recut(modified, project["request"]))
+        linked = {**project["timeline"], "overlays": [{**project["timeline"]["overlays"][0], "link": {}}, project["timeline"]["overlays"][1]]}
+        self.assertTrue(recut.can_recut(project["timeline"], project["request"]))
+        linked["overlays"][0]["link"] = {"stage": "preview"}
+        self.assertFalse(recut.can_recut(linked, project["request"]))
 
     def test_unsupported_or_ambiguous_revisions_never_silently_drop_tracks(self):
         target = self.root / "Rejected.mp4"
@@ -452,8 +445,8 @@ class TestRecut(IsolatedTestCase):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 headless.edit_video(target, base=self.out, version=self.first["version"], **extra)
         self.assertFalse(target.exists())
-        for field in ("audio", "filters", "fade_in", "audition"):
-            self.saved["request"][field] = ["independent"]
+        for field, value in (("audio", ["independent"]), ("filters", "fade=t=out:st=2:d=1"), ("caption_file", "/a.srt"), ("audition", {"a": 1})):
+            self.saved["request"][field] = value
             with self.assertRaises(recut.ComplexEdit):
                 recut.apply(self.saved, cuts=[[0,2]])
             del self.saved["request"][field]

@@ -1,25 +1,14 @@
 """After a cut in the middle, the comparison says what went, and whether the rest is as it was."""
-import subprocess
-
-from framx import media
-from tests.helpers import SessionTestCase, make_music
+from tests.helpers import SessionTestCase, make_music, make_recording
 
 
 class TestCompareCuts(SessionTestCase):
     def setUp(self):
         super().setUp()
-        self.talk = self.recording("talk", "30000/1001")
+        self.talk = make_recording(self.media_dir / "talk.mp4", "30000/1001")
         self.shots = [{"source": str(self.talk), "in": a, "out": b} for a, b in ((0, 5), (6, 12.03), (13, 17))]
         self.cut = {"size": "320x180", "captions": False, "video": self.shots}
         self.movie = self.root / "v1.mp4"
-
-    def recording(self, name, rate):
-        """No two moments of it look or sound alike."""
-        path = self.media_dir / f"{name}.mp4"
-        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s=320x180:r={rate}:d=20,boxblur=2", "-f", "lavfi", "-i",
-                        "aevalsrc='0.3*sin(2*PI*(150+20*t)*t)*(0.6+0.4*sin(9*t))':s=44100:d=20", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-                        "-c:a", "aac", str(path)], check=True)
-        return path
 
     def revise(self, first, second):
         """Deliver a cut and a revision of it. Returns what the agent reads about the difference."""
@@ -45,7 +34,7 @@ class TestCompareCuts(SessionTestCase):
 
     def test_a_film_cut_between_two_of_its_frames(self):
         """Each picture of a 24 fps film plays for one or two frames at 30 fps, and which ones changes with the cut."""
-        film = {"source": str(self.recording("film", 24)), "in": 0}
+        film = {"source": str(make_recording(self.media_dir / "film.mp4", 24)), "in": 0}
         said = self.revise({**self.cut, "fps": 30, "video": [{**film, "out": 9}]},
                            {**self.cut, "fps": 30, "video": [{**film, "out": 3.52}, {**film, "in": 5.23, "out": 9}]})
         self.assertEqual(self.spans(said), [("timeline", "delete", [3.5, 5.2], None)])

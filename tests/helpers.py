@@ -124,6 +124,14 @@ def make_video(path: Path, duration: float = 3.0, size: str = "640x360", fps: in
     return path
 
 
+def make_recording(path: Path, rate: str | int = 30) -> Path:
+    """Twenty seconds in which no two moments look or sound alike."""
+    subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s=320x180:r={rate}:d=20,boxblur=2", "-f", "lavfi", "-i",
+                    "aevalsrc='0.3*sin(2*PI*(150+20*t)*t)*(0.6+0.4*sin(9*t))':s=44100:d=20", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", str(path)], check=True)
+    return path
+
+
 def make_music(path: Path, duration: float = 6.0, bpm: float = 120.0) -> Path:
     """Create a stereo 48 kHz WAV with crisp 120 BPM kick pulses (downbeat accented every 4 beats)."""
     sr = sound.RATE

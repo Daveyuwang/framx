@@ -1059,7 +1059,7 @@ class TestHeadless(IsolatedTestCase):
                 self.assertEqual(made.content[-1].mime_type, "audio/wav")
                 self.assertIn("edit_video", made.content[0].text)
                 self.assertNotIn("--video", made.content[0].text)
-                self.assertIn("cuts or remove", made.content[0].text)
+                self.assertIn("cuts, remove or trim", made.content[0].text)
                 self.assertIn("add_text=", made.content[0].text)
                 row = made.structured_content
                 self.assertEqual(row["status"], "decoded")

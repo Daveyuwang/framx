@@ -167,28 +167,22 @@ def _index_dialogue(request, report, cancel, any_track=False):
 
 
 def _saved_speech(record, quotes, report, cancel):
-    """Map word edges from each heard take to the delivered clock, preserving slow shots and repeats."""
-    from . import recut
+    """Map word edges from each heard take and narration to the delivered clock, preserving slow shots and repeats."""
     n = record["timeline"]
-    if not recut.can_recut(n, record["request"]):
-        raise recut.ComplexEdit("Speech cuts need direct clip sound. Inspect the saved tracks or choose cuts.")
-    spans, words, indexes = [], [], {}
-    section = 0
-    for clip, (start, stop) in zip(n["video"], timeline.times(n), strict=True):
-        if clip["mute"] or clip.get("reverse"):
-            section += 1
-            continue
-        src = Path(clip["source"])
-        if src not in indexes:
-            indexes[src] = _indexed(src, True, report, cancel)
-        idx = indexes[src]
-        limits = edit.edges(idx.words, clip["in"], clip["out"])
+    _index_dialogue(record["request"], report, cancel)
+    spans, words = [], []
+    section, heard = 0, 0.
+    for _, idx, first, last, start, speed in render.speech_of(n):
+        stop = start + (last - first) / speed
+        limits = edit.edges(idx.words, first, last)
+        if start > heard + float(1 / timeline.rate(n)) or not limits:
+            section += 1  # a silent shot between two lines
+        heard = max(heard, stop)
         if not limits:
-            section += 1
             continue
 
         def at(t):
-            return round(min(stop, max(start, start + (t-clip["in"]) / clip["speed"])), 6)
+            return round(min(stop, n["duration"], max(start, start + (t - first) / speed)), 6)
 
         for k in range(limits[0], limits[1]+1):
             word = idx.words[k]
@@ -952,6 +946,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                 _speech_playback(playback, opened, src, quotes, selection, max_pause, report, cancel)
             try:
                 if recutting:
+                    if codec == "copy" and not recut.copyable(opened["timeline"], opened["request"]):
+                        raise recut.ComplexEdit("Copying keeps the delivered streams, with their fades and moves as they are.")
                     request, removed, factor = recut.apply(opened, **playback)
                     if codec == "copy" and not unsaved and (first := recut.one_range(record["timeline"], **playback)) is not None:
                         trimmed = first, deepcopy(request)
@@ -1237,16 +1233,12 @@ def _reopen_text(editable):
                 'Use panels={"order":[1,0]} for a two-panel swap. add_text accepts panel=0,1,… in screen order.')
     count = editable["video_slots"]
     choices = ["--size", "--max-bytes"]
-    if editable.get("can_trim_track"):
-        choices.append("--trim HEAD TAIL (keeps picture and soundtrack together)")
-    if editable.get("can_order_over_music"):
-        choices.append("--order (keeps the music in place)")
     if editable["text_fields"]:
         choices.append("--replace-text OLD NEW")
     if editable["can_recut"]:
-        choices.append("--trim HEAD TAIL")
-        if count > 1:
-            choices.append("--order")
+        choices += ["--trim HEAD TAIL", "--remove"]
+    if editable["can_order"]:
+        choices.append("--order")
     keep = " --add-text checks unchanged audio and can copy untouched frames." if editable.get("title_edit_points") else ""
     return (f"Saved {count} video slot{'s' if count != 1 else ''}. Reopen as --video for " +
             ", ".join(choices) + "." + keep)
@@ -1258,16 +1250,12 @@ def _next_edit(result):
     if edit.get("panels"):
         return _reopen_text(edit)
     options = []
+    if edit["can_order"]:
+        options.append(f'order (list all slots 0–{edit["video_slots"]-1})')
     if edit["can_recut"]:
-        if edit["video_slots"] > 1:
-            options.append(f'order (list all slots 0–{edit["video_slots"]-1})')
-        options.append("cuts or remove in output seconds")
-    if edit.get("can_order_over_music"):
-        options.append("order (keeps the music in place)")
+        options.append("cuts, remove or trim in output seconds")
     if edit["text_fields"]:
         options.append('replace_text=["old","new"]')
-    if edit.get("can_trim_track"):
-        options.append("trim=[head,tail] for picture and soundtrack")
     options.extend(['add_text={"text":"…"}', "size"])
     checks = " Check copied_frames, same_audio_packets, same_srt." if edit.get("title_edit_points") else ""
     return ("edit_video with MP4 as video, new output. Omit timeline. " + ", ".join(options) + "." + checks)

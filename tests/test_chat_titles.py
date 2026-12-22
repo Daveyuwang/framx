@@ -232,7 +232,7 @@ class TestChatTitles(IsolatedTestCase):
              "motion":{"style":"marquee","label":"STUDIO LIVE","accent":"#EDB144"}}]}
         first = headless.edit_video(self.out, timeline=card, sidecars="none")
         old = self.out.read_bytes()
-        self.assertFalse(first["editable"]["can_recut"])
+        self.assertTrue(first["editable"]["can_recut"])
         self.assertEqual(first["editable"]["text_fields"], 3)
         self.assertIn("--replace-text", headless.summary(first))
         revised = self.root / "New card.mp4"

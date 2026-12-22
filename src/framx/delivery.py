@@ -76,11 +76,8 @@ def editable(n, request, title_points=()):
     from .panels import detect
 
     state = {"video_slots": len(n["video"]), "text_fields": sum(1 for _ in timeline.text_fields(request)),
-             "can_recut": recut.can_recut(n, request), "title_edit_points": list(title_points)}
-    if request.get("audio") and recut.can_recut(n, request, trim_track=True):
-        state["can_trim_track"] = True
-        if n["audio"][0]["role"] == "music" and len(n["video"]) > 1:
-            state["can_order_over_music"] = True
+             "can_recut": recut.can_recut(n, request), "can_order": recut.can_order(n, request),
+             "title_edit_points": list(title_points)}
     if view := detect(request):
         state["panels"] = view
     return state

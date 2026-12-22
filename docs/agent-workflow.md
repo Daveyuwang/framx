@@ -99,9 +99,21 @@ framx edit-video Short.mp4 --video Section.mp4 --quote-range "" "the first night
 
 In MCP use `quotes={"from":"When we arrived","through":"we packed up"}`. This selects the first phrase, everything between and the closing phrase. Omit one key or pass an empty string for one CLI endpoint to keep that edge. A list of quotes selects separate excerpts. Matching ignores case and punctuation, respects word boundaries and accepts only one ordered match. If a take repeats, use a longer phrase or choose from the returned intervals.
 
-When you supply a saved movie with direct clip sound, `quotes` follows the original takes in playback order. To close long speech gaps, set `max_pause` in seconds. Silent inserts stay in place. For numbered words and sentences, inspect the movie with `mode="speech"` and use its `transcript` ID. A new selection moves the original shots, titles and captions together. For complex mixes, inspect the tracks first. `flatten=true` explicitly uses the finished picture and sound as new footage.
+When you supply a saved movie, `quotes` searches the original words of its clips and narration in playback order. To close long speech gaps, set `max_pause` in seconds. Silent inserts stay in place. For numbered words and sentences, inspect the movie with `mode="speech"` and use its `transcript` ID. [The other tracks follow the cut](#cut-a-finished-movie).
 
-On a saved edit with direct clip sound this searches the original words in playback order. Captions and overlays travel with the cut. Check if an authored or translated line needs new wording near a boundary. For a layered soundtrack use precise cuts. To work from a mixed recording as a single clip, choose `flatten=true` explicitly and check the burned text.
+Check if an authored or translated line needs new wording near a boundary.
+
+### Cut a finished movie
+
+Pass the exported MP4 as `video` with `remove`, `cuts` or `trim` in its own seconds. The result is a new edit from the original sources, so every track stays editable.
+
+- Every frame that stays looks as it did. A title card or still gets shorter. A moving shot splits at the cut, with its zoom or camera move where it was.
+- Music and loops play straight on. A trim at the start takes the same seconds off the song, so shots stay on their beats. The song now ends with the shorter movie. Listen to the end or give it a `fade_out`.
+- Narration, sound effects and the sound of an overlay lose the part that was cut. A pinned sound goes when its moment is gone.
+- A title, picture or subtitle across the cut stays one item.
+- A dissolve stays if both shots still reach over it. Otherwise it becomes a straight cut.
+
+A cut within a frame of a picture cut lands on it. If part of the edit cannot follow, framx cuts the delivered picture and sound as footage, and the reply says why. Reasons are a caption file, a cut where a J or L cut overlaps, less than half a second left of a title card, and filters that count time. A new speed also needs an edit without separate audio. To cut the finished file on purpose, use `flatten=true`.
 
 ## Choose a specific take
 
@@ -224,7 +236,7 @@ framx edit-video morning.mp4 --video titled.mp4 --replace-text Dawn 'First light
 
 The MCP equivalent is `replace_text=["Dawn","First light"]`. The match is literal and case sensitive. It can be part of a title line, motion label, text overlay or written subtitle. Check `text_change.path` and the new picture. For subtitles, request `--sidecars srt` to get the revised lines. Speech captions come from the transcript. Words baked into a picture have no editable field. Missing, stale or ambiguous matches stop before export.
 
-The result of an edit includes `editable`. It lists video slots and the number of written text fields. `can_recut` indicates whether a simple recut can carry the separate tracks. A muted insert in a fixed box follows a trim or reorder with the correct source in-point. For muted shots with one continuous soundtrack, `can_trim_track` allows a single trim of both picture and sound. For example, `--trim 1 1` advances the music source by one second and shortens the end by one second. Check the transitions by ear, especially if a precise cut falls between bars. With `can_order_over_music`, `--order '[1,0]'` swaps two muted shots and keeps the continuous music in place. Give each slot exactly once. For looped, faded or voice tracks, set the new timing on the full timeline. `title_edit_points` lists candidate join frames for short title changes. `copied_ranges` gives the start and exclusive end of each verified run of copied frames.
+The result of an edit includes `editable`. It lists video slots and the number of written text fields. With `can_recut`, [every track follows a cut or trim](#cut-a-finished-movie). With `can_order`, `--order '[1,0]'` swaps two shots with their titles, subtitles and own sound, and music under the whole movie stays in place. Give each slot exactly once. For shots tied by dissolves, J or L cuts, narration or partial music, set the new order on the full timeline. `title_edit_points` lists candidate join frames for short title changes. `copied_ranges` gives the start and exclusive end of each verified run of copied frames.
 
 To add a logo without changing the previous layers, pass `--overlays '{"image":"/work/logo.png","box":[0.7,0.08,0.2,0.12],"fade":[0.3,0.5]}'`. The two fade values are seconds in and out. To save an editable copy at a new path, give just the old `video` and the new `output`. Keep the new file at its returned path so a later chat can find its edit.
 
