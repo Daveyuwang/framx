@@ -1039,7 +1039,7 @@ def app(model: str | None = None, page: str = "library", action: str = "open", o
 def _editor_url(output: str, eid: str | None = None) -> str:
     from . import app as app_mod, review as rev_mod
     from .runs import uid
-    rev_mod.record(output)
+    rev_mod.reopen(output)
     cid = uid(output)
     route = f"/clip/{cid}"
     if eid and APP is not None and APP.has_waiter(cid, eid):

@@ -16,9 +16,9 @@ SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1080x1080", "4:5": "1
 
 
 def _saved(path, version, *, allow_adopted=False):
-    # A finished file can have replaced a draft at the same name. Only the
-    # matching export's edit applies. Never migrate or adopt the old history.
-    record = render.moved_record(path) or review.record(path)
+    # A finished file can have replaced a draft at the same name, or be a copy.
+    # Only the matching export's edit applies. Never migrate its history here.
+    record = review.record(path)
     current = str(record.get("mtime")) == version and delivery.movie_path(record.get("output") or "") == path
     if current and allow_adopted and record.get("outside"):
         return None  # Only the adopted movie can be used. Its old tracks no longer describe it.
@@ -1167,7 +1167,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         result["notes"].append(fallback)
     if previous and previous[1].get("renamed"):
         result["renamed"] = True
-        result["notes"].append("Recovered the original tracks after a local rename. Verified the entire movie.")
+        result["notes"].append(f"This file is an exact copy of {previous[1]['renamed']}. Continued its saved edit.")
     if recovered:
         result["resumed"] = {"base": str(src), "version": version}
         result["notes"].append("Rebuilt the saved edit from its original sources. Titles and captions remain editable.")

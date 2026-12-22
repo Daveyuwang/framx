@@ -3,6 +3,7 @@ import asyncio
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -391,6 +392,8 @@ class SelfReview(IsolatedTestCase):
         self.assertEqual(render._movie_hash(target), review.record(target)["movie_hash"])
         self.assertEqual(review.record(target)["request"]["overlays"][0]["start"], 2)
         self.assertEqual(json.loads(target.with_suffix(".words.json").read_text())["output"], str(target))
+        copied = shutil.copyfile(target, self.root / "copy of review.mp4")
+        self.assertEqual(review.record(copied)["request"], review.record(target)["request"])
         with self.assertRaisesRegex(ValueError, "fresh"):
             self_review.review_copy(self.out, "Try again", "codex", target)
         target.unlink()

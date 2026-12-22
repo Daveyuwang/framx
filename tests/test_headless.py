@@ -741,7 +741,10 @@ class TestHeadless(IsolatedTestCase):
         for p in ("/video/0/into", "/video/-1/in", "video/1", "/video/", "/videos/3"):
             with self.subTest(pointer=p), self.assertRaisesRegex(ValueError, "path"):
                 headless.edit_video(new, base=self.out, version=v, replace={p: 1.2})
-        os.utime(self.out, (500, 500))
+        os.utime(self.out, (500, 500))  # the same movie with another date, as from a backup
+        self.assertEqual(headless.prepare_edit(self.out)["version"], str(500 * 10**9))
+        with self.out.open("ab") as f:
+            f.write(b"\0")
         with self.assertRaisesRegex(ValueError, "changed"):
             headless.prepare_edit(self.out)
         self.assertFalse(new.exists())

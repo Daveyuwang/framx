@@ -187,6 +187,16 @@ class TestAppHTTP(IsolatedTestCase):
         with mock.patch.object(runs, "statuses", return_value=[dict(id="codex", ready=True)]):
             self.assertEqual(self.get_json("/api/agents")[1]["agents"], [dict(id="codex", ready=True)])
 
+    def test_a_clip_renamed_in_finder_stays_in_the_library_and_opens(self):
+        src = make_video(self.media_dir / "talk.mp4", duration=2)
+        out = self.root / "cut.mp4"
+        render.render_timeline({"captions": False, "video": [{"source": str(src), "in": .3, "out": 1.4}]}, out)
+        self.assertEqual([c["name"] for c in self.get_json("/api/home?quick=1")[1]["clips"]], ["cut.mp4"])
+        renamed = out.rename(self.root / "For Anna.mp4")
+        clip, = self.get_json("/api/home?quick=1")[1]["clips"]
+        self.assertEqual((clip["name"], clip["id"]), ("For Anna.mp4", runs.uid(renamed.resolve())))
+        self.assertEqual(self.get_json(f"/api/clips/{clip['id']}")[1]["version"], str(renamed.stat().st_mtime_ns))
+
     def test_version_job_rejects_stale_state_duplicate_start_and_cancel_from_an_old_tab(self):
         import threading
         from framx import versions

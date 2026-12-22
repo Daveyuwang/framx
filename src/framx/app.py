@@ -141,6 +141,7 @@ def clip(cid: str) -> dict:
 
 def clip_state(cid: str) -> dict:
     c = clip(cid)
+    review.reopen(c["output"])
     st = review.state(c["output"])
     for x in st["clips"]:
         x["source_id"] = uid(x["source"]) if x["source"] else None
@@ -568,7 +569,7 @@ class App:
 
     def clip_url(self, output, port=0, eid: str = "") -> str:
         out = str(Path(output).expanduser().resolve())
-        review.record(out)
+        review.reopen(out)
         return self.url(f"/clip/{uid(out)}", port, eid=eid)
 
 
@@ -641,6 +642,7 @@ def handler(app: App):
                 prefs = settings()
                 data = {"settings": prefs}
                 if what == "home":
+                    review.follow_renames()
                     data.update(library=feedback.library_overrides(), videos=videos(), clips=clips(with_checks=True),
                                 runs=runs.recent(12), exports=app.version_jobs.active())
                 if what == "agents" or not query.get("quick"):

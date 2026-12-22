@@ -10,7 +10,7 @@ import time
 from unittest import mock
 
 from framx import delivery, headless, review, revision, sound, timeline, versions
-from tests.helpers import IsolatedTestCase, make_video
+from tests.helpers import EMPTY_BOX, IsolatedTestCase, make_video
 
 
 class TestVersions(IsolatedTestCase):
@@ -128,7 +128,8 @@ class TestVersions(IsolatedTestCase):
             self.assertIsNone(sound.original_aac(timeline.normalize({**request, **effect})))
 
     def test_adopted_movie_carries_the_external_picture_instead_of_replaying_old_tracks(self):
-        self.out.touch()
+        with self.out.open("ab") as f:
+            f.write(EMPTY_BOX)
         review.adopt(self.out, "Updated the lettering outside the editor")
         with self.assertRaisesRegex(ValueError, "changed"):
             self.create()

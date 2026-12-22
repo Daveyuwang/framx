@@ -20,7 +20,7 @@ class TestRecut(IsolatedTestCase):
                                          sidecars="srt", check="media")
         self.saved = review.record(self.out)
 
-    def test_recover_an_in_place_rename_without_rewriting_either_history(self):
+    def test_a_renamed_moved_or_copied_movie_continues_its_edit_without_rewriting_a_record(self):
         import shutil
 
         final = self.root / "Final" / "Three.mp4"
@@ -28,20 +28,26 @@ class TestRecut(IsolatedTestCase):
         headless.edit_video(final, video=self.out, replace_text=["Rain", "Sun"], sidecars="none", check="media")
         paths = [render.record_path(p) for p in (final, self.out)]
         records = [p.read_bytes() for p in paths]
-        copied = self.root / "Copy.mp4"
+        copied, dated, linked = (self.root / name for name in ("Copy.mp4", "From another disk.mp4", "Link.mp4"))
         shutil.copy2(final, copied)
-        self.assertIsNone(render.moved_record(copied))
-        linked = self.root / "Link.mp4"
+        shutil.copyfile(final, dated)
         linked.hardlink_to(final)
-        self.assertIsNone(render.moved_record(linked))
+        for movie in (copied, dated, linked):
+            with self.subTest(movie=movie.name):
+                info = headless.prepare_edit(movie)
+                self.assertTrue(info["renamed"])
+                self.assertEqual(info["timeline"]["overlays"][0]["text"], "Sun")
+                self.assertFalse(render.rendered_here(movie))
+                self.assertFalse(render.record_path(movie).exists())
         linked.unlink()
-        final.replace(self.out)
+        final.replace(self.out)  # the newer export takes the earlier one's name
         info = headless.prepare_edit(self.out)
         self.assertTrue(info["renamed"])
         self.assertEqual(info["timeline"]["overlays"][0]["text"], "Sun")
         target = self.root / "New.mp4"
         change = headless.edit_video(target, video=self.out, replace_text=["Sun", "Thunder"], sidecars="none", check="media")
         self.assertTrue(change["renamed"])
+        self.assertIn(f"exact copy of {final.resolve()}", " ".join(change["notes"]))
         self.assertEqual(change["resumed"]["version"], info["version"])
         saved = review.record(target)["request"]
         self.assertEqual(saved["overlays"][0]["text"], "Thunder")
@@ -49,21 +55,76 @@ class TestRecut(IsolatedTestCase):
         self.assertEqual([p.read_bytes() for p in paths], records)
         self.assertFalse(render.rendered_here(self.out))
 
-    def test_rename_does_not_allow_writes_changed_assets_or_different_bytes_with_old_timestamp(self):
+    def test_a_copy_of_an_earlier_version_opens_that_version(self):
+        import shutil
+
+        backup = self.root / "Backup.mp4"
+        shutil.copyfile(self.out, backup)
+        with self.assertRaises(ValueError):  # not a file framx may render over
+            headless.edit_video(backup, video=self.out, replace_text=["Rain", "Snow"])
+        render.render_timeline({**self.saved["request"], "overlays": []}, self.out, by="user", use_defaults=False)
+        self.assertEqual(len(review.record(self.out)["history"]), 1)
+        self.assertEqual(headless.prepare_edit(self.out)["timeline"]["overlays"], [])
+        self.assertEqual(headless.prepare_edit(backup)["timeline"]["overlays"][0]["text"], "Rain")
+        shutil.rmtree(self.cache_dir / "movies")  # a library from before framx filed movies this way
+        copied = self.root / "Copy.mp4"
+        shutil.copyfile(self.out, copied)
+        self.assertEqual(headless.prepare_edit(copied)["timeline"]["overlays"], [])
+
+    def test_the_app_opens_and_saves_a_copy_beside_the_original(self):
+        import shutil
+        from framx import app
+
+        copied = self.root / "Copy.mp4"
+        shutil.copyfile(self.out, copied)
+        kept = self.out.read_bytes(), render.record_path(self.out).read_bytes()
+        opened = review.reopen(copied)
+        self.assertEqual((opened["output"], opened["mtime"]), (str(copied.resolve()), copied.stat().st_mtime_ns))
+        self.assertEqual({c["output"] for c in app.clips()}, {str(self.out.resolve()), str(copied.resolve())})
+        st = review.state(copied)
+        review._save(str(copied), {"version": str(st["version"]), "clips": [{"i": 1}, {"i": 0}, {"i": 2}],
+                                   "settings": {**st["settings"], "size": "640x360"}})
+        self.assertEqual([c["in"] for c in review.record(copied)["timeline"]["video"]], [0, 1, 2])
+        self.assertEqual((self.out.read_bytes(), render.record_path(self.out).read_bytes()), kept)
+
+    def test_an_agent_changes_a_title_in_a_copy_from_another_disk(self):
+        import shutil
+
+        copied, target = self.root / "USB" / "Three.mp4", self.root / "Four.mp4"
+        copied.parent.mkdir()
+        shutil.copyfile(self.out, copied)
+
+        async def run():
+            async with Client(server.mcp) as client:
+                info = (await client.call_tool("prepare_edit", {"video": str(copied.resolve()), "pictures": False})).structured_content
+                self.assertEqual((info["mode"], info["renamed"]), ("timeline", True))
+                r = await client.call_tool("edit_video", {"video": str(copied.resolve()), "replace_text": ["Rain", "Snow"],
+                    "output": str(target.resolve()), "sidecars": "none", "check": "media", "pictures": False})
+                self.assertFalse(r.is_error, r.content[0])
+                self.assertEqual([t["text"] for t in r.structured_content["titles"]], ["Snow"])
+                self.assertIn(str(self.out.resolve()), r.content[0].text)
+        asyncio.run(run())
+        self.assertEqual(review.record(target)["request"]["video"], self.saved["request"]["video"])
+
+    def test_the_library_follows_a_rename_with_its_versions(self):
+        from framx import app
+
+        render.render_timeline({**self.saved["request"], "overlays": []}, self.out, by="user", use_defaults=False)
+        renamed = self.out.rename(self.root / "For Anna.mp4")
+        (self.root / "Same length.mp4").write_bytes(bytes(renamed.stat().st_size))
+        self.assertEqual(app.clips(), [])
+        for _ in range(2):  # opening the library again changes nothing
+            review.follow_renames()
+            row, = app.clips()
+            self.assertEqual(row["name"], "For Anna.mp4")
+            self.assertEqual(len(review.record(renamed)["history"]), 1)
+
+    def test_changed_sources_or_bytes_never_continue_a_saved_edit(self):
         import os
-        import json
 
         dest = self.root / "Renamed.mp4"
-        path = render.record_path(self.out)
-        saved = path.read_bytes()
         self.out.rename(dest)
         self.assertTrue(headless.prepare_edit(dest)["renamed"])
-        self.assertFalse(render.rendered_here(dest))
-        with self.assertRaises(LookupError):
-            review.record(dest)
-        path.write_text(json.dumps({**self.saved, "outside": ["adjusted in another tool"]}))
-        self.assertIsNone(render.moved_record(dest))
-        path.write_bytes(saved)
         source_time = self.original.stat().st_mtime_ns
         self.original.touch()
         with self.assertRaisesRegex(ValueError, "changed or moved"):
@@ -79,6 +140,7 @@ class TestRecut(IsolatedTestCase):
         self.assertIsNone(render.moved_record(dest))
         with self.assertRaises((ValueError, LookupError)):
             headless.prepare_edit(dest, mode="timeline")
+        self.assertNotEqual(headless.prepare_edit(dest, mode="shots", limit=1)["mode"], "timeline")
         self.assertFalse(render.record_path(dest).exists())
 
     def test_an_independent_soundtrack_follows_one_trim_without_becoming_camera_audio(self):

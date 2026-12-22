@@ -2125,57 +2125,59 @@ def review_settings(tl, n, captions, music):
             **taste(n)}
 
 
-def _identity_link(stat):
-    return cache_dir() / "movie-links" / f"{stat.st_dev:x}-{stat.st_ino:x}.json"
+def _movies() -> Path:
+    """The record of every movie framx published, filed by the movie's length in bytes."""
+    folder = cache_dir() / "movies"
+    if not folder.exists():  # the first look after an update files the movies rendered before it
+        folder.mkdir(parents=True, exist_ok=True)
+        for rec in (cache_dir() / "renders").glob("*.json"):
+            try:
+                remember_movie(rec, json.loads(rec.read_text()))
+            except (OSError, ValueError):
+                continue
+    return folder
 
 
-def _remember_movie(rec, data):
-    """Index a published movie locally. A link is a lookup hint, never permission to replace."""
-    if not data.get("movie_hash") or not data.get("output") or rec.name == "render.json":
+def remember_movie(rec, data):
+    """File a published movie's record under its length, so a renamed, moved or copied file can find its edit."""
+    if not data.get("movie_hash") or not data.get("output") or rec != record_path(data["output"]):
         return
     try:
         stat = Path(data["output"]).stat()
-        if stat.st_mtime_ns == data.get("mtime") and rec == record_path(data["output"]):
-            feedback._write(_identity_link(stat), {"record": rec.name, "length": stat.st_size,
-                                                  "mtime": stat.st_mtime_ns, "hash": data["movie_hash"]})
+        if stat.st_mtime_ns == data.get("mtime"):
+            feedback._write(_movies() / f"{stat.st_size}-{data['movie_hash'][:16]}.json",
+                            {k: v for k, v in data.items() if k != "history"})
     except OSError:
         pass  # Auxiliary cache failure must not roll back the movie or its history.
 
 
-def _rename_candidate(path):
-    """Look up a same-volume rename. This is an unverified hint until the digest matches."""
+def moved_record(path):
+    """The edit behind a renamed, moved or copied movie, found by its exact bytes. A copy of an earlier version finds
+    that version. The original's record stays as it is, and this gives no right to render over the file."""
+    path = Path(path)
     try:
         stat = path.stat()
-        link = json.loads(_identity_link(stat).read_text())
-        if (not isinstance(link, dict) or link.get("mtime") != stat.st_mtime_ns or link.get("length") != stat.st_size
-                or not isinstance(link.get("record"), str) or not re.fullmatch(r"[a-f0-9]{12}\.json", link["record"])):
+        if rendered_here(path):
             return None
-        rec = cache_dir() / "renders" / link["record"]
-        if rec == record_path(path):
+        filed = list(_movies().glob(f"{stat.st_size}-*.json"))
+        digest = _movie_hash(path) if filed else ""
+        data = next((json.loads(f.read_text()) for f in filed if f.stem.endswith(digest[:16])), None)
+        if not data or data["movie_hash"] != digest:
             return None
-        data = json.loads(rec.read_text())
-        if (not isinstance(data, dict) or not data.get("timeline") or not data.get("request")
-                or data.get("outside") or data.get("mtime") != stat.st_mtime_ns or not data.get("movie_hash")
-                or data["movie_hash"] != link.get("hash") or not isinstance(data.get("output"), str)):
-            return None
-        original = Path(data["output"])
-        if (not original.is_absolute() or original.exists() or original.is_symlink()
-                or record_path(original) != rec):
-            return None
-        return {**data, "output": str(path), "renamed": original.name}
-    except (OSError, ValueError, RuntimeError):
+        original = record_path(data["output"])
+        try:  # its own record also has the versions, unless a newer movie took its place
+            now = json.loads(original.read_text())
+            data = now if now.get("movie_hash") == digest and not now.get("outside") else data
+        except (OSError, ValueError):
+            pass
+        return {**data, "output": str(path), "mtime": stat.st_mtime_ns,
+                **({"renamed": data["output"]} if original != record_path(path) else {})}
+    except (OSError, ValueError, KeyError):
         return None
 
 
-def moved_record(path):
-    """Return only verified edits. Never grant write access to the old record."""
-    record = _rename_candidate(path)
-    if record and _movie_hash(path) == record["movie_hash"]:
-        return record
-
-
 def has_edit(path):
-    return record_path(path).is_file() or _rename_candidate(path) is not None
+    return record_path(path).is_file() or moved_record(path) is not None
 
 
 def save_record(rec: Path, data: dict) -> list | None:
@@ -2184,7 +2186,7 @@ def save_record(rec: Path, data: dict) -> list | None:
     this render was encoding is reported too."""
     prev = None
     with feedback.locked():  # before or after an adopt of the record it replaces, never in the middle of one
-        history, next_ver = [], 1
+        history, next_ver = list(data.get("history") or []), int(data.get("next_version") or 1)
         if rec.exists():
             try:
                 prev = json.loads(rec.read_text())
@@ -2196,7 +2198,7 @@ def save_record(rec: Path, data: dict) -> list | None:
             except (OSError, ValueError, KeyError):
                 history, next_ver = [], 1
         feedback._write(rec, {**data, "next_version": next_ver, "history": history})
-        _remember_movie(rec, data)
+        remember_movie(rec, data)
     return prev.get("outside") if isinstance(prev, dict) else None
 
 

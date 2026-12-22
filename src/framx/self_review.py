@@ -431,6 +431,7 @@ def _publish(p, out):
                 if target.exists() and source.samefile(target):
                     target.unlink()
             raise
+    render.remember_movie(record, rec)
 
 
 def review_copy(video, goal, agent, output, *, cancel=None, original_brief=False):

@@ -15,6 +15,8 @@ import numpy as np
 
 from framx import edit, media, render, runs, sound
 
+EMPTY_BOX = b"\0\0\0\x08free"  # ends an MP4 that another tool wrote, so its bytes are no longer framx's own export
+
 
 class IsolatedTestCase(unittest.TestCase):
     """Run each test with isolated FRAMX_DATA and FRAMX_CACHE directories."""

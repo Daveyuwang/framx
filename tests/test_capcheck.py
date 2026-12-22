@@ -13,7 +13,7 @@ from framx import capcheck, checks, lessons, media, render, sound, voice
 from framx.capcheck import (FPS, band_top, caption_findings, cut_findings, find, ocr_events, ocr_lines, tokens,
                             unread, verdict)
 from framx.index import dictionary, name_targets
-from tests.helpers import IsolatedTestCase, ass, make_index, make_video, rework, sample_words
+from tests.helpers import EMPTY_BOX, IsolatedTestCase, ass, make_index, make_video, rework, sample_words
 
 line = lambda text, y: {"text": text, "conf": 0.9, "y": y}
 spoken = lambda text, start, step=0.3: [{"w": w, "s": start + k * step, "e": start + k * step + 0.25, "p": 0.9}
@@ -877,7 +877,7 @@ class TestPictureChecks(IsolatedTestCase):
         self.assertTrue(any(x.startswith("transparency: overlay 1 (badge.png) compared with the render in 3 frames") for x in lines))
         render.render_timeline(tl(badge), out)
         render.render_timeline(tl(self.media_dir / "flat.png"), side)
-        out.write_bytes(side.read_bytes())  # the badge composited again without its transparency
+        out.write_bytes(side.read_bytes() + EMPTY_BOX)  # the badge composited again without its transparency
         review.adopt(out, "composited the badge again")
         problems, _ = self.picture_checks(out)
         self.assertEqual([p["title"] for p in problems], ["Transparent region drawn opaque"])
@@ -907,7 +907,7 @@ class TestPictureChecks(IsolatedTestCase):
         out, side = self.root / "clip.mp4", self.root / "side.mp4"
         render.render_timeline(tl(clips["badge.mov"]), out)
         render.render_timeline(tl(clips["flat.mov"]), side)
-        out.write_bytes(side.read_bytes())
+        out.write_bytes(side.read_bytes() + EMPTY_BOX)
         review.adopt(out, "composited the badge again")
         problems, _ = self.picture_checks(out)
         self.assertEqual([lessons.kind(p["detail"]) for p in problems], ["transparency_lost"])

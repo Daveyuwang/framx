@@ -20,12 +20,48 @@ CONTEXT = 12  # words shown around each spoken clip, so its edges can move out b
 def record(output) -> dict:
     out = Path(output).expanduser().resolve()
     path = record_path(out)
+    if moved := render.moved_record(out):  # a copy, or another export now has this name
+        return moved
     if not out.exists() or not path.exists():
         raise LookupError(f"{output} was not rendered by framx: render it first")
     rec = json.loads(path.read_text())
     if "timeline" not in rec:
         raise LookupError(f"{output} was rendered by an older framx: render it again to review it")
     return rec
+
+
+def reopen(output) -> dict:
+    """The record of a movie the app opens. One that was renamed, moved or copied first gets a record of its own, so it
+    can be saved where it is. The original's record stays."""
+    out = Path(output).expanduser().resolve()
+    if moved := render.moved_record(out):
+        if moved.pop("renamed", None):
+            render.save_record(record_path(out), moved)
+        else:  # the same movie with a new date
+            feedback._write(record_path(out), moved)
+    return record(out)
+
+
+def follow_renames():
+    """Movies someone renamed get a record at their new name, so the library still lists them. Looks only for files of
+    the same length in the folder each missing movie was in."""
+    lengths = {digest: int(length) for length, _, digest in (f.stem.partition("-") for f in render._movies().glob("*.json"))}
+    missing = {}
+    for path in (edit.cache_dir() / "renders").glob("*.json"):
+        try:
+            rec = json.loads(path.read_text())
+            movie, length = Path(rec["output"]), lengths.get((rec.get("movie_hash") or "")[:16])
+        except (OSError, ValueError, KeyError):
+            continue
+        if length and not movie.exists():
+            missing.setdefault(movie.parent, set()).add(length)
+    for folder, gone in missing.items():
+        try:
+            for f in os.scandir(folder):
+                if f.is_file() and f.stat().st_size in gone and render.moved_record(f.path):
+                    reopen(f.path)
+        except OSError:  # a folder that is gone or cannot be read
+            continue
 
 
 def adopt(output, change: str) -> str:

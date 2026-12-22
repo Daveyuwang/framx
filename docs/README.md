@@ -89,6 +89,8 @@ The app serves the review page on the Mac’s loopback address. With no agent co
 
 In **Library**, search by clip or source name, purpose, title, text overlay or a phrase you remember. framx searches saved captions and available timed dialogue. A movie made without an index may have no recorded speech to search. Results show up to three moments in each movie. Select a time to open the matching frame. Use Back to return to the results. You can also [find the edit in a new chat](agent-workflow.md#find-an-earlier-edit).
 
+You can rename a finished movie in Finder, and **Library** lists it under the new name. A copy or a file moved to another folder or disk keeps its edit too. Ask your agent to open or change it, and the clips, titles and sound are still editable.
+
 ### Review from a chat
 
 Choose **Review** on a clip in **Library**. Chats that support MCP Apps can also show a card when your agent calls `review`. The local card previews the rendered video. Chat cards show sampled frames.

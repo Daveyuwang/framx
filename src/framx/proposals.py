@@ -10,7 +10,7 @@ from functools import cache
 from pathlib import Path
 
 from . import edit, feedback, frame_notes, review, review_agent, revision, runs, self_review, sequence, timeline, verify
-from .render import _defaults, _stamp, index_of, previous_srt, record_path, render_timeline, review_settings, save_record, speech_of
+from .render import _defaults, _stamp, index_of, previous_srt, record_path, remember_movie, render_timeline, review_settings, save_record, speech_of
 
 CAPTION_LOOK = (
     "caption_style is the caption look. Give only the keys you change; a key set to null goes back to framx's "
@@ -450,6 +450,7 @@ class Proposal:
                 raise OSError("Could not restore " + ", ".join(failures)) from error
             raise
         else:
+            remember_movie(saved_record, rec)
             for _, _, backup in backups:
                 if backup:
                     try:

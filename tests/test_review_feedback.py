@@ -1,6 +1,7 @@
 """Tests for review round-trips, preference storage/formatting, and rule promotion."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import threading
 import unittest
@@ -332,6 +333,8 @@ class TestDraftProposal(IsolatedTestCase):
         preview = accepted.movie.read_bytes()
         result = accepted.accept()
         self.assertEqual(accepted.accept(), result)
+        copied = shutil.copyfile(out, self.root / "a copy.mp4")
+        self.assertEqual(review.record(copied)["request"], review.record(out)["request"])
         self.assertEqual(out.read_bytes(), preview)
         published = json.loads(words.read_text())  # the words file now describes the accepted edit
         self.assertEqual((published["output"], published["duration"]), (str(out), review.record(out)["timeline"]["duration"]))

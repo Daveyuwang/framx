@@ -357,7 +357,7 @@ Progress updates go to stderr in a terminal. They stay out of captured logs by d
 
 **Copy for agent** includes a local file path, the saved version and the current request or selection. For a custom library the copied text also includes the selected `FRAMX_CACHE` or `FRAMX_DATA` paths. Set these only for the local CLI commands that handle this request. Use the same library for the next edit. The `open` command in an export result carries these paths too.
 
-The headless tools can recover a local rename of a newly rendered MP4 on the same volume when the original path is gone and the file, digest and edit record still match. The result reports `renamed`. Save revisions to a fresh path. Old history stays at its original location. A copy, a move between drives or altered bytes cannot use this recovery.
+A finished movie keeps its edit when it is renamed, copied or moved to another folder or disk. framx compares the file's length and SHA-256 with the movies it exported. The result reports `renamed`, and a note names the export it matches. A copy of an earlier version opens that version. Save revisions to a fresh path. The original record and its history stay as they are. This needs the exact bytes, so a remuxed or edited file cannot use it.
 
 If you expected a saved timeline, use `framx prepare-edit "/path/to/movie.mp4" --mode timeline --json`. A missing record can mean the other session uses a different library. Check the library and original assets before deciding to edit the finished movie as a single clip.
 
