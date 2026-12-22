@@ -24,6 +24,7 @@ Pass it as `video`. A saved file reopens its tracks, including what the user has
 | Change format | `codec="hevc"` or `"h264"`. `codec="copy"` keeps the original packets of a constant-rate H.264 MP4. Use it for a sound-only change, or to trim one range without quality loss, e.g. `cuts=[[2,8]]`. A range must start on a keyframe. If it does not, the reply names the nearest times. |
 | Subtitle files | `subtitle_tracks=[{"source":"/en.srt","language":"en"}]` adds tracks viewers switch on. `subtitles="/en.srt"` draws the lines on the picture. Times are those of `video`. |
 | Mute words or a moment | `mute=["big shot",[12.3,12.8]]` silences the words each time they are said, and those seconds of `video`. Picture, timing and music stay. Later cuts keep it. Undo with `replace={"/video/0/mute_at":null}`. |
+| Blur faces | `hide="faces"` blurs every face, also in later cuts, sizes and added shots. `[]` shows them again. For an area of the screen use `replace={"/video/0/hide":[{"box":[0.6,0.05,0.35,0.06],"in":3,"out":8}]}`, in fractions of the recording's own picture and its seconds. Tell the user which shots had no face, and look at each moment `check` lists. The recording and exported projects still show the faces. |
 | Set volume | `loudness=-16` targets LUFS. Use `false` to keep levels. |
 | Shorten | `trim=[1,.3]` off the ends. `speed=2` doubles speed with pitch preserved. |
 

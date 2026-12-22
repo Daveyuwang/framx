@@ -1533,6 +1533,8 @@
   "problem.bottomHalf": "下半画面的{0}",
   "problem.leftHalf": "左半画面的{0}",
   "problem.rightHalf": "右半画面的{0}",
+  "problem.face": "可能还能看到人脸",
+  "problem.faceHelp": "请看一下这里。如果确实是人脸，请让智能体把这块区域也模糊掉。",
   "problem.still": "画面长时间不动",
   "problem.stillHelp": "有 {0} 秒只有字幕在变。请加入波形、其他图片或视频画面。",
   "problem.frames": "缺少画面帧",

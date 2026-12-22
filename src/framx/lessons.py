@@ -34,6 +34,7 @@ READS = {k: r for k, r, _ in KINDS} | {  # kinds only a finding carries, which n
     "caption_listen": "caption words nobody has listened to again", "changed_after": "a render changed without adopt",
     "flash": "a few frames of another shot at a cut", "caption_under_buttons": "captions under a phone app's buttons",
     "covers_captions": "a waveform or text over the captions",
+    "face_shows": "a face that should be hidden",
     "cue_lost": "a pinned sound cue whose moment was cut out",
     "shot_preview": "preview-stage shot frames in a delivery",
     "shot_stale": "shot frames that changed on disk after the render",

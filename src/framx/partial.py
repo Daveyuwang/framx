@@ -20,7 +20,7 @@ SHORTEST = 1  # s. Copying less than this takes about as long as encoding it
 FEW = 8  # frames. A shorter stretch has no room for x264's usual frame order, and its neighbours' times would drift
 # All an ordinary shot sets. Each of its moments looks the same however long it plays. A push in, for one, does not.
 ORDINARY = {"kind", "source", "in", "out", "frames", "speed", "fit", "focus", "look", "lut", "hdr", "background", "blur_edges",
-            "auto_surround", "crop_path"}
+            "auto_surround", "crop_path", "hide"}
 
 
 def pieces(n, common, shots, placed, runs):

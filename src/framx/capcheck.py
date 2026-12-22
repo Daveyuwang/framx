@@ -36,7 +36,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from . import checks, cloud, edit, index, recognition, records, sequence, timeline
+from . import checks, cloud, edit, hide, index, recognition, records, sequence, timeline
 from .checks import finding
 from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT
 from .media import SR, added, capture, check_cancel, compile_swift, ffmpeg, filtered_size, held_frame, load_audio, probe, sampled_pictures
@@ -1357,6 +1357,13 @@ def shot_checks(rec: dict | None) -> tuple[list[dict], list[str]]:
     return problems, ["shots: " + "; ".join(summary_items)]
 
 
+def faces_left(video, n, checked=(), cancel=None) -> list[dict]:
+    """Faces that show in a movie whose edit hides them. `checked` are frames that came from an earlier movie."""
+    return [finding("A face may still show", f"something like a face shows at {a:.1f}-{b:.1f} s, although this edit hides faces. Look "
+                    'at it, and if it is one, add its area to "hide" on that shot', a, b, kind="face_shows")
+            for a, b in hide.left(video, n, checked, cancel)]
+
+
 def check_video(video, source=None, report=None, use_cloud=None, *, expected_version=None, cancel=None) -> dict:
     """Check the finished file once and keep its findings for review in the editor."""
     v = Path(video).expanduser().resolve()
@@ -1387,6 +1394,7 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
                                    "remove the file and render it again", kind="changed_after"))
     if rec and rec.get("timeline"):  # measured again, so checks added since the render apply
         problems += timeline_findings(rec["timeline"], placed=bool(rec.get("caption_box")))
+        problems += faces_left(v, rec["timeline"], cancel=cancel)
     check_cancel(cancel)
     problems += framing(v, rec, cancel)
     check_cancel(cancel)

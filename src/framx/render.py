@@ -25,7 +25,7 @@ from . import __version__, caption_presets, edit, feedback, file_size, grade as 
 from .checks import finding
 from .storage import cache_dir, locked, write_json
 from .media import bt709, ffmpeg, filtered_size, font as font_widths, held_frame, named, opening, picture_input, probe, sdr, video_input
-from . import follow
+from . import follow, hide
 
 FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
 RGB = "YCbCr Matrix: None"  # the .ass header that keeps colours as written, not shifted as for old SD video
@@ -1161,6 +1161,9 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         # a camera counts the clip's frames as they reach it: after filters of the clip's own, one picture per frame
         steady = f",fps={rate},tpad=stop_mode=clone:stop=-1,tpad=stop={frames},trim=end_frame={frames},setpts=N" \
             if base.get("camera") and pic and c["filters"] else ""
+        if base.get("hide"):  # before anything else changes the picture
+            count_shown = frames if c["filters"] else min(frames, n["frames"] + origin - max(origin, c["start"]))
+            label, head = hide.cover(parts, f"{label}{head},", base, fps, count_shown, Path(tmp), tag, cancel), "null"
         parts.append(f"{label}{head}{early},setpts=PTS-STARTPTS{own}{steady}[{tag}h]")
         associated = "sequence" in base and (bool(c["filters"]) or base["sequence"].get("alpha", True))
         label = fitted(f"[{tag}h]", base, tag, associated) if pic else f"[{tag}h]"
@@ -1308,6 +1311,10 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         if o["still"] and o["path"].lower().endswith(".gif"):
             f += [f"tpad=stop_mode=clone:stop_duration={dur + 0.5:.3f}", f"trim=duration={dur + 0.5:.3f}"]
         input_label = f"[{i}:v:0]"
+        if o.get("hide"):
+            count_shown = (end if o["filters"] else min(end, n["frames"] + origin)) - first - skip
+            input_label, f = hide.cover(parts, f"{input_label}{','.join(f)},", {**o, "skip_frames": skip}, fps, count_shown, Path(tmp),
+                                        f"o{k}", cancel), ["null"]
         if o.get("filters"):
             # select can forward the input EOF long after its last picture. Interleave each
             # picture with its end timestamp, then discard the markers. The last marker sets EOF.
@@ -2406,7 +2413,7 @@ def _blocks_captions(o: dict) -> bool:
 
 SLOW = 20.0  # s: after a full render this long, a render that changes a fifth of the frames or less suggests a preview
 LONG = 60.0  # s: a dry run of an edit this long to a file framx has not rendered says how to preview a part first
-PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "zoom", "camera", "look", "lut", "filters", "background", "hdr", "alpha_decoder", "link")  # clip fields no sound uses
+PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "zoom", "camera", "look", "lut", "filters", "background", "hdr", "alpha_decoder", "link", "hide")  # clip fields no sound uses
 
 
 def _stamp(path) -> list | None:
@@ -3267,6 +3274,10 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
                 source_mix = sound.copied(source, *span, cancel=cancel)
             result["copied_span"] = span
         copy_picture = source if reused == "picture" else packet_source[0] if packet_source else None
+        rest = report
+        if not copy_picture and hide.find(n, lambda share: rest(.04 + .36 * share, "looking for faces"), cancel):
+            report = lambda frac, msg: rest(.4 + .6 * frac, msg)
+            notes += hide.told(n, before and before.get("timeline"), cancel)
         copy_mix = (source, baseline["sound"]) if same_mix else source_mix
         some = None
         if (not (copy_picture or draft or file_limit or title_regions or n.get("codec")) and out.suffix.lower() == ".mp4"

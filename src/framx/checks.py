@@ -19,7 +19,7 @@ TIERS = {
     "shot_stale": "never",
     # clip: the user may accept it for this render, after watching it
     "caption_listen": "clip", "clipped_word": "clip", "flash": "clip", "subject_cut": "clip", "dead_air": "clip",
-    "covers_captions": "clip", "cue_lost": "clip",
+    "covers_captions": "clip", "cue_lost": "clip", "face_shows": "clip",
     "shot_preview": "clip", "shot_source_changed": "clip", "shot_timing": "clip",
     # purpose: what clips for some purposes may want
     "still_picture": "purpose", "missing_subtitle": "purpose", "caption_under_buttons": "purpose",

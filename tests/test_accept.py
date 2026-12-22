@@ -92,7 +92,7 @@ class TestAccept(IsolatedTestCase):
                                             "caption_unread", "caption_words", "caption_carryover", "caption_timing",
                                             "shot_stale"})
         self.assertEqual(by_tier["clip"], {"caption_listen", "clipped_word", "flash", "subject_cut", "dead_air",
-                                           "covers_captions", "cue_lost",
+                                           "covers_captions", "cue_lost", "face_shows",
                                            "shot_preview", "shot_source_changed", "shot_timing"})
         self.assertEqual(by_tier["purpose"], {"still_picture", "missing_subtitle", "caption_under_buttons", "music_off_bar",
                                               "music_mid_phrase"})

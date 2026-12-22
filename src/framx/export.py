@@ -185,6 +185,10 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
         return f"clip {k[0]}" if len(k) == 1 else f"clips {', '.join(k[:-1])} and {k[-1]}"
     if outside:
         out.append(f"Changes made to the video after framx rendered it are not here ({'; '.join(outside)}).")
+    shown = [f"{name} {k}" for name, items in (("clip", video), ("overlay", n["overlays"])) for k, item in enumerate(items, 1) if item.get("hide")]
+    if shown:
+        out.append(f"WARNING: the faces and areas that framx blurs can be seen here, since the project plays the original files "
+                   f"({', '.join(shown)}). Blur them in the editor before you share anything made from it.")
     if srt:
         out.append(f"Captions are in {srt.name}, not burned in: import it as captions or subtitles.")
     if tracks:

@@ -31,7 +31,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import NamedTuple
 
-from . import caption_presets, grade, kinetic, records, sequence, subtitle_tracks
+from . import caption_presets, grade, hide, kinetic, records, sequence, subtitle_tracks
 from .edit import union
 from .media import filtered_size, font as measured_font, probe
 
@@ -55,7 +55,7 @@ SOUND = ("mute", "mute_at", "gain", "j_cut", "l_cut")  # what leaves the picture
 BLIP = .02  # seconds: less than this between two silent parts would only be a click
 SPEED = 0.1, 100  # a minute of screen recording can pass in under a second
 CAPTION_EDGE = 0.1, 1
-ALT_COMMON = ("fit", "caption_safe", "focus", "zoom", "camera", "look", "stabilize", "filters", "region", "background", "story")
+ALT_COMMON = ("fit", "caption_safe", "focus", "zoom", "camera", "look", "stabilize", "filters", "region", "background", "story", "hide")
 ALT_ALL_KEYS = frozenset((*ALT_COMMON, "source", "in", "out", "speed", "reverse", "mute_at", "at", "duration",
                           "image", "sequence", "title", "color", "colour", "motion"))
 SEQUENCE_KEYS = frozenset(("pattern", "start_number", "count", "fps"))
@@ -787,7 +787,7 @@ def from_cuts(source: str, cuts: list, fps: float, captions=None, size=None, fit
 
 EDIT_FIELDS = {"video", "overlays", "audio", "audition", "size", "fps", "fit", "focus", "background", "snap",
                "filters", "loudness", "voice_clean", "fade_in", "fade_out", "purpose", "story", "length", "captions",
-               "caption_file", "caption_words", "caption_style", "subtitles", "subtitle_tracks", "codec", "crop_paths"}
+               "caption_file", "caption_words", "caption_style", "subtitles", "subtitle_tracks", "codec", "crop_paths", "hide"}
 
 
 def check_edit_fields(request):
@@ -830,7 +830,7 @@ def check_edit_fields(request):
                     keys = {"waveform", "color", "box"}
                 else:
                     keys = {"source", "image", "sequence", "in", "gain", "mute", "mute_at", "loop", "speed", "box",
-                            "region", "fit", "focus", "blend", "above_captions", "filters", "margin_credit"}
+                            "region", "fit", "focus", "blend", "above_captions", "filters", "margin_credit", "hide"}
                 check(item, common | keys, where)
 
 
@@ -1103,6 +1103,21 @@ def normalize(tl: dict) -> dict:
 
     if split(tl):
         raise ValueError("focus: two points split one clip into two crops; give them on that clip")
+    everywhere = hide.read(tl.get("hide"), "timeline")
+    if everywhere and everywhere["areas"]:
+        raise ValueError('hide: the whole timeline takes "faces". Give an area on the clip or the overlay that shows it.')
+
+    def hidden(item, what) -> dict:
+        """What to hide in this picture, as the field of a clip or an overlay, or nothing."""
+        if item.get("hide") in ([], False):
+            return {}
+        file = str(item.get("source") or item.get("image") or "").lower()
+        own = hide.read(item.get("hide"), what, still=file.endswith(IMAGES) and not file.endswith(".gif"))
+        found = {"faces": bool(everywhere or own and own["faces"]), "areas": own["areas"] if own else []}
+        if found["faces"] and "sequence" in item:
+            raise ValueError(f'{what}: framx looks for faces in videos and pictures. In a frame sequence, give the areas to hide, '
+                             'or "hide": [] to show all of it.')
+        return {"hide": found} if found["faces"] or found["areas"] else {}
     video = []
     for n, c in enumerate(tl["video"], 1):
         what = f"video clip {n}"
@@ -1280,6 +1295,10 @@ def normalize(tl: dict) -> dict:
                 out[key] = v
         if (parts := _mute_at(c, what)) and out["kind"] == "clip":
             out["mute_at"] = parts
+        if out["kind"] not in ("title", "color"):
+            out.update(hidden(c, what))
+        elif c.get("hide"):
+            raise ValueError(f"{what}: hide needs a video or a picture.")
         if c.get("story") is not None:
             _story_text(c["story"], f"{what}: story")
         if c.get("alternative") is not None:
@@ -1729,6 +1748,10 @@ def normalize(tl: dict) -> dict:
             raise ValueError(f"{what}: give \"text\", \"waveform\", or \"source\" or \"image\" with a \"box\"")
         if parts := _mute_at(o, what):
             out["mute_at"] = parts
+        if out["kind"] == "media":
+            out.update(hidden(o, what))
+        elif o.get("hide"):
+            raise ValueError(f"{what}: hide needs a video or a picture.")
         overlays.append(out)
 
     def resolve_pin(pin, what, cut, speed, src, loop) -> tuple[float, float, float, bool, dict]:
@@ -2163,6 +2186,7 @@ def seamless(n: dict) -> set[int]:
         a, b = n["video"][k - 1], n["video"][k]
         framed = not (a.get("camera") or b.get("camera")) or (bool(a.get("camera") and b.get("camera")) and all(
             abs(x - y) < 1e-6 for x, y in zip(camera_at(a, a["frames"] - 1), camera_at(b, 0))))
+        framed = framed and a.get("hide") == b.get("hide")
         if a["kind"] == b["kind"] == "clip" and not b["transition"] and all(a.get(x) == b.get(x) for x in same) and framed \
                 and abs((a["in"] - b["out"]) if a["reverse"] else (b["in"] - a["out"])) <= 1.5 * a["speed"] / f:
             out.add(k)
@@ -2204,7 +2228,7 @@ def describe(n: dict) -> str:
              f"{len(n['overlays'])} overlays, {len(n['audio'])} audio tracks"]
     for k, (c, (s, e)) in enumerate(zip(n["video"], times(n)), 1):
         what = name_of(c) + ((", muted" if c["mute"] else f", {c['gain']:+g} dB" if c["gain"] else "") if c["kind"] == "clip" else "") \
-            + _muted_text(c) + layout(c, n["size"])
+            + _muted_text(c) + layout(c, n["size"]) + hide.as_text(c)
         tr = f", {c['transition']['type']} {c['transition']['frames'] / float(rate(n)):.2f} s from clip {k - 1}" if c["transition"] else ""
         split_cut = "".join(f", {label} {c[key]:.2f} s" for key, label in (("j_cut", "J-cut"), ("l_cut", "L-cut")) if c.get(key))
         lines.append(f"  {k}. {s:.2f}-{e:.2f} {what}{tr}{split_cut}")
@@ -2217,7 +2241,7 @@ def describe(n: dict) -> str:
         if o.get("blend", "normal") != "normal":
             what += f", {o['blend']} blend"
         what += "".join(x for x in (f", {o['speed']:g}x speed" if o.get("speed") else "", ", looped" if o.get("loop") else "",
-                                    ", above the captions" if o.get("above_captions") else ""))
+                                    ", above the captions" if o.get("above_captions") else "", hide.as_text(o)))
         lines.append(f"  overlay {k}. {o['start']:.2f}-{o['end']:.2f} {what}")
     if n.get("subtitle_tracks"):
         lines.append("  " + subtitle_tracks.as_text(subtitle_tracks.summary(n["subtitle_tracks"])))
@@ -2654,6 +2678,11 @@ def audition_plan(request: dict, k: int, *, strict_snap: bool = True,
                 new_clip["mute"] = False
             if "gain" in orig_raw:
                 new_clip["gain"] = orig_raw["gain"]
+    if orig_raw.get("hide") and "hide" not in new_clip and {"source", "image", "sequence"} & new_clip.keys():
+        if new_clip.get("source") == orig_raw.get("source"):
+            new_clip["hide"] = copy.deepcopy(orig_raw["hide"])
+        elif hide.read(orig_raw["hide"], f"video clip {k + 1}")["faces"]:
+            new_clip["hide"] = "faces"  # another take can show the same people, but not in the same place
 
     dropped_splits: list[str] = []
     dropped_sides: set[int] = set()  # clip indices adjacent to a dropped split

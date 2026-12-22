@@ -371,9 +371,16 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         destination(out)
         result.update(_publish(movie, out, record, r, previous, diff, edits, sidecars))
     result.update(status="decoded", check={"scope": "media", "notice": "Streams decoded. Speech and composition unchecked."})
+    issues = []
+    if check != "full" and r["reused"] not in ("picture", "movie"):
+        try:
+            issues += capcheck.faces_left(out, n, r.get("copied_ranges") or (), cancel)
+        except (OSError, ValueError, RuntimeError) as exc:
+            media.check_cancel(cancel)
+            result["check"]["notice"] += f" framx could not look for faces that still show. {exc}"
     if check in ("source", "subtitles"):
         report(.8, "Checking the encoded sound" if check == "source" else "Checking each written subtitle on the encoded picture")
-        issues = list(r.get("timeline_findings") or [])
+        issues += r.get("timeline_findings") or []
         try:
             light = (capcheck.source_match(out, n, cancel) if check == "source" else
                      capcheck.verify_written(out, result["version"], cancel, same[0])) or capcheck.sound_check(out, n, cancel)
@@ -384,13 +391,13 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
             media.check_cancel(cancel)
             result["check"]["notice"] += f" The rest of the default check could not finish. {exc}"
-        if issues:
-            result["check"]["findings"] = issues
-            result["status"] = "needs_review"
-            # Entering between bars is still worth reporting, even when the
-            # exact requested cut is verified against the song.
-            if all(item["kind"] == "music_off_bar" for item in issues):
-                result["check"]["notice"] += " Music starts or stops between bars. Keep exact timing when requested and flag the cut."
+    if issues:
+        result["check"]["findings"] = issues
+        result["status"] = "needs_review"
+        # Entering between bars is still worth reporting, even when the
+        # exact requested cut is verified against the song.
+        if all(item["kind"] == "music_off_bar" for item in issues):
+            result["check"]["notice"] += " Music starts or stops between bars. Keep exact timing when requested and flag the cut."
     if result["check"]["scope"] != "source" and result["media"]["audio"] and not result.get("same_audio_packets"):
         try:
             if runs := capcheck.clip_evidence(out, n, cancel):

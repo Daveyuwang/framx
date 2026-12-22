@@ -24,6 +24,7 @@ PROBLEMS = [("clipped_sound", "Audio is distorted", {}), ("dead_air", "1.0 secon
     ("changed_after", "Changed after framx rendered it", {}), ("cue_lost", "Sound cue lost its moment", {}),
     ("flash", "A few frames of another shot flash by", {}), ("caption_under_buttons", "Captions sit under the app's buttons", {}),
     ("covers_captions", "Waveform covers the captions", dict(by="waveform")), ("covers_captions", "Text covers the captions", dict(by="text")),
+    ("face_shows", "A face may still show", {}),
     ("missing_subtitle", "French speech needs a subtitle", dict(language="fr")), ("music_off_bar", "Music starts between bars", dict(edge="start")),
     ("music_off_bar", "Music ends between bars", dict(edge="end")), ("music_mid_phrase", "Music cuts into a sung phrase", {}),
     ("shot_preview", "Preview shot frames in delivery", {}), ("shot_stale", "Shot frames changed after render", {}),

@@ -26,7 +26,7 @@ TIMELINE_TERMS = [
     '"color"', '"title"', '"motion"', '"orbit"', '"wave"', '"stack"', '"blur"', '0.1 to 100',
     '"transition"', '"type"', '"fade"', 'fadeblack', 'fadewhite', 'dissolve', 'wipeleft/right/up/down',
     'slideleft/right/up/down', 'smoothleft/right', 'circleopen', 'circleclose', 'radial', 'grain', 'zoomin', 'pixelize',
-    '"fit"', '"pad"', '"region"', '"focus"', '"follow"', '[[x, y], [x, y]]', '"zoom"', '"#RRGGBB"',
+    '"fit"', '"pad"', '"region"', '"hide"', '"focus"', '"follow"', '[[x, y], [x, y]]', '"zoom"', '"#RRGGBB"',
     '"camera"', '[x, y, zoom]', '"land"', '"ease_in"', 'references/timelines.md',
     '"story"', '"alternative"', '"audition"',
     '"sequence"', '"pattern"', '"start_number"', '"count"', '"30000/1001"', 'frame-%04d.png', '.webp',

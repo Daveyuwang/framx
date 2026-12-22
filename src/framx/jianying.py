@@ -215,6 +215,8 @@ class Draft:
             self.notes.append("Check text size, placement and stacking. Styling, masks and layer animation are approximate.")
         if n.get("subtitle_tracks"):
             self.notes.append("Subtitle tracks viewers switch on are left out. The other project format saves them as .srt files.")
+        if any(item.get("hide") for item in (*n["video"], *n["overlays"])):
+            self.notes.append("WARNING: faces and areas blurred in framx can be seen in this draft. Blur them there before you share it.")
         if self.materials["audios"]:
             self.notes.append("Video sound is muted. Separate WAV tracks include fades, ducking and mastering."
                               + (" Cleaned dialogue shares a single track." if n.get("voice_clean") else ""))

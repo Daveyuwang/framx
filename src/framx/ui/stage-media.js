@@ -12,10 +12,10 @@ export function canCompose(st, d, tl) {
   if (tl.segs.some(s => {
     const row = d.clips[s.draftIndex];
     return !row || s.fade || row.reverse || row.split || row.region || row.take === "alternative" ||
-      row.filtered || row.stabilize || row.look || row.zoom || !["clip","image","freeze","color"].includes(row.kind) ||
+      row.filtered || row.stabilize || row.hide || row.look || row.zoom || !["clip","image","freeze","color"].includes(row.kind) ||
       (row.kind !== "color" && !row.media_id);
   })) return false;
-  return !tl.overlays.some(o => o.kind === "waveform" || o.filtered || o.moving || o.panel_box || o.region ||
+  return !tl.overlays.some(o => o.kind === "waveform" || o.filtered || o.hide || o.moving || o.panel_box || o.region ||
     (o.kind === "media" && !o.media_id));
 }
 

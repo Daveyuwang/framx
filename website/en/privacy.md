@@ -16,6 +16,8 @@ Tool usage logs can include paths, durations and result sizes. To disable new en
 
 Your agent’s provider can receive transcripts, frames or other tool results. Review [tool access](../agents/#access) and your provider’s data terms before working with private footage. Keep local editor links private because they can contain a session key.
 
+To blur faces, framx looks for them on this Mac. The finished video hides them. Your recording, and a project you export for another editor, still show every face.
+
 **Assistant** sends your request, timeline and available transcript to the selected agent. For [visual feedback or a suggested fix](../review/#self-review), Codex or Claude Code can receive up to 12 sampled frames. A proposed fix can also send shot and title details and up to six frame pairs for comparison. These checks take up to two extra calls. The frame checks attach no source files or audio.
 
 Automatic first-cut review is off by default. A check against your original brief can send the brief and one sheet of up to five moments from the original and up to two alternatives. The app can reuse that decision for ten minutes in the same process.

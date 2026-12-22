@@ -33,6 +33,7 @@ const PROBLEMS = {
       : lag && (lag > 0 ? tx("problem.behind", seconds(lag)) : tx("problem.ahead", seconds(lag)))) },
   subject_cut: { name: tx("problem.subject"), help: tx("problem.subjectHelp"),
     title: ({ side, half }) => (half ? HALVES[half](SIDES[side]) : SIDES[side]) },
+  face_shows: { name: tx("problem.face"), help: tx("problem.faceHelp") },
   still_picture: { name: tx("problem.still"), help: ({ long }) => tx("problem.stillHelp", long) },
   frames_missing: { name: tx("problem.frames"), help: tx("problem.framesHelp") },
   transparency_lost: { name: tx("problem.opaque"), help: tx("problem.opaqueHelp") },

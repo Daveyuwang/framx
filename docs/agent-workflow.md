@@ -24,6 +24,7 @@ In chat, `edit_video` returns the movie and a matching SRT when it has subtitles
 | Remove a retake or filler word | `prepare_edit` with `words=true`, then `edit_video` with `remove` | The exact occurrence, both sides of each join |
 | [Add subtitles from files](#add-subtitles-from-files) | `subtitle_tracks=[{"source":"/work/en.srt","language":"en"}]` with `video` | The languages and line counts in `subtitle_tracks` |
 | [Mute a word or a moment](#mute-a-word-or-a-moment) | `mute=["big shot",[12.3,12.8]]` with `video` | The times and words in `muted_parts`, and the captions |
+| [Blur faces](#blur-faces-or-part-of-the-screen) | `hide="faces"` with `video` | The shots without a face in `notes`, and moments where one still shows in `check` |
 | Keep a spoken line | `edit_video` with `quotes` | Exact transcript, unique match, captions on by default |
 | Find the strongest argument | `prepare_edit` with `query` | Timed passages including context, uncertainty and earlier preferences |
 | Remove black bars | `region="active"` or `--region active` | Inspect the selected frame edges. Check the position of any retained credit |
@@ -166,6 +167,24 @@ framx edit-video clean.mp4 --video match.mp4 --mute-parts '["big shot",[12.3,12.
 ```
 
 framx silences the words each time they are said, and seconds 12.3 to 12.8 of the movie you give it. For a single occurrence give its seconds. In MCP the same list goes in `mute`. The picture and the timing stay, and music plays on. A finished edit stays editable: later cuts and moves take the muted parts along, and `replace` with a shorter list under `/video/0/mute_at` brings a word back. Captions keep the muted words, so correct their text if it should go too.
+
+## Blur faces or part of the screen
+
+> 把视频里的人脸都模糊掉，后面我还要再剪。
+
+```sh
+framx edit-video clean.mp4 --video street.mp4 --hide-faces
+```
+
+framx finds the faces with Apple Vision on this Mac, follows each one and blurs it. In MCP use `hide="faces"`. The blur belongs to the edit. It stays on the faces when you cut, zoom or resize later, and it covers shots you add. `--no-hide-faces` or `hide=[]` shows them again.
+
+The reply names the shots where framx found no face. After the export it looks through the movie again, twice a second in a short one, and lists the moments where a face may still show. Tiny, blurred or turned faces can be missed, so watch the movie before you share it. The recording itself and a project you export for another editor still show every face.
+
+To blur an address or a key on screen, put its area on the shot. The box is in fractions of the recording's own picture, and the times are seconds of the recording:
+
+```sh
+framx edit-video clean.mp4 --video demo.mp4 --version ID --replace '{"/video/0/hide":[{"box":[0.6,0.05,0.35,0.06],"in":3,"out":8}]}'
+```
 
 ## Find an earlier edit
 

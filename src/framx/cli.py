@@ -144,6 +144,7 @@ def _edit_commands(sub):
     colour = picture.add_mutually_exclusive_group()
     colour.add_argument("--lut", metavar="FILE.cube", help=argparse.SUPPRESS)
     colour.add_argument("--look", metavar="JSON", help=argparse.SUPPRESS)
+    picture.add_argument("--hide-faces", action=argparse.BooleanOptionalAction, help="blur every face, also in later cuts and sizes")
     picture.add_argument("--region", metavar="JSON", help="crop [left,top,width,height] in fractions or active for black bars")
     picture.add_argument("--size", metavar="SIZE", help="WxH, source, 9:16, 16:9, 4:5 or 1:1")
     picture.add_argument("--fit", **_option("fit"), help="auto extends plain edges or softens the background")
@@ -227,6 +228,7 @@ def _edit_command(a):
                                      max_duration=a.max_duration, max_bytes=a.max_bytes, speed=a.speed, retime_to=a.retime_to, fps=a.fps,
                                      direction=a.direction, mute=a.mute or _argument(a.mute_parts, "mute-parts") or False, loudness=a.loudness, codec=a.codec,
                                      stabilize=a.stabilize, look={"lut": a.lut} if a.lut is not None else _argument(a.look, "look"),
+                                     hide={True: "faces", False: [], None: None}[a.hide_faces],
                                      preview_times=a.preview_times, preview=selected.append,
                                      fit=a.fit, purpose=a.purpose, check=a.check, dry_run=a.dry_run, report=report,
                                      timeline=_argument(a.timeline, "timeline"), base=a.base, version=a.version,

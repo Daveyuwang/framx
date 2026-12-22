@@ -223,6 +223,8 @@ def state(out: str) -> dict:
             clip.update(motion=dict(c["motion"]), background=c["background"])
         if c.get("filters") or c.get("slide_panels") or c.get("auto_window"):
             clip["filtered"] = True
+        if c.get("hide"):
+            clip["hide"] = c["hide"]
         if c["kind"] == "clip":
             clip["source_duration"] = source_duration(c["source"], clip)
         if pic := clip_picture(c):
@@ -320,6 +322,8 @@ def state(out: str) -> dict:
             "background", "bold", "panel_box", "above_captions", "end_offset") if key in o}}
         if o.get("filters") or o.get("sequence"):
             ov["filtered"] = True
+        if o.get("hide"):
+            ov["hide"] = o["hide"]
         if o.get("move"):
             ov["moving"] = True
         if o["kind"] == "text":

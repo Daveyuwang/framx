@@ -1533,6 +1533,8 @@
   "problem.bottomHalf": "{0} of the bottom half",
   "problem.leftHalf": "{0} of the left half",
   "problem.rightHalf": "{0} of the right half",
+  "problem.face": "A face may still show",
+  "problem.faceHelp": "Look here. If it is a face, ask the agent to blur this area too.",
   "problem.still": "Picture stands still",
   "problem.stillHelp": "Only the captions move for {0} s. Add a waveform, another picture or footage.",
   "problem.frames": "Frames missing",
