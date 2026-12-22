@@ -1,12 +1,13 @@
 """Translate a trim, reorder or speed change on a delivery back to its original sources.
 
 Every frame that stays looks as it did. Cards and stills get shorter, moving shots split at the cut with their zoom or
-camera where it was. Music and loops play straight on, and all other sound loses the part that was cut."""
+camera where it was. Titles, pictures and written lines stay on the frames they were on. Music and loops play straight on,
+and all other sound loses the part that was cut."""
 from copy import deepcopy
 import math
 import re
 
-from . import edit, timeline
+from . import edit, media, render, timeline
 
 STATIC = ("title", "color", "image", "freeze")  # shots with a duration instead of a source range
 # ffmpeg filters that treat every moment alike, as long as no option counts time or frames.
@@ -17,6 +18,14 @@ STEADY = set("""acompressor bass boxblur colorbalance colorchannelmixer colorkey
 
 class ComplexEdit(ValueError):
     """An output-clock edit can't preserve the independent tracks of this timeline."""
+
+
+def _layer_frames(start, end, fps):
+    return timeline.overlay_frames({"start": start, "end": end}, fps)
+
+
+def _word_frames(start, end, fps):
+    return tuple(math.ceil((t - .0005) * fps) for t in (start, end))  # as render.on_frames
 
 
 def playback(request, direction, mute):
@@ -118,7 +127,7 @@ def copyable(n, req):
                        for o, raw in zip(n["overlays"], req.get("overlays") or [])))
 
 
-def _steady(filters):
+def steady(filters):
     """Whether an ffmpeg chain does the same at every moment. Without certainty the answer is no."""
     chain = filters or ""
     return (set(re.findall(r"(?:^|[,;\]])\s*(\w+)", chain)) <= STEADY
@@ -136,7 +145,7 @@ def obstacle(n, req):
         return "It holds takes to choose from. Settle on one first."
     if any(item.get("link") for item in (*n["video"], *n["overlays"])):
         return "It has a shot linked to another project."
-    if not all(_steady(item.get("filters")) for item in (req, *tracks[1][1], *tracks[2][1])):
+    if not all(steady(item.get("filters")) for item in (req, *tracks[1][1], *tracks[2][1])):
         return "Its filters count time from the start of the movie, a layer or a sound."
 
 
@@ -183,6 +192,33 @@ class _Kept:
         for a, b in ranges:
             self.parts.append((a, b, self.total))
             self.total += (b - a) / factor
+        self.frames = []
+
+    def settle(self, places, video):
+        """Learn from the new video on which frames the pictures of every part are. A cut between two frames moves them by
+        whole frames all the same."""
+        rows, end = [[] for _ in self.parts], video[-1]["start"] + video[-1]["frames"]
+        for i, clip, left, k, since in places:
+            now, was = video[k], round(left * self.fps)
+            if clip["kind"] == "clip" and clip["speed"] == 1 and not clip.get("reverse"):
+                was = clip["start"] + media.frames_later(clip["source"], clip["in"], now["in"], self.fps)
+            rows[i].append((was, now["start"] + round(since * self.fps)))
+        for moved in reversed(rows):
+            self.frames.insert(0, (moved, end))
+            end = moved[0][1] if moved else end
+
+    def _drawn(self, i, span, moved, frames):
+        """An interval that moved with part i, on the frames that show its pictures now. `frames` says which ones an interval
+        is drawn on. Its times stay exact unless they miss those by one."""
+        rows, stop = self.frames[i] if self.frames else ([], 0)
+        if not rows:
+            return moved
+        times = []
+        for t, frame, old in zip(moved, frames(*moved, self.fps), frames(*span, self.fps)):
+            was, now = next((row for row in reversed(rows) if row[0] <= old), rows[0])
+            new = min(max(now + old - was, rows[0][1]), stop)
+            times.append(t if frame == new else float(new / self.fps))
+        return times
 
     def clock(self, seconds):
         """Name a frame exactly. Rounding up by a microsecond would start a layer one frame late."""
@@ -196,15 +232,17 @@ class _Kept:
     def has(self, t):
         return any(a - self.slack <= t < b for a, b, _ in self.parts)
 
-    def pieces(self, start, end, joined=False):
+    def pieces(self, start, end, joined=False, frames=None):
         """What is left of an interval, as old start, old end, new start and new end. `joined` returns one piece
-        where nothing comes between two."""
+        where nothing comes between two. Something drawn stays on the pictures it was on, see _drawn."""
         found = []
-        for a, b, at in self.parts:
+        for i, (a, b, at) in enumerate(self.parts):
             t0, t1 = max(start, a), min(end, b)
             if t1 - t0 < self.slack:
                 continue
             left, right = (self.clock(at + (t - a) / self.factor) for t in (t0, t1))
+            if frames:
+                left, right = self._drawn(i, (start, end), (left, right), frames)
             if joined and found and abs(found[-1][3] - left) < 1e-5:
                 found[-1] = (*found[-1][:1], t1, found[-1][2], right)
             else:
@@ -237,7 +275,7 @@ def _part(raw, clip, span, lo, hi, kept, size, frozen):
         since = lambda t: round(clip[near] + (t - left) * (-rate if clip["reverse"] else rate), 6)
         if head:
             item[near] = since(lo)
-            if not _steady(raw.get("filters")):
+            if not steady(raw.get("filters")):
                 raise ComplexEdit("A filter on one of its shots counts time from the start of that shot.")
         if tail:
             item[far] = since(hi)
@@ -255,10 +293,12 @@ def _part(raw, clip, span, lo, hi, kept, size, frozen):
 
 
 def _shots(n, req, kept):
+    """The new shots, and where each comes from: its part, the old shot, the old moment it starts with, its number and how far
+    into it that is."""
     spans, frozen = timeline.times(n), bool(req.get("snap"))
-    slack, last, video = kept.slack, len(spans) - 1, []
+    slack, last, video, places = kept.slack, len(spans) - 1, [], []
     cut = None  # the slot a range ended in, when it goes on in the next one
-    for a, b, _ in kept.parts:
+    for i, (a, b, _) in enumerate(kept.parts):
         resumed, cut = cut, None
         for k, (raw, clip, (left, right)) in enumerate(zip(req["video"], n["video"], spans, strict=True)):
             lo, hi, whole = max(a, left), min(b, right), False
@@ -280,14 +320,17 @@ def _shots(n, req, kept):
             for key, keep in (("transition", whole), ("j_cut", a < left - slack), ("l_cut", b > right + slack)):
                 if not keep:
                     part.pop(key, None)
+            since = 0
             if resumed == k and clip["kind"] in STATIC and not (clip.get("zoom") or clip.get("camera")):
-                video[-1]["duration"] = round(video[-1]["duration"] + part["duration"], 6)
+                since = video[-1]["duration"]
+                video[-1]["duration"] = round(since + part["duration"], 6)
             else:
                 video.append(part)
+            places.append((i, clip, lo, len(video) - 1, since))
             if right - hi >= slack:
                 cut = k
             resumed = None
-    return video
+    return video, places
 
 
 def _layers(n, req, kept):
@@ -298,7 +341,8 @@ def _layers(n, req, kept):
         rate = layer.get("speed", 1) * kept.factor
         if moving and not .25 <= rate <= 4:
             raise ComplexEdit("The new insert speed is outside 0.25 to 4. Use a complete timeline.")
-        for piece in kept.pieces(layer["start"], layer["end"], joined=not plays):
+        frames = render.text_frames if layer["kind"] == "text" else _layer_frames
+        for piece in kept.pieces(layer["start"], layer["end"], joined=not plays, frames=frames):
             t0, _, start, end = piece
             item = {**deepcopy(raw), "start": start, "end": end}
             item.pop("last", None)
@@ -307,7 +351,8 @@ def _layers(n, req, kept):
             if moving and kept.factor != 1:
                 item["speed"] = rate
             if layer.get("move"):
-                item["box"]["during"] = [kept.at(t) for t in layer["move"]["during"]]
+                during = kept.pieces(*layer["move"]["during"], joined=True, frames=frames)
+                item["box"]["during"] = [during[0][2], during[-1][3]] if during else [kept.at(t) for t in layer["move"]["during"]]
             if item.get("fade"):
                 fades = _fades(timeline.overlay_fades(layer), layer, piece, kept.factor)
                 if max(fades) > 5:
@@ -373,31 +418,39 @@ def apply(record, *, cuts=None, remove=None, order=None, trim=None, speed=None, 
     forward = order is None and all(a[1] <= b[0] + 1e-6 for a, b in zip(ranges, ranges[1:]))
     if not forward and (why := _stuck(n, req)):
         raise ComplexEdit(f"This edit cannot change its order. {why} {advice}")
+
+    def playable(result):
+        try:
+            return timeline.normalize(result)
+        except ValueError as exc:
+            raise ComplexEdit(f"The cut leaves something that cannot play. {exc} {advice}") from exc
+
     kept = _Kept(ranges, factor, timeline.rate(n))
-    # A new first source can have a different frame rate and size.
-    result = {**deepcopy(req), "fps": n["fps"], "size": "%dx%d" % tuple(n["size"]), "video": _shots(n, req, kept)}
-    if not result["video"]:
+    video, places = _shots(n, req, kept)
+    if not video:
         raise ValueError("Keep at least one frame.")
+    # A new first source can have a different frame rate and size.
+    result = {**deepcopy(req), "fps": n["fps"], "size": "%dx%d" % tuple(n["size"]), "video": video}
     for name in ("snap", "length"):  # the cuts were placed for the old running time
         result.pop(name, None)
+    if factor == 1 and any(req.get(name) for name in ("overlays", "subtitles", "caption_words")):
+        kept.settle(places, playable({name: result[name] for name in ("fps", "size", "video")})["video"])
     if "overlays" in req:
         result["overlays"] = _layers(n, req, kept)
     if "audio" in req:
         result["audio"] = _sounds(n, req, kept, forward)
     if "subtitles" in req:
         result["subtitles"] = sorted(({"start": start, "end": end, "text": text} for s, e, text in n["subtitles"]
-                                      for _, _, start, end in kept.pieces(s, e, joined=True)), key=lambda line: line["start"])
+                                      for _, _, start, end in kept.pieces(s, e, joined=True, frames=render.subtitle_frames)),
+                                     key=lambda line: line["start"])
     if "caption_words" in req:
         result["caption_words"] = sorted(({"w": word["w"], "s": start, "e": end} for word in n["caption_words"]
-                                          for _, _, start, end in kept.pieces(word["s"], word["e"], joined=True)),
+                                          for _, _, start, end in kept.pieces(word["s"], word["e"], joined=True, frames=_word_frames)),
                                          key=lambda word: word["s"])
         if not result["caption_words"]:
             del result["caption_words"]
             result["captions"] = False
-    try:
-        timeline.normalize(result)
-    except ValueError as exc:
-        raise ComplexEdit(f"The cut leaves something that cannot play. {exc} {advice}") from exc
+    playable(result)
     removed = [{"source": span, "at": round(next((t for a, b, t in kept.parts if a >= span[1]), kept.total), 6)}
                for span in omitted]
     return result, removed, factor

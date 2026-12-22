@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import re
 
-from . import edit, subtitle_tracks, timeline
+from . import edit, media, subtitle_tracks, timeline
 
 TRACKS = ("video", "overlays", "audio", "subtitles")
 FILE = ("source", "image", "sequence")
@@ -95,6 +95,8 @@ def aligned(before: dict, after: dict) -> list[tuple]:
         for old in before["video"]:
             if (late := _later(old, new)) is not None:
                 ahead, moved = round(late * fps), old["start"] - new["start"]
+                if new["kind"] == "clip" and new["speed"] == 1 and not new.get("reverse") and -new["frames"] < ahead < old["frames"]:
+                    ahead = media.frames_later(new["source"], old["in"], new["in"], fps)
                 first, end = max(0, -ahead), min(new["frames"], old["frames"] - ahead)
                 if first < end:
                     left = _seconds(old, fps) - late - _seconds(new, fps)

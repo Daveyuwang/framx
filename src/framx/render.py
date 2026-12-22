@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 import unicodedata
+from bisect import bisect_right
 from collections import Counter
 from fractions import Fraction
 from pathlib import Path
@@ -23,7 +24,7 @@ import numpy as np
 from . import __version__, caption_presets, edit, feedback, file_size, grade as colour_grade, kinetic, records, sequence, sound, timeline, usage
 from .checks import finding
 from .edit import cache_dir
-from .media import bt709, ffmpeg, filtered_size, font as font_widths, held_frame, named, picture_input, probe, sdr, video_input
+from .media import bt709, ffmpeg, filtered_size, font as font_widths, held_frame, named, opening, picture_input, probe, sdr, video_input
 
 FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
 RGB = "YCbCr Matrix: None"  # the .ass header that keeps colours as written, not shifted as for old SD video
@@ -291,9 +292,10 @@ def ass_bgr(hex_: str) -> str:
 
 def marked(rows: list, start: float, look: dict, spoken: bool = True) -> str:
     """A caption's rows as ASS text, each word escaped and coloured where it is a key word, or, without key words
-    and when `spoken`, from the moment it is spoken until the next word starts. Punctuation keeps the text colour."""
+    and when `spoken`, from the frame it is spoken on until the next word starts. Punctuation keeps the text colour."""
     base, mark = ass_bgr(look["colour"]), look["highlight"] and ass_bgr(look["highlight"])
     words = [w for row in rows for w in row]
+    since = lambda t: max(0, math.floor((t - start) * 1000 + 1e-6) - 1)  # a colour takes a millisecond to change
     out, k = [], 0
     for row in rows:
         text, prev = "", ""
@@ -306,11 +308,8 @@ def marked(rows: list, start: float, look: dict, spoken: bool = True) -> str:
                 if look["keywords"]:
                     tags = f"\\1c{mark}"
                 else:
-                    a = max(0, round((w[0] - start) * 1000))
-                    b = max(a + 1, round(((words[k + 1][0] if k + 1 < len(words) else w[1]) - start) * 1000))
-                    if look.get("preset") == "karaoke-highlight":
-                        # End each one-millisecond colour change on the onset frame.
-                        a, b = max(0, a - 1), max(1, b - 1)
+                    a = since(w[0])
+                    b = max(a + 1, since(words[k + 1][0] if k + 1 < len(words) else w[1]))
                     tags = (f"\\1c{mark}" if a == 0 else f"\\t({a},{a + 1},\\1c{mark})") + f"\\t({b},{b + 1},\\1c{base})"
                 core = f"{{{tags}}}{ass_text(core)}{{\\1c{base}}}"
             else:
@@ -386,6 +385,28 @@ def text_y(o: dict, n: dict, box: list | None) -> float:
     return y
 
 
+def on_frames(n: dict, cues: list) -> list:
+    """Captions as they are drawn, with every time on the first output frame at or after it. Speech is counted in the pictures
+    of its shot, which show up to half a frame early or late, so a line keeps its pictures when a cut moves the shot."""
+    fps, spans = timeline.rate(n), timeline.times(n)
+    starts, drawn = [a for a, _ in spans], []
+    for i, (s, e, rows) in enumerate(cues):
+        k = bisect_right(starts, s + .001) - 1
+        c, late = n["video"][k], 0
+        if n["captions"] is not False and not n.get("caption_words") and c["kind"] == "clip" and c["speed"] == 1 and not (
+                c["mute"] or c["reverse"]) and (first := opening(c["source"], c["in"], fps)) is not None:
+            late = c["in"] - first
+        on = lambda t: float(math.ceil((t + late - .0005) * fps) / fps)  # it can be a frame's time rounded to milliseconds
+        begin, end = on(s), on(e)
+        if 0 < end - spans[k][1] < 1.5 / fps:
+            end = spans[k][1]  # the shot ends between two frames, and its last line would flash on the next one
+        if i:  # two lines that meet still do, also where a cut lies between them
+            a, b, text = drawn[-1]
+            drawn[-1] = (a, begin if s - cues[i-1][1] < .001 else min(b, begin), text)
+        drawn.append((begin, end, rows if isinstance(rows, str) else [[(on(w[0]), on(w[1]), *w[2:]) for w in row] for row in rows]))
+    return drawn
+
+
 def script(n: dict, cues: list, look: dict | None = None) -> str | None:
     """The subtitle script of a timeline, or None when it draws no text. Each cue is (start, end, rows) with its
     words timed (edit.caption_rows), or (start, end, text) with its rows on lines of their own."""
@@ -416,7 +437,7 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
     x, y = round(look["left"] + room / 2), round(h * look["bottom"])
     lifted = round(y - ((look["rows"] - 2) * .93 + .2) * look["size"])
     speech_pos = rf"\pos({x},{lifted})" if stack and n["subtitles"] else ""
-    for s, e, rows in cues:
+    for s, e, rows in on_frames(n, cues):
         if isinstance(rows, str):
             rows = [[(s, e, x, False) for x in line.split()] for line in rows.splitlines()]
         if preset == "word-pop":
@@ -433,8 +454,7 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
         fit = f"\\fscx{int(100 * room / wide)}\\fscy{int(100 * room / wide)}" if wide > room else ""  # one long word
         flat = "\\fsp0" if shaped("".join(x[2] for row in rows for x in row)) else ""
         tags = rf"\q2{speech_pos}{fit}{flat}"
-        origin = timeline.ass_seconds(stamp(s)) if preset == "karaoke-highlight" else s
-        events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{{{tags}}}{marked(rows, origin, look)}")
+        events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{{{tags}}}{marked(rows, s, look)}")
     for s, e, t in [] if timeline.by_word(n) else n["subtitles"]:
         if stack:
             first, _, second = t.partition("\n")
@@ -3072,7 +3092,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     _preview_spellings(speech, fixes)
     captioned = _caption_cues(n, speech, cancel=cancel)
     cues, look = plain(captioned[0]), captioned[1]
-    pops = [[round(a, 6), round(b, 6), edit.join(w[2] for w in words).strip()] for _, e, rows in captioned[0]
+    pops = [[round(a, 6), round(b, 6), edit.join(w[2] for w in words).strip()] for _, e, rows in on_frames(n, captioned[0])
             for a, b, words in caption_presets.pop_events(rows, e, fps)] if look.get("preset") == "word-pop" else []
     written = []
     if timeline.by_word(n):  # the user's lines, not captions of the speech

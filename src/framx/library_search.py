@@ -74,7 +74,7 @@ def moments(rec, term):
             hit.update(at=round(hit["at"], 4), end=round(hit["end"], 4))
             found.append(hit)
 
-    collect(rec.get("cues", ()), "caption")
+    collect(rec.get("cues", ()), "caption", fade=float(1 / fps) if fps else 0)  # drawn up to a frame off its speech
     collect(rec.get("dialogue", ()), "speech")
     collect(timeline.get("subtitles") or (), "subtitle")
     for shot in timeline["video"]:

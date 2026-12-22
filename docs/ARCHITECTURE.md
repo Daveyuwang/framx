@@ -23,7 +23,7 @@ flowchart LR
 
 `delivery.py` renders to a private staging folder, decodes the streams, verifies the frame count and publishes to fresh files. The saved record points back to the original sources. A full check records editorial findings separately. A plan uses a private record so a dry run leaves the user’s delivery directory untouched. `local_cut.py` shares this path for sample and range edits.
 
-`recut.py` turns a cut, new order or new speed on a finished movie into a new timeline from the original sources. It works on the saved request and its normalized form, writes no files and refuses what a timeline cannot express. `headless.py` then falls back to the delivered file and says why. Studio saves and chat cuts split a camera move with the same `timeline.camera_piece`.
+`recut.py` turns a cut, new order or new speed on a finished movie into a new timeline from the original sources. It works on the saved request and its normalized form, writes no files and refuses what a timeline cannot express. `headless.py` then falls back to the delivered file and says why. Pictures can only move by whole frames, so titles, pictures and written lines move by as many frames as the shot under them. Studio saves and chat cuts split a camera move with the same `timeline.camera_piece`.
 
 `timeline_diff.py` compares two saved requests item by item. It matches clips, titles and sounds by what they show or play, and uses the normalized timelines to ignore a value that is only written differently. It reads and writes no files. `delivery.py` puts its rows in the reply and in the record.
 
@@ -71,7 +71,7 @@ The picture and sound share one output clock. Each clip ends on the frame neares
 
 `dry_run` reports the computed frame counts before encoding. A range preview uses the output timeline’s clocks for captions, overlays and audio. Each render record keeps digests of what each clip, overlay and line of text draws over its span of output frames, so the next render or dry run to that file names the frames that may differ. [Timeline examples](timelines.md) · [Frame comparisons and benchmarks](renderer-notes.md)
 
-A save copies the frames that stay the same. `partial.py` digests what covers each frame relative to the start of its shot, so a shot that a trim has moved still matches. It takes the matching stretches from the earlier movie between two keyframes, encodes the others as range renders and joins them. The new file is kept only if every packet and stream header in it is the expected one. Otherwise the whole movie is encoded. The digests cover the output size and rate, the framx version, the FFmpeg build and every source file, so a change to any of them encodes everything too.
+A save copies the frames that stay the same. `partial.py` digests what covers each frame relative to its shot, so a shot that a trim has moved still matches. An ordinary shot counts from the first picture of its recording, so the rest of a long take matches after a cut in the middle. `media.shown` works out which picture of a recording FFmpeg puts on each frame, and `render.on_frames` places captions on those pictures. It takes the matching stretches from the earlier movie between two keyframes, encodes the others as range renders and joins them. The new file is kept only if every packet and stream header in it is the expected one. Otherwise the whole movie is encoded. The digests cover the output size and rate, the framx version, the FFmpeg build and every source file, so a change to any of them encodes everything too.
 
 ## Compare two deliveries
 

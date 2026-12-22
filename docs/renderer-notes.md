@@ -40,6 +40,14 @@ A ten-minute edit of the 960×720 AV1 TED source used a 320×240 output at 30 fp
 
 A 2-minute, 1080p, 30 fps edit of a real talk has 12 shots, 40 written subtitles and 4 titles. Changing the words of one title changes 90 of its 3,600 frames. The nearest keyframes are 500 frames apart, so framx encodes 500 and copies 3,100. On an Apple M5 the save took 3.4 s. Encoding the whole movie took 19.3 s.
 
+A 5-minute, 720p, 30 fps cut of one take has 89 burned-in caption lines and 2 titles. Each edit in this table starts from the one above it. The times are for `edit_video` with its comparison and check on the same Mac. Before this change, framx copied frames only up to the cut and from the next shot on.
+
+| Edit | Frames encoded | Time | Frames encoded before | Time before |
+| --- | ---: | ---: | ---: | ---: |
+| Cut a 3.5 s sentence | 467 of 8,894 | 9.8 s | 6,217 | 24.8 s |
+| Take 2.4 s off the start | 501 of 8,821 | 10.0 s | 3,571 | 18.8 s |
+| Cut two passages | 1,015 of 8,586 | 11.5 s | 6,086 | 24.8 s |
+
 ## Findings from the first briefs
 
 The December 3 pilot used Claude Sonnet 5.5 at xhigh effort with the historical runner from commit `87deb0c`. The runs shared the historical runner's writable Python environment. One arm installed Pillow in it. Subsequent runs now give each arm a private environment from the same dependency pins.

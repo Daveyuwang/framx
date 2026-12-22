@@ -1,6 +1,7 @@
 """ffmpeg helpers. framx runs the static ffmpeg that imageio-ffmpeg ships, so nothing else needs
 installing and every machine has the same filters (libass for captions) and encoders."""
 import functools
+import math
 import os
 import re
 import signal
@@ -268,6 +269,55 @@ def picture_input(path, at, info=None, *, near=None, speed=1):
     args, pts, colours = _picture_clock(path, at, info, near)
     scale = f"/{speed:g}" if speed != 1 else ""
     return args, f"setpts='max(0,{pts}){scale}'{colours}"
+
+
+@functools.lru_cache(maxsize=64)
+def _picture_times(path, revision):
+    """When each picture of a video is due, in ticks, and the ticks in a second. None when a second is no whole number of
+    them, or when reading the whole file takes too long to be worth it."""
+    try:
+        listing = subprocess.run([ffmpeg(), "-v", "error", "-i", path, "-map", "0:v:0", "-c:v", "copy", "-f", "framecrc", "-"],
+                                 capture_output=True, text=True, timeout=5).stdout
+    except subprocess.TimeoutExpired:
+        return None
+    second = re.search(r"^#tb 0: 1/(\d+)$", listing, re.M)
+    times = np.sort(np.array(re.findall(r"^0,\s*-?\d+,\s*(-?\d+),", listing, re.M), dtype=np.int64))
+    return (times, int(second[1])) if second and len(times) else None
+
+
+def _times(path):
+    try:
+        return _picture_times(str(path), _revision(Path(path)))
+    except OSError:
+        return None
+
+
+def shown(path, at, frames, rate):
+    """Which picture of a video, by number, a clip that starts `at` seconds into it has on each of these output frames, or None
+    when that is unknown. As picture_input and FFmpeg's fps filter choose them: the last one whose nearest frame has come."""
+    if not (known := _times(path)):
+        return None
+    times, second = known
+    until = math.floor(at * second + .5) + (2 * np.asarray(frames) + 1) * second * rate.denominator / (2 * rate.numerator)
+    return np.maximum(0, np.searchsorted(times, until) - 1)
+
+
+def opening(path, at, rate):
+    """When the picture is due that a clip starting there opens with, at most half a frame before or after it. None when the
+    video has no picture that close, or that is unknown."""
+    if (first := shown(path, at, 0, rate)) is None:
+        return None
+    times, second = _times(path)
+    due = float(times[first] / second)
+    return due if abs(due - at) <= .5 / rate + 1 / second else None
+
+
+def frames_later(path, old, new, rate):
+    """How many output frames into a clip that starts at `old` one that starts at `new` begins: where the clip has the picture
+    that the other opens with."""
+    near = round((new - old) * rate) + np.array([0, -1, 1])
+    there, first = shown(path, old, near, rate), shown(path, new, 0, rate)
+    return int(near[0] if first is None else near[np.argmax(there == first)])
 
 
 def sampled_pictures(path, start, duration, rate, info=None):

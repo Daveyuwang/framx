@@ -13,27 +13,34 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from . import media, smart_copy, timeline
+from . import media, recut, smart_copy, timeline
 from .render import _digest, _stamp, picture_window
 
 SHORTEST = 1  # s. Copying less than this takes about as long as encoding it
 FEW = 8  # frames. A shorter stretch has no room for x264's usual frame order, and its neighbours' times would drift
-# All an ordinary shot sets. Each of its moments looks the same however long it plays. A zoom, for one, does not.
-ORDINARY = {"kind", "source", "in", "out", "frames", "speed", "fit", "focus", "look", "lut", "hdr", "background", "transition"}
+# All an ordinary shot sets. Each of its moments looks the same however long it plays. A push in, for one, does not.
+ORDINARY = {"kind", "source", "in", "out", "frames", "speed", "fit", "focus", "look", "lut", "hdr", "background", "blur_edges",
+            "auto_surround"}
 
 
 def pieces(n, common, shots, placed, runs, paths):
     """What decides the picture, kept in a render's record: a digest of what reaches every frame, and the frames each
-    shot, picture, fade and line of text covers with a digest of what it draws, wherever in the cut it plays."""
+    shot, picture, fade and line of text covers with a digest of what it draws and the frame it counts from, wherever in
+    the cut it plays. A shot counts from where its video would start, so all shots of one take count alike."""
     fps, rows = timeline.rate(n), []
 
-    def add(a, b, *what):
-        rows.append([a, b, _digest(what)])
+    def add(a, b, *what, at=None):
+        rows.append([a, b, _digest(what), a if at is None else at])
     for k, (a, b, (shot, base, *more)) in enumerate(shots):
         if shot["kind"] == "sequence":  # its frames can be drawn again under the same names
-            rows.append([a, b, None])
-        else:
-            add(a, b, _alone(shot), _alone(base), more, paths.get(str(k)))
+            rows.append([a, b, None, a])
+            continue
+        for first, end, at, moment in _takes(shot, fps):
+            add(a + first, a + end, moment, _alone(base), more, paths.get(str(k)), at=a + at)
+    pictures = len(rows)
+    for a, _, (shot, *_) in shots:
+        if shot["transition"]:
+            add(a, a + shot["transition"]["frames"], shot["transition"])
     for o in n["overlays"]:
         if o["kind"] == "text":  # a line of the script
             continue
@@ -58,19 +65,37 @@ def pieces(n, common, shots, placed, runs, paths):
         add(line[1], line[2], text(line, line[1]), [text(x, line[1]) for x in under])
     for _, a, b, together in runs:
         add(a, b, [text(x, a) for x in together])
-    return {"common": _digest(common), "shots": len(shots), "pieces": rows}
+    return {"common": _digest(["counted by takes", common]), "shots": pictures, "pieces": rows}
 
 
 def _alone(shot):
     """A shot without its sound and its place in the cut."""
-    shot = {k: v for k, v in shot.items() if k not in timeline.SOUND and k != "start"}
-    if shot.get("kind") == "clip" and shot["focus"] != "follow" and not any(v for k, v in shot.items() if k not in ORDINARY):
+    shot = {k: v for k, v in shot.items() if k not in timeline.SOUND and k not in ("start", "transition")}
+    if shot.get("kind") == "clip" and shot["focus"] != "follow" and all(k in ORDINARY or not v or _even(k, v) for k, v in shot.items()):
         del shot["out"], shot["frames"]
     return shot
 
 
+def _even(key, value):
+    """Whether a setting that can move the picture leaves it alone here: a tighter crop, or filters that ignore the time."""
+    return key == "zoom" and value[0] == value[1] or key == "filters" and recut.steady(value)
+
+
+def _takes(shot, fps):
+    """A shot as stretches [first, end) of its frames, each with the frame it counts from and what it shows. An ordinary shot
+    that plays its video picture by picture counts from the video's first one."""
+    alone, count = _alone(shot), shot["frames"]
+    plain = shot["kind"] == "clip" and "out" not in alone and shot["speed"] == 1 and not str(shot["background"]).lower().endswith(".gif")
+    if plain and (seen := media.shown(shot["source"], shot["in"], np.arange(count), fps)) is not None:
+        starts = np.flatnonzero(np.diff(seen, prepend=seen[0] - 2) != 1)  # where a picture is held or left out
+        if len(starts) <= 1 + count / fps:
+            del alone["in"]
+            return [(int(a), int(b), int(a - seen[a]), alone) for a, b in pairwise([*starts, count])]
+    return [(0, count, 0, alone)]
+
+
 def _stretches(layout):
-    """[first, end, the shot's first frame, what covers these frames, placed from there]."""
+    """[first, end, the frame the shot counts from, what covers these frames, placed from there]."""
     rows, now = layout["pieces"], []
     ahead = sorted(range(len(rows)), key=lambda i: rows[i][0])
     for a, b in pairwise(sorted({x for row in rows for x in row[:2]})):
@@ -78,9 +103,9 @@ def _stretches(layout):
         while ahead and rows[ahead[0]][0] <= a:
             now.append(ahead.pop(0))
         cover = [rows[i] for i in sorted(now)]  # from the shot up
-        if now and min(now) < layout["shots"] and None not in (key for *_, key in cover):
-            at = cover[0][0]
-            yield a, b, at, tuple((x - at, key) for x, _, key in cover)
+        if now and min(now) < layout["shots"] and None not in (key for _, _, key, *_ in cover):
+            at = cover[0][-1]
+            yield a, b, at, tuple((x - at, key) for *_, key, x in cover)
 
 
 def shared(new, old):
@@ -189,7 +214,7 @@ def _copies(n, runs, rows):
             start = after(at + FEW + shift)
         if frames - FEW < stop - shift < frames:
             stop = before(frames - FEW + shift)
-        if stop - start >= max(SHORTEST * timeline.rate(n), _again(n, stop - shift) if stop - shift < frames else 0):
+        if stop - start >= SHORTEST * timeline.rate(n) and (stop - shift == frames or stop - start >= _again(n, stop - shift)):
             yield start, stop, shift
             at = stop - shift
 

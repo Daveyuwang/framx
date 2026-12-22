@@ -1,5 +1,6 @@
 """An edit encodes the frames it changes. The others are the earlier movie's own, also after a cut has moved them."""
 import copy
+from fractions import Fraction
 from pathlib import Path
 import subprocess
 import tempfile
@@ -7,8 +8,8 @@ from unittest import mock
 
 import numpy as np
 
-from framx import capcheck, media, partial, render, review, revision, timeline
-from tests.helpers import SessionTestCase
+from framx import capcheck, media, partial, recut, render, review, revision, timeline
+from tests.helpers import SessionTestCase, make_index
 
 
 class PartialEncodeTests(SessionTestCase):
@@ -73,6 +74,39 @@ class PartialEncodeTests(SessionTestCase):
         plain = {**self.cut, "overlays": self.cut["overlays"][1:], "subtitles": self.cut["subtitles"][2:]}
         self.check(reordered, 120, plain)
 
+    def test_a_cut_in_the_middle_of_a_take_leaves_the_rest_of_it_alone(self):
+        """A cut rarely falls on a frame. The pictures after it move by whole frames, and their captions, titles and lines with them."""
+        make_index(self.clip, [{"w": f" word{k}" + "." * (k % 5 == 4), "s": s, "e": s + .21, "on": s, "off": s + .21}
+                               for k, s in enumerate(np.arange(.3, 19.5, .273).round(3).tolist())])
+        take = {"size": "320x180", "video": [{"source": str(self.clip), "in": .517, "out": 19.5, "zoom": [1.2, 1.2], "filters": "hue=s=.6"}],
+                "overlays": [{"text": "Two titles", "start": 1.213, "end": 4.021}, {"text": "in one take", "start": 12.347, "end": 16.129}]}
+        lines = [{"start": s, "end": s + .871, "text": f"line {s}"} for s in np.arange(.217, 18, 1.013).round(3).tolist()]
+
+        def shorter(t):
+            cut = recut.apply({"timeline": timeline.normalize(t), "request": t}, remove=[[6.117, 7.003]])[0]
+            t.clear()
+            t.update(cut)
+        for text in ({"captions": True, "caption_style": {"preset": "karaoke-highlight"}}, {"captions": False, "subtitles": lines}):
+            with self.subTest(captions=text["captions"]):  # from the last keyframe before the cut to the next one after it
+                self.check(shorter, 130, {**take, **text})
+
+    def test_framx_knows_which_picture_each_frame_shows(self):
+        """Also in a phone recording, whose pictures come at uneven times."""
+        phone = self.media_dir / "phone.mkv"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(self.clip), "-vf", "setpts='round(N*33.4+4*sin(N)+700*gte(N,40))/1000/TB'",
+                        "-fps_mode", "passthrough", "-frames:v", "150", "-an", str(phone)], check=True)
+
+        def pictures(args, chain):
+            raw = subprocess.run([media.ffmpeg(), "-v", "error", *args, "-vf", chain, "-fps_mode", "passthrough", "-f", "rawvideo",
+                                  "-pix_fmt", "gray", "-"], capture_output=True, check=True).stdout
+            return [hash(raw[k:k + 320 * 180]) for k in range(0, len(raw), 320 * 180)]
+        for path in (self.clip, phone):
+            number = {picture: k for k, picture in enumerate(pictures(["-i", str(path)], "null"))}
+            for at, rate in ((0, 30), (1.017, 30), (1.234, Fraction(30000, 1001)), (2.4, 24)):
+                with self.subTest(path=path.name, at=at, rate=rate):
+                    seen = [number[x] for x in pictures(*media.sampled_pictures(path, at, 2, rate))]
+                    self.assertEqual(seen, media.shown(path, at, np.arange(len(seen)), Fraction(rate)).tolist())
+
     def test_transitions_fades_and_fractional_rates(self):
         self.cut["fps"] = "30000/1001"
         self.cut["video"][1]["transition"] = {"duration": .5, "type": "fade"}
@@ -120,6 +154,8 @@ class PartialEncodeTests(SessionTestCase):
         for more, kept in (({}, runs), ({"zoom": [1, 1.2]}, [runs[0], runs[2]])):
             n = timeline.normalize({"size": "320x180", "video": [{**shot, **more}]})
             self.assertEqual([list(x) for x in partial._copies(n, runs, rows)], kept)
+        n = timeline.normalize({"size": "320x180", "video": [{**shot, "in": .2, "out": 1.2}]})
+        self.assertEqual(list(partial._copies(n, [[0, 30, 6]], rows[:1] + [(k, False) for k in range(1, 60)])), [])  # short, one keyframe
 
     def test_a_comparison_decodes_only_what_the_edit_changed(self):
         """It says what one that decodes both movies whole says, also after a cut."""
@@ -139,14 +175,16 @@ class PartialEncodeTests(SessionTestCase):
             self.edit("words.mp4", **base, replace={"/overlays/0/text": "Second"}, rules={"version": 1, "preserve": [{"track": "mix"}]})
             self.edit("cut.mp4", video=whole["output"], remove=[[1, 2]])
             self.edit("quiet.mp4", **base, replace={"/video/4": {**self.cut["video"][4], "gain": -20}})
+            self.edit("between.mp4", video=whole["output"], remove=[[1.017, 2.003]])  # a cut that falls between two frames
         for (quick, full), frames in zip(reports, zip(*[iter(decoded)] * 4)):
             self.assertEqual({**quick, "coverage": 0}, {**full, "coverage": 0})
             self.assertEqual([x["state"] for x in quick["coverage"]], [x["state"] for x in full["coverage"]])
             self.assertLess(max(frames[:2]), .6 * min(frames[2:]))
-        words, cut, quiet = (x for x, _ in reports)
+        words, cut, quiet, between = (x for x, _ in reports)
         self.assertEqual((words["verification"], [c["track"] for c in words["changes"]]), ("pass", ["picture"]))
         self.assertEqual([(c["kind"], c["before_frames"]) for c in cut["changes"] if c["track"] == "timeline"], [("delete", [30, 60])])
         self.assertEqual(({c["track"] for c in quiet["changes"]}, quiet["coverage"][0]["state"]), ({"mix"}, "checked"))
+        self.assertEqual({c["track"] for c in between["changes"]} - {"timeline"}, {c["track"] for c in cut["changes"]} - {"timeline"})
 
     def test_a_line_that_was_found_is_read_again_only_where_the_picture_changed(self):
         looked, seen = [], []

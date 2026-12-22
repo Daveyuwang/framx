@@ -576,8 +576,8 @@ class TestCorePipeline(IsolatedTestCase):
         cue = [(0.0, 1.0, [[(0.0, 0.4, "Hello,", False), (0.5, 0.9, "world.", False)]])]
         events = [x for x in render.script(n, cue, look).splitlines() if x.startswith("Dialogue")]
         # the first word is yellow from the start, the second from 0.5 s, each back to white when the next starts
-        self.assertIn("{\\1c&H0AD6FF&\\t(500,501,\\1c&HFFFFFF&)}Hello{\\1c&HFFFFFF&},", events[0])
-        self.assertIn("{\\t(500,501,\\1c&H0AD6FF&)\\t(900,901,\\1c&HFFFFFF&)}world{\\1c&HFFFFFF&}.", events[0])
+        self.assertIn("{\\1c&H0AD6FF&\\t(499,500,\\1c&HFFFFFF&)}Hello{\\1c&HFFFFFF&},", events[0])
+        self.assertIn("{\\t(499,500,\\1c&H0AD6FF&)\\t(899,900,\\1c&HFFFFFF&)}world{\\1c&HFFFFFF&}.", events[0])
         keyed = render.caption_look({**n, "caption_style": {"keywords": ["world"], "font": "Avenir Next"}})
         events = [x for x in render.script(n, [(0.0, 1.0, [[(0.0, 0.4, "Hello,", False), (0.5, 0.9, "world.", True)]])],
                                            keyed).splitlines() if x.startswith(("Dialogue", "Style: Caption"))]

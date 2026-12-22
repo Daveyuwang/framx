@@ -1,9 +1,10 @@
 """Cut a finished movie that has music, narration, cards and moves. The result is still an edit, not a flat file."""
+from collections import defaultdict
 import subprocess
 
 import numpy as np
 
-from framx import headless, media, recut, review, sound, timeline
+from framx import headless, media, recut, render, review, sound, timeline
 from tests.helpers import SessionTestCase, make_index, make_music, make_recording, make_video, sample_words
 
 
@@ -88,6 +89,37 @@ class TestRecutTracks(SessionTestCase):
             here, there = (x[round(s * sound.RATE) + edge:round(s * sound.RATE) + round((b - a) * sound.RATE) - edge] for x, s in ((new, at), (old, a)))
             self.assertLess(np.abs(here - there).max(), .02)
             at += b - a
+
+    def test_what_is_drawn_stays_on_its_pictures_when_a_cut_falls_between_frames(self):
+        spans = [(s, s + .913) for s in np.arange(.217, 16, 1.007).round(3).tolist()]
+        plan = {"size": "320x180", "fps": 30, "captions": False,
+                "video": [{"source": self.talk, "in": .513, "out": 9.01}, {"title": "Break", "duration": 1.27}, {"source": self.talk, "in": 11.2, "out": 19.487}],
+                "overlays": [{"text": "A name", "start": .4, "end": 5.017}, {"text": "A place", "start": 11.213, "end": 15.81},
+                             {"image": self.photo, "start": 4.4, "end": 12.345, "box": [.7, .1, .2, .2]}],
+                "subtitles": [{"start": s, "end": e, "text": f"line {s}"} for s, e in spans]}
+        words = {**plan, "subtitles": [], "captions": None, "caption_words": [{"w": f"word{s}", "s": s, "e": e} for s, e in spans]}
+
+        def drawn(n):
+            """What lies over each picture of the recording."""
+            fps, over = timeline.rate(n), defaultdict(set)
+            rows = [((render.text_frames if o["kind"] == "text" else recut._layer_frames)(o["start"], o["end"], fps), o.get("text")) for o in n["overlays"]]
+            rows += [(render.subtitle_frames(s, e, fps), text) for s, e, text in n["subtitles"]]
+            rows += [(recut._word_frames(w["s"], w["e"], fps), w["w"]) for w in n.get("caption_words") or []]
+            for c in n["video"]:
+                if c["kind"] == "clip":
+                    for k, picture in enumerate(media.shown(c["source"], c["in"], np.arange(c["frames"]), fps).tolist(), c["start"]):
+                        over[picture] = {text for (a, b), text in rows if a <= k < b}
+            return over
+        for request in (plan, words):
+            n = timeline.normalize(request)
+            before = drawn(n)
+            for k in range(12):
+                cuts = [[round(2 + k * .009, 3), round(3.005 + k * .02, 3)], [12.06, round(13.1 + k * .007, 3)]]
+                with self.subTest(cuts=cuts):
+                    after = drawn(timeline.normalize(recut.apply({"timeline": n, "request": request}, remove=cuts)[0]))
+                    both = before.keys() & after.keys()  # rounding can add a picture at the end of a shot
+                    self.assertGreater(len(both), 410)
+                    self.assertEqual({k: before[k] for k in both}, {k: after[k] for k in both})
 
     def test_words_choose_the_cut_in_a_narrated_film_with_music(self):
         voice = make_video(self.media_dir / "voice.mp4")
