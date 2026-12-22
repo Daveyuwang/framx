@@ -11,7 +11,7 @@ from pathlib import Path
 
 from . import (edit, feedback, frame_notes, review, review_agent, revision, runs, self_review, sequence, storage, subtitle_tracks,
                timeline, timeline_diff, verify)
-from .render import _defaults, _stamp, index_of, previous_srt, record_path, remember_movie, render_timeline, review_settings, save_record, speech_of
+from .render import _defaults, _stamp, previous_srt, record_path, remember_movie, render_timeline, review_settings, save_record, speech_of
 
 CAPTION_LOOK = (
     "caption_style is the caption look. Give only the keys you change; a key set to null goes back to framx's "
@@ -164,9 +164,9 @@ class Proposal:
         if music is not None and rec["settings"].get("music") is None and not (rec.get("sound") or {}).get("voices") \
                 and not any(a["role"] == "voice" for a in normalized["audio"]) and cur_unmuted <= orig_unmuted:
             music = None
-        self.manual_source = next((c["source"] for c in normalized["video"] if c["kind"] == "clip"), None)
-        self.manual_settings = rec["settings"] if saved else review_settings(tl, normalized, tl["captions"], music)
-        self.manual_duration = normalized["duration"]
+        self.manual = rec if saved else {
+            "request": tl, "timeline": normalized, "settings": review_settings(tl, normalized, tl["captions"], music),
+            "source": next((c["source"] for c in normalized["video"] if c["kind"] == "clip"), None)}
         if not visual:
             speech = draft_speech(normalized, body.get("fixes") or [])
             purpose = tl.get("purpose")  # without one, no platform's preferences apply, as in a render
@@ -469,15 +469,10 @@ class Proposal:
             self.accepted["warning"] = cleanup_warning
         try:
             fixes = review.apply_fixes(self.body, cache(edit.Index))
-            idx = index_of(rec["source"]) if rec.get("source") and rec.get("source") == self.manual_source else None
             # A review goal describes one film. Do not teach it as an editing instruction or infer
             # a standing preference from the agent's own suggestion. Keep the user's manual edits.
-            notes = {} if self.visual else dict(
-                instruction=self.request_text, outcome="accepted", proposal_summary=self.summary,
-                proposal_ops=feedback.changes(idx, self.manual_settings, rec["settings"], [])["ops"])
-            self.accepted.update(review.log_review(str(self.output), old, self.manual_settings,
-                                                   rec["timeline"]["duration"], self.body, fixes, final_rec=rec,
-                                                   after_source=self.manual_source, **notes))
+            notes = {} if self.visual else dict(instruction=self.request_text, outcome="accepted", proposal_summary=self.summary)
+            self.accepted.update(review.log_review(str(self.output), old, self.manual, self.body, fixes, final=rec, **notes))
         except (OSError, LookupError, ValueError) as err:
             self.accepted["warning"] = f"Saved the cut. Could not record all review details: {err}"
         return self.accepted

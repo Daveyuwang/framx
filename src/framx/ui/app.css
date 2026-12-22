@@ -966,6 +966,7 @@ input[type=range]:hover::-webkit-slider-thumb { background: var(--accent); }
 .changes { display: grid; gap: 10px; font-size: 13px; overflow-wrap: anywhere; min-width: 0; scroll-margin-top: 14px; }
 .convo .changes { padding: 12px; gap: 8px; }
 .changes ul { margin: 0; padding-left: 18px; display: grid; gap: 2px; }
+.changes .edit-lines { padding: 0; gap: 4px; }
 .changes > button { justify-self: start; }
 .keep { display: grid; gap: 6px; }
 .keep label { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
@@ -1805,10 +1806,10 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .proposed.delivered .proposal-summary a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .proposed .saved-notes { border: 0; padding: 0; margin: 0 0 4px; }
 .saved-notes ul { padding: 0; margin: 10px 0; }
-.saved-notes li { list-style: none; display: flex; gap: 4px 14px; flex-wrap: wrap; overflow-wrap: anywhere; }
+:is(.saved-notes, .edit-lines) li { list-style: none; display: flex; gap: 4px 14px; flex-wrap: wrap; overflow-wrap: anywhere; }
 .saved-notes .measured { max-height: 112px; overflow: auto; font-size: 13px; }
 .saved-notes .measured li { justify-content: space-between; }
-.saved-notes li s { color: var(--muted); }
+:is(.saved-notes, .edit-lines) li s { color: var(--muted); }
 .saved-notes p { margin: 4px 0; }
 .proposed .inspecting > :is(video, .topics, .navigation),
 .proposed .inspecting > .controls > :not([aria-expanded=true]) { display: none; }

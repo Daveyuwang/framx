@@ -1195,7 +1195,7 @@ async def feedback(
                                                    "reviews across recent clips")] = None,
     purpose: Annotated[str | None, Field(description="when video is omitted, limit unseen reviews to this purpose")] = None,
 ) -> str:
-    """Read new reviews once. Includes cut, caption and setting changes, instructions, discarded proposals, notes, edit cost and saved preferences."""
+    """Read new reviews once. Includes every change to the edit, instructions, discarded proposals, notes, edit cost and saved preferences."""
     text, pending, ids = batch
     if pending and isinstance(response, AcceptedElicitation) and response.data is not None:
         rule = response.data.keep_and_cut.strip()

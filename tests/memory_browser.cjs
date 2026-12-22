@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     for i, name in enumerate(("Street scene", "Night train")):
         feedback.log(dict(output=folder+"/"+name+".mp4", source=folder+"/"+name+".mov",
             purpose="LinkedIn launch", before={"fit":"crop","cuts":[[0,40]]},
-            ops=[{"op":"set","field":"fit","from":"crop","to":"blur"},{"op":"drop","s":0}],
+            ops=[{"op":"set","field":"fit","from":"crop","to":"blur"},{"op":"drop","s":0,"text":"Welcome"}],
             seconds={"before":40,"after":26+2*i}, cost={"total":7+i,"words":6+i,"settings":1,"spellings":0}))
     # Keep both the 45 s default and the learned 27 s suggestion within the recording.
     src = make_video(Path(folder)/"test.mp4", duration=50, fps=8)

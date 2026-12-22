@@ -14,7 +14,7 @@ user asks outright to remember it; a planner sees at most five rules per platfor
 
 The cost follows PRELUDE (Gao et al., NeurIPS 2024), which measures how much a user has to edit an
 agent's output: here the word-level edit distance between the speech the two versions play, plus one
-per changed setting, per corrected caption word, and per clip, sound or text put in, taken out or retimed.
+per changed setting, per corrected caption word, and per clip, picture, title or sound that changed.
 """
 import colorsys
 import hashlib
@@ -33,6 +33,7 @@ FIELDS = ("size", "fit", "focus", "captions", "end_card", "length")
 TASTE = ("caption_style", "reframe", "duck", "music_fade", "snap")  # recorded since these were learned
 DEFAULTABLE = ("size", "fit", "captions", "caption_style")  # render takes these from the profile when the agent leaves them out
 LOOKS = ("caption_style", "title_style")  # settings made of several keys, each a choice of its own
+WORDED = ("drop", "add", "trim", "extend", "reorder", "spell")  # changes to what is said, which their words tell best
 TYPED = (*DEFAULTABLE, "title_style", "card", "music", "reframe", "duck", "music_fade", "snap", "length")  # card, snap and length guide the agent; render caps the length and
 #                                                     sets music that gives no level this far under the voices
 LABEL = {"size": "size", "fit": "fit", "focus": "crop focus", "captions": "captions", "end_card": "end card",
@@ -1320,9 +1321,10 @@ def _restyled(before: dict, after: dict) -> tuple[dict, dict] | None:
     return (old, new) if new else None
 
 
-def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]) -> dict:
+def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict], rows: list[dict] | None = None) -> dict:
     """What one review changed, as typed operations, and its cost. Parts of one transcribed video are compared
-    by their words; any other edit by its clips."""
+    by their words; any other edit by its clips. `rows` is what changed on the timeline (timeline_diff.changes), which
+    also has what the operations leave out: where a picture sits, how loud a sound is."""
     ops, words = [], 0
     if idx and before.get("cuts") is not None and after.get("cuts") is not None:
         a, b = spoken(idx, before["cuts"]), spoken(idx, after["cuts"])
@@ -1379,9 +1381,31 @@ def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]
     ops += [{"op": "spell", "s": x["t"], "from": x["was"], "to": x["w"]} for x in fixes]
     cost = {"words": words, "settings": sum(o["op"] == "set" for o in ops), "spellings": len(fixes),
             "clips": sum(o["op"] in ("in", "out", "retime", "move") for o in ops)}
+    exact = {}
+    if rows is not None:
+        from . import timeline_diff
+        if words:  # the words tell these cuts, so everything else comes first
+            rows = sorted(rows, key=timeline_diff.is_cut)
+        exact = timeline_diff.listed(rows)
+        cost["settings"], cost["clips"] = timeline_diff.counted([r for r in rows if not (words and timeline_diff.is_cut(r))])
     cost["total"] = sum(cost.values())
     secs = lambda st: round(sum(e - s for s, e in st["cuts"]), 1) if st.get("cuts") is not None else None
-    return {"ops": ops, "cost": cost, "seconds": {"before": secs(before), "after": secs(after)}}
+    return {"ops": ops, "cost": cost, "seconds": {"before": secs(before), "after": secs(after)}, **exact}
+
+
+def worded(ops: list[dict]) -> list[str]:
+    """What an edit changed in what is said, a line each."""
+    return [say(op) for op in ops if op["op"] in WORDED or op.get("kind") == "muted"]
+
+
+def told(ops: list[dict], exact: dict) -> list[str]:
+    """What an edit changed, a line each: the words, then what `exact` lists of the timeline. Edits logged before framx
+    compared timelines have only their operations."""
+    if "edits" not in exact:
+        return [say(op) for op in ops]
+    from .timeline_diff import as_text
+    more = exact["total_edits"] - len(exact["edits"])
+    return [*worded(ops), *as_text(exact["edits"]), *([f"{more} more on the timeline"] if more else [])]
 
 
 def say(op: dict) -> str:
@@ -1528,11 +1552,12 @@ def log_proposal_rejection(output: str, source: str | None, purpose: str | None,
 
 
 def log_chat_edit(output: str, source: str | None, purpose: str | None, before: dict, after: dict,
-                  ops: list[dict], chat_cost: dict, seconds: dict, instruction: str, props: list[dict]) -> dict:
-    """Record a direct Assistant chat edit on a saved clip without polluting manual edit-cost history."""
+                  found: dict, instruction: str, props: list[dict]) -> dict:
+    """Record a direct Assistant chat edit on a saved clip without polluting manual edit-cost history. `found` is what
+    `changes` said of it."""
     return log({"kind": "chat_edit", "output": str(Path(output).expanduser().resolve()),
                 "source": source, "purpose": purpose, "before": before, "after": after,
-                "ops": ops, "cost": None, "chat_cost": chat_cost, "seconds": seconds,
+                **found, "cost": None, "chat_cost": found["cost"],
                 "instruction": " ".join(str(instruction or "").split()), "outcome": "applied",
                 "note": "", "proposals": props})
 
@@ -1851,18 +1876,18 @@ def pending_feedback(video=None, purpose: str | None = None) -> tuple[str, dict 
         if e.get("outside"):
             lines.append(f"- this save replaced the changes made outside framx ({'; '.join(e['outside'])}), which are not in "
                          "the new render: make them again and adopt it, or put them in the timeline")
-        sec = e.get("final_seconds") or e.get("seconds")
-        if sec and sec.get("before") is not None and sec.get("after") is not None:
+        sec = e.get("final_seconds") or e.get("seconds") or {}
+        if None not in (sec.get("before"), sec.get("after")) and sec["before"] != sec["after"]:
             lines.append(f"- the clip played {sec['before']:g} s of speech; the user's version plays "
                          f"{sec['after']:g} s")
-        lines += [f"- {say(op)}" for op in e["ops"]] or ([] if e.get("proposal_ops") else ["- no changes"])
-        if e.get("proposal_ops"):
-            lines += [f"- (from accepted proposal) {say(op)}" for op in e["proposal_ops"]]
+        own, offered = told(e["ops"], e), told(e.get("proposal_ops") or [], e.get("proposal_edits") or {})
+        lines += [f"- {x}" for x in own] or ([] if offered else ["- no changes"])
+        lines += [f"- (from accepted proposal) {x}" for x in offered]
         c = e.get("cost") or {}
         if c:
             lines.append(f"edit cost {c['total']}: {count(c['words'], 'word')} of speech, "
                          f"{count(c['settings'], 'setting')}, {count(c['spellings'], 'caption word')}"
-                         + (f", {count(c['clips'], 'clip, sound or text change')}" if c.get("clips") else ""))
+                         + (f", {count(c['clips'], 'timeline change')}" if c.get("clips") else ""))
         if e.get("note"):
             lines.append(f'the user\'s note: "{e["note"]}"')
         if kept.get(e["id"]):

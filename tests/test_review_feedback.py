@@ -6,7 +6,7 @@ import subprocess
 import threading
 import unittest
 
-from framx import app, edit, feedback, media, proposals, render, review, runs, storage, timeline
+from framx import app, edit, feedback, media, proposals, render, review, runs, storage, timeline, timeline_diff
 from tests.helpers import IsolatedTestCase, ass, make_index, make_music, make_video, rework, sample_words
 
 
@@ -333,6 +333,10 @@ class TestDraftProposal(IsolatedTestCase):
         preview = accepted.movie.read_bytes()
         result = accepted.accept()
         self.assertEqual(accepted.accept(), result)
+        # the page lists what the save changed in all; the agent hears which part was the user's own
+        self.assertEqual(timeline_diff.as_text(result["edits"]), ["/video/0 talk.mp4 moved from /video/1", "/video/1 talk.mp4 out 1.3 → 1.2"])
+        told = feedback.feedback_text(out)
+        self.assertIn("- /video/0 talk.mp4 moved from /video/1\n- (from accepted proposal) /video/1 talk.mp4 out 1.3 → 1.2\n", told)
         copied = shutil.copyfile(out, self.root / "a copy.mp4")
         self.assertEqual(review.record(copied)["request"], review.record(out)["request"])
         self.assertEqual(out.read_bytes(), preview)
@@ -846,8 +850,9 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertIn("discarded proposal", fb_rej)
         self.assertNotIn("call remember with review=", fb_rej)
 
-        e1 = feedback.log_chat_edit(str(self.root / "c1.mp4"), "/tmp/s1.mp4", "YouTube recap", {}, {}, [], {}, {}, "cut", [])
-        e2 = feedback.log_chat_edit(str(self.root / "c2.mp4"), "/tmp/s2.mp4", "YouTube recap", {}, {}, [], {}, {}, "cut", [])
+        nothing = feedback.changes(None, {}, {}, [])
+        e1 = feedback.log_chat_edit(str(self.root / "c1.mp4"), "/tmp/s1.mp4", "YouTube recap", {}, {}, nothing, "cut", [])
+        e2 = feedback.log_chat_edit(str(self.root / "c2.mp4"), "/tmp/s2.mp4", "YouTube recap", {}, {}, nothing, "cut", [])
         r1 = feedback.remember("Keep concrete metrics", purpose="YouTube recap", review=e1["id"])
         msg = server.remember("Keep concrete metrics", purpose="YouTube recap", review=e2["id"], replaces=[r1["id"]])
         self.assertIn("applies now", msg)
@@ -978,7 +983,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
                             settings={"fit": "blur"}, seconds=0)
         self.assertEqual(feedback.profile(), before_prof)
 
-        # 8. review.log_review uses final_rec source & index for proposals; review.save rejects bad fixes before rendering.
+        # 8. review.log_review uses the saved version's source & index for proposals; review.save rejects bad fixes before rendering.
         src_a = make_video(self.media_dir / "srcA.mp4", duration=2.0)
         src_b = make_video(self.media_dir / "srcB.mp4", duration=2.0)
         make_index(src_a, sample_words())
@@ -990,7 +995,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         render.render_timeline({"size": "320x240", "fps": 15, "captions": False,
                                 "video": [{"source": str(src_b), "in": 0.05, "out": 0.6}]}, out_ab)
         rec_b = review.record(out_ab)
-        logged = review.log_review(str(out_ab), rec_a, rec_b["settings"], rec_b["timeline"]["duration"], {}, [], final_rec=rec_b)
+        logged = review.log_review(str(out_ab), rec_a, rec_b, {}, [])
         cut_props = [p for p in logged["proposals"] if p.get("example_kind") == "cut"]
         self.assertEqual(len(cut_props), 1)
         self.assertEqual(cut_props[0]["source"], str(src_b.resolve()))

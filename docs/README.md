@@ -240,7 +240,7 @@ In **New clip**, enter the purpose and expand the saved rules below it. These ar
 - **Editorial preferences.** The agent can use [`learn_rules`](tools.md#review-and-remember) after review or when starting another edit for the same purpose. A rule inferred from one video stays in **Suggestions**. It moves to **Saved** when a second source supports it or you choose **Keep**. Repeated saves of one recording count once. For the opening rule, a new scan also checks whether you restored the opening. The agent can infer other choices from your notes and changes. Check those interpretations in **Memory**.
 - **Reference cuts.** Choose **Use as reference** under **Inspector** for a saved edit, or import a finished clip with `framx reference`. Include a reason so the next agent knows which part to emulate.
 
-Each save records the word-level edit distance between the old and new cuts, plus changes to settings, captions, clips, sound and text. This *edit cost*, adapted from PRELUDE, measures how much revision a cut needed. [PRELUDE](https://arxiv.org/abs/2404.15269) | [Memory evaluation](../eval/README.md#review-memory)
+Each save records what changed on the timeline. You see the list under **What changed**, and your agent reads the same one. The *edit cost* of a save, adapted from PRELUDE, measures how much revision a cut needed. It is the word-level edit distance between the old and new cuts, plus one for each changed setting, corrected caption word and changed clip, picture, title or sound. [PRELUDE](https://arxiv.org/abs/2404.15269) | [Memory evaluation](../eval/README.md#review-memory)
 
 Preferences and review logs live in `~/Library/Application Support/framx`. Set `FRAMX_DATA` to move them.
 

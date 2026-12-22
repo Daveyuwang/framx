@@ -2,9 +2,10 @@
 import json
 import subprocess
 import sys
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
-from framx import app, feedback as fb, review, runs
+from framx import app, feedback as fb, render, review, runs
 from framx.learning import learn_rules
 from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
 
@@ -19,10 +20,11 @@ class TestLearning(IsolatedTestCase):
         for i in range(2):
             src = make_video(self.root / f"talk{i}.mp4", fps=24 + i)
             make_index(src, sample_words())
-            before = {"purpose": "LinkedIn demo", "cuts": [[0.1, 2.8]]}
-            after = {**before, "cuts": [[1.5, 2.8]]}
-            review.log_review(self.root / f"out{i}.mp4", {"source": str(src), "settings": before},
-                              after, 1.3, {}, [])
+            out = self.root / f"out{i}.mp4"
+            render.render_timeline({"purpose": "LinkedIn demo", "captions": False, "video": [{"source": str(src), "in": .1, "out": 2.8}]}, out)
+            shown = review.state(out)
+            review.save(str(out), {"version": str(shown["version"]), "clips": [{"i": 0, "in": 1.5, "out": 2.8}],
+                                   "settings": shown["settings"]}, threading.Lock())
         report = learn_rules("LinkedIn", save=True)
         self.assertTrue(report["saved"])
         self.assertEqual(report["rules"][0]["videos"], 2)

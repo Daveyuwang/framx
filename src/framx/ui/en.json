@@ -875,7 +875,7 @@
   "checks.word": "word",
   "checks.setting": "setting",
   "checks.captionWord": "caption word",
-  "checks.clipOrTextChange": "clip or text change",
+  "checks.timelineChange": "timeline change",
   "checks.rememberForNextTime": "Remember for next time?",
   "checks.keptFor": "Kept for {0}: {1}",
   "checks.aboutS": "about {0} s",

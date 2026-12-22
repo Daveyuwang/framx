@@ -12,7 +12,7 @@ from unittest import TestCase, mock
 
 from PIL import Image
 
-from framx import proposals, render, review, review_agent, review_frames, revision, runs, self_review, timeline
+from framx import feedback, learning, proposals, render, review, review_agent, review_frames, revision, runs, self_review, timeline
 from tests.helpers import IsolatedTestCase, make_video
 
 
@@ -179,6 +179,9 @@ class SelfReview(IsolatedTestCase):
         self.assertEqual(len(review.record(self.out)["history"]), 1)
         self.assertEqual(review.record(self.out)["self_review"]["move"], "time")
         self.assertFalse(review.state(str(self.out))["asks"])
+        told = feedback.feedback_text(self.out)  # the agent hears of it, and learns nothing from it
+        self.assertRegex(told, r'\n- \(from accepted proposal\) /overlays/0 "REVEAL" start 0.5 → 2\n')
+        self.assertFalse(learning._eligible(feedback.edits(self.out)[0]))
 
     def test_abstention_and_invalid_output_stop_before_render(self):
         with mock.patch.object(proposals, "render_timeline", side_effect=AssertionError("rendered on keep")):

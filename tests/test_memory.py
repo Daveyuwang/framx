@@ -78,7 +78,8 @@ class TestRepeatedChoices(SessionTestCase):
                  "settings": {"title_style": {"size": .125, "color": "#FFD60A"}}}
         self.assertEqual(again["repeated"], [found])
         self.assertIn(json.dumps(found), text)
-        self.assertIn("title look: 8% of the short edge, white -> 12% of the short edge, yellow", self.agent("feedback", video=one)[1])
+        self.assertIn('\n- /overlays/0 "Sunday" position center → [0.5, 0.4], size 0.08 → 0.12, color #FFFFFF → #ffd60a\n',
+                      self.agent("feedback", video=one)[1])
 
         kept = {"size": .125, **look}
         self.agent("remember", settings={"title_style": kept}, confirmed=True)

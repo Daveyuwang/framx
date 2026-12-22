@@ -1,6 +1,6 @@
 """A person and an agent take turns on one movie. The agent often writes the whole edit out again from memory."""
-from framx import review, timeline_diff
-from tests.helpers import SessionTestCase, make_music, make_video
+from framx import feedback, review, runs, timeline_diff
+from tests.helpers import SessionTestCase, make_index, make_music, make_video, sample_words
 
 
 class TestHandEdits(SessionTestCase):
@@ -42,6 +42,37 @@ c.mp4 [0.5–2.5] removed, was /video/2
         self.assertNotIn("hand_edits", kept)
         before, after = (review.record(movie) for movie in (trip, kept["output"]))
         self.assertEqual(timeline_diff.as_text(timeline_diff.changes(before, after)), ['/overlays/2 "Lisbon" added'])
+
+    def test_a_review_tells_the_agent_every_change(self):
+        trip = self.edit("Trip.mp4", timeline=self.trip)[0]["output"]
+        saved = self.studio(trip, overlays=[{"i": 0, "text": "Day one", "start": .5, "end": 2, "position": "bottom"}],
+                            audio=[{"i": 0, "gain": -18, "fade_out": 2}])
+        lines = ['/overlays/0 "Day one" start 0 → 0.5, position top → bottom', "/audio/0 song.wav gain -12 → -18, fade_out 1 → 2"]
+        self.assertEqual(timeline_diff.as_text(saved["edits"]), lines)  # as the page lists them
+        self.assertEqual((saved["changes"], saved["cost"]["total"], saved["cost"]["clips"]), ([], 2, 2))
+        told = self.agent("feedback", video=trip)[1].splitlines()
+        self.assertEqual(told[1:4], [*("- " + line for line in lines), "edit cost 2: 0 words of speech, 0 settings, 0 caption words, 2 timeline changes"])
+
+        # A second turn in the app's assistant that only moves the title shows up in the conversation too.
+        before = review.record(trip)
+        self.edit("Trip 2.mp4", video=trip, version=str(before["mtime"]),
+                  replace={"/overlays/0/position": "top"})
+        shown = runs._record_chat_edit(before, trip, str(self.root / "Trip 2.mp4"), "Put the title back on top")
+        self.assertEqual(timeline_diff.as_text(shown["edits"]), ['/overlays/0 "Day one" position bottom → top'])
+        self.assertIn('- user asked the assistant: "Put the title back on top" (applied)\n- /overlays/0 "Day one" position bottom → top',
+                      self.agent("feedback")[1])
+
+    def test_a_review_of_speech_tells_the_words_first_and_its_cuts_last(self):
+        talk = make_video(self.media_dir / "talk.mp4")
+        make_index(talk, sample_words())
+        movie = self.edit("Talk.mp4", timeline={"video": [{"source": str(talk), "in": .1, "out": 2.8}], "captions": True,
+                                                "overlays": [{"text": "Hello", "start": 0, "end": 1}]})[0]["output"]
+        saved = self.studio(movie, clips=[{"i": 0, "in": 1.5, "out": 2.8}], overlays=[{"i": 0, "text": "Hello", "start": 0, "end": .8}])
+        self.assertEqual(saved["changes"], ['dropped "Hello world." (at 0.30 s)'])
+        self.assertEqual(timeline_diff.as_text(saved["edits"]), ['/overlays/0 "Hello" end 1 → 0.8', "/video/0 talk.mp4 in 0.1 → 1.5"])
+        self.assertEqual(saved["cost"], {"words": 2, "settings": 0, "spellings": 0, "clips": 1, "total": 3})
+        [logged] = feedback.edits(movie)
+        self.assertEqual(feedback.told(logged["ops"], logged), [*saved["changes"], *timeline_diff.as_text(saved["edits"])])
 
     def test_a_loss_is_reported_once_and_never_for_another_movie(self):
         trip = self.edit("Trip.mp4", timeline=self.trip)[0]["output"]

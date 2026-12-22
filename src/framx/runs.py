@@ -850,13 +850,14 @@ def _record_chat_edit(before_rec: dict | None, before_output: str | None,
     same_file = bool(before_output) and str(Path(before_output).expanduser().resolve()) == str(Path(after_output).expanduser().resolve())
     if same_file and after_rec.get("mtime") == before_rec.get("mtime"):
         return None
+    from . import timeline_diff
     from .render import index_of
     before, after = before_rec["settings"], after_rec["settings"]
     src_before, src_after = before_rec.get("source"), after_rec.get("source")
     src = src_before or src_after
     idx = index_of(src_before) if src_before and src_before == src_after else None
-    ch = feedback.changes(idx, before, after, [])
-    if not ch["ops"]:
+    ch = feedback.changes(idx, before, after, [], timeline_diff.changes(before_rec, after_rec))
+    if not ch["edits"] and not ch["ops"]:
         return None
     clean_instr = " ".join(str(instruction or "").split())
     purpose = after.get("purpose") or before.get("purpose")
@@ -867,12 +868,11 @@ def _record_chat_edit(before_rec: dict | None, before_output: str | None,
     props = feedback.proposals(idx, ch["ops"], purpose, [], "", kept=kept,
                                after=after_rec, seconds=ch["seconds"], output=out_path,
                                source=src, instruction=clean_instr)
-    entry = feedback.log_chat_edit(out_path, src, purpose, before, after,
-                                   ch["ops"], ch["cost"], ch["seconds"], clean_instr, props)
+    entry = feedback.log_chat_edit(out_path, src, purpose, before, after, ch, clean_instr, props)
     for p in props:
         p["edit"] = entry["id"]
     return {"edit": entry["id"], "instruction": clean_instr,
-            "changes": [feedback.say(o) for o in ch["ops"]], "proposals": props}
+            "changes": feedback.worded(ch["ops"]), "edits": ch["edits"], "total_edits": ch["total_edits"], "proposals": props}
 
 
 def _terminate(proc):

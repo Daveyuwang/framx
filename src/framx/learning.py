@@ -2,6 +2,12 @@
 from . import feedback as fb, storage
 
 
+def _changes(row):
+    """What the user changed or took up from a proposal, a line each. A review framx ran on its own teaches nothing."""
+    lines = fb.told(fb._effective_ops(row), row)
+    return lines + fb.told([], row.get("proposal_edits") or {}) if row.get("outcome") else lines
+
+
 def _eligible(row):
     if row.get("kind", "review") not in ("review", "chat_edit") or row.get("outcome") not in (None, "accepted", "applied"):
         return False
@@ -10,9 +16,9 @@ def _eligible(row):
     if (row.get("note") or "").strip():
         return True
     # A generated summary or an unchanged save is not evidence of a user preference.
-    manual = row.get("kind") != "chat_edit" and row.get("ops")
+    manual = row.get("kind") != "chat_edit" and (row.get("ops") or row.get("edits"))
     requested = (row.get("instruction") or "").strip()
-    return bool((manual or requested) and fb._effective_ops(row))
+    return bool((manual or requested) and _changes(row))
 
 
 def _evidence(rows, sources):
@@ -27,13 +33,7 @@ def _evidence(rows, sources):
         for field in ("note", "instruction"):
             if row.get(field):
                 detail[field] = fb._clip_text(row[field])[:200]
-        changes = []
-        for op in fb._effective_ops(row)[:4]:
-            try:
-                changes.append(fb.say(op)[:120])
-            except (KeyError, TypeError, ValueError):
-                changes.append(op.get("op", "edit"))
-        detail["changes"] = changes
+        detail["changes"] = [x[:120] for x in _changes(row)[:4]]
         recent.append(detail)
         if len(recent) == 8:
             break

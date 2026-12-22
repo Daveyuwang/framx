@@ -68,4 +68,4 @@ def _cuts_from(n):
 
 
 def _report(rec, rows):
-    return {"video": rec["output"], "version": str(rec["mtime"]), "edits": rows[:timeline_diff.SHOWN], "total_edits": len(rows)}
+    return {"video": rec["output"], "version": str(rec["mtime"]), **timeline_diff.listed(rows)}

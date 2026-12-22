@@ -27,7 +27,7 @@ def save(previous, saved, movie, diff, edits):
                      "digest": rec.get("movie_hash") or render._movie_hash(path)},
             "candidate": {**candidate, "version": str(saved["mtime"]),
                           "digest": saved.get("movie_hash") or render._movie_hash(movie)},
-            "edits": edits[:timeline_diff.SHOWN], "total_edits": len(edits), "report": report}
+            **timeline_diff.listed(edits), "report": report}
 
 
 def lined_up(before, after):

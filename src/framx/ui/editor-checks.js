@@ -1,5 +1,6 @@
 import { tx } from "./i18n.js";
 import { api, clock, h, icon, plural, toast } from "./api.js";
+import { editLines } from "./compare.js";
 import { findingTargets } from "./draft.js";
 
 export function createChecks(context, studio) {
@@ -51,11 +52,13 @@ export function createChecks(context, studio) {
       },
     }, tx("checks.keepSelected"));
     const problems = r.problems || [];
+    const words = (r.changes || []).map((t) => h("li", {}, t));
+    const { edits = [], total_edits = 0 } = r;  // a conversation from an earlier framx has only the lines
     return h("div", { class: `changes panel card-pad${inline ? " inline-changes" : ""}`, style: inline ? undefined : { marginTop: "16px" } },
       h("h3", { tabindex: -1 }, tx("checks.whatChanged")),
       r.instruction && !c ? h("p", { class: "muted small" }, tx("checks.fromYourRequest", r.instruction)) : null,
-      (r.changes || []).length ? h("ul", {}, r.changes.map((t) => h("li", {}, t))) : h("p", { class: "muted" }, tx("checks.nothingChanged")),
-      c ? h("p", { class: "muted small num" }, tx("checks.editCostOfSpeech", c.total, plural(c.words, tx("checks.word")), plural(c.settings, tx("checks.setting")), plural(c.spellings, tx("checks.captionWord")), c.clips ? `, ${plural(c.clips, tx("checks.clipOrTextChange"))}` : "")) : null,
+      words.length || total_edits ? editLines({ edits, total_edits }, ...words) : h("p", { class: "muted" }, tx("checks.nothingChanged")),
+      c ? h("p", { class: "muted small num" }, tx("checks.editCostOfSpeech", c.total, plural(c.words, tx("checks.word")), plural(c.settings, tx("checks.setting")), plural(c.spellings, tx("checks.captionWord")), c.clips ? `, ${plural(c.clips, tx("checks.timelineChange"))}` : "")) : null,
       problems.length ? h("ul", { class: "report" }, problems.map((t) => h("li", { style: { color: "var(--red)" } }, t))) : null,
       props.length ? [h("h3", {}, tx("checks.rememberForNextTime")), keepList, keepBtn] : null,
       ask ? drawAsk(r, ask) : null,

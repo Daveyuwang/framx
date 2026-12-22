@@ -35,6 +35,29 @@ def changes(before: dict, after: dict) -> list[dict]:
     return [*video, *overlays, *audio, *_fields(old, new, was, now, ""), *words, *subtitles, *switched]
 
 
+def listed(rows: list[dict]) -> dict:
+    """The rows that travel with a reply, and how many there are."""
+    return {"edits": rows[:SHOWN], "total_edits": len(rows)}
+
+
+def is_cut(row: dict) -> bool:
+    """Whether a row only says which parts of the footage play, and in what order."""
+    _, track, *rest = row["path"].split("/")
+    return track == "video" and (len(rest) == 1 or rest[1] in ("in", "out"))
+
+
+def counted(rows: list[dict]) -> tuple[int, int]:
+    """How many settings and how many items changed, however many rows each has."""
+    settings, items = set(), set()
+    for row in rows:
+        _, track, *rest = row["path"].split("/")
+        if track in TRACKS or track == "subtitle_tracks":
+            items.add((track, rest[0], row.get("action") == "removed"))  # a removed item is numbered as it was
+        elif track != "caption_words":
+            settings.add(track)
+    return len(settings), len(items)
+
+
 def undone(before: dict, after: dict, now: dict) -> list[dict]:
     """The changes from `before` to `after` that `now` lost, because it still has what was there before."""
     def lost(x, y):  # x is a change, y a difference between now and after

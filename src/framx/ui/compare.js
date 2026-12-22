@@ -51,13 +51,18 @@ function editLine(edit) {
   return h("li", {}, facts([label, h("s", {}, before), h("b", {}, after)]));
 }
 
-// What changed in the timeline, closed to its count. More goes in the summary and under the list.
-export function editList({ edits, total_edits }, summary = "", ...more) {
+// What changed in the timeline, after any lines that came with it.
+export function editLines({ edits, total_edits }, ...before) {
+  return [before.length || edits.length ? h("ul", { class: "edit-lines" }, before, edits.map(editLine)) : null,
+    total_edits > edits.length ? h("p", { class: "hint" }, tx("compare.showingTheFirst") + edits.length + tx("compare.changes")) : null];
+}
+
+// The same, closed to its count. More goes in the summary and under the list.
+export function editList(result, summary = "", ...more) {
+  const { total_edits } = result;
   return h("details",{class:"saved-notes"},
     h("summary",{}, total_edits === 1 ? tx("compare.1TimelineChange") : total_edits + tx("compare.timelineChanges"), summary),
-    edits.length ? h("ul", {}, edits.map(editLine)) : null,
-    total_edits > edits.length ? h("p",{class:"hint"}, tx("compare.showingTheFirst") + edits.length + tx("compare.changes")) : null,
-    more);
+    editLines(result), more);
 }
 
 export function savedNotes(result) {

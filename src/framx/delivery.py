@@ -273,7 +273,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
                   "applied": r["applied"], "notes": r["notes"] + r["clipped"] + r["widened"] + r["camera"] + r.get("story", [])}
         edits = timeline_diff.changes(previous[1], {"request": request, "timeline": n}) if previous else []
         if previous:
-            result.update(edits=edits[:timeline_diff.SHOWN], total_edits=len(edits))
+            result.update(timeline_diff.listed(edits))
         lost = hand_edits.lost(request, n) if written else None
         if lost:
             result["hand_edits"] = lost

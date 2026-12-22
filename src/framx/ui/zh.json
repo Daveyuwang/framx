@@ -875,7 +875,7 @@
   "checks.word": "个词",
   "checks.setting": "项设置",
   "checks.captionWord": "个字幕词",
-  "checks.clipOrTextChange": "处片段或文字改动",
+  "checks.timelineChange": "处时间轴改动",
   "checks.rememberForNextTime": "下次也这样做？",
   "checks.keptFor": "已为{0}记住{1}",
   "checks.aboutS": "约 {0} 秒",

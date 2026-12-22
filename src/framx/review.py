@@ -861,8 +861,7 @@ def unsaved(rec: dict) -> dict | None:
         draft = with_draft(rec)
     except (LookupError, OSError, ValueError):
         return _waiting(rec, kept)  # its footage moved
-    rows = timeline_diff.changes(rec, draft)
-    return {**draft["unsaved"], "edits": rows[:timeline_diff.SHOWN], "total_edits": len(rows),
+    return {**draft["unsaved"], **timeline_diff.listed(timeline_diff.changes(rec, draft)),
             **({"corrected_words": len(draft["fixes"])} if draft["fixes"] else {})}
 
 
@@ -881,9 +880,6 @@ def preview(out: str, body: dict, destination: Path, lock: threading.Lock) -> di
         if notes:
             res["notes"] = notes
         return res
-
-
-_UNSET = object()
 
 
 def _validate_fixes(body: dict, index):
@@ -914,13 +910,13 @@ def _save(out: str, body: dict) -> dict:
         fixes = apply_fixes(body, index)
     except (OSError, LookupError, ValueError) as err:
         fixes, warning = [], f"Saved the clip, but could not save word fixes to the source index: {err}"
-    saved_rec = record(out)
-    after = saved_rec["settings"]
+    mine = record(out)
     sent, had = (body.get("settings") or {}).get("length"), rec["settings"].get("length")
-    if after.get("length") is None and had is not None and sent not in (None, "") and float(sent) == float(had):
-        after = {**after, "length": had}  # the length yielded to the words the user left out; they did not change it
+    if mine["settings"].get("length") is None and had is not None and sent not in (None, "") and float(sent) == float(had):
+        # the length yielded to the words the user left out; they did not change it
+        mine = {**mine, **{k: {**mine[k], "length": had} for k in ("settings", "request")}}
     # the changes made outside framx that this save replaced, as the record it replaced had them (read under its lock)
-    logged = log_review(out, {**rec, "outside": r.get("replaced")}, after, r["duration"], body, fixes, final_rec=saved_rec)
+    logged = log_review(out, {**rec, "outside": r.get("replaced")}, mine, body, fixes)
     n_saved = r["timeline"]
     cuts = timeline.cuts_of(n_saved)
     idx = index_of(cuts[0]) if cuts else None
@@ -939,51 +935,40 @@ def _save(out: str, body: dict) -> dict:
     return out_res
 
 
-def log_review(out, rec, after, duration, body, fixes, *, final_rec=None, instruction: str = "",
-               outcome: str | None = None, proposal_summary: str = "", proposal_ops: list | None = None,
-               after_source=_UNSET):
+def log_review(out, rec, mine, body, fixes, *, final=None, instruction: str = "", outcome: str | None = None,
+               proposal_summary: str = "") -> dict:
+    """Log what a save changed in the version `rec`. `mine` is the user's version, as a record. `final` is the one that
+    was saved when the user took up an agent's proposal, and `outcome` says that later edits may learn from it."""
     out = str(Path(out).expanduser().resolve())
-    before = rec["settings"]
-    src_before = rec.get("source")
-    src_after = (final_rec.get("source") if final_rec else src_before) if after_source is _UNSET else after_source
-    idx_manual = index_of(src_before) if src_before and src_before == src_after else None
-    ch = feedback.changes(idx_manual, before, after, fixes)
-    note = " ".join(str(body.get("note") or "").split())
-    clean_instr = " ".join(str(instruction or "").split())
-    final_seconds = None
-    if proposal_ops is not None and final_rec:
-        idx_final = index_of(src_before) if src_before and src_before == final_rec.get("source") else None
-        net_ch = feedback.changes(idx_final, before, final_rec["settings"], fixes)
-        ops_for_props = net_ch["ops"]
-        secs_for_props = net_ch["seconds"]
-        final_seconds = net_ch["seconds"]
-    else:
-        ops_for_props = ch["ops"] + (proposal_ops or [])
-        secs_for_props = ch["seconds"]
-    final_src = final_rec.get("source") if final_rec else src_after
-    idx_for_props = index_of(final_src) if final_src else None
-    props = feedback.proposals(idx_for_props, ops_for_props, before.get("purpose"), fixes, note, kept=duration,
-                               after=final_rec or after, seconds=secs_for_props, output=out,
-                               source=final_src, instruction=clean_instr)
-    payload = {"output": out, "source": src_before, "purpose": before.get("purpose"), "before": before,
-               "after": after, "ops": ch["ops"], "cost": ch["cost"], "seconds": ch["seconds"], "note": note,
-               "proposals": props}
-    if clean_instr:
-        payload["instruction"] = clean_instr
-    if outcome:
-        payload["outcome"] = outcome
-    if proposal_summary:
-        payload["proposal_summary"] = proposal_summary
-    if proposal_ops:
-        payload["proposal_ops"] = proposal_ops
-    if final_seconds:
-        payload["final_seconds"] = final_seconds
+    index = cache(index_of)
+
+    def compare(a, b, fixes=()):
+        idx = index(a["source"]) if a.get("source") and a["source"] == b.get("source") else None
+        return feedback.changes(idx, a["settings"], b["settings"], fixes, timeline_diff.changes(a, b))
+
+    own, saved = compare(rec, mine, fixes), final or mine
+    whole = compare(rec, final, fixes) if final else own
+    learned = whole if outcome else own
+    note, instruction = (" ".join(str(x or "").split()) for x in (body.get("note"), instruction))
+    before, source = rec["settings"], saved.get("source")
+    props = feedback.proposals(index(source) if source else None, learned["ops"], before.get("purpose"), fixes, note,
+                               kept=saved["timeline"]["duration"], after=saved, seconds=learned["seconds"], output=out,
+                               source=source, instruction=instruction)
+    entry = {"output": out, "source": rec.get("source"), "purpose": before.get("purpose"), "before": before,
+             "after": mine["settings"], **own, "note": note, "proposals": props}
+    if final:
+        offered = compare(mine, final)
+        entry["proposal_edits"] = {k: offered[k] for k in ("edits", "total_edits")}
+        if outcome:
+            entry.update(instruction=instruction, outcome=outcome, proposal_summary=proposal_summary,
+                         proposal_ops=offered["ops"], final_seconds=whole["seconds"])
     if rec.get("outside"):  # the version this save replaced had changes made outside framx, which it leaves out
-        payload["outside"] = rec["outside"]
-    entry = feedback.log(payload)
+        entry["outside"] = rec["outside"]
+    logged = feedback.log(entry)
     for p in props:
-        p["edit"] = entry["id"]
-    return {"edit": entry["id"], "changes": [feedback.say(o) for o in ch["ops"]], "cost": ch["cost"], "proposals": props}
+        p["edit"] = logged["id"]
+    return {"edit": logged["id"], "changes": feedback.worded(whole["ops"]), "edits": whole["edits"],
+            "total_edits": whole["total_edits"], "cost": own["cost"], "proposals": props}
 
 
 def _snapshot_changes(hit: dict) -> tuple[list[str], list[str]]:
@@ -1029,8 +1014,7 @@ def history(out: str) -> dict:
         except (OSError, ValueError):
             side = None
         if i:
-            rows = timeline_diff.changes(before, side) if before and side else None
-            found[save.get("id", "now")] = None if rows is None else {"edits": rows[:timeline_diff.SHOWN], "total_edits": len(rows)}
+            found[save.get("id", "now")] = timeline_diff.listed(timeline_diff.changes(before, side)) if before and side else None
         before = side
     return {"version": str(rec["mtime"]), "saves": found}
 

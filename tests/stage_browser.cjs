@@ -186,6 +186,13 @@ async function workflow(browser,width,colorScheme,zh) {
     assert.equal(disk.title.text,"Light"); // Also the English name of the light theme.
     assert.ok(disk.camera.from[0]>.5);
     await save.waitFor();
+    const card=page.locator(".changes"), lines=await card.locator(".edit-lines li").allTextContents();
+    const has=(...parts)=>assert.ok(lines.some(line=>parts.every(part=>line.includes(part))),parts+" missing in "+lines.join("; "));
+    has(zh?"叠加 1":"Overlay 1",zh?"位置":"position");
+    has(zh?"叠加 2":"Overlay 2",zh?"位置":"position");
+    has(zh?"字幕 1":"Subtitles 1","Turn it up.");
+    await card.scrollIntoViewIfNeeded();
+    await capture("changes");
     await page.reload();
     await act(st);
     await title.waitFor();
