@@ -81,7 +81,10 @@ export function createProject(context, studio) {
         // A run that makes several candidates opens the first; the others wait in the switcher.
         const several = (server.run?.outputs?.length || 0) > 1;
         if (several && server.clipId && ev.id !== server.clipId) break;
-        if (live && (dirty() || ui.busy)) break;
+        if (live && (dirty() || ui.busy)) {
+          ui.newer = dirty() && ev.id === server.clipId;
+          break;
+        }
         server.clipId = ev.id;
         if (live) loadClip(ev.id, true);
         break;
@@ -156,7 +159,7 @@ export function createProject(context, studio) {
       server.clip = st;
       server.clipId = cid;
       server.reviewing = !!st.reviewing;
-      sayKept(keeper.open());
+      if (openDraft()) toast(tx("project.unsavedChangesRestored", when(st.draft.time)));
       if (!ui.scriptTab || (ui.scriptTab === "source" && !dirty())) ui.scriptTab = "clip";
       studio.checks.loadPreview(st);
       if (draw) studio.shell.drawAll();
@@ -166,11 +169,32 @@ export function createProject(context, studio) {
     }
   }
 
-  // Unsaved changes made before an agent saved over that version stay with it.
-  function sayKept(restored) {
-    const st = server.clip, earlier = st.history.find((save) => save.draft);
-    if (restored) toast(tx("project.unsavedChangesRestored", when(st.draft.time)));
-    else if (earlier && st.saved.by !== "user") toast(tx("project.yourUnsavedChangesAreOn", earlier.id));
+  function openDraft() {
+    ui.newer = false;
+    ui.leftOut = null;
+    return keeper.open();
+  }
+
+  // Changes made to the version before an agent's go on top of it, as one step to undo.
+  function addWaiting() {
+    const offer = keeper.offer();
+    if (offer.lost.length) ui.leftOut = offer;
+    keeper.add();
+    studio.shell.drawAll();
+    toast(tx("project.addedYourChanges"));
+  }
+
+  async function openNewest(withChanges) {
+    if (ui.busy || !await keeper.flush()) return;
+    await loadClip(server.clipId, false);
+    if (withChanges && keeper.offer()?.fits) addWaiting();
+    else studio.shell.drawAll();
+  }
+
+  // A save is refused when the page shows an older version.
+  async function findNewest() {
+    const { version } = await api(`clips/${server.clipId}`);
+    ui.newer = version !== server.clip.version;
   }
 
   async function loadTranscript() {
@@ -242,7 +266,7 @@ export function createProject(context, studio) {
       const r = await api(`clips/${server.clipId}/save`, { ...body, version: server.clip.version, check: andCheck, eid: window.__framxEid || null });
       if (!shell.isConnected) return;
       server.clip = r.state;
-      keeper.open();
+      openDraft();
       server.changes = r;
       offer = !andCheck && !!r.proposals?.length;
       ui.sideTab = andCheck ? "checks" : "clip";
@@ -258,6 +282,7 @@ export function createProject(context, studio) {
       else if (sent) toast(sent.trim());
     } catch (err) {
       if (shell.isConnected) toast(err.message, true);
+      await findNewest().catch(() => {});
     } finally {
       el.script.inert = el.side.inert = false;
       ui.busy = null;
@@ -281,7 +306,7 @@ export function createProject(context, studio) {
       const r = await api(`clips/${server.clipId}/revert`, { id: revId });
       if (!shell.isConnected) return;
       server.clip = r.state;
-      const restored = keeper.open();
+      const restored = openDraft();
       server.changes = null;
       studio.checks.loadPreview(r.state);
       toast(r.warning || (restored ? tx("project.revertedToWithYourUnsavedChanges", revId) : tx("project.revertedTo", revId)), !!r.warning);
@@ -337,7 +362,7 @@ export function createProject(context, studio) {
   }
 
   return {
-    apply, attachRun, cancel, candidateSwitch, clipCuts, listen, loadClip, loadTranscript, noteCandidate,
+    addWaiting, apply, attachRun, cancel, candidateSwitch, clipCuts, listen, loadClip, loadTranscript, noteCandidate, openDraft, openNewest,
     picked, retryButton, revertTo, saveEdit, showChanges, shownPicks,
   };
 }

@@ -10,7 +10,7 @@ import re
 import unicodedata
 import wave
 
-from . import (checks, delivery, edit, feedback, frame_notes, hand_edits, index, media, origin, passages, phrasing,
+from . import (checks, delivery, drafts, edit, feedback, frame_notes, hand_edits, index, media, origin, passages, phrasing,
                render, review, saved_comparison, timeline, timeline_diff)
 
 SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1080x1080", "4:5": "1080x1350"}
@@ -1189,6 +1189,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         result["notes"] += origin.notes([clip.get("source") for clip in request["video"]], flatten, cancel)
     if unsaved:
         result["unsaved"] = {**opened["unsaved"], "included": True}
+        if not dry_run:
+            drafts.settle(made)
     elif previous and (waiting := review.unsaved(previous[1])):
         result["unsaved"] = waiting
     if previous and previous[1].get("renamed"):

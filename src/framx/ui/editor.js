@@ -40,7 +40,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     es: null, span: 10, tlDrawn: 0, nowWord: null, nowRow: null,
     frameImg: null, frameKey: null, clipFrames: new Map(), camBox: "from",
     openFindings: new Set(), changesFirst: false, request: "", requestAgent: null,
-    shots: false, askShot: null, syncComposer: null, notes: [], noteDialog: null,
+    shots: false, askShot: null, syncComposer: null, notes: [], noteDialog: null, newer: false, leftOut: null,
   };
 
   const draft = () => session.hist?.present ?? null;
@@ -66,7 +66,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   const proposal = createProposal(shell, (result, firstCut) => {
     const st = result.state;
     server.clip = st;
-    keeper.open();
+    studio.project.openDraft();
     if (!firstCut) { ui.request = ""; ui.askShot = null; ui.notes = []; }
     server.changes = result.cost ? result : null;
     ui.sideTab = "clip";
@@ -328,6 +328,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     ui.selectedAudio = null;
     ui.selectedOverlay = null;
     studio.shell.drawAll();
+    if (ui.newer) studio.project.openNewest(false);
     toast(tx("editor.discardedUnsavedChanges"));
   }
 

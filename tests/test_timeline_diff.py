@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 from framx import timeline
-from framx.timeline_diff import aligned, as_text, changes, shared, undone
+from framx.timeline_diff import aligned, as_text, changes, places, shared, undone
 from tests.helpers import make_music, make_video
 
 
@@ -119,6 +119,21 @@ class TestTimelineDiff(unittest.TestCase):
         self.assertEqual(as_text(undone(before, after, self.side(later))), [
             "/video/0 c.mp4 moved from /video/2", '/overlays/0 "Day 1" position top → [0.5, 0.3]',
             '/overlays/1 "The end" added', "/captions none → true"])
+
+    def test_each_item_is_found_again_in_an_edit_made_from_it(self):
+        def found(change):
+            after = deepcopy(self.base)
+            change(after)
+            return places(self.side(self.base), self.side(after))
+
+        def shorter(tl):
+            a, b, _ = tl["video"]
+            tl["video"] = [{**b, "out": 1.8}, {**b, "in": 2.5}, {**a, "in": .5}]  # b lost its middle and moved, c is out
+            tl["overlays"] = [{"text": "Hello", "start": 3, "end": 4}, {"text": "Day 1", "start": 0, "end": 2, "position": "top"}]
+        self.assertEqual(found(shorter), {"places": {"video": [[2], [0, 1], []], "overlays": [[1]], "audio": [[0]], "subtitles": []},
+                                          "gone": {"video": {2: "c.mp4 [0.5–2.5]"}, "overlays": {}, "audio": {}, "subtitles": {}}})
+        again = found(lambda tl: tl["video"].append(tl["video"][1]))  # the same moments a second time are another shot
+        self.assertEqual(again["places"]["video"], [[0], [1], [2]])
 
     def test_two_cuts_are_the_same_movie_when_most_of_the_picture_is(self):
         a, b, c = self.base["video"]

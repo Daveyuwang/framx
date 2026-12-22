@@ -25,7 +25,7 @@ Choose **Open in browser** or copy the address into a browser on the same Mac. K
 framx review "/path/to/clip.mp4"
 ```
 
-Check the original tab before closing it. Another tab won’t contain your unsaved edits.
+If the browser opens a second tab, it shows the same unsaved changes. Continue in one of them.
 
 ## A revision can’t be accepted {#blocked}
 

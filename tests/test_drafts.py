@@ -40,14 +40,41 @@ class TestDrafts(SessionTestCase):
         self.assertIsNone(self.in_library())
         self.assertEqual([(save["id"], "draft" in save) for save in now["history"]], [("v1", True)])
         self.keep(first, {**self.changes, "note": "Shorter"})  # the page was still open on the first version
+        waiting = self.page(self.trip)["waiting"]
+        self.assertEqual([waiting["on"], waiting["changes"]["note"], waiting["places"]["overlays"], waiting["gone"]["overlays"]], ["v1", "Shorter", [[0]], {}])
         back = self.page(self.trip, "/revert", {"id": "v1"})["state"]
         self.assertEqual(back["draft"]["changes"]["note"], "Shorter")
+        self.assertNotIn("waiting", back)
         self.assertEqual([(save["id"], "draft" in save) for save in back["history"]], [("v2", False), ("v1", False)])
 
         saved = self.studio(self.trip, clips=[{"i": 0, "in": 0, "out": 1.2}, {"i": 1}],
                             overlays=[{"i": 0, "text": "Day one", "start": 0, "end": 2, "position": "top"}])["state"]
         self.assertIsNone(saved["draft"])
         self.assertFalse(any("draft" in save for save in saved["history"]))
+
+    def test_they_are_offered_on_what_agents_made_since_until_the_user_decides(self):
+        rendered = lambda text, **by: render.render_timeline({**self.timeline, "overlays": [{"text": text, "start": 0, "end": 2}]}, self.trip, **by)
+        on = lambda movie: self.page(movie).get("waiting", {}).get("on")
+        self.keep(self.page(self.trip), {**self.changes, "clips": [{"set": {"i": None, "kind": "clip", "source": self.shots[2],
+                                                                            "media_id": self.app.media_entry(self.shots[2])["media_id"]}}]})
+        first = self.edit("First.mp4", video=self.trip, trim=[0, .5])[0]["output"]
+        second = self.edit("Second.mp4", video=first, trim=[0, .5])[0]["output"]  # from a movie that does not have them either
+        self.assertEqual([on(first), on(second)], ["Trip.mp4"] * 2)
+        [added] = self.page(second)["waiting"]["changes"]["clips"]
+        self.assertEqual(self.app.sources.lookup(added["set"]["media_id"])[0].name, "c.mp4")
+        for text in ("Day 1", "Day 2"):
+            rendered(text)
+        self.assertEqual([on(self.trip), on(first)], ["v1", None])  # First.mp4 came from a file that is no more
+
+        self.page(self.trip, "/draft", {"settle": True})
+        now = self.page(self.trip)
+        self.assertNotIn("waiting", now)
+        self.assertEqual([(save["id"], "draft" in save) for save in now["history"]], [("v2", False), ("v1", True)])  # still kept there
+        self.keep(now, self.changes)
+        rendered("Day 3")
+        self.assertEqual(on(self.trip), "v3")
+        rendered("Day 4", by="user")
+        self.assertIsNone(on(self.trip))
 
     def test_an_agent_is_told_about_them_before_it_builds_on_the_saved_movie(self):
         asks = lambda: ["Trip.mp4 in Studio, last edited" in text for text in (
@@ -78,6 +105,7 @@ class TestDrafts(SessionTestCase):
         self.assertIn("Includes the changes the user has not saved in Studio", text)
         self.assertEqual(both["total_edits"], 3)
         self.assertEqual([round(x["duration"], 2) for x in (plain, both)], [4, 3.2])
+        self.assertEqual(["waiting" in self.page(self.root / name) for name in ("Plain.mp4", "Both.mp4")], [True, False])
         titles = lambda movie: [o["text"] for o in self.page(movie)["overlays"]]
         self.assertEqual([titles(self.root / name) for name in ("Plain.mp4", "Both.mp4")], [["Day one", "By Lin"], ["Morning", "By Lin"]])
         self.assertEqual(self.page(self.trip)["draft"]["changes"], self.changes)  # still there, in case the user goes on

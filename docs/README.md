@@ -123,7 +123,7 @@ Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to foc
 
 **Preview changes** plays the draft. **Undo** and **Redo** cover trims, text changes and slider adjustments. **Save and render** writes the edit to the same output path.
 
-framx stores unsaved changes while you work. Close the page or end the agent session and open the clip again to continue. **Library** marks clips that have them. **Undo** then shows the saved cut and **Discard** drops your changes. An agent you ask in chat sees them and can start its next version from them. If an agent renders over the clip in the meantime, your changes stay with the version you made them to. Open **Inspector → Earlier versions** and choose **Revert** beside it.
+framx stores unsaved changes while you work. Close the page or end the agent session and open the clip again to continue. **Library** marks clips that have them. **Undo** then shows the saved cut and **Discard** drops your changes. An agent you ask in chat sees them and can start its next version from them. If an agent makes a new version in the meantime, open it and choose **Add to this version**. Where you both changed the same thing, your value stays, and **Undo** shows the agent’s version alone. framx names any change that does not fit. It stays with the version you made it to, under **Inspector → Earlier versions**.
 
 ### Place media and edit the picture
 

@@ -513,7 +513,7 @@ button.asset-poster { display: grid; place-items: center; aspect-ratio: 16/10; w
 .pane.chat:has(.convo > :only-child[hidden]) + .pane-foot { margin-block: auto; padding-block: 16px; }
 .pane.chat .convo { margin-top: auto; }
 
-.stage-note { grid-row: 1; padding: 8px 16px; font-size: 12px; line-height: 1.4; color: var(--amber); background: var(--amber-soft); border-bottom: 1px solid color-mix(in srgb, var(--amber) 40%, var(--line)); }
+.stage-note { grid-row: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 16px; font-size: 12px; line-height: 1.4; color: var(--amber); background: var(--amber-soft); border-bottom: 1px solid color-mix(in srgb, var(--amber) 40%, var(--line)); }
 .screen { grid-row: 2; display: grid; place-items: center; min-height: 0; padding: 20px; position: relative; }
 .screen video.source { cursor: default; opacity: 0.92; }
 .screen.live > video { visibility: hidden; }

@@ -172,7 +172,7 @@ export function deriveTimeline(st, draft) {
     const origCard = draft.cardI !== null ? st.clips[draft.cardI] : null;
     const sameCard = origCard && JSON.stringify(origCard.title) === JSON.stringify(cardLines);
     const d = origCard ? origCard.d : 2.0;
-    const start = intactPrefix && origCard ? origCard.t : t;
+    const start = intactPrefix && activeClips.length === draft.cardI ? origCard.t : t;
     segs.push({
       k: draft.cardI,
       draftIndex: -1,

@@ -25,7 +25,7 @@ from .agent_settings import settings, settings_path as settings_path, update_set
 UI = Path(__file__).with_name("ui")
 # A closed list. A file placed beside the app cannot become a server route.
 UI_MODULES = """
-    api app i18n clip-library compare draft draft-model draft-preview editor editor-assistant editor-checks
+    api app carry-draft i18n clip-library compare draft draft-model draft-preview editor editor-assistant editor-checks
     editor-assets editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
     editor-stage stage-geometry stage-layers stage-media
     editor-timeline editor-utils editor-viewer frame-notes framing handoff kept-draft memory motion-title new-clip proposal quick-cut
@@ -905,9 +905,12 @@ def handler(app: App):
                 if sub == "preview" and post:
                     return self.preview(c["output"], self.body())
                 if sub == "draft" and post:
-                    body = self.body()
-                    app.sources.confirm(body.get("changes"))
-                    drafts.keep(review.record(c["output"]), body.get("start"), body.get("changes"), body.get("save"))
+                    body, rec = self.body(), review.record(c["output"])
+                    if body.get("settle"):  # changes from an earlier version
+                        drafts.settle(rec)
+                    else:
+                        app.sources.confirm(body.get("changes"))
+                        drafts.keep(rec, body.get("start"), body.get("changes"), body.get("save"))
                     return self.send_json({"ok": True})
                 if sub == "save" and post:
                     body = self.body()

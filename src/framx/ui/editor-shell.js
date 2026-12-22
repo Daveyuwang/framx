@@ -1,5 +1,5 @@
 import { tx } from "./i18n.js";
-import { ACTIVE, api, h, icon, plural, toast, topbar } from "./api.js";
+import { ACTIVE, api, h, icon, plural, toast, topbar, when } from "./api.js";
 import { SIDE_TABS } from "./editor-utils.js";
 
 export function createShell(context, studio) {
@@ -159,9 +159,22 @@ export function createShell(context, studio) {
     return "";
   }
 
+  // An agent went on from the version the user was changing. Its picture does not have those changes.
+  function carryNote() {
+    if (ui.newer) return [tx("shell.theAgentMadeANewVersion"), [tx("shell.openItWithMyChanges"), () => studio.project.openNewest(true)]];
+    const leftOut = ({ lost, on }) => tx("shell.someChangesDoNotFit", lost.join(", "), on);
+    if (ui.leftOut) return [leftOut(ui.leftOut), [tx("ui.close"), () => { ui.leftOut = null; updateStageNote(); }]];
+    const offer = keeper.offer();
+    if (!offer || dirty()) return [""];
+    return [offer.fits || !offer.lost.length ? tx("shell.yourUnsavedChangesAreNotIn", offer.on, when(offer.time)) : leftOut(offer),
+      ...(offer.fits ? [[tx("shell.addToThisVersion"), studio.project.addWaiting]] : []),
+      [tx("shell.leaveThemThere"), () => { keeper.leave(); updateStageNote(); }]];
+  }
+
+  let shownNote = "";
   function updateStageNote() {
     if (!server.clip) {
-      stageNote.textContent = "";
+      stageNote.textContent = shownNote = "";
       stageNote.hidden = true;
       return;
     }
@@ -171,6 +184,8 @@ export function createShell(context, studio) {
       ? tx("shell.changedOutsideFramxAfterRenderingAsk")
       : server.clip.replaced ? tx("shell.changedOutsideFramxToAnotherLength")
       : outside ? tx("shell.changedOutsideFramxAfterRenderingSave", outside) : "";
+    let actions = [];
+    if (!note) [note, ...actions] = carryNote();
     const d = draft();
     if (!note && d) {
       // Priority 2: active clip under the playhead (or selected clip while paused).
@@ -203,7 +218,10 @@ export function createShell(context, studio) {
         else if (previews.length > 1) note = tx("shell.linkedShotsUsePreviewRenders", previews.length);
       }
     }
-    if (stageNote.textContent !== note) stageNote.textContent = note;
+    if (shownNote !== note) {
+      stageNote.replaceChildren(h("span", {}, note), ...actions.map(([label, onclick]) => h("button", { class: "small", type: "button", onclick }, label)));
+      shownNote = note;
+    }
     stageNote.hidden = !note;
   }
 

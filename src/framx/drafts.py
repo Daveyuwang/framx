@@ -1,11 +1,12 @@
 """Changes made in Studio and not saved yet. The page stores them as the user works, so closing it, or the agent
-session that serves it, loses none. A draft belongs to the timeline it started from and opens with that version."""
+session that serves it, loses none. A draft belongs to the timeline it started from and opens with that version. When an
+agent has made a newer version meanwhile, the page can put the changes on that one (carry-draft.js)."""
 import hashlib
 import json
 from pathlib import Path
 import time
 
-from . import edit, feedback, render
+from . import edit, feedback, render, timeline, timeline_diff
 
 
 def timeline_id(rec: dict) -> str:
@@ -39,8 +40,51 @@ def _stored(rec: dict) -> dict:
         return {f.stem: json.loads(f.read_text()) for f in _folder(rec).glob("*.json")}
 
 
+def _continued(rec: dict):
+    """The versions that agents continued from to make this one, newest first, each with the record of its movie. Ends at
+    the last one the user saved or went back to."""
+    seen, maker = set(), rec.get("by")
+    while rec["output"] not in seen:
+        seen.add(rec["output"])
+        for save in reversed(rec.get("history") or []):
+            if maker in ("user", "revert"):
+                return
+            yield rec, save
+            maker = save["by"]
+        base = (rec.get("revision") or {}).get("base")
+        if maker in ("user", "revert") or not base:
+            return
+        try:
+            rec = json.loads(render.record_path(base["output"]).read_text())
+        except (OSError, ValueError):
+            return
+        if str(rec["mtime"]) != base["version"]:
+            return
+        yield rec, rec
+        maker = rec.get("by")
+
+
+def waiting(rec: dict) -> tuple[dict, dict, dict] | None:
+    """Changes to an earlier version that no later one has: the record of its movie, the version and the draft."""
+    here = {rec["output"]}
+    for origin, save in _continued(rec):
+        here.add(origin["output"])
+        if (kept := _stored(origin).get(timeline_id(save))) and here.isdisjoint(kept.get("settled", ())):
+            return origin, save, kept
+
+
+def settle(rec: dict):
+    """The user put the waiting changes on this version, or left them where they are. Do not offer them here again."""
+    if found := waiting(rec):
+        origin, save, kept = found
+        with feedback.locked():
+            feedback._write(_folder(origin) / f"{timeline_id(save)}.json",
+                            {**kept, "settled": [*kept.get("settled", ()), rec["output"]]})
+
+
 def attach(state: dict, rec: dict) -> dict:
-    """Give the page the draft of the version it opens, and mark the earlier versions that have one."""
+    """Give the page the draft of the version it opens, mark the earlier versions that have one, and hand over changes
+    that an agent's newer version lacks."""
     stored = _stored(rec)
     state["timeline_id"] = timeline_id(rec)
     state["draft"] = stored.pop(state["timeline_id"], None)
@@ -49,6 +93,15 @@ def attach(state: dict, rec: dict) -> dict:
     for row, save in zip(state["history"], reversed(rec.get("history") or [])):
         if stored and (kept := stored.pop(timeline_id(save), None)):
             row["draft"] = kept["time"]
+    if not state["draft"] and (found := waiting(rec)):
+        origin, save, kept = found
+        try:
+            before = {"request": save["request"], "timeline": save.get("timeline") or timeline.normalize(save["request"])}
+        except (OSError, ValueError):
+            return state  # its footage moved
+        movie = Path(origin["output"]).name if origin["output"] != rec["output"] else ""
+        state["waiting"] = {"on": f"{movie} {save.get('id', '')}".strip(), "time": kept["time"],
+                            "changes": kept["changes"], **timeline_diff.places(before, rec)}
     return state
 
 

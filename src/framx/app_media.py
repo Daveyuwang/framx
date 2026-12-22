@@ -57,7 +57,7 @@ class Sources:
             return self._files[key]
 
     def attach(self, state):
-        added = _added((state.get("draft") or {}).get("changes"))
+        added = [row for key in ("draft", "waiting") for row in _added((state.get(key) or {}).get("changes"))]
         for row in added:
             del row["media_id"]  # from the page that stored these changes
         for row in (*state["clips"], *state["overlays"], *state["audio"], *added):

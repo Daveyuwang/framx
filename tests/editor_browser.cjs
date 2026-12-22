@@ -38,10 +38,11 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     headless.edit_video(Path(folder)/"next.mp4", video=out, unsaved=True, add_text={"text":"Next", "end":1}, check="media")
     made = review.record(Path(folder)/"next.mp4")["timeline"]
     print(json.dumps([told["total_edits"], [c["in"] for c in made["video"]], [o["text"] for o in made["overlays"]]]))
-    sys.stdin.readline()
-    render.render_timeline(dict(size="640x360", fps=24, captions=False,
-        video=[{"source":str(src), "in":t, "out":t+2} for t in (0,2,4)], overlays=[{"text":"Ready", "end":2}]), out)
-    print("rendered")
+    for text in ("Ready", "Set", "Go"):
+        sys.stdin.readline()
+        render.render_timeline(dict(size="640x360", fps=24, captions=False,
+            video=[{"source":str(src), "in":t, "out":t+2} for t in (0,2,4)], overlays=[{"text":text, "end":2}]), out)
+        print("rendered")
     sys.stdin.read()
     a.server.shutdown()
 `], { stdio: ["pipe", "pipe", "inherit"] });
@@ -252,19 +253,50 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     const [agent] = await once(fixture.stdout, "data");
     assert.deepEqual(JSON.parse(agent.toString()), [1, [0, 4], ["Next"]]);
 
-    // An agent renders over the clip. Its version opens, and the changes wait on the one they were made to.
-    fixture.stdin.write("render\n");
-    await once(fixture.stdout, "data");
+    // An agent renders over the clip. Its version opens as it is, and takes the changes from the earlier one on request.
+    const agentRenders = async () => {
+      fixture.stdin.write("render\n");
+      await once(fixture.stdout, "data");
+    };
+    const note = page.getByRole("note"), clips = page.locator("button.clip.v"), titles = page.locator("button.clip.t");
+    await agentRenders();
     await page.goto(root + "#" + clip);
-    await page.getByText("Your unsaved changes are on v1. Revert to it in Earlier versions to continue them.").waitFor();
-    assert.equal(await page.locator("button.clip.v").count(), 3);
+    await note.getByText(/^Your unsaved changes on v1 are not in this version. Last edited: Today/).waitFor();
+    assert.deepEqual([await clips.count(), await titles.innerText()], [3, "Ready"]);
+    await sizes();
+    if (process.env.FRAMX_TEST_CAPTURE) await page.screenshot({ path: process.env.FRAMX_TEST_CAPTURE + "/waiting-390.png" });
+    await page.setViewportSize({ width: 1440, height: 850 });
+    if (process.env.FRAMX_TEST_CAPTURE) await page.screenshot({ path: process.env.FRAMX_TEST_CAPTURE + "/waiting-1440.png" });
+    await button("Add to this version").click();
+    await page.getByText("Added your changes. Undo shows this version without them.").waitFor();
+    assert.deepEqual([await clips.count(), await titles.innerText(), await note.isVisible()], [2, "Ready", false]);
+    await button("Undo").click();
+    assert.deepEqual([await clips.count(), await note.isVisible()], [3, false]);
+    await button("Redo").click();
+
+    // It renders again while the page is open, so a save would drop its version.
+    await agentRenders();
+    await button("Save and render").click();
+    await note.getByText("The agent made a new version while you were editing. Your changes are not in it.").waitFor();
+    await button("Open it with my changes").click();
+    await titles.getByText("Set").waitFor();
+    assert.deepEqual([await clips.count(), await note.isVisible()], [2, false]);
+
+    // Without the changes, the newest version opens as the agent made it.
+    await agentRenders();
+    await button("Save and render").click();
+    await note.getByText("The agent made a new version while you were editing. Your changes are not in it.").waitFor();
+    await button("Discard").click();
+    await titles.getByText("Go").waitFor();
+    assert.deepEqual([await clips.count(), await note.isVisible()], [3, false]);
+
     const versions = page.locator('[data-sec="versions"]');
-    await versions.getByText("1, unsaved changes").waitFor();
+    await versions.getByText("3, unsaved changes").waitFor();
     await versions.locator("summary").click();
     await versions.locator('[data-save="v1"]').getByText(/^Unsaved changes here. Last edited: Today/).waitFor();
     await sizes();
     await page.setViewportSize({ width: 1440, height: 850 });
-    await versions.getByRole("button", { name: "Revert" }).click();
+    await versions.locator('[data-save="v1"]').getByRole("button", { name: "Revert" }).click();
     await page.getByText("Reverted to v1 with your unsaved changes.").waitFor();
     assert.equal(await page.locator("button.clip.v").count(), 2);
     assert.ok(await button("Save and render").isEnabled());

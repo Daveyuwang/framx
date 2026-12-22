@@ -1,5 +1,6 @@
 // Unsaved changes are stored with the project as the user works, so closing the page, or the agent session that
 // serves it, loses none. Only what differs from the saved version is stored.
+import { carryDraft, shotTimes } from "./carry-draft.js";
 import { buildSaveBody, createDraft, createHistory, deriveTimeline, isDirty, pushHistory } from "./draft.js";
 
 const TRACKS = ["clips", "audio", "overlays", "subtitles"];
@@ -7,9 +8,12 @@ const SMALL = 20_000; // characters. A browser finishes sending up to 64 KB afte
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+// `was` lets the changes go on a version made from the saved one (carry-draft.js).
 function pack(row, saved = {}) {
   const gone = Object.keys(saved).filter((k) => row[k] === undefined);
-  return { i: row.i, set: Object.fromEntries(Object.entries(row).filter(([k, v]) => !same(v, saved[k]))), ...(gone.length ? { gone } : {}) };
+  const set = Object.fromEntries(Object.entries(row).filter(([k, v]) => !same(v, saved[k])));
+  const was = Object.fromEntries(Object.keys(set).filter((k) => saved[k] !== undefined).map((k) => [k, saved[k]]));
+  return { i: row.i, set, ...(gone.length ? { gone } : {}), ...(Object.keys(was).length ? { was } : {}) };
 }
 
 function unpack({ set, gone = [] }, saved = {}) {
@@ -24,8 +28,14 @@ function eachRow(convert, saved, from) {
   return { ...saved, ...from, set: convert(from.set, saved.set), ...Object.fromEntries(tracks) };
 }
 
-export const packDraft = (st, draft) => eachRow(pack, createDraft(st), draft);
-export const unpackDraft = (st, changes) => eachRow(unpack, createDraft(st), changes);
+export function packDraft(st, draft) {
+  const saved = createDraft(st);
+  return { ...eachRow(pack, saved, draft), shots: shotTimes(st, draft), was: { card: saved.card } };
+}
+
+export function unpackDraft(st, { shots, was, ...changes }) {
+  return eachRow(unpack, createDraft(st), changes);
+}
 
 // Unsaved changes come back as one step, so Undo shows the saved cut.
 export function openHistory(st) {
@@ -41,7 +51,7 @@ export function openHistory(st) {
 }
 
 export function createKeeper({ server, session }, onFail) {
-  let timer = 0, sent = "", stored = "", failed = false, last = Promise.resolve(true);
+  let timer = 0, sent = "", stored = "", failed = false, last = Promise.resolve(true), offer = null;
 
   // `save` lets an agent build on the changes without the page.
   const text = () => JSON.stringify({ start: server.clip.timeline_id, ...(isDirty(server.clip, session.hist.present) ?
@@ -52,7 +62,32 @@ export function createKeeper({ server, session }, onFail) {
     session.hist = openHistory(server.clip);
     sent = stored = text();
     failed = false;
+    offer = findWaiting(server.clip);
     return session.hist.past.length > 0;
+  }
+
+  // Changes made to an earlier version before an agent continued from it, laid over the version it made.
+  function findWaiting(st) {
+    if (!st.waiting) return null;
+    const { on, time } = st.waiting;
+    try {
+      const found = carryDraft(st, st.waiting), fits = isDirty(st, found.draft);
+      return fits || found.lost.length ? { ...found, fits, on, time } : null;
+    } catch {
+      return { fits: false, lost: [], on, time };
+    }
+  }
+
+  // Take them over in one step, or leave them where they are. Either way this version does not offer them again.
+  function add() {
+    session.hist = pushHistory(session.hist, offer.draft);
+    flush().then((kept) => kept && leave());
+  }
+
+  function leave() {
+    offer = null;
+    fetch(`/api/clips/${server.clipId}/draft`, { method: "POST", body: JSON.stringify({ settle: true }),
+      headers: { "Content-Type": "application/json" } }).catch(() => {});
   }
 
   function note() {
@@ -94,5 +129,5 @@ export function createKeeper({ server, session }, onFail) {
     return !failed && (!closing || stored === sent || sent.length < SMALL);
   }
 
-  return { flush, note, open, safe };
+  return { add, flush, leave, note, offer: () => offer, open, safe };
 }

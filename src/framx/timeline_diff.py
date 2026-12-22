@@ -50,6 +50,30 @@ def undone(before: dict, after: dict, now: dict) -> list[dict]:
     return [x for x in changes(before, after) if any(lost(x, y) for y in missing)]
 
 
+def places(before: dict, after: dict) -> dict:
+    """What each item of one edit became in an edit made from it, so that changes to the first can go on the second.
+    `places` lists item numbers by track, two of them for a shot that was cut in two. `gone` names what was taken out."""
+    found, gone = {}, {}
+    for track in TRACKS:
+        old, new = ([played for _, played in _items(track, side)] for side in (before, after))
+        pairs, _ = _match(track, old, new)
+        parts = found[track] = [[pairs[i]] if i in pairs else [] for i in range(len(old))]
+        for j in sorted(set(range(len(new))) - set(pairs.values())) if track == "video" else ():
+            for i, others in enumerate(parts):
+                if others and _shown(new[j], old[i]) > .5 and all(_shown(new[j], new[k]) < .5 for k in others):
+                    parts[i] = sorted([*others, j])
+                    break
+        gone[track] = {i: _name(x) for i, x in enumerate(old) if not parts[i]}
+    return {"places": found, "gone": gone}
+
+
+def _shown(shot, other):
+    """How much of a shot another shot shows too."""
+    if "out" not in shot or "out" not in other or shot.get("source") != other.get("source"):
+        return 0
+    return (min(shot["out"], other["out"]) - max(shot["in"], other["in"])) / (shot["out"] - shot["in"])
+
+
 def shared(before: dict, after: dict) -> float:
     """How far two normalized timelines show the same footage at the same times, from 0 to 1."""
     old, new = before["video"], after["video"]

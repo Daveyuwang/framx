@@ -29,7 +29,7 @@ flowchart LR
 
 `hand_edits.py` finds changes saved in the app that a new edit would lose. An agent often exports to a new file from the timeline it remembers. The module looks for saved movies cut from the same footage, rebuilds their earlier versions from the record’s history and reports each change that the new edit still has the old way. It stores nothing and never blocks an export.
 
-`drafts.py` keeps changes made in Studio before they are saved. `kept-draft.js` sends only what differs from the saved version. Each draft is filed under the timeline it started from, so it opens again with that version, also after someone goes back to it. An agent learns that a draft exists and when it was last edited.
+`drafts.py` keeps changes made in Studio before they are saved. `kept-draft.js` sends only what differs from the saved version. Each draft is filed under the timeline it started from, so it opens again with that version, also after someone goes back to it. An agent learns that a draft exists and when it was last edited. When it makes the next version, there or in a new file, `drafts.py` finds the changes that version lacks, `timeline_diff.places` says what each item became, and `carry-draft.js` lays the changes over it in the page.
 
 `origin.py` names the edit behind a file that is used as footage. A new timeline can play a finished movie, or ffmpeg can replace its sound and copy the picture. The packets of a copied picture keep their SHA-256, so the module compares it with the saved movies of the same size and length. It reads the packets without decoding them and stores nothing.
 

@@ -6,6 +6,7 @@ import {
   eased, fieldHistory, findingTargets, followShots, highlighted, isDirty, parseFps, playbackTarget, previewRangeOffset,
   previewRangeWindow, previewSeekTime, pushHistory, redoHistory, restyle, sameCamera, setHighlight, strays, undoHistory,
 } from "../src/framx/ui/draft.js";
+import { carryDraft } from "../src/framx/ui/carry-draft.js";
 import { createKeeper, openHistory, packDraft, unpackDraft } from "../src/framx/ui/kept-draft.js";
 
 function sampleClip() {
@@ -1295,9 +1296,9 @@ test("Unsaved changes are stored as differences and come back whole, one Undo fr
   d.overlays[0].removed = true;
   d.set.captions = false;
   const stored = JSON.parse(JSON.stringify(packDraft(st, d)));
-  assert.deepEqual(stored.clips[0], { i: 0, set: { last: 0, l_cut: 0.2 } });
+  assert.deepEqual(stored.clips[0], { i: 0, set: { last: 0, l_cut: 0.2 }, was: { last: 1 } });
   assert.deepEqual(stored.clips[2], { i: 1, set: {}, gone: ["transition"] });
-  assert.deepEqual(stored.set, { set: { captions: false } });
+  assert.deepEqual(stored.set, { set: { captions: false }, was: { captions: true } });
   assert.deepEqual(unpackDraft(st, stored), JSON.parse(JSON.stringify(d)));
 
   // A framx that learned about a new field since then fills it in from the saved cut.
@@ -1311,6 +1312,181 @@ test("Unsaved changes are stored as differences and come back whole, one Undo fr
   for (const changes of [packDraft(st, createDraft(st)), { clips: "damaged" }]) {
     assert.deepEqual(openHistory({ ...st, draft: { time: 1, changes } }).past, []);
   }
+});
+
+// Three takes of 4 s, a title over each, a line of subtitles, music and a card. `cuts` are the ranges that play now.
+function threeShots(cuts = [["a", 0, 4], ["b", 10, 14], ["c", 20, 24]], { titles = ["One", "Two", "Three"], card = ["The end"], ...more } = {}) {
+  let t = 0;
+  const clips = cuts.map(([name, start, stop], i) => {
+    const d = stop - start;
+    return { i, kind: "clip", source: `/tmp/${name}.mp4`, label: `${name}.mp4`, in: start, out: stop, speed: 1, d, t, end: t += d, words: [],
+      first: null, last: null, transition: null };
+  });
+  const total = t;
+  if (card) clips.push({ i: clips.length, kind: "title", title: card, label: card[0], d: 2, t, end: t += 2, words: [], first: null, last: null, transition: null });
+  return { duration: t, source_size: "1920x1080", timeline_id: "x", history: [], clips, cues: [], simple: false,
+    settings: { size: "1080x1920", fit: "crop", focus: "center", captions: false, length: null, caption_style: { font: "Inter", size: 1 } },
+    overlays: titles.map((text, i) => ({ i, kind: "text", text, start: clips[i].t + 1, end: clips[i].t + 2, position: "top" })),
+    subtitles: [{ start: 5, end: 6, text: "Down by the river" }],
+    audio: [{ i: 0, name: "bed.wav", source: "/tmp/bed.wav", role: "music", start: 0, end: total, in: 0, gain: 0, duck: 0, fade_out: 1 }], ...more };
+}
+
+// What the user did to `st`, put on `now`. `places` says where its items are now, one for one unless given.
+function carried(st, now, edit, places = {}, gone = {}) {
+  const d = createDraft(st);
+  edit(d);
+  const changes = JSON.parse(JSON.stringify(packDraft(st, d))), each = (list) => list.map((_, i) => [i]), none = { video: {}, overlays: {}, audio: {}, subtitles: {} };
+  const found = carryDraft(now, { changes, gone: { ...none, ...gone },
+    places: { video: each(st.clips), overlays: each(st.overlays), audio: each(st.audio), subtitles: each(st.subtitles), ...places } });
+  return { ...found, mine: JSON.parse(JSON.stringify(d)), cuts: found.draft.clips.filter((c) => !c.removed).map((c) => [c.label || c.source, c.in, c.out]) };
+}
+
+test("Unsaved changes go on an agent's newer version, and the user's value wins", () => {
+  const st = threeShots();
+  const edit = (d) => {
+    const [a, b, c] = d.clips;
+    a.in = 1;
+    d.clips = [a, { ...b, out: 12 }, { i: null, kind: "image", source: "/tmp/map.png", d: 2, words: [], removed: false }, { ...b, in: 12, transition: null }, { ...c, removed: true }];
+    d.overlays[0].text = "First";
+    d.overlays.push({ i: null, kind: "text", text: "New", start: 8, end: 9, position: "top", removed: false }); // on b, a second after the map
+    d.subtitles[0].text = "Up the river";
+    d.audio[0].gain = -6;
+    d.set.caption_style.size = 1.25;
+    d.card = ["Thanks"];
+    d.note = "Slower";
+  };
+  const same = carried(st, st, edit);
+  assert.deepEqual([JSON.parse(JSON.stringify(same.draft)), same.lost], [same.mine, []]); // nothing else changed meanwhile
+
+  // The agent shortened the first and the last take, put one before them, took a title out and chose another font.
+  const now = threeShots([["z", 0, 3], ["a", 0, 3], ["b", 10, 14], ["c", 20, 22]], { titles: ["Hi", "One", "Two"], card: ["Bye"] });
+  now.settings.caption_style = { font: "Lora", size: 1 };
+  const { draft, lost, cuts } = carried(st, now, edit, { video: [[1], [2], [3], [4]], overlays: [[1], [2], []] }, { overlays: { 2: '"Three"' } });
+  assert.deepEqual(cuts, [["z.mp4", 0, 3], ["a.mp4", 1, 3], ["b.mp4", 10, 12], ["/tmp/map.png", undefined, undefined], ["b.mp4", 12, 14]]);
+  assert.deepEqual(draft.overlays.map((o) => [o.text, o.start]), [["Hi", 1], ["First", 4], ["Two", 7], ["New", 10]]);
+  assert.deepEqual([draft.subtitles[0].text, draft.audio[0].gain, draft.set.caption_style, draft.card, draft.note],
+    ["Up the river", -6, { font: "Lora", size: 1.25 }, ["Thanks"], "Slower"]);
+  assert.deepEqual(lost, []); // the user had not touched the title that left
+});
+
+test("Changes to what an agent took out are named, and a shot it cut in two takes them on both parts", () => {
+  const st = threeShots();
+  // b lost its middle, and "Two" went with it
+  const now = threeShots([["a", 0, 4], ["b", 10, 11], ["b", 13, 14], ["c", 20, 24]], { titles: ["One", "Three"] });
+  const places = { video: [[0], [1, 2], [3], [4]], overlays: [[0], [], [1]] }, gone = { overlays: { 1: '"Two"' } };
+  const { draft, lost, cuts } = carried(st, now, (d) => {
+    Object.assign(d.clips[1], { story: "Hook", out: 13.5, transition: { type: "dissolve", d: .2 } });
+    d.overlays[1].position = "bottom";
+    d.overlays[2].removed = true;
+  }, places, gone);
+  assert.deepEqual(cuts, [["a.mp4", 0, 4], ["b.mp4", 10, 11], ["b.mp4", 13, 13.5], ["c.mp4", 20, 24]]);
+  assert.deepEqual(draft.clips.map((c) => [c.story, c.transition?.type]), [[undefined, undefined], ["Hook", "dissolve"], ["Hook", undefined], [undefined, undefined]]);
+  assert.deepEqual([lost, draft.overlays.map((o) => o.removed)], [['"Two"'], [false, true]]);
+
+  const pieces = carried(st, now, (d) => { // the user split b in what the agent took out, and kept the end only
+    const b = d.clips[1];
+    d.clips.splice(1, 1, { ...b, out: 12, removed: true }, { ...b, in: 12 });
+  }, places, gone);
+  assert.deepEqual([pieces.cuts, pieces.lost], [[["a.mp4", 0, 4], ["b.mp4", 13, 14], ["c.mp4", 20, 24]], []]);
+  const middle = carried(st, now, (d) => { Object.assign(d.clips[1], { in: 11.5, out: 12.5, story: "Hook" }); }, places, gone);
+  assert.deepEqual([middle.cuts.length, middle.lost], [2, ["b.mp4"]]); // only that was to stay of b
+  const longer = carried(st, now, (d) => { Object.assign(d.clips[1], { in: 9, out: 15 }); }, places, gone);
+  assert.deepEqual(longer.cuts.slice(1, 3), [["b.mp4", 9, 11], ["b.mp4", 13, 15]]);
+});
+
+test("An order the user changed stays, and what the agent added keeps its neighbour", () => {
+  const st = threeShots(undefined, { card: null });
+  const now = threeShots([["a", 0, 4], ["n", 0, 2], ["b", 10, 14], ["c", 20, 24]], { card: null });
+  const order = (edit, was = st, is = now, video = [[0], [2], [3]]) => carried(was, is, edit, { video }).cuts.map(([name]) => name[0]).join("");
+  assert.equal(order((d) => d.clips.reverse()), "cban");
+  assert.equal(order((d) => { d.clips[0].in = 1; }), "anbc");
+  const turned = threeShots([["c", 20, 24], ["b", 10, 14], ["a", 0, 4]], { card: null });
+  assert.equal(order((d) => { d.clips[0].in = 1; }, st, turned, [[2], [1], [0]]), "cba"); // the agent's order
+});
+
+test("New times stay on their picture when an agent has cut before, inside or under them", () => {
+  const st = threeShots(), places = { video: [[0], [1, 2], [3], [4]] };
+  const now = threeShots([["a", 0, 3], ["b", 10, 11], ["b", 13, 14], ["c", 20, 24]]);
+  const at = (start, end) => {
+    const { draft } = carried(st, now, (d) => { Object.assign(d.overlays[1], { start, end }); }, places);
+    return [draft.overlays[1].start, draft.overlays[1].end];
+  };
+  assert.deepEqual(at(4, 5), [3, 4]); // all of b's first second
+  assert.deepEqual(at(4.5, 7.5), [3.5, 4.5]); // across the cut
+  assert.deepEqual(at(5.5, 6.5), [4, 5]); // its picture is gone, so it keeps its length from the join on
+  assert.deepEqual(at(9, 14), [6, 11]); // to the end of the card
+  const turned = threeShots([["a", 0, 3], ["b", 13, 14], ["b", 10, 11], ["c", 20, 24]]);
+  const moved = carried(st, turned, (d) => { Object.assign(d.overlays[1], { start: 4.5, end: 5 }); }, places).draft.overlays[1];
+  assert.deepEqual([moved.start, moved.end], [4.5, 5]); // with the part that shows it
+  const words = carried(st, now, (d) => { d.subtitles[0].start = 4.25; }, places).draft.subtitles[0];
+  assert.deepEqual([words.start, words.end], [3.25, 6]); // the agent's end
+  const none = carried(st, threeShots([["a", 0, 4], ["c", 20, 24]], { titles: ["One", "Three"], card: null }), (d) => {
+    d.overlays.push({ i: null, kind: "text", text: "New", start: 13, end: 14, position: "top", removed: false });
+  }, { video: [[0], [], [1], []], overlays: [[0], [], [1]] }).draft.overlays.at(-1);
+  assert.deepEqual([none.start, none.end], [7, 8]); // no card any more, so the last second
+});
+
+test("The end card follows the last shot that is left", () => {
+  const st = threeShots(), d = createDraft(st);
+  d.clips[2].removed = true;
+  const { segs, total } = deriveTimeline(st, d);
+  assert.deepEqual([segs.map((s) => s.t), total], [[0, 4, 8], 10]);
+});
+
+test("What Move with the shots put in place goes by the newer version's shots", () => {
+  const st = threeShots(), now = threeShots([["a", 0, 3], ["b", 10, 14], ["c", 20, 24]]);
+  const { draft, lost } = carried(st, now, (d) => {
+    d.clips[0].in = 2;
+    d.clips[2].removed = true;
+    followShots(st, d);
+    assert.deepEqual(d.overlays.map((o) => [o.start, o.removed]), [[0, true], [3, false], [9, true]].map(([start, gone], i) => [i === 1 ? start : d.overlays[i].start, gone]));
+  });
+  assert.deepEqual(draft.overlays.map((o) => [o.text, o.start, o.end, o.removed]), [["One", 1, 2, true], ["Two", 2, 3, false], ["Three", 8, 9, true]]);
+  assert.deepEqual(lost, []);
+});
+
+test("Cuts by words meet on whole words, and one this version does not list is named", () => {
+  const st = sampleClip(), now = sampleClip();
+  const words = ["Hello", "big", "wide", "world"].map((w, k) => ({ k, w, s: 1 + k / 2, e: 1.4 + k / 2 }));
+  st.clips[0] = { ...st.clips[0], last: 3, words };
+  now.clips[0] = { ...now.clips[0], first: 1, last: 3, words };
+  const cut = (edit, is = now) => {
+    const { draft, lost } = carried({ ...st, subtitles: [] }, { ...is, subtitles: [] }, (d) => edit(d.clips[0]));
+    return [draft.clips[0].first, draft.clips[0].last, lost];
+  };
+  assert.deepEqual(cut((c) => { c.last = 2; }), [1, 2, []]);
+  assert.deepEqual(cut((c) => { c.first = 2; }), [2, 3, []]);
+  const short = structuredClone(now);
+  short.clips[0].words = words.slice(1);
+  assert.deepEqual(cut((c) => { c.last = 9; }, short), [1, 3, ["talk.mp4 [1-3]"]]);
+});
+
+test("The keeper offers an earlier version's changes once, and takes them over as one step", async (t) => {
+  const st = threeShots(), now = threeShots([["a", 0, 3], ["b", 10, 14], ["c", 20, 24]]), session = { hist: null }, sent = [];
+  t.mock.method(globalThis, "fetch", async (path, { body }) => { sent.push(JSON.parse(body)); return { json: async () => ({ ok: true }) }; });
+  const opened = (edit, places = {}, is = now) => {
+    const d = createDraft(st);
+    edit(d);
+    const each = (list) => list.map((_, i) => [i]);
+    const waiting = { on: "v1", time: 1, changes: JSON.parse(JSON.stringify(packDraft(st, d))), gone: { video: {}, overlays: { 0: '"One"' }, audio: {}, subtitles: {} },
+      places: { video: each(st.clips), overlays: each(st.overlays), audio: each(st.audio), subtitles: each(st.subtitles), ...places } };
+    const keeper = createKeeper({ server: { clip: { ...is, timeline_id: "a2", waiting }, clipId: "c" }, session }, assert.fail);
+    assert.equal(keeper.open(), false); // the agent's version opens as it is
+    return keeper;
+  };
+  const keeper = opened((d) => { d.overlays[0].text = "First"; });
+  assert.deepEqual([keeper.offer().on, keeper.offer().fits, keeper.offer().lost], ["v1", true, []]);
+  keeper.add();
+  await new Promise((done) => setTimeout(done));
+  assert.deepEqual([session.hist.present.overlays[0].text, undoHistory(session.hist).present.overlays[0].text], ["First", "One"]);
+  assert.deepEqual([sent.map((x) => x.settle || x.start), keeper.offer()], [["a2", true], null]);
+
+  const gone = opened((d) => { d.overlays[0].text = "First"; }, { overlays: [[], [0], [1]] }).offer();
+  assert.deepEqual([gone.fits, gone.lost], [false, ['"One"']]);
+  assert.equal(opened(() => {}).offer(), null);
+  const empty = opened((d) => { d.card = []; d.clips[0].removed = d.clips[1].removed = true; }, // the user kept c, the agent the others
+    { video: [[0], [1], [], [2]], overlays: [[0], [1], []] }, threeShots([["a", 0, 3], ["b", 10, 14]], { titles: ["One", "Two"] }));
+  assert.deepEqual([empty.offer().fits, empty.offer().lost], [false, []]);
 });
 
 test("The keeper stores each change once, says so once when framx stops, and tries again", async (t) => {
