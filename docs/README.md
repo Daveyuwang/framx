@@ -65,7 +65,7 @@ In an existing edit, choose **Inspector → Text and pictures → Add motion tit
 
 Open **Settings → Appearance** and choose **System**, **Light** or **Dark**. System follows your Mac by default. framx keeps your choice on this Mac. Local reviews follow the app and chat cards follow their host. Changing the theme leaves the picture and your draft untouched.
 
-Under **Language**, choose **English**, **简体中文** or **System**. System follows the browser language. Changing this setting reloads the settings page and applies to newly opened windows. Your words, titles, saved rules and file names stay as you wrote them. Agent replies and detailed check reports keep their original language.
+Under **Language**, choose **English**, **简体中文** or **System**. System follows the browser language, and the review card in chat follows the chat. Changing this setting reloads the settings page and applies to newly opened windows. Your words, titles, saved rules and file names stay as you wrote them. Agent replies and detailed check reports keep their original language.
 
 ### Model and reasoning effort
 

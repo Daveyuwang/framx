@@ -618,6 +618,9 @@ def handler(app: App):
             if not self.host_ok():
                 return self.reply(403, b"forbidden", "text/plain")
             if path in ASSETS:
+                if path == "/review-card.html":
+                    from .mcp_app import card_page
+                    return self.reply(200, card_page().encode(), ASSETS[path])
                 return self.reply(200, (UI / path[1:]).read_bytes(), ASSETS[path])
             if not self.key_ok(query):
                 return self.reply(403, b"Open framx with the address `framx app` printed.", "text/plain; charset=utf-8")

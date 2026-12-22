@@ -207,7 +207,7 @@
 </style>
 </head>
 <body>
-<main id="card" class="card" data-shape="tall" aria-busy="true" aria-label="framx review">
+<main id="card" class="card" data-shape="tall" aria-busy="true">
   <div class="sk pic"></div>
   <div class="body"><div class="sk line"></div><div class="sk line short"></div><div class="sk btn"></div></div>
 </main>
@@ -232,6 +232,29 @@
   const noteLine = document.createElement("p");  // answers an action; one element, so a screen reader hears it change
   noteLine.setAttribute("role", "status");
 
+  // ----- words -----
+  const WORDS = __FRAMX_WORDS__;  // what the card says, from en.json and zh.json
+  let language = null;
+  let chosen = null;          // the language set in framx. Without one the card speaks the chat's, or else the browser's.
+  let hostLanguage = null;
+  let problem = null;
+  const tx = (key, ...values) => WORDS[language][key].replace(/\{(\d+)\}/g, (_, i) => String(values[i]));
+  function speak() {
+    const next = /^zh(-|$)/i.test(chosen || hostLanguage || navigator.language) ? "zh" : "en";
+    if (next === language) return false;
+    language = next;
+    root.lang = next === "zh" ? "zh-Hans" : "en";
+    card.setAttribute("aria-label", tx("app.clipReview"));
+    problem = problemWords();
+    return true;
+  }
+  const plural = (n, word) => `${n} ${word}${n === 1 || language === "zh" ? "" : "s"}`;
+  const languageName = (tag) => new Intl.DisplayNames([root.lang], { type: "language" }).of(tag);
+  function problemWords() {
+    __FRAMX_PROBLEMS__
+    return problem;
+  }
+
   // ----- the host -----
   const post = (msg) => window.parent.postMessage({ jsonrpc: "2.0", ...msg }, "*");
   const notify = (method, params = {}) => post({ method, params });
@@ -239,20 +262,24 @@
     const id = nextId++;
     const timer = setTimeout(() => {
       pending.delete(id);
-      reject(new DOMException("This chat did not answer in time.", "TimeoutError"));
+      reject(new DOMException(tx("card.noAnswer"), "TimeoutError"));
     }, wait);
     pending.set(id, { resolve, reject, timer });
     post({ id, method, params });
   });
   async function act(args, wait) {
     const r = await request("tools/call", { name: "framx_app_action", arguments: args }, wait);
-    if (r?.isError) throw new Error(r.content?.[0]?.text || "framx could not do that.");
+    if (r?.isError) throw new Error(r.content?.[0]?.text || tx("card.couldNot"));
     if (r?.structuredContent) serverReady = true;
     return r;
   }
 
   function applyContext(ctx) {
     if (!ctx) return;
+    if (ctx.locale) {
+      hostLanguage = ctx.locale;
+      if (speak() && data) draw();
+    }
     if (ctx.theme === "light" || ctx.theme === "dark") {
       root.dataset.theme = ctx.theme;
       root.style.colorScheme = ctx.theme;
@@ -291,7 +318,7 @@
       if (!waiting) return;
       clearTimeout(waiting.timer);
       pending.delete(m.id);
-      if (m.error) waiting.reject(new Error(m.error.message || "The app did not answer."));
+      if (m.error) waiting.reject(new Error(m.error.message || tx("card.noAnswer")));
       else waiting.resolve(m.result);
       return;
     }
@@ -328,7 +355,6 @@
     const tenths = Math.round(t * 10);
     return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`;
   };
-  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
   const gcd = (a, b) => (b ? gcd(b, a % b) : a);
   function shape(w, ht) {
     if (!w || !ht) return "";
@@ -346,6 +372,8 @@
     else if (note?.url && next.editor_url) note.url = editorAddress(next.editor_url, pinned);
     data = next;
     asOf = Date.now();
+    chosen = next?.language || chosen;
+    speak();
     draw();
     if (next?.clip && !scrubs.has(keyOf(next)) && !asked.has(keyOf(next))) loadFrames(next);
   }
@@ -403,7 +431,7 @@
   function fillFrame(frame) {
     const time = frame.querySelector("video, .time");
     frame.querySelectorAll("img").forEach((img) => img.remove());
-    if (data.poster) frame.insertBefore(h("img", { class: "poster", src: data.poster, alt: `A frame of ${data.clip.name}`, draggable: "false" }), time);
+    if (data.poster) frame.insertBefore(h("img", { class: "poster", src: data.poster, alt: tx("card.frameOf", data.clip.name), draggable: "false" }), time);
     const stills = scrubs.get(keyOf(data)) || [];
     for (const f of stills) frame.insertBefore(h("img", { class: "still", src: f.src, alt: "", draggable: "false" }), time);
     // Without frames to step through, the strip is a map of the cut: it shows where, and the picture stays.
@@ -437,7 +465,7 @@
     media.classList.toggle("scrubbing", t !== null);
     media.classList.toggle("pinned", pinned !== null && t === pinned);
     const open = card.querySelector(".primary");
-    if (open) open.title = pinned === null ? "Open in editor" : "Open at " + clock(pinned);
+    if (open) open.title = pinned === null ? tx("card.openInEditor") : tx("card.openAt", clock(pinned));
     if (t === pinned) for (const issue of card.querySelectorAll("button.issue")) {
       issue.setAttribute("aria-pressed", Number(issue.dataset.time) === pinned);
     }
@@ -451,7 +479,7 @@
     media.querySelectorAll(".still").forEach((img, i) => img.classList.toggle("on", i === near));
     media.querySelector(".frame").updatePreview?.();
     strip.setAttribute("aria-valuenow", (t ?? 0).toFixed(1));
-    strip.setAttribute("aria-valuetext", t === null ? `Not scrubbing, ${clock(total)} long` : `${clock(t)} of ${clock(total)}`);
+    strip.setAttribute("aria-valuetext", t === null ? tx("card.length", clock(total)) : tx("card.at", clock(t), clock(total)));
   }
 
   function media() {
@@ -463,7 +491,7 @@
     const segs = data.segments?.length ? data.segments : [{ t: 0, d: total, kind: "clip" }];
     const from = segs.map((s, i) => (i && segs[i - 1].t + segs[i - 1].d > s.t ? (segs[i - 1].t + segs[i - 1].d + s.t) / 2 : s.t));
     const strip = h("div", {
-      class: "strip", role: "slider", tabindex: "0", "aria-label": "Scrub through the clip", "aria-valuemin": "0", "aria-valuemax": total.toFixed(1),
+      class: "strip", role: "slider", tabindex: "0", "aria-label": tx("card.scrub"), "aria-valuemin": "0", "aria-valuemax": total.toFixed(1),
       onkeydown: (e) => {
         const times = (scrubs.get(keyOf(data)) || []).map((f) => f.t);
         if (!times.length) return;
@@ -480,7 +508,7 @@
         pin(to);
       },
       onblur: () => setAt(pinned),
-      title: "Choose a time to open in the editor. Escape clears it.",
+      title: tx("card.chooseATime"),
     },
     h("div", { class: "samples", "aria-hidden": "true" }),
     segs.map((s, i) => {
@@ -488,7 +516,7 @@
       return h("i", { class: `seg${s.kind === "title" || s.kind === "color" ? " plain" : ""}`,
         style: `left: ${pct(from[i])}; width: max(2px, calc(${pct(end - from[i])} - 2px))` });
     }),
-    (data.check?.findings || []).filter((f) => f.at !== null && f.at !== undefined).map((f) => h("i", { class: "mark", style: `left: clamp(1.5px, ${pct(f.at)}, 100% - 1.5px)`, title: f.title })),
+    (data.check?.findings || []).filter((f) => f.at !== null && f.at !== undefined).map((f) => h("i", { class: "mark", style: `left: clamp(1.5px, ${pct(f.at)}, 100% - 1.5px)`, title: problem(f).title })),
     h("i", { class: "head" }));
     for (const el of [frame, strip]) {
       const where = (e) => {
@@ -519,35 +547,36 @@
   function facts() {
     const c = data.clip;
     return h("div", { class: "facts meta num" },
-      [clock(c.duration), shape(c.width, c.height), data.segments?.length && plural(data.segments.length, "clip")]
+      [clock(c.duration), shape(c.width, c.height), data.segments?.length && plural(data.segments.length, tx("timeline.clipCount"))]
         .filter(Boolean).map(value => h("span", {}, value)));
   }
 
   function state() {
     const found = data.check?.findings || [];
-    if (!data.check) return [h("p", { class: "state" }, h("i", { class: "dot" }), "Not checked yet")];
-    if (!found.length) return [h("p", { class: "state" }, statusIcon(), "Checks passed")];
+    if (!data.check) return [h("p", { class: "state" }, h("i", { class: "dot" }), tx("card.notChecked"))];
+    if (!found.length) return [h("p", { class: "state" }, statusIcon(), tx("ui.checksPassed"))];
     const rows = [...found].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)).slice(0, 3).map((f) => {
       const timed = f.at !== null && f.at !== undefined;
       const time = timed ? Math.max(0, Math.min(f.at, data.clip.duration)) : null;
+      const { title, help } = problem(f);
       return h("li", {}, h(timed ? "button" : "div", {
-        class: "issue", type: timed ? "button" : null, title: f.detail || null, "data-time": time,
+        class: "issue", type: timed ? "button" : null, title: help || null, "data-time": time,
         onclick: timed ? () => pin(pinned === time ? null : time) : null,
         onkeydown: timed ? e => { if (e.key === "Escape") pin(null); } : null,
-      }, h("span", { class: "at num" }, timed ? clock(time) : ""), h("span", {}, f.title)));
+      }, h("span", { class: "at num" }, timed ? clock(time) : ""), h("span", {}, title)));
     });
     return [
-      h("p", { class: "state" }, h("i", { class: "dot warn" }), `${plural(found.length, "issue")} to review`),
+      h("p", { class: "state" }, h("i", { class: "dot warn" }), tx("ui.toReview", plural(found.length, tx("ui.issue")))),
       h("ul", { class: "issues" }, rows),
-      found.length > 3 ? h("p", { class: "more" }, `and ${found.length - 3} more in the editor`) : null,
+      found.length > 3 ? h("p", { class: "more" }, tx("card.moreInEditor", found.length - 3)) : null,
     ];
   }
 
   function actions() {
-    const open = data.editor_url ? h("button", { class: "primary", type: "button", onclick: openEditor }, "Open in editor", statusIcon(true)) : null;
+    const open = data.editor_url ? h("button", { class: "primary", type: "button", onclick: openEditor }, tx("card.openInEditor"), statusIcon(true)) : null;
     // Done stays focusable once used, so the keyboard keeps its place.
     const finish = h("button", { type: "button", "aria-disabled": done ? "true" : null, onclick: () => { if (!done) finishReview(); } },
-      done === "sent" ? statusIcon() : null, "Done reviewing");
+      done === "sent" ? statusIcon() : null, tx("shell.doneReviewing"));
     return h("div", { class: "actions" }, open, finish);
   }
 
@@ -559,18 +588,18 @@
   }
 
   function addressRow(url) {
-    const input = h("input", { readonly: true, value: url, "aria-label": "Editor address", onfocus: e => e.target.select() });
+    const input = h("input", { readonly: true, value: url, "aria-label": tx("card.editorAddress"), onfocus: e => e.target.select() });
     const copy = h("button", { type: "button", onclick: async () => {
       try {
         await navigator.clipboard.writeText(url);
-        copy.textContent = "Copied";
-        setTimeout(() => { copy.textContent = "Copy"; }, 2000);
+        copy.textContent = tx("card.copied");
+        setTimeout(() => { copy.textContent = tx("card.copy"); }, 2000);
       } catch {
         input.focus();
         input.select();
-        copy.textContent = "⌘C to copy";
+        copy.textContent = tx("card.pressToCopy");
       }
-    } }, "Copy");
+    } }, tx("card.copy"));
     return h("span", { class: "copy-row" }, input, copy);
   }
 
@@ -580,8 +609,8 @@
       const keepSelection = noteLine.contains(document.activeElement);
       noteLine.dataset.said = said;
       noteLine.replaceChildren(...[note?.text || null,
-        note?.url ? h("a", { href: note.url, target: "_blank", rel: "noopener noreferrer" }, "Open in browser") : null,
-        note?.url ? " or copy the address." : null,
+        note?.url ? h("a", { href: note.url, target: "_blank", rel: "noopener noreferrer" }, tx("card.openInBrowser")) : null,
+        note?.url ? tx("card.orCopy") : null,
         note?.url ? addressRow(note.url) : null].filter(Boolean));
       if (keepSelection) noteLine.querySelector("input")?.focus({ preventScroll: true });
     }
@@ -594,14 +623,15 @@
     if (!list.length) return null;
     const kept = list.filter((r) => r.active).length;
     const unsure = list.length - kept;
-    const label = kept ? [`${plural(kept, "rule")} applied`, unsure ? `${unsure} to confirm` : null].filter(Boolean).join(", ") : `${plural(unsure, "rule")} to confirm`;
+    const label = [kept && tx("card.applied", plural(kept, tx("card.rule"))),
+      unsure && tx("card.toConfirm", plural(unsure, tx("card.rule")))].filter(Boolean).join(tx("card.comma"));
     return h("details", { class: "rules", open: rulesOpen, ontoggle: (e) => { rulesOpen = e.currentTarget.open; } },
       h("summary", {}, label),
       h("ul", {}, list.map((r) => h("li", {},
-        h("span", {}, r.text, r.active ? null : h("small", {}, "Seen once. Keep it to apply it to later clips.")),
+        h("span", {}, r.text, r.active ? null : h("small", {}, tx("card.seenOnce"))),
         h("span", { class: "acts" },
-          r.active ? null : h("button", { class: "text", type: "button", onclick: () => rule("confirm", r) }, "Keep"),
-          h("button", { class: "text", type: "button", onclick: () => rule("forget", r) }, "Forget"))))));
+          r.active ? null : h("button", { class: "text", type: "button", onclick: () => rule("confirm", r) }, tx("ui.keep")),
+          h("button", { class: "text", type: "button", onclick: () => rule("forget", r) }, tx("ui.forget")))))));
   }
 
   function draw() {
@@ -609,8 +639,8 @@
     if (!data?.clip) {
       card.className = "card blank";
       delete card.dataset.shape;
-      card.replaceChildren(h("h1", { class: "name" }, "No clip to review yet"),
-        h("p", { class: "meta" }, data?.message && !/No rendered/.test(data.message) ? data.message : "Ask the agent to make a clip. It appears here once it is rendered."));
+      card.replaceChildren(h("h1", { class: "name" }, tx("card.noClip")),
+        h("p", { class: "meta" }, data?.message && !/No rendered/.test(data.message) ? data.message : tx("card.noClipHelp")));
       return;
     }
     const c = data.clip;
@@ -627,7 +657,7 @@
   // ----- what the buttons do -----
   async function openEditor() {
     if (note?.opening || done === "busy") return;
-    const opening = note = { opening: true, text: "Opening the editor…" };
+    const opening = note = { opening: true, text: tx("card.opening") };
     drawNote();
     const start = pinned;
     let url = editorAddress(data.editor_url, start);
@@ -645,7 +675,7 @@
         if (r?.structuredContent?.editor_url) url = r.structuredContent.editor_url;
         if (!r?.structuredContent) sent = !(await request("ui/open-link", { url }, 2500))?.isError;
         if (r?.structuredContent?.opened) {
-          note = { text: "Editor opened in your browser." };
+          note = { text: tx("card.opened") };
           drawNote();
           return;
         }
@@ -656,7 +686,7 @@
     } catch { /* A denied or unanswered request still leaves a working address. */ }
     if (note !== opening) return;
     note = {
-      text: sent ? "If the editor didn’t open, try the link. " : "Couldn’t confirm the editor opened. ",
+      text: sent ? tx("card.tryTheLink") : tx("card.notConfirmed"),
       url: editorAddress(url, pinned),
     };
     drawNote();
@@ -671,17 +701,17 @@
       const told = act({ action: "done", video: c.output, eid: data.eid || "" }, 2500).then((r) => r?.structuredContent?.notified || 0, () => 0);
       // A host that passes requests on says so. Elsewhere the message goes first: a host counts the press for a few seconds only.
       const notified = caps.serverTools || !caps.message ? await told : 0;
-      if (notified) note = { text: "Review sent back to your agent." };
+      if (notified) note = { text: tx("shell.reviewSentBackToYourAgent") };
       else if (caps.message) {
         // The host may ask the user to allow this, or put it in their message box to send.
-        const m = await request("ui/message", { role: "user", content: [{ type: "text", text: `I'm done reviewing ${c.name}.` }] });
-        if (m?.isError) throw new Error("The chat did not take the message. Tell your agent you are done.");
-        note = { text: "Passed to the chat. Continue there." };
-      } else note = { text: "Tell your agent you are done reviewing." };
+        const m = await request("ui/message", { role: "user", content: [{ type: "text", text: tx("card.iAmDone", c.name) }] });
+        if (m?.isError) throw new Error(tx("card.chatRefused"));
+        note = { text: tx("card.passed") };
+      } else note = { text: tx("card.tellYourAgent") };
       done = "sent";
     } catch (err) {
       done = null;
-      note = { text: err.message || "Could not mark the review done.", bad: true };
+      note = { text: err.message || tx("card.doneFailed"), bad: true };
     }
     draw();
     card.querySelector(".actions button:last-child").focus({ preventScroll: true });
@@ -694,12 +724,13 @@
       if (again?.structuredContent?.clip) show(again.structuredContent);
       card.querySelector(".rules summary")?.focus({ preventScroll: true });
     } catch (err) {
-      note = { text: err.message || "Could not change that rule.", bad: true };
+      note = { text: err.message || tx("card.ruleFailed"), bad: true };
       draw();
     }
   }
 
   // ----- start -----
+  speak();
   new ResizeObserver(reportSize).observe(document.body);
   card.addEventListener("pointerenter", refresh);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
@@ -718,7 +749,7 @@
         .then((r) => { if (!data && r?.structuredContent) show(r.structuredContent); })
         .catch((err) => { if (!data) show({ clip: null, message: err.message }); });
     }, 350);
-  }).catch((err) => { if (!data) show({ clip: null, message: err.message || "The review did not load." }); });
+  }).catch((err) => { if (!data) show({ clip: null, message: err.message || tx("card.notLoaded") }); });
 })();
 </script>
 </body>

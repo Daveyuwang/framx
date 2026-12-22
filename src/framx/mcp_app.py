@@ -1,7 +1,7 @@
 """Lightweight MCP App card (SEP-1865, io.modelcontextprotocol/ui) for clip review and check summaries.
 
-The card is one self-contained page, ui/review-card.html: pictures as data URIs, and nothing from the network
-but the typeface a host sends for it. The review tool's result stays under 100 KB (one poster and the cut as
+The card is one self-contained page, ui/review-card.html with the app's own words: pictures as data URIs, and
+nothing from the network but the typeface a host sends for it. The review tool's result stays under 100 KB (one poster and the cut as
 segments). The frames the card scrubs through come from the app-only tool, whose results never reach the model.
 Playback and word-level editing stay in framx's local editor, which the card opens.
 """
@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -25,8 +27,20 @@ REVIEW_META = {
 }
 APP_ONLY_META = {"ui": {"visibility": ["app"]}}
 
-REVIEW_CARD_HTML = (Path(__file__).with_name("ui") / "review-card.html").read_text().replace("__FRAMX_VERSION__", __version__)
 
+def card_page() -> str:
+    """The card with what it shares with the app: the messages it uses, in both languages, and the names for problems."""
+    ui = Path(__file__).with_name("ui")
+    problems = re.sub(r"^(import .*\n|export )", "", (ui / "problems.js").read_text(), flags=re.M)
+    page = (ui / "review-card.html").read_text().replace("__FRAMX_PROBLEMS__", problems)
+    keys, words = sorted(set(re.findall(r'\btx\("([^"]+)"', page))), {}
+    for language in ("en", "zh"):
+        said = json.loads((ui / f"{language}.json").read_text())
+        words[language] = {key: said[key] for key in keys}
+    return page.replace("__FRAMX_WORDS__", json.dumps(words, ensure_ascii=False)).replace("__FRAMX_VERSION__", __version__)
+
+
+REVIEW_CARD_HTML = card_page()
 POSTER_LIMIT = 66_000  # bytes of JPEG, which keeps the review tool's result under 100 KB
 SCRUB_FRAMES = 12
 
@@ -72,10 +86,12 @@ def review_card_payload(video: str | None, editor_url: str | None = None, eid: s
                         scrub: bool = False, *, local: bool = False) -> dict[str, Any]:
     """What ui://framx/review-card.html shows. scrub adds the frames its scrubber steps through and a sharper
     poster, for the app-only tool. The library uses the movie itself and needs only small strip images."""
+    from . import agent_settings, checks, feedback, review, timeline
     from . import app as app_mod
-    from . import checks, feedback, review, timeline
     from .media import probe
 
+    language = agent_settings.settings()["language"]
+    language = None if language == "system" else language
     all_clips = app_mod.clips(with_checks=True)
     if video:
         resolved = str(Path(video).expanduser().resolve())
@@ -83,7 +99,7 @@ def review_card_payload(video: str | None, editor_url: str | None = None, eid: s
     else:
         clip_row = all_clips[0] if all_clips else None
     if clip_row is None:
-        return {"clip": None, "message": "No rendered framx clip found yet."}
+        return {"clip": None, "message": "No rendered framx clip found yet.", "language": language}
     out_path = Path(clip_row["output"])
     duration = float(clip_row["duration"])
     width = height = None
@@ -140,8 +156,9 @@ def review_card_payload(video: str | None, editor_url: str | None = None, eid: s
         "editor_url": editor_url,
         "eid": eid,
         "check": {"ready": len(chk["findings"]) == 0,
-                  "findings": [{k: f.get(k) for k in ("title", "detail", "at", "end")} for f in chk["findings"][:10]]} if chk else None,
+                  "findings": [{k: f.get(k) for k in ("kind", "title", "at", "end", "facts")} for f in chk["findings"][:10]]} if chk else None,
         "rules": rules,
+        "language": language,
     }
     if frames is not None:
         payload["frames"] = frames

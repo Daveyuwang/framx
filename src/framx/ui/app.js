@@ -97,7 +97,7 @@ async function reviewCard(id, isCurrent) {
     const reply = result => send({ id: m.id, result });
     try {
       if (m.method === "ui/initialize") {
-        reply({ hostCapabilities: { serverTools: {} }, hostContext: { theme: document.documentElement.dataset.theme } });
+        reply({ hostCapabilities: { serverTools: {} }, hostContext: { theme: document.documentElement.dataset.theme, locale: document.documentElement.lang } });
         send({ method: "ui/notifications/tool-result", params: { structuredContent: await payload(false) } });
       } else if (m.method === "ui/notifications/size-changed") {
         frame.style.height = Math.ceil(m.params.height) + "px";

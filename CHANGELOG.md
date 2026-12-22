@@ -39,6 +39,7 @@
 - The timeline draws the sound correctly when Studio is in Chinese. Quiet passages used to look loud.
 - In Chinese, Studio now also says in Chinese what you changed, what it can keep for next time and which preferences it saved. Commas and full stops sit at the lower left, where Simplified Chinese puts them. They used to float in the middle of the line.
 - **Checks** says in plain words what is wrong at each place and what to do about it, in English and in Chinese. It used to show only the text written for your agent, in English.
+- The review card, in chat and in **Library**, speaks Chinese too. It follows the language you chose in Settings, or else the chat’s, and describes problems in the same words as **Checks**.
 - Change a title’s color, box and weight in Studio, under **Inspector → Text and pictures**. This used to need a request to your agent. **Undo** now updates titles and pictures on the live draft at once.
 
 ## 0.9.3 (2026-12-21)

@@ -37,7 +37,7 @@ class TestStudioFiles(unittest.TestCase):
         en, zh = (json.loads((UI / f"{code}.json").read_text()) for code in ("en", "zh"))
         self.assertEqual(set(en), set(zh))
         used = set()
-        for file in UI.glob("*.js"):
+        for file in (*UI.glob("*.js"), UI / "review-card.html"):
             code = file.read_text()
             used.update(re.findall(r'\btx\("([^"]+)"', code))
             # A project label or path must never be interpreted as a message key.

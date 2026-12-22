@@ -789,7 +789,11 @@ class TestMCPProtocol(IsolatedTestCase):
 
                 html_res = await client.read_resource("ui://framx/review-card.html")
                 self.assertEqual(html_res.contents[0].mime_type, "text/html;profile=mcp-app")
-                self.assertIn("ui/initialize", html_res.contents[0].text)
+                page = html_res.contents[0].text
+                self.assertIn("ui/initialize", page)
+                self.assertNotIn("__FRAMX", page)
+                for said in ("Open in editor", "在编辑器中打开", "剪辑点切断了"):  # one page for both languages
+                    self.assertIn(said, page)
 
                 with mock.patch("framx.app.open_page", return_value=False):
                     r = await client.call_tool("review", {"video": str(clip)})
@@ -801,9 +805,12 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertTrue(sc["poster"].startswith("data:image/jpeg;base64,"))
                 self.assertEqual(sc["segments"], [{"t": 0.0, "d": 1.0, "kind": "color"}])
                 self.assertNotIn("frames", sc)  # the frames to scrub through never ride in the model-facing result
+                self.assertIsNone(sc["language"])  # the chat's own
+                app_mod.update_settings({"language": "zh"})
 
                 sel = await client.call_tool("framx_app_action", {"action": "select", "video": str(clip)})
                 self.assertEqual(sel.structured_content["clip"]["name"], "card.mp4")
+                self.assertEqual(sel.structured_content["language"], "zh")
                 self.assertNotIn("frames", sel.structured_content)
                 for ok in (True, False):
                     def signal(url):

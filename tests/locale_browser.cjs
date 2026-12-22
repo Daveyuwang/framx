@@ -132,7 +132,7 @@ const reply = async () => JSON.parse((await Promise.race([once(fixture.stdout, "
       return [root.innerText,...[...root.querySelectorAll("[aria-label],[title]")].flatMap(n=>[n.ariaLabel,n.title])].join("\n");
     })).replace(part,"")
       .replace(/Light \{0\} Play|English|LinkedIn|TikTok|Reels|Shorts|Inter|framx|FCPXML|OpenTimelineIO|\b(?:dB|dBFS|LUFS|BPM|MB|CC|ST|[LJ]-cut)\b|#\w{6}/g,"")
-      .replace(/(?:Cmd|Ctrl|Shift|Alt|Enter)\b|\/\S+|\w+\.png|\.\w{3}\b/g,"").match(/[A-Za-z]{2,}/g);
+      .replace(/(?:Cmd|Ctrl|Shift|Alt|Enter|Esc)\b|\/\S+|\w+\.png|\.\w{3}\b/g,"").match(/[A-Za-z]{2,}/g);
     assert.equal(await english(""),null);
     await sizes(memory,"memory");
     await memory.goto(url+"#/remembers/suggestions");
@@ -177,6 +177,13 @@ const reply = async () => JSON.parse((await Promise.race([once(fixture.stdout, "
     await editor.locator(".cam-warn").getByText("主体左侧被裁掉",{exact:true}).waitFor();
     assert.equal(await english("",editor,".cam-warns"),null);
     if (process.env.FRAMX_TEST_CAPTURE) await editor.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/framing-zh.png"});
+    // The card that the library and the chat show.
+    await editor.goto(checks.replace(/#\/clip\/([^/]+)\/checks/,"#/review/$1"));
+    const card=editor.frameLocator(".review-frame");
+    await card.getByRole("button",{name:"在编辑器中打开"}).waitFor();
+    await card.getByText(/^\d+ 个问题待复核$/).waitFor();
+    assert.equal(await english("",card,"body"),null);
+    if (process.env.FRAMX_TEST_CAPTURE) await editor.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/card-zh.png"});
     await memory.goto(url+"#/remembers/activity");
     await memory.getByText("已接受的问题").first().waitFor();
     assert.equal(await english("",memory),null);
