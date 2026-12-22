@@ -135,7 +135,8 @@ def caption_look(n: dict, cjk: bool = False) -> dict:
     the block sits above the bottom quarter and in from the right, where TikTok, Reels and Shorts draw their own
     text and buttons; elsewhere it sits a little above the bottom, clear of a player's controls. When every picture
     clip of a tall or square frame is a split, it sits on the seam between the two crops ("seam" is where its bottom
-    goes then). `cjk` says the speech is Chinese or Japanese, which picks the font and how wide a character draws."""
+    goes then), and between the pictures of a split screen (between_views). `cjk` says the speech is Chinese or
+    Japanese, which picks the font and how wide a character draws."""
     w, h = n["size"]
     look = timeline.caption_style(n.get("caption_style"), (w, h)) or {}  # also reads a record made before scales
     preset = look.get("preset")
@@ -195,10 +196,11 @@ def caption_look(n: dict, cjk: bool = False) -> dict:
     pictures = [c for c in n["video"] if c["kind"] in ("clip", "sequence", "freeze", "image")]
     on_seam = h >= w and pictures and all(timeline.split(c) for c in pictures)
     framed = w == h and subtitles and pictures and all(c.get("fit") in ("blur", "pad") for c in pictures)
+    usual = seam if on_seam else 0.73 if phone else 0.85 if h > w else 0.935 if framed else 0.88
     return {**({"preset": preset} if preset else {}), "face": face, "size": size, "colour": look.get("color") or "#FFFFFF", "highlight": highlight,
             "keywords": look.get("keywords") or [], "box": look.get("background"), "rows": rows, "seam": seam,
             # placed higher than `block + 0.02`, the first row would leave the frame
-            "bottom": max(block + 0.02, look.get("position") or (seam if on_seam else 0.73 if phone else 0.85 if h > w else 0.935 if framed else 0.88)),
+            "bottom": max(block + 0.02, look.get("position") or between_views(n, block, usual) or usual),
             "left": left, "right": right, "per": per, "max_chars": max_chars,
             "outline": outline, "shadow": size * 0.04}
 
@@ -217,6 +219,49 @@ def caption_box(n: dict, look: dict, rows: int) -> list[float]:
     """Where captions of `rows` rows are drawn, as [top, bottom] fractions of the frame's height."""
     h = n["size"][1]
     return [round(max(0.0, look["bottom"] - (1.1 * look["size"] * rows + 2 * look["outline"]) / h), 3), look["bottom"]]
+
+
+def between_views(n: dict, block: float, usual: float) -> float | None:
+    """Where captions `block` high end when they would cover the lower picture of a tall split screen: midway between
+    two pictures stacked on a plain background, inside the strip they leave empty. None when the usual place is clear
+    or a title is in the way."""
+    w, h = n["size"]
+    overlays = n.get("overlays") or []
+    if h < w or not n["video"] or any(c["kind"] != "color" for c in n["video"]) or any(o.get("move") for o in overlays):
+        return None
+    rows, others = [], []
+    for o in overlays:
+        if o["kind"] == "text":
+            half = 0.6 * _text_pixels(o, n) * len(o["text"].splitlines() or [""]) / h
+            others.append((text_y(o, n, None) - half, text_y(o, n, None) + half))
+            continue
+        left, top, width, height = o["box"]
+        if o["kind"] == "media" and o["fit"] == "contain" and not o["filters"]:
+            try:
+                src = o.get("sequence") or probe(o["path"])
+                drawn = fitted_size((src["width"], src["height"]), (round(width * w), round(height * h)))[1] / h
+                top, height = top + (height - drawn) / 2, drawn
+            except (OSError, RuntimeError, ValueError):
+                pass  # the file moved since: its whole box counts
+        rows.append([top, top + height, left, left + width])
+    views = []
+    for top, end, left, right in sorted(rows):  # pictures side by side make one row
+        if views and top < views[-1][1] - 0.01:
+            views[-1] = [views[-1][0], max(views[-1][1], end), min(views[-1][2], left), max(views[-1][3], right)]
+        else:
+            views.append([top, end, left, right])
+    others += [v[:2] for v in views if v[3] - v[2] < 0.8]  # a logo is no view
+    views = [v for v in views if v[3] - v[2] >= 0.8]
+    if not any(top < usual and end > usual - block for top, end, *_ in views):
+        return None
+    for (_, upper, *_), (lower, *_) in reversed(list(zip(views, views[1:]))):
+        middle = (upper + lower) / 2
+        upper = max([upper, *(end for _, end in others if end <= middle)])
+        lower = min([lower, *(top for top, _ in others if top >= middle)])
+        bottom = (upper + lower + block) / 2
+        if bottom <= usual and not any(top < bottom and end > bottom - block for top, end in others):
+            return round(bottom, 3)
+    return None
 
 
 def rows_high(n: dict, look: dict, cues: list) -> int:

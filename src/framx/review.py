@@ -311,8 +311,8 @@ def state(out: str) -> dict:
         dimensions = info.meta if info else (first or {}).get("sequence")
     overlays = []
     req_overlays = req.get("overlays") or []
-    look = render.caption_look(n) if n.get("subtitles") or rec.get("cues") else None
-    caption_box = render.caption_box(n, look, look["rows"]) if look else None
+    look = render.caption_look(n)
+    caption_box = render.caption_box(n, look, look["rows"]) if n.get("subtitles") or rec.get("cues") else None
     for k, o in enumerate(n["overlays"]):
         ov = {"i": k, **{key: o[key] for key in (
             "kind", "start", "end", "in", "speed", "loop", "fit", "opacity", "fade", "size", "color",
@@ -347,7 +347,7 @@ def state(out: str) -> dict:
                    if isinstance(raw_story, list) else [])
     return {"output": out, "name": Path(out).name, "version": rec["mtime"], "duration": n["duration"],
             "fps": fps_val, "frames": int(n.get("frames", 0)),
-            "caption_look": look and {k: look[k] for k in ("face", "size", "colour", "box", "bottom", "left", "right")},
+            "caption_look": {k: look[k] for k in ("face", "size", "colour", "box", "bottom", "left", "right")},
             "complex_picture": bool(n.get("filters") or n.get("caption_file")),
             **({"story": story_beats} if story_beats else {}),
             **({"compared_to": Path(rec["revision"]["base"]["output"]).name}

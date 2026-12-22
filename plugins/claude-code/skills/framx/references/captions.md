@@ -7,7 +7,7 @@
 - For translated dialogue or written instructions, add `"subtitles": [{"start": s, "end": e, "text": "..."}]` in output seconds. Check that they still line up after a trim. They stay on screen with `captions: false` and are editable on the ST track.
 - The default check reads each supplied line on its middle frame and gives the time of any it cannot read. Inspect those frames. Verify wording and translations yourself, even when every line matches. Only a full check compares speech captions with the sound.
 - In `edit_video`, `captions` in the result counts all delivered lines. `speech_captions` counts speech cues, including ASS lines styled Caption. The SRT contains both speech cues and supplied lines in time order. Keep any SRT the user has edited and choose a fresh output name.
-- By default, captions are styled for phone viewing (heavy white type, outline and soft shadow, spoken word highlighted in yellow, placed clear of TikTok/Reels/Shorts UI in 9:16).
+- By default, captions are styled for phone viewing (heavy white type, outline and soft shadow, spoken word highlighted in yellow, placed clear of TikTok/Reels/Shorts UI in 9:16 and between the pictures of a tall split screen).
 - When a clip makes a clear point, pass the few short phrases that carry it in `caption_style.keywords` so those phrases highlight in place of the spoken word.
 - `caption_style.font` accepts any font installed on the Mac.
 - Set `caption_style.preset` to `clean`, `bold-box`, `karaoke-highlight`, `word-pop` or `bilingual-stack`. For the last one, put the translation in `subtitles` below speech captions, or supply both languages with a line break. Verify the translation.

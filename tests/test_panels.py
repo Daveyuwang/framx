@@ -165,6 +165,34 @@ class TalkOnScreen(SessionTestCase):
         self.assertEqual(review.record(self.root / "cutaway.mp4")["timeline"]["audio"][0]["role"], "effect")
         self.assertEqual(self.captions("cutaway.mp4"), ["Hello world.", "Build fast."])
 
+    def test_captions_sit_between_the_pictures_of_a_tall_split_screen(self):
+        clips = [{"source": str(x), "in": 0, "out": 2.9} for x in (self.slides, self.talk)]
+        self.edit("tall.mp4", panels={"clips": clips, "sound": 1, "layout": "rows"}, size="540x960")
+        ready = self.page(self.root / "tall.mp4")["caption_look"]["bottom"]  # where the live picture will put them
+        self.edit("captioned.mp4", video=str(self.root / "tall.mp4"), captions=True)
+        record = review.record(self.root / "captioned.mp4")
+        self.assertEqual(record["caption_box"][1], ready)
+        data = subprocess.check_output([media.ffmpeg(), "-loglevel", "error", "-ss", "1", "-i", str(self.root / "captioned.mp4"),
+                                        "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        rgb = np.frombuffer(data, np.uint8).reshape(960, 540, 3).astype(int)
+        rows = np.where(((rgb[..., 0] > 200) & (rgb[..., 2] < 90)).any(axis=1))[0]  # the spoken word, in yellow
+        self.assertTrue(392 < rows.min() and rows.max() < 568, rows)  # each picture is 304 high in its half of 480
+
+        def bottom(**changes):
+            tl = timeline.normalize({**record["request"], **changes})
+            return render.caption_look(tl)["bottom"]
+        upper, lower = record["request"]["overlays"]
+        title = {"text": "Why it matters", "size": .05, "end": 2.9}
+        self.assertEqual(bottom(caption_style={"position": .6}), .6)
+        self.assertEqual(bottom(overlays=[upper, lower, {**title, "position": [.5, .5]}]), .73)  # the strip is taken
+        above = bottom(overlays=[upper, lower, {**title, "position": [.5, .57]}])
+        self.assertTrue(.408 + .118 <= above < ready, above)
+        self.assertEqual(bottom(overlays=[{**upper, "box": [0, 0, .5, 1]}, {**lower, "box": [.5, 0, .5, 1]}]), .73)
+        self.assertEqual(bottom(overlays=[{**upper, "box": [0, 0, 1, .7], "fit": "cover"},
+                                          {**lower, "box": [0, .7, 1, .3], "fit": "cover"}]), .73)  # clear of an app's buttons
+        self.assertEqual(bottom(size="960x540"), .88)
+        self.assertEqual(bottom(overlays=[{**o, "fit": "cover"} for o in (upper, lower)]), ready)  # on their seam
+
     def test_a_talk_is_heard_before_its_captions_are_drawn(self):
         talk = {"source": str(self.talk)}
         plan = {"video": [{"color": "#101010", "duration": 3}], "overlays": [{**talk, "box": [0, .5, 1, .5]}]}
