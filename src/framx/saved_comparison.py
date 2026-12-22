@@ -2,31 +2,7 @@
 import hashlib
 from pathlib import Path
 
-from . import render, revision
-
-
-def _fields(before, after, path=""):
-    """Describe changes to the request separately from measured changes in picture and sound."""
-    if before == after and type(before) is type(after):
-        return
-    if isinstance(before, dict) and isinstance(after, dict):
-        for key in sorted(before.keys() | after.keys()):
-            pointer = path + "/" + key.replace("~", "~0").replace("/", "~1")
-            if key in before and key in after:
-                yield from _fields(before[key], after[key], pointer)
-            else:
-                yield {"path": pointer, "action": "added" if key in after else "removed"}
-    elif isinstance(before, list) and isinstance(after, list) and len(before) == len(after):
-        for i, (left, right) in enumerate(zip(before, after)):
-            yield from _fields(left, right, f"{path}/{i}")
-    else:
-        def short(value):
-            if isinstance(value, (list, dict)):
-                return f"{len(value)} items"
-            if isinstance(value, str) and len(value) > 140:
-                return value[:139] + "…"
-            return value
-        yield {"path": path, "before": short(before), "after": short(after)}
+from . import render, revision, timeline_diff
 
 
 def summary(diff):
@@ -34,10 +10,9 @@ def summary(diff):
     return {**{k: diff[k] for k in keys}, "changes": diff["changes"][:12], "total_changes": len(diff["changes"])}
 
 
-def save(previous, saved, movie, diff):
+def save(previous, saved, movie, diff, edits):
     """Keep the playback windows in the local record. Never include temporary render paths."""
     path, rec = previous
-    fields = list(_fields(rec["request"], saved["request"]))
     report = {k: diff[k] for k in ("verification", "first_review", "alignment", "tolerances", "coverage")}
     # An edit with many transients can have thousands of changes. Bound what travels with the project.
     count = len(diff["changes"])
@@ -52,7 +27,7 @@ def save(previous, saved, movie, diff):
                      "digest": rec.get("movie_hash") or render._movie_hash(path)},
             "candidate": {**candidate, "version": str(saved["mtime"]),
                           "digest": saved.get("movie_hash") or render._movie_hash(movie)},
-            "edits": fields[:12], "total_edits": len(fields), "report": report}
+            "edits": edits[:timeline_diff.SHOWN], "total_edits": len(edits), "report": report}
 
 
 def stamp(stat):

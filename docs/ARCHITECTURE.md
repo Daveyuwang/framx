@@ -23,7 +23,9 @@ flowchart LR
 
 `delivery.py` renders to a private staging folder, decodes the streams, verifies the frame count and publishes to fresh files. The saved record points back to the original sources. A full check records editorial findings separately. A plan uses a private record so a dry run leaves the user’s delivery directory untouched. `local_cut.py` shares this path for sample and range edits.
 
-`saved_comparison.py` stores the previous movie’s identity, bounded timeline differences, playback windows, rule results and coverage with the local record for a new revision. It verifies both movies before returning the comparison. The editor binds its byte-range requests to the checked file identities and reuses the proposal player in read-only mode.
+`timeline_diff.py` compares two saved requests item by item. It matches clips, titles and sounds by what they show or play, and uses the normalized timelines to ignore a value that is only written differently. It reads and writes no files. `delivery.py` puts its rows in the reply and in the record.
+
+`saved_comparison.py` stores the previous movie’s identity, those timeline differences, playback windows, rule results and coverage with the local record for a new revision. It verifies both movies before returning the comparison. The editor binds its byte-range requests to the checked file identities and reuses the proposal player in read-only mode.
 
 `passages.py` numbers sentences against the whole source. Search changes which numbers are visible. A transcript ID combines the source identity, words with fixes and sentence boundaries. Selecting sentences in chat or in Quick cut uses the same guarded times. Consecutive numbers form one continuous source range.
 

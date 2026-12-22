@@ -340,6 +340,8 @@ class TestChatTitles(IsolatedTestCase):
                     "pictures":False, "check":"media"})
                 self.assertFalse(changed.is_error, changed.content[0])
                 self.assertEqual(changed.structured_content["text_change"]["path"], "/subtitles/0/text")
+                self.assertIn('1 timeline change from the base.\n/subtitles/0 text "Here we go" → "Here we are"\n',
+                              changed.content[0].text)
                 self.assertTrue(changed.structured_content["same_audio_packets"])
                 self.assertFalse(changed.structured_content["same_srt"])
                 self.assertIn("Here we are", revised.with_suffix(".srt").read_text())

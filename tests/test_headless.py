@@ -675,9 +675,11 @@ class TestHeadless(IsolatedTestCase):
         self.assertEqual(edit_info["timeline"], tl)
         self.assertEqual(edit_info["version"], first["version"])
         revised = self.root / "second.mp4"
-        r = headless.edit_video(revised, base=self.out, version=first["version"], check="media",
-                                replace={"/overlays/0/text": "Ship together"},
-                                rules={"version": 1, "preserve": [{"track": "mix"}]})
+        change = {"base": self.out, "version": first["version"], "replace": {"/overlays/0/text": "Ship together"}}
+        plan = headless.edit_video(revised, **change, dry_run=True)
+        r = headless.edit_video(revised, **change, check="media", rules={"version": 1, "preserve": [{"track": "mix"}]})
+        self.assertEqual(plan["edits"], r["edits"])
+        self.assertIn('/overlays/0 text Teams → "Ship together"', headless.summary(plan))
         self.assertEqual(r["comparison"]["verification"], "pass")
         self.assertTrue(any(c["track"] == "picture" for c in r["comparison"]["changes"]))
         self.assertEqual(r["reused"], "mix")

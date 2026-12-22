@@ -265,7 +265,7 @@ For a specific move, add a [`move_region` requirement](tools.md#compare-two-deli
 Give a new chat the saved second movie. Ask which title changed, whether the audio moved and where to look. The first page of `prepare_edit` includes `revision` for a file made from a base movie or a delivery set. It checks that both files match before showing the earlier verdict.
 
 - `revision.base` and `revision.version` identify the previous file. The top-level `version` identifies the current movie.
-- `edits` compares the saved timeline fields. `changes` lists measured differences in the exported picture, timing and mix. Both lists show up to 12 entries. Check their totals. For a full report or a different pair, use [diff-video](tools.md#compare-two-deliveries).
+- `edits` lists each clip, title, sound and setting that was added, removed, moved or changed, with its old and new value. `edit_video` returns the same list for a plan and an export, so check there that nothing else changed. `changes` lists measured differences in the exported picture, timing and mix. Both lists show up to 12 entries. Check their totals. For a full report or a different pair, use [diff-video](tools.md#compare-two-deliveries).
 - `first_review` includes context around the change. `coverage` describes what the measurements can miss. If `available` is false, inspect the current files again. A missing previous movie does not by itself block continuing the new edit.
 - In the editor open [Compare versions](README.md#compare-saved-versions) to view paired frames. The comparison belongs to that pair of delivered files. Saving over a movie creates a different version.
 

@@ -1,0 +1,214 @@
+"""Say what changed between two saved timelines, item by item.
+
+Each side holds the "request", what was asked, and its "timeline", the same edit with every default filled in. A change
+is given in the request's own terms, and only when it plays differently: 1 and 1.0, or a default spelled out, are the
+same. Clips, titles and sounds are matched by what they show or play, so removing one leaves the others unchanged.
+"""
+from difflib import SequenceMatcher
+import json
+from pathlib import Path
+import re
+
+from . import edit, timeline
+
+TRACKS = ("video", "overlays", "audio", "subtitles")
+FILE = ("source", "image", "sequence")
+APART = (*TRACKS, "caption_words", "purpose")  # not settings of the movie. The purpose says who it is for
+SHOWN = 12  # rows that travel with a reply and a saved revision
+NEAR = 6e-4  # what rounding to three decimals can move a time or a fraction of the frame
+
+
+def changes(before: dict, after: dict) -> list[dict]:
+    """Rows of {"path", "item", "before", "after"} for a value. A row with an "action" is an item that was added, removed
+    or moved. Paths point into the new request, or into the old one for a removed item."""
+    video, overlays, audio, subtitles = (_track(name, _items(name, before), _items(name, after)) for name in TRACKS)
+
+    def whole(side):
+        asked, played = side["request"], side["timeline"]
+        size = {"size": "x".join(map(str, played["size"]))}
+        return {**{k: v for k, v in asked.items() if k not in APART}, **size}, {**played, **size}
+
+    (old, was), (new, now) = whole(before), whole(after)
+    words = _spelling(*(side["timeline"].get("caption_words") or [] for side in (before, after)))
+    return [*video, *overlays, *audio, *_fields(old, new, was, now, ""), *words, *subtitles]
+
+
+def as_text(rows: list[dict]) -> list[str]:
+    """One line for each clip, title, sound or setting."""
+    def say(v, quoted=True):
+        plain = isinstance(v, str) and not (quoted and " " in v)
+        return "none" if v is None else v if plain else json.dumps(v, ensure_ascii=False)
+
+    lines, last = [], None
+    for row in rows:
+        track, *rest = row["path"].split("/")[1:]
+        head = f"/{track}/{rest.pop(0)}" if track in TRACKS else ""
+        match row.get("action"):
+            case "removed":
+                lines.append(f"{row['item']} removed, was {head}")
+                continue
+            case "moved":
+                text = f"moved from {row['from']}"
+            case "added":
+                text = "added"
+            case _:
+                field = " ".join(rest) if head else row["path"]
+                text = f"{field} {say(row['before'], field)} → {say(row['after'], field)}".strip()
+        if head and head == last:
+            lines[-1] += f", {text}"
+        else:
+            lines.append(" ".join(x for x in (head, row.get("item"), text) if x))
+        last = head
+    return lines
+
+
+def _items(track, side) -> list[tuple[dict, dict]]:
+    """What was asked for each item beside what plays."""
+    asked = side["request"].get(track) or []
+    if track == "subtitles":
+        return [(x, x) for x in asked]
+    played = side["timeline"].get(track) or []
+    if track == "video":  # a card or a still has a length where a recording has an in and an out point
+        fps = float(timeline.rate(side["timeline"]))
+        played = [x if "out" in x else {**x, "duration": x["frames"] / fps} for x in played]
+    return list(zip(asked, played))
+
+
+def _track(track, old, new):
+    pairs, replaced = _match(track, [x for _, x in old], [x for _, x in new])
+    order = sorted(pairs)  # what kept its place among the others did not move
+    kept = SequenceMatcher(None, order, [i for _, i in sorted((j, i) for i, j in pairs.items())], autojunk=False)
+    stay = {order[m.a + k] for m in kept.get_matching_blocks() for k in range(m.size)}
+    origin = {j: i for i, j in {**pairs, **replaced}.items()}
+    rows = []
+    for j, (asked, played) in enumerate(new):
+        path, i = f"/{track}/{j}", origin.get(j)
+        if i is None:
+            rows.append({"path": path, "item": _name(played), "action": "added"})
+        elif i in replaced:
+            rows.append({"path": path, "before": _name(old[i][1]), "after": _name(played)})
+        else:
+            name = _name(played, short=True)
+            if i not in stay:
+                rows.append({"path": path, "item": name, "action": "moved", "from": f"/{track}/{i}"})
+            for row in _fields(old[i][0], asked, old[i][1], played, path, FILE):
+                own = row["path"].split("/")[3] in ("text", "title")  # the values already say which title it is
+                rows.append(row if own else {"path": row.pop("path"), "item": name, **row})
+    return rows + [{"path": f"/{track}/{i}", "item": _name(x), "action": "removed"}
+                   for i, (_, x) in enumerate(old) if i not in pairs and i not in replaced]
+
+
+def _spelling(old, new):
+    """Corrected caption words. Words also leave and shift with the cut, which the video rows already say."""
+    a, b = [x["w"] for x in old], [x["w"] for x in new]
+    if not a or not b:
+        return [{"path": "/caption_words", "before": len(a), "after": len(b)}] if a or b else []
+    return [{"path": f"/caption_words/{j}/w", "before": edit.join(a[i:end]), "after": edit.join(b[j:stop])}
+            for kind, i, end, j, stop in SequenceMatcher(None, a, b).get_opcodes() if kind == "replace"]
+
+
+def _match(track, old, new) -> tuple[dict, dict]:
+    """Pair old items with new ones. Equal items in the same order come first, then the most alike between them, then
+    those that moved. What still stands in the same place in both lists was replaced."""
+    def key(x):
+        if track == "subtitles":
+            return x["text"]
+        skip = ("start", "frames") if "out" in x else ("start",)  # where a clip lands depends on the clips before it
+        return json.dumps({k: v for k, v in x.items() if track != "video" or k not in skip}, sort_keys=True)
+
+    same = SequenceMatcher(None, list(map(key, old)), list(map(key, new)), autojunk=False)
+    pairs = {m.a + k: m.b + k for m in same.get_matching_blocks() for k in range(m.size)}
+    ends = [(-1, -1), *pairs.items(), (len(old), len(new))]
+    slots = [(set(range(a + 1, c)), set(range(b + 1, d))) for (a, b), (c, d) in zip(ends, ends[1:])]
+
+    def pair(left, right, least):
+        for score, _, i, j in sorted(((_likeness(track, old[i], new[j]), -abs(i - j), i, j) for i in left for j in right), reverse=True):
+            if score > least and i in left and j in right:
+                pairs[i] = j
+                left.remove(i)
+                right.remove(j)
+
+    for left, right in slots:
+        pair(left, right, 0)
+    left, right = (set().union(*side) for side in zip(*slots))
+    pair(left, right, .5)
+    replaced = {i: j for a, b in slots for i, j in zip(sorted(a & left), sorted(b & right))} if track in ("video", "audio") else {}
+    return pairs, replaced
+
+
+def _words(x):
+    return x.get("text") or x.get("title")
+
+
+def _likeness(track, x, y) -> float:
+    """How much two items look like one item before and after an edit, from 0 to 1."""
+    file = lambda v: v.get("path") or v.get("source") or v.get("image")
+    if x.get("kind") != y.get("kind") or file(x) != file(y):
+        return 0
+    if track == "video" and "out" in x:
+        return (min(x["out"], y["out"]) - max(x["in"], y["in"])) / max(x["out"] - x["in"], y["out"] - y["in"])
+    keys = x.keys() | y.keys()
+    alike = (1 + sum(near(x.get(k), y.get(k)) for k in keys)) / (1 + len(keys))  # one for the material
+    if _words(x) == _words(y):
+        return alike
+    # Other words can be the same title edited, in its place on the video track or over the same time.
+    return min(alike, .5) if track == "video" or x["start"] < y["end"] and y["start"] < x["end"] else 0
+
+
+def _name(x, short=False) -> str:
+    if words := _words(x):
+        text = json.dumps(" / ".join(words) if isinstance(words, list) else words, ensure_ascii=False)
+        return text if len(text) <= 60 else text[:58] + '…"'
+    file = x.get("path") or x.get("source") or x.get("image")
+    if not file:
+        return x.get("color") or x.get("kind")
+    span = f" [{x['in']:g}–{x['out']:g}]" if "out" in x else f" [{x['at']:g}]" if "at" in x else ""
+    return Path(file).name + ("" if short else span)
+
+
+def near(a, b) -> bool:
+    off = lambda v: v is None or v is False or v in ("", [], {})  # zero is a value of its own
+    if off(a) and off(b):
+        return True
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(near(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(map(near, a, b))
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(a - b) <= NEAR
+    colour = lambda v: v.lower() if isinstance(v, str) and re.fullmatch(r"#[0-9a-fA-F]{6,8}", v) else v
+    return colour(a) == colour(b)
+
+
+def _fields(old, new, was, now, path, skip=()):
+    """Compare two requests. "was" and "now" are the same items with their defaults."""
+    for key in [*old, *(k for k in new if k not in old)]:
+        a, b = old.get(key), new.get(key)
+        if key in skip or near(a, b) or key in was and key in now and near(was[key], now[key]):
+            continue
+        yield from _values(was.get(key) if a is None else a, now.get(key) if b is None else b, _join(path, key))
+
+
+def _values(a, b, path):
+    if near(a, b):
+        return
+    if isinstance(a, dict) and isinstance(b, dict):
+        for key in [*a, *(k for k in b if k not in a)]:
+            yield from _values(a.get(key), b.get(key), _join(path, key))
+    elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b) and not isinstance(a[0], (int, float)):
+        for i, pair in enumerate(zip(a, b)):
+            yield from _values(*pair, f"{path}/{i}")
+    else:
+        yield {"path": path, "before": _short(a), "after": _short(b)}
+
+
+def _join(path, key):
+    return path + "/" + key.replace("~", "~0").replace("/", "~1")
+
+
+def _short(value):
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else round(value, 6)
+    if isinstance(value, (list, dict)) and len(json.dumps(value)) > 140:
+        return f"{len(value)} items"
+    return value[:139] + "…" if isinstance(value, str) and len(value) > 140 else value

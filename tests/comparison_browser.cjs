@@ -159,6 +159,12 @@ with tempfile.TemporaryDirectory() as root:
       if (width===900) {
         await page.goto(trimmed);
         await compare.click();
+        await modal.locator("summary").click();
+        const rows = await modal.locator(".saved-notes ul:not(.measured) li").allTextContents();
+        assert.ok(rows.includes('Original shot 2 "On the move." Removed'), rows.join("\n"));
+        assert.ok(rows.includes("Audio 1 in 0 3"), rows.join("\n"));
+        await capture("comparison-items");
+        await modal.locator("summary").click();
         await button("Compare frames").click();
         await button("Play comparison").click();
         await audio.selectOption("before");

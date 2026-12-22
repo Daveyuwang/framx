@@ -10,7 +10,7 @@ import re
 import unicodedata
 import wave
 
-from . import checks, delivery, edit, feedback, frame_notes, index, media, passages, phrasing, render, review, saved_comparison, timeline
+from . import checks, delivery, edit, feedback, frame_notes, index, media, passages, phrasing, render, review, saved_comparison, timeline, timeline_diff
 
 SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1080x1080", "4:5": "1080x1350"}
 
@@ -1327,9 +1327,11 @@ def summary(result, *, mcp=False):
             audio = "" if source["audio"] else ", no audio"
             rate = f" at {source['fps']:g} fps" if source["fps"] else ""
             lines.append(f"Input {source['duration']:g} s, {source['width']}x{source['height']}{rate}, {source['format']}{audio}.")
-        if change := result.get("text_change"):
-            lines.append(f"{change['path']} {json.dumps(change['before'], ensure_ascii=False)} → "
-                         f"{json.dumps(change['after'], ensure_ascii=False)}")
+        if "edits" in result:
+            count, rows = result["total_edits"], result["edits"]
+            more = f", first {len(rows)} shown" if count > len(rows) else ""
+            lines.append(f"{count or 'No'} timeline change{'' if count == 1 else 's'} from the base{more}.")
+            lines.extend(timeline_diff.as_text(rows))
         if trim := result.get("trim"):
             lines.append(f"Trimmed {trim[0]:g} s from the start and {trim[1]:g} s from the end before retiming.")
         if info := result.get("media"):

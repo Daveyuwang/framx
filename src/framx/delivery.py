@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 from .sample_files import save_sample as save_sample
-from . import capcheck, checks, feedback, file_size, media, render, revision, saved_comparison, timeline
+from . import capcheck, checks, feedback, file_size, media, render, revision, saved_comparison, timeline, timeline_diff
 
 
 def chat_link(path):
@@ -149,7 +149,7 @@ def check_sidecars(value):
     return value
 
 
-def _publish(movie, out, record, result, previous, diff, sidecars):
+def _publish(movie, out, record, result, previous, diff, edits, sidecars):
     words = movie.with_suffix(".words.json")
     files = []
     if sidecars == "all":
@@ -169,7 +169,7 @@ def _publish(movie, out, record, result, previous, diff, sidecars):
             created.append((target, target.stat()))
         saved.update(output=str(out), mtime=out.stat().st_mtime_ns)
         if previous:
-            saved["revision"] = saved_comparison.save(previous, saved, movie, diff)
+            saved["revision"] = saved_comparison.save(previous, saved, movie, diff, edits)
         render.save_record(render.record_path(out), saved)
     except BaseException:
         for target, stat in reversed(created):
@@ -268,6 +268,9 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
                   "speech_captions": r["speech_captions"],
                   "cuts": [[c["in"], c["out"]] for c in n["video"] if c["kind"] == "clip"],
                   "applied": r["applied"], "notes": r["notes"] + r["clipped"] + r["widened"] + r["camera"] + r.get("story", [])}
+        edits = timeline_diff.changes(previous[1], {"request": request, "timeline": n}) if previous else []
+        if previous:
+            result.update(edits=edits[:timeline_diff.SHOWN], total_edits=len(edits))
         inserts = [{"path": f"/overlays/{i}", "source": o["path"], "in": o["in"],
                     "mute": o["mute"], "start": o["start"], "end": o["end"],
                     "frames": list(timeline.overlay_frames(o, timeline.rate(n)))}
@@ -347,7 +350,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         media.check_cancel(cancel)
         guard()
         destination(out)
-        result.update(_publish(movie, out, record, r, previous, diff, sidecars))
+        result.update(_publish(movie, out, record, r, previous, diff, edits, sidecars))
     result.update(status="decoded", check={"scope": "media", "notice": "Streams decoded. Speech and composition unchecked."})
     if check in ("source", "subtitles"):
         report(.8, "Checking the encoded sound" if check == "source" else "Checking each written subtitle on the encoded picture")

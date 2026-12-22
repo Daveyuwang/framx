@@ -105,7 +105,7 @@ For a transparent graphic on a full-size canvas, changing the box alone may shri
 
 1. Call `prepare_edit(video="/work/v1.mp4")` to retrieve the saved request, timing, previous findings and version. If conversation history is missing, `app(page="library", action="inspect")` lists saved work without opening a browser. Identify the intended movie before proceeding.
 2. Give `edit_video` the following arguments, substituting the actual version and a path that exists in that timeline. A title card might hold its first line at `/video/0/title/0`. Indices start at zero. For `timeline_page`, add the offset.
-3. Inspect the changed picture and the decoded comparison. Failed and unknown rules both need attention. `diff_video` provides details. Only set a window when the request defines one.
+3. Read the timeline changes in the reply. Each clip, title, sound and setting that differs from the base is listed, so undo anything the user did not ask for. `dry_run=true` lists them before an export. Then inspect the changed picture and the decoded comparison. Failed and unknown rules both need attention. `diff_video` provides details. Only set a window when the request defines one.
 
 ```json
 {

@@ -1,21 +1,48 @@
 // Inspect corresponding decoded frames of a saved pair. Use the shared part of both clocks.
 import { tx } from "./i18n.js";
-import {h, icon} from "./api.js";
+import {facts, h, icon} from "./api.js";
 
 export function movieURL(side) {
   return `/api/clips/${side.id}/video?proof=${side.stamp}`;
 }
 
+const TRACKS = { video: tx("compare.shot"), overlays: tx("ui.overlay"), audio: tx("ui.audio"), subtitles: tx("ui.subtitles"),
+  caption_words: tx("compare.captionWord") };
+const FIELDS = {
+  in: tx("clips.in"), out: tx("compare.out"), start: tx("ui.start"), end: tx("ui.end"), duration: tx("timeline.duration"),
+  speed: tx("clips.speed"), gain: tx("layers.volume"), mute: tx("compare.muted"), text: tx("clipLibrary.text"),
+  w: tx("clipLibrary.text"), position: tx("layers.position"), box: tx("layers.position"), look: tx("compare.look"),
+  size: tx("ui.size"), fit: tx("ui.framing"), focus: tx("inspector.cropFocus"), camera: tx("compare.cameraMove"),
+  transition: tx("clips.transition"), fade_in: tx("compare.fadeIn"), fade_out: tx("layers.fadeOut"),
+  captions: tx("ui.captions"), caption_style: tx("inspector.captionPreset"), loudness: tx("compare.loudness"),
+  voice_clean: tx("layers.cleanVoice"), stabilize: tx("clips.stabilize"),
+};
+
+function shown(value) {
+  if (typeof value === "boolean") return value ? tx("ui.on") : tx("ui.off");
+  if (value == null) return tx("ui.none");
+  return Array.isArray(value) ? value.join(", ") : typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
 function editLine(edit) {
   const parts = edit.path.split("/").slice(1);
-  const fields = { overlays: tx("ui.overlay"), video: tx("compare.shot"), audio: tx("ui.audio") };
-  const list = fields[parts[0]];
-  const field = (list && /^\d+$/.test(parts[1]) ?
-    [list + " " + (+parts[1] + 1), ...parts.slice(2)] : parts)
-    .map(s => /^\d+$/.test(s) ? String(+s + 1) : s.replaceAll("_", " ")).join(" ")
-    .replace(/ title 1$/, tx("compare.headline")).replace(/ title (\d+)$/, tx("compare.line1"));
-  const label = h("span",{class:"muted",title:edit.path},field);
-  return h("li", {}, label, edit.action || [h("s",{}, String(edit.before)), h("b",{}, String(edit.after))]);
+  const place = path => { const [, track, index] = path.split("/"); return `${TRACKS[track].toLowerCase()} ${+index + 1}`; };
+  const listed = TRACKS[parts[0]] && parts[1];
+  const names = (listed ? parts.slice(2) : parts).map(part =>
+    FIELDS[part]?.toLowerCase() || (/^\d+$/.test(part) ? String(+part + 1) : part.replaceAll("_", " ")));
+  // A removed item is numbered as it was in the earlier version.
+  const text = edit.action === "removed" && listed && !names.length ? tx("compare.original", place(edit.path))
+    : [...(listed ? [place(edit.path)] : []), ...names].join(" ")
+      .replace(/ title 1$/, tx("compare.headline")).replace(/ title (\d+)$/, tx("compare.line1"));
+  const label = h("span", { class: "muted", title: edit.path }, text[0].toUpperCase() + text.slice(1));
+  if (edit.action) {
+    const removed = edit.action === "removed";
+    const what = edit.action === "moved" ? tx("compare.movedFrom", place(edit.from)) : removed ? tx("ui.removed") : tx("compare.added");
+    return h("li", {}, facts([label, edit.item && h(removed ? "s" : "b", {}, edit.item), h("span", { class: "muted" }, what)]));
+  }
+  const toggle = [edit.before, edit.after].some(value => typeof value === "boolean");
+  const [before, after] = [edit.before, edit.after].map(value => shown(toggle ? !!value : value));
+  return h("li", {}, facts([label, h("s", {}, before), h("b", {}, after)]));
 }
 
 export function savedNotes(result) {

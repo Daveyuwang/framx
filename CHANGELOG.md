@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A revision lists what changed in its timeline, clip by clip and title by title, with old and new values. Agents get the list with a plan and with an export. In Studio, open **Compare**. Removing one clip used to read “3 items → 2 items”.
+
 ## 0.9.3 (2026-12-21)
 
 - Run `framx sample` and ask your agent for an edit. In the app, choose footage and describe a clip in one place. See [six edits and their requests](docs/examples/README.md).
