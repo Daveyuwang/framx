@@ -607,9 +607,18 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
             used.add(c.get("i"))
         if c.get("first") is not None:
             words = index(base["source"]).words
-            if not 0 <= int(c["first"]) <= int(c["last"]) < len(words):
+            first, last = int(c["first"]), int(c["last"])
+            if not 0 <= first <= last < len(words):
                 raise ValueError("each spoken clip needs a first word before its last word")
-            base["in"], base["out"] = edit.span(words, int(c["first"]), int(c["last"]))
+            # The page sends both word numbers when either changes. An end still on its saved word keeps its saved
+            # time, as the draft shows it: a pause before the first word stays when only the last word moves.
+            saved = rec["timeline"]["video"][int(c["i"])] if c.get("i") is not None else None
+            was = saved and edit.edges(words, saved["in"], saved["out"]) or (None, None)
+            start, end = edit.span(words, first, last)
+            if first != was[0]:
+                base["in"] = start
+            if last != was[1]:
+                base["out"] = end
         elif c.get("in") is not None:
             base["in"], base["out"] = float(c["in"]), float(c["out"])
         if c.get("title") is not None:

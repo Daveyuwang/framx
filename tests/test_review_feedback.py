@@ -133,6 +133,31 @@ class TestReviewAndFeedback(IsolatedTestCase):
         self.assertIn("change the length", str(err.exception))
         self.assertEqual(review.record(str(fresh))["settings"]["length"], 5.0)
 
+    def test_review_save_moves_only_the_end_the_user_changed(self):
+        """The page sends both word numbers of a spoken clip. The end still on its saved word keeps its saved time."""
+        src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
+        make_index(src, sample_words())
+        out = self.root / "clip.mp4"
+        # Both ends sit off the word edges (0.13 and 2.75): a pause before the first word and one after the last.
+        render.render_timeline({"size": "640x360", "fps": 30, "captions": False,
+                                "video": [{"source": str(src), "in": 0, "out": 2.95}]}, out)
+        rec, st = review.record(str(out)), review.state(str(out))
+        self.assertEqual((st["clips"][0]["first"], st["clips"][0]["last"]), (0, 3))
+
+        def ends(*rows):
+            body = {"settings": st["settings"], "clips": [{"i": 0, "first": a, "last": b} for a, b in rows]}
+            return [(c["in"], c["out"]) for c in review._edited_timeline(rec, body, edit.Index)["video"]]
+
+        self.assertEqual(ends((0, 1)), [(0, 1.27)])
+        self.assertEqual(ends((2, 3)), [(1.53, 2.95)])
+        self.assertEqual(ends((1, 2)), [(0.64, 2.04)])
+        self.assertEqual(ends((0, 3)), [(0, 2.95)])
+        self.assertEqual(ends((0, 1), (2, 3)), [(0, 1.27), (1.53, 2.95)])  # split between the sentences
+        saved = review.save(str(out), {"clips": [{"i": 0, "first": 0, "last": 1}], "settings": st["settings"]},
+                            threading.Lock())
+        self.assertAlmostEqual(media.probe(out)["duration"], 1.27, delta=0.05)
+        self.assertEqual(saved["state"]["clips"][0]["in"], 0)
+
     def test_review_save_preserves_per_clip_focus_on_unrelated_edit(self):
         """An unrelated review save does not wipe clip-level focus overrides."""
         src = make_video(self.media_dir / "wide.mp4", duration=3.0, size="640x360", fps=30)
