@@ -1202,7 +1202,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
     working = "format=yuv444p," if n.get("has_transition") or any(c["transition"] for c in n["video"]) else ""
     parts.append(f"[{cur}]{working}format=yuv420p,fps={rate},trim=end_frame={n['frames']},setpts=PTS-STARTPTS+{origin}[base]")
     cur = "base"
-    sound_at = count[0] + sum(o["kind"] == "media" for o in n["overlays"])  # the mix, then the voices: _encode adds them
+    # A media overlay reads its file and, on a plain colour of its own, that colour. _encode adds the mix, then the voices.
+    sound_at = count[0] + sum(1 + bool(o.get("background")) for o in n["overlays"] if o["kind"] == "media")
 
     def pixels(box) -> tuple[int, int, int, int]:
         return round(box[0] * w), round(box[1] * h), round(box[2] * w), round(box[3] * h)
@@ -1319,7 +1320,10 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             parts.append(f"[real{k}][ends{k}]interleave,metadata=mode=select:key=framx.picture,"
                          f"fps={rate}:eof_action=pass[timed{k}]")
             input_label, f = f"[timed{k}]", []
-        cover = o.get("fit") == "cover"
+        cover, whole = o.get("fit") == "cover", o.get("fit") in ("pad", "blur")
+        if whole:  # over the entire frame, on a background of its own like a shot
+            parts.append(f"{input_label}{','.join(f) or 'null'}{sdr(o.get('hdr'))}[whole{k}]")
+            input_label, f = fitted(f"[whole{k}]", {**o, "focus": [.5, .5], "frames": end - first}, f"o{k}", False), []
         aspect = "increase" if cover else "decrease"
         even = ":force_divisible_by=2" if o.get("hdr") else ""  # zscale needs even dimensions for 4:2:0
         moves = track(o, first, end) if o.get("move") else None  # over all its frames: a preview cuts the same patch
@@ -1333,8 +1337,10 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             scale = f"scale={sw}:{sh}:force_original_aspect_ratio={aspect}{even}"
         local = ["setpts=PTS-STARTPTS"] if resized else []
         mode = o.get("blend", "normal")
-        opaque_normal = mode == "normal" and not (o.get("alpha", True) or o["filters"])
-        if opaque_normal:
+        opaque_normal = whole or mode == "normal" and not (o.get("alpha", True) or o["filters"])
+        if whole:
+            f.append("format=rgba")
+        elif opaque_normal:
             if resized and o.get("hdr"):  # zscale keeps the size it starts with: bring the picture to SDR, then resize it
                 f += [sdr(o["hdr"], alpha=True).lstrip(","), *local, scale, "format=rgba"]
             else:
@@ -1347,7 +1353,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             fixed = [f"pad={max(x for x, _ in sizes)}:{max(y for _, y in sizes)}:0:0:eval=frame:color=black@0"] if resized else []
             f += [*local, PREMULTIPLY, scale, *fixed, UNPREMULTIPLY]
         if cover:
-            f.append(f"crop={sw}:{sh}")
+            fx, fy = o.get("focus") or (.5, .5)
+            f.append(f"crop={sw}:{sh}:'max(0,min(iw-ow,{fx}*iw-ow/2))':'max(0,min(ih-oh,{fy}*ih-oh/2))'")
         if o["opacity"] < 1:
             f.append(f"colorchannelmixer=aa={o['opacity']:g}")
         f.extend(_alpha_fades(o, dur))

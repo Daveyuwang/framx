@@ -19,8 +19,10 @@ with tempfile.TemporaryDirectory() as root:
     long = dict(size="320x180",fps=24,captions=False,loudness=False,video=[{"source":src,"in":0,"out":12,"mute":True}]*6)
     stage = copy.deepcopy(short)
     stage["overlays"] = [dict(text="Light",start=.1,end=2.5,position="top",size=.09,background="#101010CC"),
-        dict(image=str(local_cut.SAMPLE/"wordmark.png"),box=[.1,.43,.29,.16],start=.2,end=2.8)]
+        dict(image=str(local_cut.SAMPLE/"wordmark.png"),box=[.1,.43,.29,.16],start=.2,end=2.8),
+        {"source":src,"in":9,"mute":True,"box":[0,0,1,1],"fit":"cover","start":4,"end":5.5}]
     stage["subtitles"][0]["text"] = "One dial."
+    stage["subtitles"].append(dict(start=4,end=5.5,text="Then listen."))
     stage["audio"][0]["fade_in"] = .5  # the example enters partway through a bar
     a = app.App()
     url = a.url()

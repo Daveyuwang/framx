@@ -1447,6 +1447,7 @@
   "editList.correctedCaptionWord": "字幕“{0}”改为“{1}”",
   "editList.mutedWords": "消音“{0}”",
   "editList.unmutedWords": "恢复“{0}”的声音",
+  "editList.wholePicture": "完整画面",
   "editList.titleLook": "标题样式",
   "editList.musicUnderTheVoices": "音乐低于人声",
   "editList.musicBetweenTheVoices": "说话间隙的音乐",

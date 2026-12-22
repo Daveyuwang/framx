@@ -785,6 +785,9 @@ def _append_layers(request, overlays, audio):
         return request
     supplied = _canonical_layers(supplied)
     timeline.check_edit_fields(supplied)
+    for row in supplied.get("overlays") or []:
+        if row.get("source") and "box" not in row and not str(row["source"]).lower().endswith(timeline.IMAGES):
+            row.update(box=[0, 0, 1, 1], fit=row.get("fit", "auto"))  # B-roll plays over the whole frame
     return {**request, **{key: [*(request.get(key) or []), *rows] for key, rows in supplied.items()}}
 
 
@@ -1230,10 +1233,12 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             raise ValueError("Give the destination size with layout, e.g. 9:16.")
         fit = fit or (None if layout is None else "auto")
         request = framing.adapt(request, SIZES.get(size, size), fit, layout, saved=reshaped, cancel=cancel)
-    elif not previous and request.get("fit") == "auto":
+    elif any(item.get("fit") == "auto" for item in (request, *(request.get("overlays") or []))):
         from . import auto_frame
         request = deepcopy(request)
-        auto_frame.fill(request, request.get("size"), cancel=cancel)
+        if not previous and request.get("fit") == "auto":
+            auto_frame.fill(request, request.get("size"), cancel=cancel)
+        auto_frame.fill_overlays(request, opened["request"].get("overlays") or () if previous else (), cancel=cancel)
     excerpt = None
     if trimmed:
         # Copy the delivered picture only if the trim is the whole change to it. The sound may still be remixed.

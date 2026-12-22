@@ -50,7 +50,7 @@ async function workflow(browser,width,colorScheme,zh) {
   const save=button("Save and render","保存并渲染"),undo=button("Undo","撤销");
   const labels={"Title X":"标题 X","Title Y":"标题 Y","Title size":"标题大小","Picture X":"图片 X",
     "Picture Width":"图片 宽","Subtitle bottom":"字幕底部"};
-  const metric=name=>page.getByLabel(zh?labels[name]+"（百分比）":name+" percent",{exact:true});
+  const metric=name=>page.getByLabel(zh?labels[name]+"（百分比）":name+" percent",{exact:true}).first();
   const guide=page.getByLabel(zh?"安全区":"Safe area",{exact:true});
   const content=page.locator(".stage-plane");
   const st=page.locator(".clip.subtitle").first();
@@ -151,6 +151,18 @@ async function workflow(browser,width,colorScheme,zh) {
     await drag(page,line,0,-h*.07,mobile);
     const bottom=Number(await metric("Subtitle bottom").inputValue());
     assert.ok(bottom<70 && bottom>61,"subtitle bottom "+bottom);
+    // B-roll over the whole frame stays under the words, also while it is selected.
+    const roll=page.locator(".clip.t",{hasText:"mono.mp4"});
+    await act(roll);
+    await page.locator(".stage-layer[data-kind=picture].active video").waitFor();
+    await line.scrollIntoViewIfNeeded();
+    assert.ok(await line.evaluate(n=>{
+      const r=n.getBoundingClientRect();
+      return n.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    }),"B-roll covers the subtitles");
+    await capture("roll");
+    await act(st);
+    await waitSource();
     await text.fill("Turn it up.");
     await capture("compose");
     assert.ok(await content.evaluate(n=>n.getBoundingClientRect().top>=0),"typing hid the picture");

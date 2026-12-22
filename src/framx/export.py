@@ -227,10 +227,13 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
     for k, o in enumerate(n["overlays"], 1):
         if o.get("blend", "normal") != "normal":
             out.append(f"Overlay {k} uses {o['blend']} in FCPXML. In OTIO it is recorded in the clip's framx metadata.")
-        if o.get("filters"):
+        if o.get("filters") and not o.get("auto_window"):
             out.append(f"Reapply overlay {k}'s ffmpeg filters in the editor: {o['filters']}.")
         if o.get("fit") == "cover":
-            out.append(f"Scale and crop overlay {k} to fill its box as it does in the render.")
+            around = " around the point {:.0%} across and {:.0%} down its picture".format(*o["focus"]) if o.get("focus") else ""
+            out.append(f"Scale and crop overlay {k} to fill its box{around}, as it does in the render.")
+        if o.get("fit") in ("pad", "blur"):
+            out.append(f"Overlay {k} has a background of its own in the render. Here the shot shows beside it: put a background under it.")
         if o.get("move"):
             out.append(f"Overlay {k} moves to another box: the .fcpxml keys its position and scale on every frame of the move; "
                        "the .otio holds the move only in the clip's framx metadata.")

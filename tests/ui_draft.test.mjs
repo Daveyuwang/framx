@@ -1202,7 +1202,7 @@ test("Split preserves source coverage and only keeps transitions and split sound
   assert.deepEqual([120,65,42,13,6,1].map(tickSpacing),[.5,1,2,5,10,100]);
 });
 
-import { activeWord, byWord, cameraBox, captionStyle, followBox, frameIn, lineCue, shapeOf, speechCues, titlePoint, transformLayer } from "../src/framx/ui/stage-geometry.js";
+import { activeWord, byWord, cameraBox, captionStyle, focusPosition, followBox, frameIn, lineCue, shapeOf, speechCues, titlePoint, transformLayer } from "../src/framx/ui/stage-geometry.js";
 
 test("stage uses visible pixels, saved camera tracks and the same editable coordinates", () => {
   const st = sampleClip(), draft=createDraft(st);
@@ -1218,6 +1218,11 @@ test("stage uses visible pixels, saved camera tracks and the same editable coord
   const [x,y,w,h] = cameraBox(row,[540,960],1,2);
   assert.ok(Math.abs(x+w/2-.5)<.0001 && Math.abs(y+h/2-.5)<.0001);
   assert.ok(Math.abs(h-1/1.5)<.0001);
+  const layer = focus => focusPosition({picture:[1600,900],focus,box:[0,0,1,1]},[900,1600]);
+  assert.equal(layer(undefined),"");
+  assert.deepEqual([layer([.5,.5]),layer([0,.5]),layer([1,.5])],["50% 50%","0% 50%","100% 50%"]);
+  const share = 81/256; // of its width shows, so a point a quarter across is this far along what can move
+  assert.ok(Math.abs(parseFloat(layer([.25,.5]))-100*(.25-share/2)/(1-share))<.001);
 });
 
 test("layers snap only within tolerance, resize around the opposite corner and clamp at the edges", () => {

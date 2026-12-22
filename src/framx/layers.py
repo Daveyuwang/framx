@@ -4,15 +4,16 @@ import math
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
 from . import auto_frame, follow, render, review_frames, sequence, timeline
 from .edit import TIGHT, width, written_lines
-from .media import probe
+from .media import capture, ffmpeg, probe, sampled_pictures
 
 SMALL = .25  # pictures that cover more of the frame than this at one time are a split screen
 GAP = .02  # of the frame's height, between a layer and the captions, a padded picture's edge or another layer
-GIVEN = ("box", "region", "position", "image", "source", "sequence", "waveform", "fit", "filters")
+GIVEN = ("box", "region", "position", "image", "source", "sequence", "waveform", "fit", "focus", "filters")
 
 
 @dataclass
@@ -32,31 +33,68 @@ class _Layer:
         return self.anchor is None
 
 
-def lay_out(request, saved, keep=(), *, cancel=None):
-    """Place the small layers of a `saved` edit for the new size in `request`. Their boxes are shares of the frame, so a
-    narrower one would draw a name plate at half its size. A layer keeps its size against the short side and its margin to
-    the edge it is near, and layers drawn on one another move together. They stay clear of captions, of the edge of a
-    padded picture, of a product on a plain background that they stood beside, of a phone app's buttons and of the layers
-    in `keep`, or placed anew by the caller, which stay."""
-    given = list(enumerate(saved["request"].get("overlays") or []))
-    if not given:
-        return
-    now, before = timeline.normalize(request), timeline.normalize(saved["request"])  # an old record may lack a key
-    (w, h), (ow, oh) = now["size"], before["size"]
-    own, others = [], []
+def _unchanged(request, saved, keep):
+    """The overlays of a request that its `saved` edit has as well, as (index, index there), without those in `keep`."""
+    given, pairs = list(enumerate(saved["request"].get("overlays") or [])), []
     for i, raw in enumerate(request.get("overlays") or []):
         same = next((row for row in given if all(raw.get(key) == row[1].get(key) for key in GIVEN)), None)
         if same and str(i) not in keep:
             given.remove(same)
-            own.append((raw, now["overlays"][i], before["overlays"][same[0]]))
-            _break_title(*own[-1], now, before)
-        else:
-            others.append(now["overlays"][i])
+            pairs.append((i, same[0]))
+    return pairs
+
+
+def full_frame(request, saved, keep=()):
+    """Fit the pictures over the whole frame of a `saved` edit to the new size in `request`. A cutaway is framed as a shot is.
+    A flash, a texture or a gradient covers the frame. A graphic drawn across the picture, such as a ring around a tree,
+    stays with whole shots: returns those, as (overlay, start, end) in seconds."""
+    if not (pairs := _unchanged(request, saved, keep)):
+        return []
+    before, graphics, fit = timeline.normalize(saved["request"]), [], request.get("fit") or "crop"
+    for i, k in pairs:
+        raw, was = request["overlays"][i], before["overlays"][k]
+        if was["kind"] != "media" or was.get("move") or min(was["box"][2:]) < .98:
+            continue
+        canvas = _canvas(was)
+        solid, even = canvas[2:] if canvas else (not was["alpha"], False)
+        if even or was["blend"] != "normal" or solid and was["opacity"] < 1:
+            raw["fit"] = "cover"
+        elif solid:
+            raw.update(box=[0, 0, 1, 1], fit="contain" if fit == "pad" else "auto")
+            raw.pop("focus", None)
+        elif fit != "crop" and canvas and not _is_small(*(_visible(was, raw, before["size"]) or [[0, 0, 1, 1]])[0][2:]):
+            raw["fit"] = "contain"
+            graphics.append((raw, was["start"], was["end"]))
+    return graphics
+
+
+def _is_small(across, down):
+    return across * down <= SMALL and across <= .8 and down <= .5
+
+
+def lay_out(request, saved, keep=(), graphics=(), *, cancel=None):
+    """Place the small layers of a `saved` edit for the new size in `request`. Their boxes are shares of the frame, so a
+    narrower one would draw a name plate at half its size. A layer keeps its size against the short side and its margin to
+    the edge it is near, and layers drawn on one another move together. They stay clear of captions, of the edge of a
+    padded picture, of a product on a plain background that they stood beside, of a phone app's buttons and of the layers
+    in `keep`, or placed anew by the caller, which stay. `graphics` from full_frame go exactly over the shot they are on."""
+    if not saved["request"].get("overlays"):
+        return
+    now, before = timeline.normalize(request), timeline.normalize(saved["request"])  # an old record may lack a key
+    (w, h), (ow, oh) = now["size"], before["size"]
+    pairs = _unchanged(request, saved, keep)
+    own = [(request["overlays"][i], now["overlays"][i], before["overlays"][k]) for i, k in pairs]
+    for raw, o, was in own:
+        _break_title(raw, o, was, now, before)
+    others = [o for i, o in enumerate(now["overlays"]) if i not in dict(pairs)]
     block = saved.get("caption_box") if saved.get("caption_box") != [0, 1] else None  # captions not placed yet
     layers = _layers(own, now, before, block, cancel)
-    if not (groups := _groups(layers, ow, oh)):
+    if not (groups := _groups(layers, ow, oh)) and not graphics:
         return
     room = _Room(now, before, saved.get("cues"), block, layers, others, cancel)
+    for raw, start, end in graphics:
+        left, top, right, bottom = next((place for span, place in room.edges if _together(span, {"start": start, "end": end})), (0, 0, w, h))
+        raw["box"] = [round(v, 5) for v in (left / w, top / h, (right - left) / w, (bottom - top) / h)]
     for group in groups:
         for factor, others in ((1, False), (.85, False), (1, True), (.7, True)):
             moves = _place(group, room, factor, others)
@@ -92,7 +130,7 @@ def _layers(own, now, before, block, cancel):
     for raw, o, was in own:
         if was["kind"] != "text":
             boxes = [was["box"], *([was["move"]["to"]] if was.get("move") else [])]
-            region, inner = _visible(was, raw) or (None, tuple)
+            region, inner = _visible(was, raw, (w, h)) or (None, tuple)
             rects = [inner((x * w, y * h, (x + bw) * w, (y + bh) * h)) for x, y, bw, bh in boxes]
             layers.append(_Layer(raw, o, rects, rects, region))
     texts = [(raw, o, was) for raw, o, was in own if was["kind"] == "text" and "panel_box" not in was]
@@ -124,33 +162,66 @@ def _balanced(text, bounds):
     return left, top, right, bottom
 
 
+def _look(image):
+    """The box around what is not transparent in a picture, whether nothing is, and whether it is the same from side to side."""
+    alpha = image.getchannel("A")
+    rows = np.asarray(image.convert("RGBa").resize((16, 64), Image.Resampling.BOX)).astype(int)
+    return (alpha.point(lambda level: 255 * (level > 8)).getbbox(), alpha.getextrema()[0] > 250, bool(np.ptp(rows, axis=1).max() <= 8))
+
+
 @functools.lru_cache(maxsize=256)
-def _opaque(path, mtime):
-    """A picture's size and the box around what is not transparent in it. None for one without transparency."""
+def _still(path, mtime):
     with Image.open(path) as image:
-        if "A" not in image.getbands() and "transparency" not in image.info:
-            return None
-        return image.size, image.convert("RGBA").getchannel("A").point(lambda level: 255 * (level > 8)).getbbox()
+        return image.size, [_look(image.convert("RGBA"))]
 
 
-def _visible(o, raw):
-    """For a still or a frame sequence drawn on a larger transparent canvas: the region that shows, and a function that
-    gives its rectangle inside the layer's box."""
-    if o["kind"] != "media" or not o.get("alpha") or o["fit"] != "contain" or raw.get("filters"):
-        return None
-    if seq := o.get("sequence"):
-        files = [sequence.frame_path(seq, k) for k in sorted({round(part * (seq["count"] - 1) / 11) for part in range(12)})]
-    else:
-        files = [Path(o["path"])] if o["still"] else []
+@functools.lru_cache(maxsize=64)
+def _moving(path, mtime, start, length):
+    """The same for twelve pictures of a transparent video."""
+    info = probe(path)
+    w, h = info["width"], info["height"]
+    small = 320, max(2, round(320 * h / w))
+    args, clock = sampled_pictures(path, start, length, f"{12 / length:.6f}", info)
+    raw = capture([ffmpeg(), "-v", "error", "-nostdin", *args, "-vf", f"{clock},scale={small[0]}:{small[1]}:flags=area,format=rgba",
+                   "-f", "rawvideo", "-"]).stdout
+    step = small[0] * small[1] * 4
+    looks = [_look(Image.frombytes("RGBA", small, raw[at:at + step])) for at in range(0, len(raw) - step + 1, step)]
+    k = w / small[0]
+    return (w, h), [(box and tuple(edge * k for edge in box), *rest) for box, *rest in looks]
+
+
+def _canvas(o):
+    """The size of a layer's pictures, the box around what is not transparent in them, whether nothing is, and whether they
+    are the same from side to side. None for an opaque video, and for a file that cannot be read."""
     try:
-        seen = [_opaque(str(file), file.stat().st_mtime) for file in files]
+        if seq := o.get("sequence"):
+            files = [sequence.frame_path(seq, k) for k in sorted({round(part * (seq["count"] - 1) / 11) for part in range(12)})]
+            seen = [_still(str(file), file.stat().st_mtime) for file in files]
+            size, looks = seen[0][0], [look for _, [look] in seen]
+        elif o["still"]:
+            size, looks = _still(o["path"], Path(o["path"]).stat().st_mtime)
+        elif o["alpha"]:
+            length = min(o["end"] - o["start"], (probe(o["path"])["duration"] - o["in"]) / o.get("speed", 1)) * o.get("speed", 1)
+            size, looks = _moving(o["path"], Path(o["path"]).stat().st_mtime, o["in"], round(max(.1, length), 3))
+        else:
+            return None
     except (OSError, ValueError):
         return None
-    if not seen or None in seen or not (found := [box for _, box in seen if box]):
+    boxes = [box for box, *_ in looks if box]
+    return size, _around(boxes) if boxes else None, all(solid for _, solid, _ in looks), all(even for *_, even in looks)
+
+
+def _visible(o, raw, frame):
+    """For a layer drawn on a larger transparent canvas: the region that shows, and a function that gives its rectangle
+    inside the layer's box."""
+    if o["kind"] != "media" or not o["alpha"] or raw.get("filters") or not (canvas := _canvas(o)) or not canvas[1] or canvas[2]:
         return None
-    (iw, ih), (x, y, rw, rh) = seen[0][0], raw.get("region") or (0, 0, 1, 1)
+    (iw, ih), (left, top, right, bottom), *_ = canvas
+    x, y, rw, rh = raw.get("region") or (0, 0, 1, 1)
     x, y, rw, rh = x * iw, y * ih, rw * iw, rh * ih
-    left, top, right, bottom = _around(found)
+    across, down = o["box"][2] * frame[0], o["box"][3] * frame[1]
+    if o["fit"] == "cover" and abs(across * rh - down * rw) > .01 * across * rh:
+        return None
     left, top, right, bottom = max(x, left - 2), max(y, top - 2), min(x + rw, right + 2), min(y + rh, bottom + 2)
     if min(right - left, bottom - top) < 4 or (right - left) * (bottom - top) > .9 * rw * rh:
         return None
@@ -188,7 +259,7 @@ def _groups(layers, w, h):
     layers = [layer for layer in layers if not layer.picture or share(layer) < .9]
     small = lambda layer: not layer.picture or (
         sum(share(other) for other in layers if other.picture and _together(layer.now, other.now)) <= SMALL
-        and all(r[2] - r[0] <= .8 * w and r[3] - r[1] <= .5 * h for r in layer.was))
+        and all(_is_small((r[2] - r[0]) / w, (r[3] - r[1]) / h) for r in layer.was))
     groups = []
     for layer in layers:
         meets = lambda other: _together(layer.now, other.now) and any(_hit(a, b) for a in layer.was for b in other.was)

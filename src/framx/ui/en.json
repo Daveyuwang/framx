@@ -1447,6 +1447,7 @@
   "editList.correctedCaptionWord": "Corrected the caption word “{0}” to “{1}”",
   "editList.mutedWords": "Muted “{0}”",
   "editList.unmutedWords": "Unmuted “{0}”",
+  "editList.wholePicture": "Whole picture",
   "editList.titleLook": "Title look",
   "editList.musicUnderTheVoices": "Music under the voices",
   "editList.musicBetweenTheVoices": "Music between the voices",

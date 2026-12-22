@@ -15,7 +15,7 @@ const FIELDS = {
   captions: tx("ui.captions"), caption_style: tx("inspector.captionPreset"), loudness: tx("compare.loudness"),
   voice_clean: tx("layers.cleanVoice"), stabilize: tx("clips.stabilize"), from: tx("ui.from"), to: tx("layers.to"),
 };
-const FITS = { crop: tx("inspector.crop"), pad: tx("inspector.bars"), blur: tx("inspector.blur"), auto: tx("ui.auto") };
+const FITS = { crop: tx("inspector.crop"), cover: tx("inspector.crop"), contain: tx("editList.wholePicture"), pad: tx("inspector.bars"), blur: tx("inspector.blur"), auto: tx("ui.auto") };
 const named = key => FIELDS[key]?.toLowerCase() || (/^\d+$/.test(key) ? String(+key + 1) : key.replaceAll("_", " "));
 const joined = (parts, mark) => parts.flatMap((part, i) => (i ? [mark, part] : [part]));
 

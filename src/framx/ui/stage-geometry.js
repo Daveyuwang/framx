@@ -177,6 +177,13 @@ export function cameraBox(row, frame, elapsed, length, focus, activeKey) {
   return [x,y,r-x,b-y];
 }
 
+// The CSS position of a picture that fills its box around a focus point.
+export function focusPosition({ picture, focus, box }, [width,height]) {
+  if (!picture || !focus) return "";
+  const [x,y,r,b] = cameraWindow(picture,[box[2]*width,box[3]*height],[...focus,1]);
+  return [[x,r],[y,b]].map(([from,to]) => to-from < 1 ? from/(1-to+from)*100+"%" : "50%").join(" ");
+}
+
 const snap = (centre, half, guides, tolerance) => {
   let closest = tolerance;
   let line = null, value = centre;

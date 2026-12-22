@@ -320,6 +320,8 @@ A shot that is zoomed in the wide version shows the same part of its picture in 
 
 Titles, logos, name plates and small pictures get a new place in each size. They keep their size against the short side of the frame and their distance from the edge they are near. What was drawn together stays together, such as a name on its plate. They move clear of captions, of the edge of a padded picture and of a product they stood beside. In 9:16 they also leave the parts free where phone apps draw their own text and buttons. A long corner title breaks onto two lines. A split screen, a large picture and a band from side to side keep their share of the frame. An overlay with an entry in the layout stays where you put it.
 
+B-roll and other pictures over the whole frame are framed as shots are, with `"fit": "auto"`. A flash, a texture or a gradient covers the new frame. A graphic drawn across the picture, such as a ring around a tree, has to line up with it, so the shots under it keep their whole picture. `fit="crop"` crops both.
+
 Over MCP use `deliver_versions` with `video`, `directory` and `sizes`.
 
 ```sh

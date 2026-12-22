@@ -2525,7 +2525,8 @@ def flat_grounds(n: dict, cancel=None) -> str | None:
     transparency may have been lost when they were saved."""
     said = []
     for k, o in enumerate(n["overlays"]):
-        if o["kind"] != "media" or o.get("alpha") or o["blend"] != "normal" or KEYS.search(o["filters"] or ""):
+        if (o["kind"] != "media" or o.get("alpha") or o["blend"] != "normal" or o["fit"] in ("pad", "blur")
+                or KEYS.search(o["filters"] or "")):
             continue
         pic = first_picture(o, cancel)
         ground = flat_border(pic) if pic is not None else None

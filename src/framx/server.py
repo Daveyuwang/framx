@@ -284,7 +284,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      layout: Annotated[dict | None, Field(description='Per-shot framing for a new size. E.g. fit="auto" with {"video":{"0":{"focus":[0.7,0.5]}}} places the crop of the first shot. Indices start at 0.')] = None,
                      music_bed: Annotated[contract.MusicBed | None, Field(description="For a music-only video, play its original music continuously across picture cuts. Keep the start or end of the song and fade the cut edge.")] = None,
                      add_text: Annotated[dict | list[dict] | None, Field(description='{"text":"Hi","position":"top-left","end":3} or list. start/end or last in seconds or shot (0-based or "last"). Corners, top, bottom, center, [x,y], size (fraction or px), color, background, bold, fade. On saved video, check copied_frames for verified unchanged pictures outside the title.')] = None,
-                     overlays: Annotated[dict | list[dict] | None, Field(description='Append layers. {"image":"/logo.png","box":[0.72,0.06,0.2,0.1],"fade":[0.4,0]}. For B-roll use source, in, start, end. Box fractions. Fade seconds in/out.')] = None,
+                     overlays: Annotated[dict | list[dict] | None, Field(description='Append layers. {"image":"/logo.png","box":[0.72,0.06,0.2,0.1],"fade":[0.4,0]}. B-roll takes source, in, start, end and fills the frame around its subject. Box fractions. Fade seconds in/out.')] = None,
                      audio: Annotated[dict | list[dict] | None, Field(description='Add sound. {"source":"/song.wav","role":"music","fade_out":1}. Roles music, voice, effect. Set replace=true inside one audio object to replace the mix.')] = None,
                      replace_text: Annotated[list[str] | None, Field(description='["Old", "New"] replaces one exact phrase in a saved title, motion label or written subtitle.')] = None,
                      replace: Annotated[dict | None, Field(description='With base and version, sets or adds values by path, e.g. {"/video/0/out":4,"/fade_out":1}. null takes out an overlay, sound or subtitle.')] = None,
@@ -784,8 +784,9 @@ Clips and media overlays take "filters" then "region" [x,y,w,h] to crop the
 input in fractions from top left before fitting.
 overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|"top-left"|"top-right"|"bottom-left"|"bottom-right"|[x, y],
   "size": 0.06, "color": "#FFFFFF", "background": "#000000AA", "fade": 0.2} or {"image"|"source": file, "start": s,
-  "end": s, "box": [x, y, width, height], "fit": "contain"|"cover", "opacity": 1, "fade": 0.2, "mute": true,
+  "end": s, "box": [x, y, width, height], "fit": "contain"|"cover" ("focus": [x, y])|"auto", "opacity": 1, "fade": 0.2, "mute": true,
   "blend": "normal"|"multiply"|"screen"|"add", "filters": ffmpeg video filter chain applied before fitting}.
+  "fit": "auto" is for a cutaway over the whole frame: a crop around its subject, or all of it on its own background.
   Media blend modes use SDR RGB and respect source alpha, opacity and fades. VP8/VP9 WebM overlays keep their alpha.
   To move or resize a media overlay, give "box": {"from": [x, y, width, height], "to": [...], "ease": "linear"|
   "ease_out"|"ease_in_out", "during": [s, s]}: it is at "from" until "during" starts (output seconds, the

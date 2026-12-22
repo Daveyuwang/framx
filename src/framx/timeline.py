@@ -830,7 +830,7 @@ def check_edit_fields(request):
                     keys = {"waveform", "color", "box"}
                 else:
                     keys = {"source", "image", "sequence", "in", "gain", "mute", "mute_at", "loop", "speed", "box",
-                            "region", "fit", "blend", "above_captions", "filters", "margin_credit"}
+                            "region", "fit", "focus", "blend", "above_captions", "filters", "margin_credit"}
                 check(item, common | keys, where)
 
 
@@ -839,6 +839,18 @@ def check_area(box, name):
     if (not isinstance(box, list) or len(box) != 4 or not all(type(v) in (float, int) and 0 <= v <= 1 for v in box)
             or min(box[2:]) < .01 or box[0]+box[2] > 1.000001 or box[1]+box[3] > 1.000001):
         raise ValueError(f"{name} needs [left, top, width, height] inside the frame, in fractions from 0 to 1.")
+
+
+def _whole(c, info, size):
+    """What fit="auto" comes down to for a whole picture: a plain background that goes on beside it, or a blur of the picture."""
+    from . import auto_frame
+    window = auto_frame.window(c, info, size)
+    if isinstance(window, str):
+        return {"fit": "pad", "background": window}
+    if window:
+        x, y, cw, ch = window
+        return {"fit": "pad", "auto_window": window, "filters": f"crop={cw}:{ch}:{x}:{y}"}
+    return {"fit": "blur", **({"auto_surround": True} if c["kind"] == "clip" else {})}
 
 
 def _mute_at(item, what):
@@ -1350,17 +1362,8 @@ def normalize(tl: dict) -> dict:
                 if h > 1.4*w and (panels := auto_frame.slide_panels(c, slide)):
                     c["slide_panels"] = panels
         if c["fit"] == "auto":
-            from . import auto_frame
             # Persist the request, then lower its per-shot choice to the same geometry in previews and exports.
-            window = auto_frame.window(c, seen.get(c.get("source")), (w, h)) if not split(c) else None
-            c["fit"] = "blur"
-            if isinstance(window, str):
-                c.update(fit="pad", background=window)
-            elif window:
-                x, y, cw, ch = window
-                c.update(fit="pad", auto_window=window, filters=f"crop={cw}:{ch}:{x}:{y}")
-            elif c["kind"] == "clip":
-                c["auto_surround"] = True
+            c.update(_whole(c, seen.get(c.get("source")) if c["kind"] == "clip" and not split(c) else None, (w, h)))
         elif c["fit"] == "blur" and c["kind"] == "clip" and not c.get("filters"):
             # The defocused border should borrow colour from the edges it extends.
             geometry = seen[c["source"]]
@@ -1639,8 +1642,12 @@ def normalize(tl: dict) -> dict:
             if not src["width"]:
                 raise ValueError(f"{what}: {src['path']} has no picture")
             fit = o.get("fit", "contain")
-            if fit not in ("contain", "cover"):
-                raise ValueError(f'{what}: fit: give "contain" or "cover"')
+            if fit not in ("contain", "cover", "auto"):
+                raise ValueError(f'{what}: fit: give "contain", "cover" or "auto"')
+            focus = o.get("focus")
+            if focus is not None and not (isinstance(focus, (list, tuple)) and len(focus) == 2
+                                          and all(0 <= num(v, f"{what} focus") <= 1 for v in focus)):
+                raise ValueError(f"{what}: focus: give the point to crop around as [x, y], each from 0 to 1")
             blend = o.get("blend", "normal")
             if blend not in ("normal", "multiply", "screen", "add"):
                 raise ValueError(f'{what}: blend: give "normal", "multiply", "screen" or "add"')
@@ -1653,6 +1660,8 @@ def normalize(tl: dict) -> dict:
                        box=box_of({"box": path["from"]} if path else o, what, [0.6, 0.6, 0.35, 0.35]),
                        fit=fit, filters=filters, blend=blend, alpha=src["alpha"],
                        gain=num(o.get("gain", 0), f"{what} gain", -60, 24), mute=o.get("mute", True) or not src["audio"])
+            if fit == "cover" and focus:
+                out["focus"] = [float(v) for v in focus]
             if "alpha_decoder" in src:
                 out["alpha_decoder"] = src["alpha_decoder"]
             if "link" in src:
@@ -1710,6 +1719,12 @@ def normalize(tl: dict) -> dict:
                                      "or use fit contain")
                 if to != out["box"]:
                     out["move"] = {"to": to, "ease": ease, "during": [t0, t1]}
+            if fit == "auto":
+                out["fit"] = "contain"
+                if out["box"] == [0, 0, 1, 1] and not (path or src["alpha"] or blend != "normal"):  # it hides the shots
+                    kind = "sequence" if "sequence" in src else "clip"  # a still is one frame of a clip
+                    end = min(src["duration"], out["in"] + (out["end"] - out["start"]) * speed)
+                    out.update(_whole({**out, "kind": kind, "source": src["path"], "out": end}, src, (w, h)))
         else:
             raise ValueError(f"{what}: give \"text\", \"waveform\", or \"source\" or \"image\" with a \"box\"")
         if parts := _mute_at(o, what):

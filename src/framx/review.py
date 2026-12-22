@@ -332,6 +332,8 @@ def state(out: str) -> dict:
                       blend=o.get("blend", "normal"))
             if not o["still"] and not o.get("sequence"):
                 ov["source_duration"] = source_duration(o["path"])
+            if o.get("focus"):
+                ov.update(focus=o["focus"], picture=clip_picture({"kind": "image", "image": o["path"]}))
             if k < len(req_overlays) and "region" in req_overlays[k]:
                 ov["region"] = req_overlays[k]["region"]
             if note := made_note(o["path"]):

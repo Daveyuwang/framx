@@ -111,13 +111,17 @@ def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel
                 # An explicit framing decision overrides automatic chart protection.
                 item.pop("caption_safe", None)
             _update(item, options, what, keys)
+    placed = layout.get("overlays") or ()
+    graphics = layers.full_frame(tl, saved, placed) if reshaped else ()
     if fit == "auto" and not finished:
-        auto_frame.fill(tl, size, cancel=cancel)
+        auto_frame.fill(tl, size, graphics, cancel=cancel)
+    if fit not in ("pad", "blur"):
+        auto_frame.fill_overlays(tl, () if reshaped or not saved else saved["request"].get("overlays") or (), cancel=cancel)
     for clip, point, picture in pushes:
         if (clip.get("fit") or tl.get("fit") or "crop") != "crop":
             auto_frame.aim(clip, point, picture, size)
     if reshaped:
-        layers.lay_out(tl, saved, layout.get("overlays") or (), cancel=cancel)
+        layers.lay_out(tl, saved, placed, graphics, cancel=cancel)
     return tl
 
 

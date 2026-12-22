@@ -3,7 +3,7 @@
 import { tx } from "./i18n.js";
 import { h } from "./api.js";
 import { restyle } from "./draft.js";
-import { activeWord, byWord, captionStyle, lineCue, speechCues, titlePoint, transformLayer } from "./stage-geometry.js";
+import { activeWord, byWord, captionStyle, focusPosition, lineCue, speechCues, titlePoint, transformLayer } from "./stage-geometry.js";
 import { mediaURL, releaseMedia, syncMedia } from "./stage-media.js";
 
 // libass sizes the font's line box. CSS sizes its em. Measure each local face once.
@@ -279,7 +279,8 @@ export function createLayers(root, context, studio, controls) {
         const text = o.kind === "text";
         const item = { kind:text ? "title" : "picture",index,row:o,original:st.overlays[o.i],size:o.size ?? .06,box:o.box };
         const node = put("overlay-"+index,item,text ? tx("stageLayers.moveTitle") + o.text : tx("stageLayers.move") + o.name,ui.selectedOverlay === index);
-        node.style.zIndex = text ? 5 : o.above_captions ? 6 : 2;
+        // As in the movie: pictures in their order, then subtitles (1000 in app.css), titles and pictures above the captions.
+        node.style.zIndex = index + (text ? 2000 : o.above_captions ? 3000 : 1);
         if (text) node.firstElementChild.textContent = o.text;
         else if (live && mediaURL(o)) {
           const url = mediaURL(o);
@@ -293,7 +294,9 @@ export function createLayers(root, context, studio, controls) {
             node.querySelector("span")?.remove();
             node.prepend(picture);
           }
-          node.firstElementChild.style.objectFit = o.fit || "contain";
+          const backed = o.fit === "pad" || o.fit === "blur"; // like a shot, over black until it is rendered
+          Object.assign(node.firstElementChild.style, { objectFit:o.fit === "cover" ? "cover" : "contain",
+            objectPosition:focusPosition(o,dims), background:backed ? o.background || "#000" : "" });
           node.firstElementChild.style.mixBlendMode = o.blend==="add" ? "plus-lighter" : o.blend || "normal";
         } else if (!live && node.querySelector("img,video")) {
           releaseMedia(node);

@@ -2,11 +2,12 @@
 import io
 import subprocess
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 from PIL import Image, ImageDraw
 
-from framx import framing, layers, media, render, review, review_frames, timeline
+from framx import export, framing, layers, media, render, review, review_frames, timeline
 from tests.helpers import SessionTestCase, make_video
 
 
@@ -24,11 +25,14 @@ class LayersTest(SessionTestCase):
         image.save(self.media_dir / name)
         return str(self.media_dir / name)
 
-    def laid(self, *overlays, size="360x640", fit="crop", layout=None, change=None, frame="640x360", **request):
+    def laid(self, *overlays, **options):
+        return self.reshaped(*overlays, **options)["overlays"]
+
+    def reshaped(self, *overlays, size="360x640", fit="crop", layout=None, change=None, frame="640x360", **request):
         request = {"size": frame, "video": [{"source": self.shot, "focus": [.4, .5]}], "captions": False,
                    "overlays": [{"start": 0, "end": 2, **o} for o in overlays], **request}
         saved = {"request": request, "timeline": timeline.normalize(request), "cues": [], "caption_box": None}
-        return framing.adapt({**request, **(change or {})}, size, fit, layout, saved=saved)["overlays"]
+        return framing.adapt({**request, **(change or {})}, size, fit, layout, saved=saved)
 
     def pixels(self, overlay, size=(360, 640)):
         """[left, top, right, bottom] of a box, in pixels of the frame."""
@@ -116,9 +120,115 @@ class LayersTest(SessionTestCase):
             self.picture(f"frames/{k:03d}.png", (640, 360), (0, 0, 255, 255), (100 + 5 * k, 300, 200 + 5 * k, 329))
         [o] = self.laid({"sequence": {"pattern": str(frames / "%03d.png"), "start_number": 0, "count": 12, "fps": "6"}, "box": [0, 0, 1, 1]})
         self.assertEqual([round(v * side) for v, side in zip(o["region"], (640, 360) * 2)], [98, 298, 160, 34])
-        # An opaque one over the whole frame is a cutaway.
-        [o] = self.laid({"image": self.picture("whole.png", (640, 360), (0, 0, 255, 255)), "box": [0, 0, 1, 1]})
-        self.assertEqual((o["box"], o.get("region")), ([0, 0, 1, 1], None))
+        clip = self.media_dir / "label.mov"
+        media.capture([media.ffmpeg(), "-v", "error", "-loop", "1", "-t", "1", "-i", label, "-c:v", "prores_ks", "-profile:v", "4444",
+                       "-pix_fmt", "yuva444p10le", str(clip)], check=True)
+        [o] = self.laid({"source": str(clip), "mute": True, "box": [0, 0, 1, 1]})
+        left, _, right, _ = self.pixels(o)
+        self.assertAlmostEqual(right - left, 244, delta=4)
+
+    def cards(self):
+        """A picture without a plain edge, one with a plain blue ground, and a clip of the first."""
+        halves, slide = (Image.new("RGB", (640, 360), colour) for colour in ((200, 60, 20), (20, 40, 160)))
+        halves.paste((240, 220, 60), (0, 0, 300, 200))
+        slide.paste((255, 255, 255), (240, 100, 400, 260))
+        for name, image in (("halves.png", halves), ("slide.png", slide)):
+            image.save(self.media_dir / name)
+        clip = self.media_dir / "halves.mp4"
+        media.capture([media.ffmpeg(), "-v", "error", "-loop", "1", "-t", "2", "-i", str(self.media_dir / "halves.png"), "-r", "30",
+                       "-pix_fmt", "yuv420p", str(clip)], check=True)
+        return str(self.media_dir / "halves.png"), str(self.media_dir / "slide.png"), str(clip)
+
+    def test_a_picture_over_the_whole_frame(self):
+        halves, slide, clip = self.cards()
+        full = lambda **o: {"box": [0, 0, 1, 1], "fade": 0, **o}
+        fits = lambda *overlays, **options: [o.get("fit") for o in self.laid(*overlays, **options)]
+        ramp = Image.new("RGBA", (640, 360))
+        ramp.putalpha(Image.linear_gradient("L").resize((640, 360)))
+        ramp.save(self.media_dir / "ramp.png")
+        tints = [full(image=self.picture("white.png", (640, 360), (255, 255, 255, 255))), full(image=str(self.media_dir / "ramp.png")),
+                 full(image=halves, blend="multiply"), full(image=halves, opacity=.3)]
+        for fit in ("crop", "blur", "pad"):
+            self.assertEqual(fits(*tints, fit=fit), ["cover"] * 4)
+        # A cutaway gets a background of its own unless the shots have bars.
+        self.assertEqual(fits(full(image=halves), full(image=slide, fit="cover")), ["auto"] * 2)
+        self.assertEqual(fits(full(image=halves), fit="blur"), ["auto"])
+        self.assertEqual(fits(full(image=halves), fit="pad"), ["contain"])
+        # A clip is cropped around its subject, if the crop can stay where it is.
+        cutaway = full(source=clip, mute=True)
+        for faces, wanted in (([.7] * 8, {"fit": "cover", "focus": [.75, .5]}), ([.1] * 4 + [.8] * 4, {"fit": "auto"})):
+            render._plan.cache_clear()
+            with mock.patch("framx.follow.subjects", return_value=[{"faces": [[x, .1, .1, .2]]} for x in faces]):
+                for given in ({}, {"fit": "cover"}, {"fit": "auto"}, {"fit": "cover", "focus": [.2, .5]}):
+                    [o] = self.laid({**cutaway, **given})
+                    self.assertEqual({key: o[key] for key in ("fit", "focus") if key in o}, wanted)
+        self.assertEqual(self.laid({**cutaway, "fit": "auto"}, size="1280x720"), self.laid({**cutaway, "fit": "auto"}, size="640x360"))
+        # One that a person placed for this size stays.
+        self.assertEqual(fits(full(image=halves), layout={"overlays": {"0": {"box": [0, 0, 1, .5]}}}), [None])
+
+    def test_a_graphic_across_the_picture_stays_with_it(self):
+        ring = Image.new("RGBA", (640, 360))
+        ImageDraw.Draw(ring).ellipse((40, 20, 600, 340), outline=(255, 255, 255, 255), width=3)
+        ring.save(self.media_dir / "ring.png")
+        layer = {"image": str(self.media_dir / "ring.png"), "box": [0, 0, 1, 1], "fit": "cover", "end": 1}
+        shots = [{"source": self.shot, "in": 0, "out": 1, "focus": [.4, .5]}, {"source": self.shot, "in": 1, "out": 2, "focus": [.4, .5]}]
+        for fit in ("auto", "blur"):
+            tl = self.reshaped(layer, fit=fit, video=shots)
+            n = timeline.normalize(tl)
+            x, y, across, down = render.placed_region((640, 360), (360, 640), None)
+            self.assertEqual((tl["overlays"][0]["fit"], n["video"][0]["fit"]), ("contain", "blur"))
+            for value, edge in zip(tl["overlays"][0]["box"], (x, y, across, down)):
+                self.assertAlmostEqual(value, edge, places=3)
+        self.assertEqual(self.laid(layer)[0]["fit"], "cover")  # a crop asked for cuts both
+
+    def test_a_cutaway_on_its_own_background(self):
+        halves, slide, clip = self.cards()
+        layer = lambda **o: {"start": .5, "end": 1.5, "box": [0, 0, 1, 1], "fade": 0, "fit": "auto", **o}
+        base = {"size": "360x640", "fps": 30, "captions": False, "video": [{"source": self.shot, "focus": [.5, .5]}]}
+        shot = lambda movie, at: np.asarray(Image.open(io.BytesIO(media.frames(Path(movie), [at], width=360)[0][1]))).astype(int)
+        looks = {}
+        for name, o in (("halves", layer(image=halves)), ("slide", layer(image=slide)), ("clip", layer(source=clip, mute=True)),
+                        ("graded", layer(source=clip, mute=True, filters="hue=s=0")), ("quick", layer(source=clip, mute=True, speed=1.5, loop=True))):
+            tl, movie, part = {**base, "overlays": [o]}, self.root / f"{name}.mp4", self.root / f"{name} part.mp4"
+            render.render_timeline(tl, movie)
+            render.render_preview(tl, part, [], [30, 31])
+            looks[name] = shot(movie, 1)
+            self.assertLess(np.abs(looks[name] - shot(part, 0)).mean(), 4, name)
+            for outside in (.2, 1.8):
+                self.assertGreater(np.abs(looks[name] - shot(movie, outside)).mean(), 20, name)
+        self.assertLess(np.abs(looks["slide"][[20, 620]] - (20, 40, 160)).max(), 14)  # its ground goes on
+        for name in ("halves", "clip", "quick"):
+            top, bottom = looks[name][20].mean(axis=0), looks[name][620].mean(axis=0)
+            self.assertGreater(top[0] - top[2], 25, name)  # a blur of its own warm colours
+            self.assertGreater(bottom[0] - bottom[2], 25, name)
+            self.assertLess(np.abs(looks[name][240, 20:140] - (240, 220, 60)).max(), 30, name)
+        self.assertLess(np.ptp(looks["graded"], axis=2).max(), 12)
+        # On a plain colour of its own, beside a waveform that reads the sound after all pictures.
+        with mock.patch("framx.auto_frame.window", return_value="#204080"):
+            tl = {**base, "overlays": [layer(source=clip, mute=True), {"waveform": True, "start": 0, "end": 2, "box": [0, .9, 1, .1]}]}
+            render.render_timeline(tl, self.root / "plain.mp4")
+        self.assertLess(np.abs(shot(self.root / "plain.mp4", 1)[20] - (32, 64, 128)).max(), 8)
+        notes = " ".join(export.notes_for(timeline.normalize({**base, "overlays": [layer(image=halves), layer(source=clip, fit="cover", focus=[.75, .5])]}), None, []))
+        self.assertIn("Overlay 1 has a background of its own", notes)
+        self.assertIn("around the point 75% across", notes)
+        for wrong, said in (({"fit": "blur"}, '"contain", "cover" or "auto"'), ({"fit": "cover", "focus": [2, .5]}, "focus")):
+            with self.assertRaisesRegex(ValueError, said):
+                timeline.normalize({**base, "overlays": [layer(image=halves, **wrong)]})
+
+    def test_b_roll_asked_for_in_chat(self):
+        *_, clip = self.cards()
+        with mock.patch("framx.follow.subjects", return_value=[{"faces": [[.7, .1, .1, .2]]}] * 8):
+            tall, _ = self.edit("Tall.mp4", video=self.shot, size="360x640", overlays={"source": clip, "in": .5, "start": .5, "end": 1.5})
+        [o] = review.record(tall["output"])["request"]["overlays"]
+        self.assertEqual((o["box"], o["fit"], o["focus"]), ([0, 0, 1, 1], "cover", [.75, .5]))
+        [shown] = review.state(tall["output"])["overlays"]  # Studio places its live picture with these
+        self.assertEqual((shown["fit"], shown["focus"], shown["picture"]), ("cover", [.75, .5], [640, 360]))
+        small, _ = self.edit("Small.mp4", video=self.shot, overlays=[{"source": clip, "start": 0, "end": 1, "box": [.6, .6, .3, .3]},
+                                                                      {"image": self.plate, "start": 0, "end": 1}])
+        self.assertEqual([o.get("fit") for o in review.record(small["output"])["request"]["overlays"]], [None, None])
+        with mock.patch("framx.follow.subjects", side_effect=AssertionError("looked again")):
+            again, _ = self.edit("Again.mp4", video=tall["output"], version=tall["version"], replace={"/overlays/0/end": 1.2})
+        self.assertEqual(review.record(again["output"])["request"]["overlays"][0]["focus"], [.75, .5])
 
     def test_both_ends_of_a_moving_layer(self):
         [o] = self.laid({"image": self.plate, "box": {"from": [0, .6, .3125, 60/360], "to": [.05, .6, .3125, 60/360], "during": [0, .5]}})
@@ -182,4 +292,4 @@ class LayersTest(SessionTestCase):
         self.assertTrue(made)
 
     def test_an_unreadable_picture_keeps_its_box(self):
-        self.assertIsNone(layers._visible({"kind": "media", "alpha": True, "fit": "contain", "still": True, "path": "/none.png"}, {}))
+        self.assertIsNone(layers._visible({"kind": "media", "alpha": True, "fit": "contain", "still": True, "path": "/none.png"}, {}, (640, 360)))

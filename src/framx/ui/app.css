@@ -533,7 +533,7 @@ button.asset-poster { display: grid; place-items: center; aspect-ratio: 16/10; w
 .stage-layer { position: absolute; user-select: none; -webkit-user-select: none; touch-action: none; white-space: pre;
   cursor: move; font-family: Arial, sans-serif; width: max-content; line-height: 1.1; text-align: center;
   text-shadow: 0 1px .12em var(--stage); }
-.stage-layer[data-kind="subtitle"] { font-weight: 800; letter-spacing: .02em; white-space: pre-line; cursor: ns-resize; overflow-wrap: anywhere;
+.stage-layer[data-kind="subtitle"] { z-index: 1000; font-weight: 800; letter-spacing: .02em; white-space: pre-line; cursor: ns-resize; overflow-wrap: anywhere;
   text-shadow: 0 0 .08em var(--stage), 0 .045em 0 var(--stage); -webkit-text-stroke: .09em var(--stage); paint-order: stroke fill; }
 .stage-layer .layer-content { display: block; pointer-events: none; }
 .stage-layer[data-kind="picture"] .layer-content { width: 100%; height: 100%; }
@@ -546,7 +546,8 @@ button.asset-poster { display: grid; place-items: center; aspect-ratio: 16/10; w
 .screen:not(.live) .composed [data-kind="subtitle"].active { width: 100%; background: var(--stage) !important; }
 .layer-editing .stage-layer { pointer-events: auto; }
 .layer-editing .stage-layer:is(.active, .transforming, :hover, :focus-visible) {
-  outline: 1.5px solid var(--on-stage); outline-offset: 2px; box-shadow: 0 0 0 3px rgb(0 0 0 / 40%); z-index: 8 !important; }
+  outline: 1.5px solid var(--on-stage); outline-offset: 2px; box-shadow: 0 0 0 3px rgb(0 0 0 / 40%); }
+.layer-editing .stage-layer:not([data-kind="picture"]):is(.active, .transforming, :hover, :focus-visible) { z-index: 4000 !important; }
 .stage-layer[data-kind="crop"].active { outline-offset: -1px; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 63%); }
 .stage-layer[data-kind="crop"] .layer-content { width: 100%; height: 100%; opacity: .45;
   background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--on-stage) 0),
@@ -564,7 +565,7 @@ button.asset-poster { display: grid; place-items: center; aspect-ratio: 16/10; w
 .stage-layer[data-kind="crop"] [data-corner^="s"] { bottom: -2px; }
 .stage-layer[data-kind="crop"] [data-corner$="w"] { left: -2px; }
 .stage-layer[data-kind="crop"] [data-corner$="e"] { right: -2px; }
-.stage-line { position: absolute; background: var(--stage-marker); z-index: 10; }
+.stage-line { position: absolute; background: var(--stage-marker); z-index: 5000; }
 .stage-line.x { top: 0; bottom: 0; width: 1px; }
 .stage-line.y { left: 0; right: 0; height: 1px; }
 .safe-guides { pointer-events: none; overflow: hidden; z-index: 2; }

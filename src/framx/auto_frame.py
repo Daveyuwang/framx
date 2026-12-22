@@ -322,15 +322,21 @@ def reshapes(size, saved):
     return bool(w) and abs(w * oh - h * ow) >= .02 * w * oh
 
 
-def fill(tl, size, *, cancel=None):
+def fill(tl, size, graphics=(), *, cancel=None):
     """Decide fit="auto" for a new layout: a crop fills a narrower frame, follows what each shot is about and widens over a
-    blurred surround where it would cut that (follow.plan). The shots that keep their whole picture stay on "auto". The
-    choice is saved with the edit, so an older one opens as it was."""
+    blurred surround where it would cut that (follow.plan). The shots that keep their whole picture stay on "auto", and
+    those under `graphics` (overlay, start, end) drawn across the picture go over blur. The choice is saved with the edit,
+    so an older one opens as it was."""
     from . import timeline
     try:
-        shots = timeline.normalize({**tl, "fit": "crop"})["video"] if _shape(size) else []
+        now = timeline.normalize({**tl, "fit": "crop"}) if _shape(size) else {"video": []}
     except ValueError:
         return  # the render names what is wrong
+    shots = now["video"]
+    for clip, (start, end) in zip(tl["video"], timeline.times(now) if graphics else ()):
+        if (any(map(clip.get, PICTURES)) and not clip.get("camera") and not timeline.split(clip)
+                and any(start < b and a < end for _, a, b in graphics)):
+            clip["fit"] = "blur"
     open_ = [(clip, c) for clip, c in zip(tl["video"], shots) if any(map(clip.get, PICTURES))
              and (clip.get("fit") or "auto") == "auto" and not clip.get("camera")]
     whole = [clip for clip, c in open_ if not _fills(c, _shape(size), clip.get("focus") or tl.get("focus"), cancel)]
@@ -339,6 +345,36 @@ def fill(tl, size, *, cancel=None):
         tl["background"] = tl.get("background") or "blur"
         for clip in whole:
             clip["fit"] = "auto"
+
+
+def fill_overlays(tl, given=(), *, cancel=None):
+    """Decide fit="auto" for the pictures over an edit, without those `given` by a saved one. A video that a steady crop can
+    fill its box with gets that crop, around its subject. The others stay on "auto", whole on a background of their own."""
+    from . import follow, render, timeline
+    open_ = [k for k, o in enumerate(tl.get("overlays") or []) if o.get("fit") == "auto" and o not in given]
+    try:
+        now = timeline.normalize(tl) if open_ else None
+    except ValueError:
+        return  # the render names what is wrong
+    for k in open_:
+        raw, o = tl["overlays"][k], now["overlays"][k]
+        if o["kind"] != "media" or o["alpha"] or o["still"] or "sequence" in o or "move" in o:
+            continue
+        w, h = size = [2 * round(side * share / 2) for side, share in zip(now["size"], o["box"][2:])]
+        end = min(o["in"] + (o["end"] - o["start"]) * o.get("speed", 1), media.probe(o["path"])["duration"])
+        clip = {"source": o["path"], "in": o["in"], "out": end, **{key: raw[key] for key in ("filters", "region") if raw.get(key)}}
+        [c] = timeline.normalize({"size": f"{w}x{h}", "video": [clip]})["video"]
+        width, height = picture_size(c, cancel)
+        if abs(w * height - h * width) < .02 * w * height:
+            raw["fit"] = "cover"
+        elif _fills(c, size, None, cancel):
+            across = np.array([.5])
+            if follow.moves(c):
+                keys, native, share = render.follow_plan(c, size)
+                across = np.interp(np.linspace(0, c["out"] - c["in"], 9), *zip(*keys))
+                if share > native + .01 or np.ptp(across) > share / 2:
+                    continue  # only a wider crop, or one that moves, keeps the subject in
+            raw.update(fit="cover", focus=[round(float(np.median(across)), 4), .5])
 
 
 def carry_framing(tl, saved, size, cancel=None):
