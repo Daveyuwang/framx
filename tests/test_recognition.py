@@ -22,13 +22,13 @@ class TestReadings(IsolatedTestCase):
         """Count Vision inputs, leaving extraction, the cache and sample positions real."""
         fake = self.root / "vision"
         fake.write_text("version one")
-        counts = []
+        read = []
 
         def capture(args, **options):
             if args[0] != str(fake):
                 return real(args, **options)
             paths = options["input"].splitlines()
-            counts.append(len(paths))
+            read.extend(paths)
             rows = [json.dumps({"file": p, "lines": [{"text":"OK", "conf":1, "box":[.2,.6,.3,.1]}]}) for p in paths]
             return subprocess.CompletedProcess(args, 0, stdout="\n".join(rows), stderr="")
 
@@ -38,23 +38,23 @@ class TestReadings(IsolatedTestCase):
             frames = capcheck.ocr_lines(self.movie, readings=first)
             first.save()
             self.assertEqual(len(frames), 10)
-            self.assertGreater(counts[0], 0)
-            self.assertLessEqual(counts[0], 10)
+            first_read = len(read)
+            self.assertGreater(first_read, 0)
+            self.assertLessEqual(first_read, 10)
             new = self.root / "Same content.mp4"
             new.write_bytes(self.movie.read_bytes())
             second = recognition.Readings(new, {"revision":{"base":{"output":str(self.movie)}}})
             self.assertEqual(capcheck.ocr_lines(new, readings=second), frames)
-            self.assertEqual(len(counts), 1)
+            self.assertEqual(len(read), first_read)
             capcheck.ocr_lines(new, lang="zh", readings=second)
-            self.assertEqual(len(counts), 2)
+            self.assertEqual(len(read), 2 * first_read)
             fake.write_text("new program")
             capcheck.ocr_lines(new, readings=second)
-            self.assertEqual(len(counts), 3)
+            self.assertEqual(len(read), 3 * first_read)
             changed = headless.edit_video(self.root / "Changed.mp4", video=self.source,
                                           add_text={"text":"New", "position":"bottom", "last":.4})
             capcheck.ocr_lines(Path(changed["output"]), readings=second)
-            self.assertGreater(counts[-1], 0)
-            self.assertEqual(len(counts), 4)
+            self.assertGreater(len(read), 3 * first_read)
 
     def test_only_matching_pcm_language_model_and_configuration_can_share_words(self):
         audio = np.zeros(2400, np.float32)

@@ -66,7 +66,7 @@ def _indexed(path, speech, report, cancel):
             return idx
     except LookupError:
         pass
-    index.build(path, use_cloud=False, speech=speech, report=report, cancel=cancel)
+    index.build(path, use_cloud=False, speech=speech, report=report, cancel=cancel, wait=False)
     return edit.Index(path)
 
 

@@ -48,6 +48,8 @@ WINDOW = 0.6    # seconds of slack around a caption when looking for its words
 WIDE = 4.0      # how far a caption's words are looked for when they are not where it is shown
 LATE = 0.6      # captions shown this far before or after their words, at the median, are out of time
 STATIC = 8.0    # longer than this on screen means an overlay, not a caption
+STEP = 3        # frames: ocr_events drops a line up for less than this, so reading every third frame first misses none
+READERS = 4     # processes reading pictures at once: Vision reads one at a time in each
 BAND = 0.55     # OCR reads the picture from this share of its height down, unless a render drew captions higher
 READABLE = 0.5  # a caption framx drew for this long, with two words or more, is one the check should read
 FILLER = {"uh", "um", "ah", "er", "mm", "hmm"}
@@ -150,10 +152,11 @@ def band_top(rec: dict | None) -> float:
 
 
 def ocr_lines(video: Path, lang: str = "en", top: float = BAND, cancel=None, *, start: float = 0.0,
-              length: float | None = None, rate: float = FPS, readings=None) -> list[list[dict]]:
+              length: float | None = None, rate: float = FPS, readings=None, step: int = 1) -> list[list[dict]]:
     """Per frame of the picture from `top` (a share of its height) down, `rate` frames a second (of the `length`
     seconds from `start`, or all): [{text, conf, y, box}], with y measured up from the bottom of that part and box its
-    [x, y, width, height] there. Read as the video's language, and English."""
+    [x, y, width, height] there. Read as the video's language, and English. With `step`, only every step-th frame is
+    read, and the frames between two of those where the lines differ. The others show what the two around them do."""
     with tempfile.TemporaryDirectory() as tmp:
         args, sample = sampled_pictures(video, start, length, rate) if length else (["-i", str(video)], f"fps={rate}")
         r = capture(
@@ -166,7 +169,17 @@ def ocr_lines(video: Path, lang: str = "en", top: float = BAND, cancel=None, *, 
             detail = (r.stderr or r.stdout or "").strip()[-300:] or f"exit {r.returncode}"
             raise RuntimeError(f"ffmpeg could not extract frames for caption OCR: {detail}")
         paths = sorted(Path(tmp).glob("f*.png"))
-        return _recognize(paths, lang, readings, cancel)
+        read = lambda at: dict(zip(at, _recognize([paths[i] for i in at], lang, readings, cancel)))
+        first = sorted({*range(0, len(paths), step), *range(len(paths))[-1:]})
+        found = read(first)
+        found |= read([i for a, b in zip(first, first[1:]) if _seen(found[a]).keys() != _seen(found[b]).keys()
+                       for i in range(a + 1, b)])
+        return [found[i] if i in found else found[i - i % step] for i in range(len(paths))]
+
+
+def _seen(lines: list[dict]) -> dict:
+    """The lines of a frame that read clearly, by their words."""
+    return {" ".join(tokens(l["text"])): l for l in lines if l["conf"] >= 0.5 and tokens(l["text"])}
 
 
 def _recognize(paths, lang, readings, cancel):
@@ -185,20 +198,24 @@ def _recognize(paths, lang, readings, cancel):
         else:
             needed[key] = str(path)
     if needed:
-        r2 = capture([tool], input="\n".join(needed.values()), cancel=cancel, text=True,
-                     env={**os.environ, "FRAMX_OCR_LANGUAGES": langs})
-        if r2.returncode:
-            detail = (r2.stderr or r2.stdout or "").strip()[-300:] or f"exit {r2.returncode}"
-            raise RuntimeError(f"Apple Vision OCR helper failed (exit {r2.returncode}): {detail}")
-        lines = r2.stdout.splitlines()
-        if len(lines) != len(needed):
-            raise RuntimeError("Apple Vision did not return every sampled frame.")
-        for (key, path), line in zip(needed.items(), lines):
-            row = json.loads(line)
-            if row["file"] != path or any("error" in word for word in row["lines"]):
-                raise RuntimeError(f"Apple Vision could not read {Path(path).name}.")
-            known[key] = [{"text": l["text"], "conf": l.get("conf", 0), "y": l["box"][1], "box": l["box"]}
-                          for l in row["lines"] if "text" in l]
+        def share(items):
+            r = capture([tool], input="\n".join(path for _, path in items), cancel=cancel, text=True,
+                        env={**os.environ, "FRAMX_OCR_LANGUAGES": langs})
+            if r.returncode:
+                detail = (r.stderr or r.stdout or "").strip()[-300:] or f"exit {r.returncode}"
+                raise RuntimeError(f"Apple Vision OCR helper failed (exit {r.returncode}): {detail}")
+            lines = r.stdout.splitlines()
+            if len(lines) != len(items):
+                raise RuntimeError("Apple Vision did not return every sampled frame.")
+            for (key, path), line in zip(items, lines):
+                row = json.loads(line)
+                if row["file"] != path or any("error" in word for word in row["lines"]):
+                    raise RuntimeError(f"Apple Vision could not read {Path(path).name}.")
+                known[key] = [{"text": l["text"], "conf": l.get("conf", 0), "y": l["box"][1], "box": l["box"]}
+                              for l in row["lines"] if "text" in l]
+        todo = list(needed.items())
+        with ThreadPoolExecutor(READERS) as pool:
+            list(pool.map(share, [todo[k::READERS] for k in range(min(READERS, len(todo)))]))
     if readings is not None:
         readings.current.update(known)
     return [known[k] for k in keys]
@@ -222,7 +239,7 @@ def ocr_events(frames: list[list[dict]]) -> list[dict]:
     open_runs, runs = {}, []
     for i, lines in enumerate(frames + [[]]):
         t = i / FPS
-        now = {" ".join(tokens(l["text"])): l for l in lines if l["conf"] >= 0.5 and tokens(l["text"])}
+        now = _seen(lines)
         for key in list(open_runs):
             if key not in now:
                 runs.append({**open_runs.pop(key), "t1": round(t, 2)})
@@ -643,10 +660,13 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cance
     reading = written if lang == "en" and not spoken_lines else lang
     pops = (rec or {}).get("word_events") if not (rec or {}).get("outside") else None
     def read_picture():
-        frames = ocr_lines(v, reading, top, cancel, readings=readings)
+        step = 1 if pops else STEP  # a single word can come and go within a step
+        frames = ocr_lines(v, reading, top, cancel, readings=readings, step=step)
         written_frames = frames
         if supplied and written != reading and (spoken_lines or written != "en"):
-            written_frames = ocr_lines(v, written, top, cancel, readings=readings)
+            written_frames = ocr_lines(v, written, top, cancel, readings=readings, step=step)
+        if supplied and step > 1 and subtitle_readings(written_frames, supplied, top, rec.get("caption_box"))["unread"]:
+            written_frames = ocr_lines(v, written, top, cancel, readings=readings)  # one clear reading of a line is enough
         coverage = subtitle_readings(frames, pops, top, rec.get("caption_box")) if pops else None
         return ocr_events(without_text_on_screen(frames, rec)), written_frames, coverage
 

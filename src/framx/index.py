@@ -338,7 +338,8 @@ HALLUCINATED = ("продолжение следует", "субтитр", "sous
                 "amara.org", "subtítulos", "legendas", "napisy", "bedankt voor het kijken", "grazie per la visione")
 
 
-def other_languages(audio: np.ndarray, words: list[dict], path: Path, scan, report, main: str = "en", cancel=None) -> tuple[list[dict], dict]:
+def other_languages(audio: np.ndarray, db: np.ndarray, words: list[dict], path: Path, scan, report, main: str = "en",
+                    cancel=None) -> tuple[list[dict], dict]:
     """Speech in languages other than the video's main one, found in the stretches between its words: the main
     pass leaves dialogue in another language out. A sample of the longer stretches is checked first, and all
     of them only when the sample hears another language (or scan=True). Returns the found words, tagged
@@ -346,7 +347,9 @@ def other_languages(audio: np.ndarray, words: list[dict], path: Path, scan, repo
     import mlx_whisper
     dur = len(audio) / SR
     edges = [0.0] + [x for w in words for x in (w["s"], w["e"])] + [dur]
-    gaps = [[round(a, 2), round(b, 2)] for a, b in zip(edges[::2], edges[1::2]) if b - a >= 1.0]
+    silent = np.percentile(db, 90) - 30  # dB: no one speaks in a stretch that stays under this
+    gaps = [[round(a, 2), round(b, 2)] for a, b in zip(edges[::2], edges[1::2])
+            if b - a >= 1.0 and np.percentile(db[int(a / HOP):int(b / HOP)], 90) > silent]
     if scan is False or not gaps:
         return [], {}
     state = _read(path)
@@ -361,7 +364,11 @@ def other_languages(audio: np.ndarray, words: list[dict], path: Path, scan, repo
         if key not in state["done"]:
             a, b = g
             ws, lang = [], None
-            cur = a
+            if b - a <= CHUNK:  # telling the language is much faster than writing the words, and only another one's are kept
+                clip = audio[int(a * SR):int(b * SR)]
+                heard = language_probs(np.pad(clip, (0, max(0, 30 * SR - len(clip)))))
+                lang = max(heard, key=heard.get)
+            cur = b if lang == main else a
             while cur < b - 0.05:
                 check_cancel(cancel)
                 nxt = min(b, cur + CHUNK)
@@ -1062,7 +1069,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
                                    language, cancel)
                         words = [w for w in a if not NON_SPEECH.match(w["w"])]
                         check_cancel(cancel)
-                        other, languages = other_languages(audio, words, out / "other_languages.json", other_langs,
+                        other, languages = other_languages(audio, db, words, out / "other_languages.json", other_langs,
                                                            stage(a_end, a_end + 0.03, "listening"), language, cancel)
                         if use_cloud_eff:
                             b = decode(audio, chunk_bounds(db, duration, CHUNK / 2), out / "pass_b.json", False,

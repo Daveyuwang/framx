@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 from mcp import Client
 
-from framx import edit, index, media, motion, render, server, visual
+from framx import edit, headless, index, media, motion, render, server, visual
 from tests.helpers import IsolatedTestCase, make_index
 
 FPS, W, H = 30, 640, 360
@@ -336,6 +336,12 @@ class TestBackground(IsolatedTestCase):
         self.settle()
         self.assertEqual(self.meta()["motion_seconds"], json.loads((self.folder / "motion.json").read_text())["seconds"])
 
+    def test_prepare_edit_answers_while_the_shots_are_measured(self):
+        found = headless.prepare_edit(self.path, mode="speech")
+        self.assertEqual(found["passages"], [])
+        self.assertTrue(self.started.wait(10))
+        self.assertFalse((self.folder / "motion.json").exists())
+
     def test_the_command_line_waits_for_the_measurement(self):
         threading.Timer(3.0, self.release.set).start()
         started = time.time()
@@ -438,6 +444,33 @@ class TestBackground(IsolatedTestCase):
             self.settle()
         self.assertFalse(any(t.name.startswith("framx ") for t in threading.enumerate()))
         self.assertEqual((log.getvalue(), self.calls), ("", []))
+
+
+class TestOtherLanguages(IsolatedTestCase):
+    """Speech in another language is looked for between the main language's words."""
+
+    def test_only_audible_stretches_in_another_language_are_transcribed(self):
+        audio = np.random.default_rng(0).normal(0, .1, 60 * index.SR).astype(np.float32)
+        audio[20 * index.SR:28 * index.SR] = 0  # a pause in a screen recording with noise suppression
+        words = [{"w": "word", "s": a, "e": b, "p": .9} for a, b in ((0, 10), (18, 20), (28, 30), (38, 60))]
+        told, written = [], []
+
+        def tell(clip, report=None):
+            told.append(clip)
+            return {"en": .9, "fr": .1} if len(told) == 1 else {"en": .2, "fr": .8}
+
+        def write(clip, *, language, **kw):
+            written.append((round(len(clip) / index.SR), language))
+            return {"language": language, "segments": [{"words": [
+                {"word": w, "start": k, "end": k + 1, "probability": .9} for k, w in enumerate((" Bonjour", " tout", " le", " monde"))]}]}
+        with mock.patch.object(index, "language_probs", tell), mock.patch.object(index, "asr_model", return_value="model"), \
+                mock.patch.dict(sys.modules, {"mlx_whisper": mock.Mock(transcribe=write)}):
+            found, seconds = index.other_languages(audio, index.energy_db(audio), words, self.root / "other.json", None, lambda *a: None)
+        self.assertEqual([len(clip) for clip in told], [30 * index.SR] * 2)
+        self.assertEqual(written, [(8, "fr")])
+        self.assertEqual([(w["w"], w["s"], w["lang"]) for w in found],
+                         [("Bonjour", 30, "fr"), ("tout", 31, "fr"), ("le", 32, "fr"), ("monde", 33, "fr")])
+        self.assertEqual(seconds, {"fr": 4.0})
 
 
 class TestGrid(IsolatedTestCase):

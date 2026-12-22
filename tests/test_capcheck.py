@@ -99,6 +99,36 @@ class TestCaptionCheck(IsolatedTestCase):
                 rec["text_spans"].append([0, 1.5])  # full title card over the same time
                 self.assertEqual(capcheck.hidden_spans(rec), [[0, 1.5]])
 
+    def test_reading_every_third_frame_first_finds_the_same_captions(self):
+        box = [.2, .1, .6, .1]
+        frames = on_screen(("Good evening everyone", .4, 1.9, box), ("and welcome", 1.9, 2.2, box),
+                           ("to the show", 2.5, 4.1, box))
+        video, read = make_video(self.media_dir / "talk.mp4", duration=len(frames) / FPS), []
+
+        def recognize(paths, *args):
+            read.extend(paths)
+            return [frames[int(p.stem[1:]) - 1] for p in paths]
+        with patch.object(capcheck, "_recognize", recognize):
+            every = ocr_lines(video)
+            total = len(read)
+            stepped = ocr_lines(video, step=capcheck.STEP)
+        self.assertEqual((len(every), stepped), (total, every))
+        self.assertEqual([(e["t0"], e["t1"]) for e in ocr_events(stepped)], [(.4, 1.9), (1.9, 2.2), (2.5, 4.1)])
+        self.assertLess(len(read) - total, .7 * total)
+
+    def test_a_written_line_counts_as_unread_only_after_every_frame_was_read(self):
+        out = self.root / "clip.mp4"
+        src = make_video(self.media_dir / "talk.mp4")
+        render.render_timeline({"captions": False, "video": [{"source": str(src), "in": 0, "out": 2}],
+                                "subtitles": [{"start": .2, "end": 1.8, "text": "Good morning"}]}, out)
+        shown = {"text": "Good morning", "conf": 1, "y": .33, "box": [.3, .33, .4, .1]}
+        for clear, unread_at in (("f00005", []), ("none", [.2])):  # one clear frame, between two of those read first
+            with self.subTest(clear=clear), \
+                    patch.object(capcheck, "_recognize", lambda paths, *args: [[shown] if p.stem == clear else [] for p in paths]), \
+                    patch.object(capcheck, "asr_words", return_value=[]), \
+                    patch.object(capcheck.index, "detect_language", return_value="en"):
+                self.assertEqual(capcheck.run(out, use_cloud=False)["supplied"], {"total": 1, "unread": unread_at})
+
     def test_an_unrelated_corner_mark_may_sort_between_real_subtitle_rows(self):
         frames = on_screen(("The evening", 0, 1, [.22,.29,.56,.12]), ("TV", 0, 1, [.02,.14,.07,.08]),
                            ("edition", 0, 1, [.31,.12,.38,.12]))
