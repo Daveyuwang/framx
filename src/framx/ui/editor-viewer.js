@@ -235,12 +235,15 @@ export function createViewer(context, studio) {
     if (!ph || !server.clip) return;
     ph.hidden = !studio.stage.live && ui.timeline && !ui.timeline.timingIntact;
     ph.style.left = (100 * studio.stage.time() / ui.span) + "%";
-    if (!studio.stage.paused() && studio.tracks.scale > 1) {
-      const port = el.timeline.querySelector(".tl-scroll");
-      const x = ph.offsetLeft;
-      if (port && (x < port.scrollLeft || x > port.scrollLeft + port.clientWidth - 10))
-        port.scrollLeft = Math.max(0,x - port.clientWidth*.15);
-    }
+    if (!studio.stage.paused()) showPlayhead(.15);
+  }
+  // Scroll a zoomed timeline to the playhead when it is out of view, with this share of the view before it.
+  function showPlayhead(before = .5) {
+    const ph = $("playhead"), port = el.timeline.querySelector(".tl-scroll");
+    if (!port || !ph || ph.hidden || studio.tracks.scale <= 1) return;
+    const x = ph.offsetLeft;
+    if (x < port.scrollLeft || x > port.scrollLeft + port.clientWidth - 10)
+      port.scrollLeft = Math.max(0,x - port.clientWidth*before);
   }
 
   function openDraftPreview(index = 0, fraction = 0, play = true) {
@@ -397,7 +400,7 @@ export function createViewer(context, studio) {
 
   return {
     drawPassageTimes, drawPlayhead, drawStage, drawTime, drawTimeline, editAtPlayhead, follow,
-    openDraftPreview, seekPassage, seekTimeline, selectPassage, showPassage, showSetting,
+    openDraftPreview, seekPassage, seekTimeline, selectPassage, showPassage, showPlayhead, showSetting,
     syncTrackSelection,
   };
 }

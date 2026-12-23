@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory() as root:
     const page = await browser.newPage({viewport:{width:1440,height:860},reducedMotion:"reduce",colorScheme:"dark"});
     page.setDefaultTimeout(9000);
     page.on("pageerror", e=>errors.push(e.message));
-    const {picture,same,follows} = livePicture(page);
+    const {drafted,follows,picture,same} = livePicture(page);
     await page.goto(url+"/export");
     const button = name => page.getByRole("button",{name,exact:true});
     const sizes = page.getByRole("group",{name:"Output versions"});
@@ -245,6 +245,7 @@ with tempfile.TemporaryDirectory() as root:
     for (let k=0; k<3; k++) await page.keyboard.press("ArrowLeft");
     await pick("1080x1920",true);
     await page.keyboard.press("ArrowRight");
+    await drafted();
     const live = [await placed(title2),await placed(mark2)], drawn = await picture("format-live");
     assert.ok(live[0][2]>.03 && live[0][1]<.2 && live[1][0]>.1);
     const [cx,cy] = await plane.boundingBox().then(b=>[b.width*.1,b.height*.2]);
@@ -266,9 +267,8 @@ with tempfile.TemporaryDirectory() as root:
     await button("Save and render").click();
     assert.equal((await (await kept).json()).state.size,"1080x1920");
     await page.waitForFunction(()=>document.querySelector(".saved-chip").hidden);
-    await page.keyboard.press("ArrowRight");
     near(await placed(title2),live[0]);
-    same(drawn,await picture("format-rendered"));
+    same(drawn,await picture("format-rendered"));  // the player stays at this moment
     await follows("format-tall");
     assert.deepEqual(errors,[]);
     console.log("Version framing, crop drag, cancellation, reattach, playback, audio and editable timeline passed.");

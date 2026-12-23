@@ -202,6 +202,15 @@ async function longCut(browser,zh,width,colorScheme) {
   }
   assert.equal(await ruler.getAttribute("data-step"),"0.5");
   assert.deepEqual(await soundOf(p),Array(6).fill(12));
+  const seen=()=>scroller.evaluate(n=>{
+    const x=document.querySelector("#playhead").offsetLeft-n.scrollLeft;
+    return x>=0 && x<=n.clientWidth;
+  });
+  await p.evaluate(()=>document.activeElement.blur());
+  for(const [key,times] of [["]",4],["ArrowLeft",20],["ArrowRight",15]]) {
+    for(let k=0;k<times;k++) await p.keyboard.press(key);
+    assert.ok(await seen(),"The timeline comes along with "+key);
+  }
   await scroller.evaluate(n=>n.scrollLeft=n.scrollWidth*.5);
   const b=await ruler.boundingBox();
   const t=38.5;

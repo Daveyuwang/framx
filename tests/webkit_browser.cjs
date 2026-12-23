@@ -88,6 +88,19 @@ const pairs = async () => {
   await until(()=>frame.value === frame.max);
   return { took:(performance.now()-start)/1000, jumps, errors };
 };
+// After a save the player stands where the draft stood.
+const saves = async () => {
+  await until(()=>document.querySelectorAll(".clip.v").length === 4);
+  const video = document.querySelector(".screen > video"), clock = () => document.querySelector(".transport").textContent;
+  await until(()=>video.readyState>1 && !video.seeking);
+  await change();
+  await press("]");
+  await press("]");
+  await until(()=>clock().startsWith("0:05"));
+  [...document.querySelectorAll("button")].find(button=>button.textContent === "Save and render").click();
+  await until(()=>document.querySelector(".saved-chip").hidden && video.readyState>1 && !video.seeking);
+  return { clock:clock(), at:video.currentTime, errors };
+};
 // How far the live draft is from the movie at the start of each shot, in levels.
 const compares = async () => {
   await until(()=>document.querySelectorAll(".clip.v").length === 5);
@@ -130,6 +143,9 @@ const compares = async () => {
     const pair = run(shorter,pairs);
     assert.deepEqual(pair.errors,[]);
     assert.ok(pair.took<11 && pair.jumps.length<10,`7.5 seconds took ${pair.took.toFixed(1)}, and a movie jumps: `+JSON.stringify(pair.jumps));
+    const saved = run(movie,saves);
+    assert.deepEqual(saved.errors,[]);
+    assert.ok(saved.clock.startsWith("0:05") && Math.abs(saved.at-5)<.04,"after the save the player stands at "+saved.at);
     console.log(`In WebKit a live draft looks like the movie and plays through its cuts with sound: ${played.took.toFixed(1)} s for 10. A comparison takes ${pair.took.toFixed(1)} s for 7.5.`);
   } finally { fs.rmSync(folder,{recursive:true}); }
 })().catch(e=>{console.error(e.stdout || e); process.exitCode=1;}).finally(()=>app.stdin.end());

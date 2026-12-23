@@ -111,7 +111,7 @@ In [the screen recording](examples/studio.mp4), dragging the title moves it acro
 
 [Compare revisions](#review-a-proposed-edit) | [View the editor in light mode](editor-light.png)
 
-Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to focus on the picture and timeline, then Escape to bring the panels back. Press Delete to remove the shot, title, picture or sound you selected, and Cmd+S to save and render. For cuts without speech, select a video clip to open **Inspector**. Adjust **Timing** or **Framing**, or use the **…** menu beside the filename to move or remove it. **Whole video** groups settings such as format and sound.
+Drag the ruler to seek or press `[` and `]` to jump between cuts. A zoomed timeline comes along. Press F to focus on the picture and timeline, then Escape to bring the panels back. Press Delete to remove the shot, title, picture or sound you selected, and Cmd+S to save and render. For cuts without speech, select a video clip to open **Inspector**. Adjust **Timing** or **Framing**, or use the **…** menu beside the filename to move or remove it. **Whole video** groups settings such as format and sound.
 
 | To change | In the editor |
 | --- | --- |
@@ -122,7 +122,7 @@ Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to foc
 | Graphics and audio | Add text or a picture at the playhead. Adjust its position and timing. Set a title’s color, box and weight. Add music and set its fade, level under speech and ducking. Use a timeline for custom overlay placement, video overlays and fades. |
 | A larger revision | Describe the change in the assistant panel. Inspect the proposal and accept or discard it. |
 
-**Preview changes** plays the draft. **Undo** and **Redo** cover trims, text changes and slider adjustments. **Save and render** writes the edit to the same output path.
+**Preview changes** plays the draft. **Undo** and **Redo** cover trims, text changes and slider adjustments. **Save and render** writes the edit to the same output path, and the player stays where it is.
 
 framx stores unsaved changes while you work. Close the page or end the agent session and open the clip again to continue. **Library** marks clips that have them. **Undo** then shows the saved cut and **Discard** drops your changes. An agent you ask in chat sees them and can start its next version from them. If an agent makes a new version in the meantime, open it and choose **Add to this version**. Where you both changed the same thing, your value stays, and **Undo** shows the agent’s version alone. framx names any change that does not fit. It stays with the version you made it to, under **Inspector → Earlier versions**.
 

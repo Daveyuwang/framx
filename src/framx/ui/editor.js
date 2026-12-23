@@ -176,6 +176,12 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     if (studio.stage.seek(t)) return;
     video.currentTime = Math.max(0, Math.min(inFrame(t, server.clip.fps), video.duration || server.clip.duration));
   }
+  // For keys and Checks: the timeline comes along.
+  function goTo(t) {
+    seek(t);
+    studio.viewer.drawPlayhead();
+    studio.viewer.showPlayhead();
+  }
   function jumpCut(forward) {
     if (!server.clip) return;
     studio.stage.pause();
@@ -183,7 +189,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const rows = studio.stage.live ? ui.timeline.segs : server.clip.clips;
     const cuts = rows.map(c => c.t).filter(Number.isFinite);
     const end = studio.stage.live ? ui.timeline.total : server.clip.duration;
-    seek(forward ? cuts.find(c => c > t + .01) ?? end : cuts.reverse().find(c => c < t - .01) ?? 0);
+    goTo(forward ? cuts.find(c => c > t + .01) ?? end : cuts.reverse().find(c => c < t - .01) ?? 0);
   }
   function toggleViewer() {
     const focus = shell.classList.toggle("focus-view");
@@ -395,7 +401,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       if (tag === "BUTTON" && !e.target.closest(".transport, .tracks")) return;
       e.preventDefault();
-      seek(studio.stage.time() + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 / (server.clip.fps || 30) : 1));
+      goTo(studio.stage.time() + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 / (server.clip.fps || 30) : 1));
     }
   };
   let lastWidth = 0;
@@ -435,7 +441,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   // One instance per open project. Only event handlers cross between controllers.
   const context = {
     addNote, askNote, board, calm, clearPreview, dirty, discardDraft, draft, draftField, draftPreview,
-    drawDraft, editSaved, el, firstReview, focusBtn, isCurrent, keeper, kind, mtabs, mutate, nowTime, numberValue,
+    drawDraft, editSaved, el, firstReview, focusBtn, goTo, isCurrent, keeper, kind, mtabs, mutate, nowTime, numberValue,
     playBtn, previewDraft, proposal, savedChip, seek, sentenceAudio, server, session, shell, source,
     sourceLine, sourceMonitor, sourceTime, stageNote, stepHistory, tlBody, tlInfo, togglePlay, toggleViewer,
     totalTime, transport, ui, unsaved, versionExport, video, views,

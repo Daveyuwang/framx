@@ -1,6 +1,6 @@
 import { tx } from "./i18n.js";
 import { api, clock, facts, h, icon, plural, toast } from "./api.js";
-import { findingTargets } from "./draft.js";
+import { findingTargets, inFrame } from "./draft.js";
 import { clipsFor, editLines, preference } from "./edit-list.js";
 import { problem } from "./problems.js";
 
@@ -14,7 +14,7 @@ const KEEPS = {
 };
 
 export function createChecks(context, studio) {
-  const { clearPreview, dirty, draft, draftPreview, seek, server, session, shell, ui, video } = context;
+  const { clearPreview, dirty, draft, draftPreview, goTo, server, session, shell, ui, video } = context;
 
   function drawWindow(frame) {
     const set = draft().set;
@@ -157,7 +157,11 @@ export function createChecks(context, studio) {
     }
   }
 
+  let opened = null;
   function loadPreview(clip) {
+    // Another version of the same clip opens where the last one stood.
+    const at = clip.id === opened ? Math.min(inFrame(studio.stage.time(), clip.fps), clip.duration) : 0;
+    opened = clip.id;
     ui.noteDialog?.close();
     studio.script.stopListening();
     draftPreview.reset();
@@ -172,8 +176,9 @@ export function createChecks(context, studio) {
     ui.selected = !studio.shell.hasScriptPane() && clip.clips.length ? 0 : null;
     ui.selectedAudio = null;
     ui.selectedOverlay = null;
-    video.poster = `/api/clips/${clip.id}/thumb?t=0&v=${clip.version}`;
+    video.poster = `/api/clips/${clip.id}/thumb?t=${at}&v=${clip.version}`;
     video.src = `/api/clips/${clip.id}/video?v=${clip.version}`;
+    if (at) video.currentTime = at;
   }
 
   function issueControls(issue) {
@@ -204,7 +209,7 @@ export function createChecks(context, studio) {
     }
     async function playPreview(fromStart) {
       if (fromStart) {
-        seek(start);
+        goTo(start);
         session.preview = { issue, end, updateControls };
         updateControls();
       }
@@ -223,7 +228,7 @@ export function createChecks(context, studio) {
     if (session.preview?.issue === issue) session.preview.updateControls = updateControls;
     updateControls();
     return h("div", { class: "issue-controls" },
-      h("button", { class: "small num", "aria-label": tx("checks.goTo", clock(at), title), onclick: () => seek(at) }, clock(at)), button, replay);
+      h("button", { class: "small num", "aria-label": tx("checks.goTo", clock(at), title), onclick: () => goTo(at) }, clock(at)), button, replay);
   }
 
   // The user reads what to do, then the agent's own text with the measurements and paths behind it.
@@ -261,7 +266,7 @@ export function createChecks(context, studio) {
             : index === -1 ? tx("checks.showEndCard") : tx("ui.showClip", index + 1);
           return h("button", { class: "small", onclick: () => {
             video.pause();
-            if (Number.isFinite(t)) seek(t);
+            if (Number.isFinite(t)) goTo(t);
             if (audioIndex !== undefined) studio.viewer.showSetting(`[data-audio="${audioIndex}"]`);
             else if (overlayIndex !== undefined) studio.viewer.showSetting(`[data-overlay="${overlayIndex}"]`);
             else studio.viewer.showPassage(index);
