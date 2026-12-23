@@ -37,7 +37,8 @@ def seek(frame, rate):
 
 
 def packets(path, n, cancel, first=None):
-    """Only accept one square-pixel SDR frame per tick, beginning at zero, including B-frame reorder.
+    """Only accept one square-pixel SDR frame per tick, beginning at zero, including B-frame reorder. Many files leave the shape
+    of their pixels open (0/1), and players show those square.
     Give first to read the timeline out of a longer movie. It must open on a keyframe there and need no later packet."""
     count = n["frames"] + (first is None)  # one more proves that a whole movie ends with the timeline
     record = media.capture([media.ffmpeg(), "-nostdin", "-hide_banner", "-xerror", *seek(first, timeline.rate(n)),
@@ -47,9 +48,9 @@ def packets(path, n, cancel, first=None):
     w, h = n["size"]
     tb = re.search(r"^#tb 0: (\d+/\d+)$", report, re.M)
     codec = n.get("codec", "h264")
-    if (record.returncode or not tb or f"#codec_id 0: {codec}\n" not in report or "#sar 0: 1/1\n" not in report
+    if (record.returncode or not tb or f"#codec_id 0: {codec}\n" not in report or not re.search(r"^#sar 0: [01]/1$", report, re.M)
             or f"#dimensions 0: {w}x{h}\n" not in report or "rotation of" in record.stderr
-            or not re.search(rf"Video: {codec} .*, yuv420p(?:\(|,)", record.stderr)):
+            or not re.search(rf"Video: {codec} .*, yuvj?420p(?:\(|,)", record.stderr)):
         return None
     step = Fraction(tb[1]) * timeline.rate(n)
     packets = re.findall(r"^0,\s*-?\d+,\s*(-?\d+),\s*(\d+),\s*\d+,\s*([a-f0-9]{64})$", report, re.M)

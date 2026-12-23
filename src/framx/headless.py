@@ -377,7 +377,7 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
     path = Path(video).expanduser().resolve(strict=True)
     version = delivery.version(path)
     meta = {**media.probe(path, cancel=cancel), "bytes": path.stat().st_size}
-    if mode == "auto" and render.has_edit(path):
+    if mode == "auto" and render.has_edit(path) and not query.strip():
         mode = "timeline"
     if mode in ("auto", "shots") and meta["width"] and meta["audio"] and not words and meta["duration"] <= 480:
         from . import sound
@@ -646,6 +646,8 @@ def _canonical_layers(request):
                 if "source" in item and "at" not in item:
                     rename(item, "start", "in", where)
                     rename(item, "end", "out", where)
+                if type(item.get("transition")) in (int, float):  # how long it takes
+                    item["transition"] = {"type": "fade", "duration": item["transition"]} if item["transition"] else None
             if track != "overlays" and "volume" in item:
                 # Elsewhere volume is a ratio, as in FFmpeg. gain counts decibels.
                 if "gain" in item:

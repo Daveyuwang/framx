@@ -44,12 +44,22 @@ def argument_error(name, unknown, fields):
     if not advice and "timeline" in fields:
         from .timeline import EDIT_FIELDS
         if key in EDIT_FIELDS:
-            advice = f"Put {key} inside timeline."
+            advice = f"Put {key} inside timeline" + (f', or set it on a saved movie with replace={{"/{key}": ...}} and version.' if "replace" in fields else ".")
     hint = advice or suggestion(key, fields) or f"See framx tools {name}."
     return f"{name} has no argument {', '.join(unknown)}. {hint} No work started."
 
 
+def inside_timeline(arguments, unknown):
+    """The arguments with those that belong to the timeline moved into it, or None when that does not settle all of them."""
+    from .timeline import EDIT_FIELDS
+    plan = arguments.get("timeline")
+    if isinstance(plan, dict) and set(unknown) <= EDIT_FIELDS - plan.keys():
+        return {**{k: v for k, v in arguments.items() if k not in unknown}, "timeline": {**plan, **{k: arguments[k] for k in unknown}}}
+
+
 def valid_option(field, value):
+    if (field, value) == ("mode", "transcript"):
+        return "speech"
     choices = get_args(EDIT_OPTIONS[field])
     if value is not None and value not in choices:
         hint = suggestion(value, choices)

@@ -94,11 +94,13 @@ class FramxServer(MCPServer):
         if schema and isinstance(arguments, dict):
             unknown = sorted(set(arguments) - schema.get("properties", {}).keys())
             if unknown:
-                raise ToolError(contract.argument_error(name, unknown, schema["properties"]))
+                arguments = contract.inside_timeline(arguments, unknown)
+                if not arguments:
+                    raise ToolError(contract.argument_error(name, unknown, schema["properties"]))
             if name in ("prepare_edit", "edit_video", "deliver_versions", "render"):
                 try:
-                    for field in arguments.keys() & contract.EDIT_OPTIONS.keys():
-                        contract.valid_option(field, arguments[field])
+                    arguments = {**arguments, **{field: contract.valid_option(field, arguments[field])
+                                                 for field in arguments.keys() & contract.EDIT_OPTIONS.keys()}}
                 except ValueError as error:
                     raise ToolError(str(error)) from None
         return await super().call_tool(name, arguments, context)
