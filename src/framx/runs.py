@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from urllib.parse import unquote
 
-from . import agent_settings, edit, feedback, storage
+from . import agent_settings, edit, edit_log, habits, memory, storage, taste
 from .agent_settings import NAMES
 
 
@@ -395,7 +395,7 @@ def for_output(output: str) -> list[dict]:
 
 def first_prompt(m: dict) -> str:
     scene = not m["video"]
-    rules = feedback.brief_rules(m["purpose"])
+    rules = memory.brief_rules(m["purpose"])
     shape = {None: "leave size out, so render uses the user's profile, else the source size",
              "source": 'the source size (size "source")'}.get(m["size"], f'size "{m["size"]}"')
     talk, more, music, outputs = m.get("talk", True), m.get("more") or [], m.get("music"), m.get("outputs") or [m["output"]]
@@ -413,7 +413,7 @@ def first_prompt(m: dict) -> str:
              f"Target length: {m['length']:g} seconds {'each' if several else 'in total'}, including any end card. "
              "Follow explicit duration constraints in the brief. Keep natural speech speed unless a change is requested." if m["length"]
              else "Length: your choice; keep it short.",
-             f"Shape: {shape}.", feedback.confirmed_guidance(m["purpose"], rules=rules)]
+             f"Shape: {shape}.", memory.confirmed_guidance(m["purpose"], rules=rules)]
     if m["purpose"] and not m.get("propose") and (storage.data_dir() / "edits.jsonl").is_file():
         lines.append("After profile, call learn_rules for this purpose with save=true. Use only active rules. "
                      "For other reusable choices you infer, cite the supporting review IDs in learn_rules. "
@@ -482,7 +482,7 @@ def change_prompt(m: dict, text: str, output: str | None = None) -> str:
     origin = m["video"] or "the original brief and the saved project material"
     return (f"The user says, about the video {output} (made from {origin}"
             + (f", for {m['purpose']}" if m["purpose"] else "") + f"): {text}\n"
-            + feedback.confirmed_guidance(m["purpose"]) + current + "Call feedback first to see what they changed by hand since. "
+            + memory.confirmed_guidance(m["purpose"]) + current + "Call feedback first to see what they changed by hand since. "
             "After new reviews, use learn_rules with their purpose and save=true for reusable choices. "
             "If they want the video changed, render to "
             "the same file with the same purpose, run check_video once render has returned, and say in a sentence or "
@@ -855,7 +855,7 @@ def _record_chat_edit(before_rec: dict | None, before_output: str | None,
     src_before, src_after = before_rec.get("source"), after_rec.get("source")
     src = src_before or src_after
     idx = index_of(src_before) if src_before and src_before == src_after else None
-    ch = feedback.changes(idx, before, after, [], timeline_diff.changes(before_rec, after_rec))
+    ch = taste.changes(idx, before, after, [], timeline_diff.changes(before_rec, after_rec))
     if not ch["edits"] and not ch["ops"]:
         return None
     clean_instr = " ".join(str(instruction or "").split())
@@ -864,15 +864,15 @@ def _record_chat_edit(before_rec: dict | None, before_output: str | None,
     after_dur = (after_rec.get("timeline") or {}).get("duration")
     kept = after_dur if (after_dur and (before_dur is None or abs(after_dur - before_dur) >= 1.0)) else None
     out_path = str(Path(after_output).expanduser().resolve())
-    props = feedback.proposals(idx, ch["ops"], purpose, [], "", kept=kept,
-                               after=after_rec, seconds=ch["seconds"], output=out_path,
-                               source=src, instruction=clean_instr)
-    entry = feedback.log_chat_edit(out_path, src, purpose, before, after, ch, clean_instr, props)
+    props = habits.proposals(idx, ch["ops"], purpose, [], "", kept=kept,
+                             after=after_rec, seconds=ch["seconds"], output=out_path,
+                             source=src, instruction=clean_instr)
+    entry = edit_log.log_chat_edit(out_path, src, purpose, before, after, ch, clean_instr, props)
     for p in props:
         p["edit"] = entry["id"]
     return {"edit": entry["id"], "instruction": clean_instr,
-            "changes": feedback.said(ch["ops"]), "edits": ch["edits"], "total_edits": ch["total_edits"], "proposals": props,
-            "group": feedback.place(purpose)}
+            "changes": taste.said(ch["ops"]), "edits": ch["edits"], "total_edits": ch["total_edits"], "proposals": props,
+            "group": memory.place(purpose)}
 
 
 def _terminate(proc):

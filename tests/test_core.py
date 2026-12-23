@@ -647,12 +647,12 @@ for line in sys.stdin:
         self.assertGreater(captioning.caption_box(high, captioning.caption_look(high), 2)[0], 0)
 
     def test_profile_caption_look_sits_under_the_agents(self):
-        from framx import feedback
-        feedback.set_defaults("LinkedIn reel", {"caption_style": {"size": 1.25, "background": "#000000AA"}})
-        tl, applied = render.with_defaults({"purpose": "LinkedIn reel", "caption_style": {"keywords": ["x"], "background": None}}, feedback.defaults("LinkedIn reel"))
+        from framx import memory
+        memory.set_defaults("LinkedIn reel", {"caption_style": {"size": 1.25, "background": "#000000AA"}})
+        tl, applied = render.with_defaults({"purpose": "LinkedIn reel", "caption_style": {"keywords": ["x"], "background": None}}, memory.defaults("LinkedIn reel"))
         self.assertEqual(tl["caption_style"], {"size": 1.25, "keywords": ["x"], "background": None})
         self.assertEqual(applied["caption_style"], {"size": 1.25})  # the agent's own "no box" wins over the kept box
-        tl, applied = render.with_defaults({"purpose": "LinkedIn reel"}, feedback.defaults("LinkedIn reel"))
+        tl, applied = render.with_defaults({"purpose": "LinkedIn reel"}, memory.defaults("LinkedIn reel"))
         self.assertEqual(tl["caption_style"], {"size": 1.25, "background": "#000000AA"})
 
     def test_caption_words_keep_their_marks_and_key_words_match_whole(self):
@@ -699,10 +699,10 @@ for line in sys.stdin:
         self.assertGreaterEqual(edge["left"], 0.03 * 1080)
 
     def test_an_older_records_caption_size_is_no_change_when_saved_again(self):
-        from framx import feedback
-        self.assertEqual(feedback.kept_look({"size": 0.065, "position": None, "background": None}, "1920x1080"),
-                         feedback.kept_look({"size": 1.17}, "1920x1080"))
-        self.assertEqual(feedback.show("caption_style", None), "standard")
+        from framx import taste
+        self.assertEqual(taste.kept_look({"size": 0.065, "position": None, "background": None}, "1920x1080"),
+                         taste.kept_look({"size": 1.17}, "1920x1080"))
+        self.assertEqual(taste.show("caption_style", None), "standard")
 
     def test_chinese_captions_break_between_words(self):
         text = "这种文学形式以规则文本为基础构建"
@@ -1068,7 +1068,7 @@ for line in sys.stdin:
         self.assertEqual(kept[-1], [])  # nothing is read under the card
 
     def test_caption_fonts_outside_the_table_are_measured_and_missing_ones_refused(self):
-        from framx import feedback
+        from framx import memory
         self.assertEqual(timeline.caption_style({"font": "Menlo"}), {"font": "Menlo"})  # kept as given
         self.assertEqual(timeline.caption_style({"font": "arial black"}), {"font": "Arial Black"})
         # the probe measures the table's fonts as the table has them, so other fonts break into rows the same way.
@@ -1106,8 +1106,8 @@ for line in sys.stdin:
         self.assertIn("~/Library/Fonts", str(e.exception))
         self.assertIn('"font": null', str(e.exception))
         with self.assertRaises(ValueError):
-            feedback.set_defaults("reel", {"caption_style": {"font": "Comic Sans"}})
-        feedback.set_defaults("reel", {"caption_style": {"font": "Impact"}})
+            memory.set_defaults("reel", {"caption_style": {"font": "Comic Sans"}})
+        memory.set_defaults("reel", {"caption_style": {"font": "Impact"}})
 
     def test_captions_in_a_measured_font_stay_inside_their_area(self):
         """Menlo draws wider than Arial Black: rows broken by its measured width stay inside the caption area of a
@@ -1166,10 +1166,10 @@ for line in sys.stdin:
             self.assertIn(says, str(e.exception))
 
     def test_a_caption_file_is_burned_in_recorded_and_checked(self):
-        from framx import feedback
+        from framx import memory
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
         make_index(src, sample_words())
-        feedback.set_defaults("reel", {"captions": True, "caption_style": {"size": 1.25}})
+        memory.set_defaults("reel", {"captions": True, "caption_style": {"size": 1.25}})
         own = self.root / "own.ass"
         lines = ["Dialogue: 0,0:00:00.30,0:00:01.10,Caption,,0,0,0,,Hello world.",
                  "Dialogue: 0,0:00:00.30,0:00:01.10,Translation,,0,0,0,,Bonjour le monde.",

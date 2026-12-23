@@ -19,7 +19,8 @@ from concurrent.futures import CancelledError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, app_media, checks, cloud, drafts, edit, feedback, lessons, library_search, local_cut, proposals, review, runs, saved_comparison, sequence, storage
+from . import (__version__, app_media, checks, cloud, drafts, edit, edit_log, habits, lessons, library_search, local_cut,
+               memory, proposals, reference_cuts, review, runs, saved_comparison, sequence, storage)
 from .runs import uid
 from .agent_settings import settings, settings_path as settings_path, update_settings, resolve
 
@@ -49,7 +50,7 @@ def scene_size(size, purpose, *, prof=None):
         if size not in SHAPES[1:]:
             raise ValueError("choose a shape for the new scene")
         return size
-    default = feedback.defaults(purpose, prof=prof).get("size")
+    default = memory.defaults(purpose, prof=prof).get("size")
     return default if default in SHAPES[1:] else "1920x1080"
 
 
@@ -243,9 +244,9 @@ def remembers() -> dict:
     library = clips()
     clip_ids = {c["output"]: c["id"] for c in library}
     with storage.locked():
-        prof = feedback.profile()
-        history = feedback.edits(include_chat=True, include_rejected=True, include_revisions=True)
-        suggestions = feedback.suggestions(include_dismissed=True, rows=history)
+        prof = memory.profile()
+        history = edit_log.edits(include_chat=True, include_rejected=True, include_revisions=True)
+        suggestions = habits.suggestions(include_dismissed=True, rows=history)
     sources = {e["id"]: e.get("source") or e.get("output") for e in history if e.get("kind") != "proposal_rejected"}
     evidence = {e["id"]: {"id": e["id"], "time": e.get("time"), "name": Path(e["output"]).name,
                           "clip_id": clip_ids.get(e["output"]), "purpose": e.get("purpose")}
@@ -253,14 +254,14 @@ def remembers() -> dict:
     rows = [{**evidence[e["id"]], "cost": e["cost"]} for e in history
             if e["id"] in evidence and e.get("cost") and e.get("kind", "review") == "review"]
     for r in prof["rules"]:
-        r.update(version=feedback.memory_version(r), active=feedback.active(r, sources),
-                 videos=feedback.videos_behind(r, sources), stated=feedback.stated(r))
+        r.update(version=memory.memory_version(r), active=memory.active(r, sources),
+                 videos=memory.videos_behind(r, sources), stated=memory.stated(r))
     for d in prof["defaults"]:
-        d["group"] = feedback.place(d.get("purpose"))
+        d["group"] = memory.place(d.get("purpose"))
     for r in prof["rules"]:
-        r["group"] = feedback.place(r.get("purpose"))
+        r["group"] = memory.place(r.get("purpose"))
     for x in prof["examples"]:
-        x["group"] = feedback.place(x.get("purpose"))
+        x["group"] = memory.place(x.get("purpose"))
         if x.get("output") in clip_ids:
             x["clip_id"] = clip_ids[x["output"]]
     pats = lessons.patterns()
@@ -273,12 +274,12 @@ def remembers() -> dict:
                                               *(d.get("purpose") for d in prof["defaults"]),
                                               *(x.get("purpose") for x in prof["examples"])] if p))
     accepted = [{"id": x["id"], "kind": x["kind"], "track": x["key"][1], "at": x["key"][2], "clip": Path(x["output"]).name, "scope": x["scope"],
-                 "purpose": x["purpose"], "clip_id": clip_ids.get(x["output"])} for x in feedback.accepted()]
-    return {"profile": prof, "defaults": feedback.display_defaults(prof), "edits": rows,
+                 "purpose": x["purpose"], "clip_id": clip_ids.get(x["output"])} for x in memory.accepted()]
+    return {"profile": prof, "defaults": memory.display_defaults(prof), "edits": rows,
             "examples": prof["examples"], "evidence": evidence,
             "suggestions": [s for s in suggestions if not s["dismissed"]],
             "dismissed": [s for s in suggestions if s["dismissed"]],
-            "lessons": lesson_rows, "proposals": feedback.proposal_stats(), "purposes": purposes, "accepted": accepted}
+            "lessons": lesson_rows, "proposals": habits.proposal_stats(), "purposes": purposes, "accepted": accepted}
 
 
 def models(sessions: dict, prefs: dict, *, choices=True) -> dict:
@@ -770,9 +771,9 @@ def handler(app: App):
                 data = self.body()
                 purpose = " ".join(str(data.get("purpose") or "").split()) or None
                 # One snapshot per request. An audience's shape and rules must agree even during a save.
-                profile = feedback.profile()
+                profile = memory.profile()
                 size = scene_size(data.get("size"), purpose, prof=profile)
-                rules = feedback.brief_rules(purpose, prof=profile)
+                rules = memory.brief_rules(purpose, prof=profile)
                 choices = prompts.preview(data.get("want"), data.get("length"), size, rules)
                 return self.reply(200, json.dumps(choices, ensure_ascii=False, separators=(",", ":")).encode())
             if what == "runs" and post and not rid:
@@ -969,50 +970,50 @@ def handler(app: App):
                     return self.send_json(self.change(c, self.body()))
             if what == "defaults":
                 purpose = query.get("purpose", [None])[0]
-                return self.send_json({**feedback.defaults(purpose), "group": feedback.place(purpose),
-                                       "rules": feedback.brief_rules(purpose)})
+                return self.send_json({**memory.defaults(purpose), "group": memory.place(purpose),
+                                       "rules": memory.brief_rules(purpose)})
             if what == "remembers":
                 return self.send_json(remembers())
             if what == "keep" and post:
-                return self.send_json({"kept": feedback.keep(self.body()["items"]), "profile": feedback.profile()})
+                return self.send_json({"kept": reference_cuts.keep(self.body()["items"]), "profile": memory.profile()})
             if what == "examples" and post:
                 b = self.body()
                 if b.get("clip_id"):
                     target = clip(b["clip_id"])["output"]
-                    item = feedback.add_reference(target, purpose=b.get("purpose"), note=b.get("note") or "")
+                    item = reference_cuts.add_reference(target, purpose=b.get("purpose"), note=b.get("note") or "")
                 elif b.get("path"):
                     with runs.INDEXING:
-                        item = feedback.add_reference(b["path"], purpose=b.get("purpose"), note=b.get("note") or "")
+                        item = reference_cuts.add_reference(b["path"], purpose=b.get("purpose"), note=b.get("note") or "")
                 else:
                     raise ValueError("give clip_id or path to save a reference cut")
-                return self.send_json({"example": item, "profile": feedback.profile()})
+                return self.send_json({"example": item, "profile": memory.profile()})
             if what == "rules" and post:
                 b = self.body()
                 if rid:
-                    feedback.change_rule(rid, b.get("version"), b.get("action"), b.get("text"), b.get("purpose"))
+                    memory.change_rule(rid, b.get("version"), b.get("action"), b.get("text"), b.get("purpose"))
                     return self.send_json({"ok": True})
-                item = feedback.remember(b.get("text") or "", purpose=b.get("purpose") or None,
-                                         replaces=b.get("replaces") or (), confirmed=True, origin="note")
-                return self.send_json({"rule": item, "profile": feedback.profile()})
+                item = memory.remember(b.get("text") or "", purpose=b.get("purpose") or None,
+                                       replaces=b.get("replaces") or (), confirmed=True, origin="note")
+                return self.send_json({"rule": item, "profile": memory.profile()})
             if what == "suggestions" and rid == "decide" and post:
                 b = self.body()
-                feedback.decide_suggestion(b.get("key"), b.get("version"), b.get("action"))
+                habits.decide_suggestion(b.get("key"), b.get("version"), b.get("action"))
                 return self.send_json({"ok": True})
             if what == "suggestions" and rid == "dismiss" and post:
-                feedback.dismiss(self.body().get("key") or "")
+                memory.dismiss(self.body().get("key") or "")
                 return self.send_json({"ok": True})
             if what == "confirm" and post:
-                return self.send_json({"rule": feedback.confirm(self.body()["id"]), "profile": feedback.profile()})
+                return self.send_json({"rule": memory.confirm(self.body()["id"]), "profile": memory.profile()})
             if what == "answer" and post:  # the user's answer to a review's content question
                 b = self.body()
-                kept = feedback.answer(b.get("purpose"), b.get("edit"), b.get("text") or "", b.get("replaces") or (), b.get("seconds"))
-                return self.send_json({"kept": kept, "profile": feedback.profile()})
+                kept = memory.answer(b.get("purpose"), b.get("edit"), b.get("text") or "", b.get("replaces") or (), b.get("seconds"))
+                return self.send_json({"kept": kept, "profile": memory.profile()})
             if what == "forget" and post:
                 b = self.body()
                 if "ids" in b:
-                    feedback.forget_defaults(b["ids"])
+                    memory.forget_defaults(b["ids"])
                     return self.send_json({"ok": True})
-                return self.send_json({"said": feedback.forget(b["id"]), "profile": feedback.profile()})
+                return self.send_json({"said": memory.forget(b["id"]), "profile": memory.profile()})
             if what == "exceptions" and post:  # the user accepts a problem of a clip's check, or declines the agent's ask
                 b = self.body()
                 if b.get("action") not in ("accept", "decline"):

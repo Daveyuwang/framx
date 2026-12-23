@@ -9,8 +9,8 @@ import threading
 from functools import cache
 from pathlib import Path
 
-from . import (edit, feedback, frame_notes, review, review_agent, revision, runs, self_review, sequence, storage, subtitle_tracks,
-               timeline, timeline_diff, verify)
+from . import (briefing, edit, edit_log, frame_notes, memory, review, review_agent, revision, runs, self_review, sequence,
+               storage, subtitle_tracks, timeline, timeline_diff, verify)
 from .render import with_defaults, _stamp, previous_srt, record_path, remember_movie, render_timeline, review_settings, save_record
 from .spoken_words import speech_of
 
@@ -175,7 +175,7 @@ class Proposal:
             prefs = (f"The user's preferences for this purpose, as the profile tool gives them. Use them to decide how to "
                      f"make the requested change; change nothing else in the draft to match them. Settings you leave out "
                      f"of changes are not filled from these defaults here: give the value you want. The kept defaults as "
-                     f"values: {json.dumps(feedback.defaults(purpose), ensure_ascii=False)}\n{feedback.profile_text(purpose)}\n"
+                     f"values: {json.dumps(memory.defaults(purpose), ensure_ascii=False)}\n{briefing.profile_text(purpose)}\n"
                      if purpose else "")
         workspace = tempfile.TemporaryDirectory(dir=self.output.parent, prefix=".framx-proposal-")
         self.movie = Path(workspace.name) / ("candidate" + self.output.suffix)
@@ -215,7 +215,7 @@ class Proposal:
                 self.review_goals["suggest"] = self.request_text
                 if 0 < len(self.brief) <= self_review.MAX_BRIEF:
                     self.review_goals["brief"] = self.brief
-        decisions = [row["instruction"] for row in feedback.edits(self.output, include_chat=True)
+        decisions = [row["instruction"] for row in edit_log.edits(self.output, include_chat=True)
                      if row.get("instruction")][-3:]
         prompt = (
             f"Respond to the user's request about this {'saved' if saved else 'unsaved'} framx cut. "
@@ -243,7 +243,7 @@ class Proposal:
             "For a spoken ending, place the out point just after the requested words, ahead of the next sound. "
             "Use these indexed timings for speech, and look up other passages when needed.\n"
             f"Unsaved word corrections: {json.dumps(body.get('fixes') or [], ensure_ascii=False)}\n"
-            f"{prefs}{feedback.confirmed_guidance(purpose)}"
+            f"{prefs}{memory.confirmed_guidance(purpose)}"
             f"Review note: {body.get('note') or ''}\n{frame_context}User request: {text}"
         )
 
@@ -492,7 +492,7 @@ class Proposal:
         row = None
         if should_log:
             try:
-                row = feedback.log_proposal_rejection(str(self.output), self.source, self.purpose,
+                row = edit_log.log_proposal_rejection(str(self.output), self.source, self.purpose,
                                                       self.request_text, self.summary)
             except OSError:
                 pass

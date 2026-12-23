@@ -10,8 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
-from framx import (app, capcheck, captioning, checks, export, feedback, lessons, media, render, review, self_review, sound, spoken_words,
-                   timeline, timeline_checks)
+from framx import (app, briefing, capcheck, captioning, checks, export, lessons, media, memory, render, review, self_review,
+                   sound, spoken_words, timeline, timeline_checks)
 from tests.helpers import IsolatedTestCase, make_index, make_music, sample_words
 
 
@@ -245,7 +245,7 @@ class TestPinSync(SoundSyncMedia):
 
     def test_profile_music_defaults_skip_pinned_tracks_and_snap_resolves_before_pin(self):
         # Save profile music defaults (duck, music_fade, music under) and verify with_defaults leaves pinned effect alone.
-        feedback.set_defaults("promo", {"duck": True, "music_fade": 1.5, "music": 16.0})
+        memory.set_defaults("promo", {"duck": True, "music_fade": 1.5, "music": 16.0})
         tl = {
             "size": "160x90", "fps": 30, "captions": False, "purpose": "promo", "snap": "beats",
             "video": [
@@ -257,7 +257,7 @@ class TestPinSync(SoundSyncMedia):
                 {"source": str(self.music), "start": 0.0, "in": 0.0},
             ],
         }
-        defaulted, applied = render.with_defaults(tl, feedback.defaults("promo"))
+        defaulted, applied = render.with_defaults(tl, memory.defaults("promo"))
         pinned_req = defaulted["audio"][0]
         self.assertNotIn("duck", pinned_req)
         self.assertNotIn("fade_out", pinned_req)
@@ -1141,15 +1141,15 @@ class TestSoundSyncRegressions(SoundSyncMedia):
         ask_id = asked_msg.split("[", 1)[1].split("]", 1)[0]
         # Forgetting an unanswered ask raises ValueError (never TypeError on None at).
         with self.assertRaises(ValueError) as ctx:
-            feedback.forget(ask_id)
+            memory.forget(ask_id)
         self.assertIn("audio 1", str(ctx.exception))
         # Accepting cue_lost works cleanly through profile_text, app.remembers, and forget.
         checks.decide(out, checked["version"], checks._key(issue), True, "clip")
-        prof = feedback.profile_text()
+        prof = briefing.profile_text()
         self.assertIn("audio 1", prof)
         rem = app.remembers()
         self.assertIn((ask_id, "cue_lost", {"kind": "audio", "index": 0}), [(x["id"], x["kind"], x["track"]) for x in rem["accepted"]])
-        forgot = feedback.forget(ask_id)
+        forgot = memory.forget(ask_id)
         self.assertIn(ask_id, forgot)
 
     def test_capcheck_speech_joins_prevent_false_carryover_on_jl_cuts_and_catch_real_carryover(self):

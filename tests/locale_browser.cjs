@@ -6,7 +6,7 @@ const { once } = require("node:events");
 const fixture = spawn("python", ["-u", "-c", `
 import os, sys, tempfile, json
 from pathlib import Path
-from framx import app, checks, feedback, headless, lessons, local_cut, render, runs
+from framx import app, checks, edit_log, headless, lessons, local_cut, memory, render, runs, taste
 from tests.helpers import make_music, make_video
 # Every way a problem can be told, with the title it has in English.
 PROBLEMS = [("clipped_sound", "Audio is distorted", {}), ("dead_air", "1.0 seconds of silence", {}),
@@ -34,17 +34,17 @@ assert {kind for kind, _, _ in PROBLEMS} == set(checks.TIERS)
 with tempfile.TemporaryDirectory() as root:
     os.environ.update(FRAMX_CACHE=root+"/cache", FRAMX_DATA=root+"/data", FRAMX_NO_BROWSER="1")
     runs.statuses = lambda: []
-    feedback.remember("Light {0} Play · 暗场", "English", confirmed=True, origin="note")
+    memory.remember("Light {0} Play · 暗场", "English", confirmed=True, origin="note")
     kept = dict(size="1080x1920", fit="pad", captions=True, loudness=-16, voice_clean=True, fade_in=0, fade_out=.75, caption_style=dict(size=1.3, highlight="#FFD60A", font="Inter"),
                 title_style=dict(size=.12, color="#FFFFFF", bold=True), card=False, music=18, duck=True, music_fade=2,
                 reframe="follow", snap="beats", length=27)
-    assert set(kept) == set(feedback.TYPED)
-    feedback.keep([dict(kind="defaults", field=k, value=v, purpose="LinkedIn reel") for k, v in kept.items()])
+    assert set(kept) == set(taste.TYPED)
+    memory.keep([dict(kind="defaults", field=k, value=v, purpose="LinkedIn reel") for k, v in kept.items()])
     for name in ("街头", "夜车"):
         movie = dict(output=f"{root}/{name}.mp4", source=f"{root}/{name}.mov", purpose="TikTok")
-        feedback.log({**movie, "before":dict(fit="crop", cuts=[[0,40]]), "seconds":dict(before=40, after=26), "cost":dict(total=1),
+        edit_log.log({**movie, "before":dict(fit="crop", cuts=[[0,40]]), "seconds":dict(before=40, after=26), "cost":dict(total=1),
             "ops":[{"op":"set","field":"fit","from":"crop","to":"blur"}, {"op":"drop","s":0,"text":"欢迎"}]})
-        feedback.log_proposal_rejection(movie["output"], movie["source"], "TikTok", "", "")
+        edit_log.log_proposal_rejection(movie["output"], movie["source"], "TikTok", "", "")
     a, b = app.App(), app.App()
     print(json.dumps([a.url(), b.url("/settings")]))
     sys.stdin.readline()

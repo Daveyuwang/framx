@@ -5,7 +5,7 @@ const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const fixture = spawn("python", ["-u", "-c", `
 import os, sys, tempfile, json
-from framx import app, feedback as fb
+from framx import app, memory
 with tempfile.TemporaryDirectory() as folder:
     os.environ.update(FRAMX_CACHE=folder+"/cache", FRAMX_DATA=folder+"/data", FRAMX_NO_BROWSER="1")
     for name in list(os.environ):
@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as folder:
                       FRAMX_GEN_LIMIT="voice_chars=910,daily_voice_chars=2700")
     for text, purpose in [("Keep the speaker’s reaction after the punchline.", "YouTube"),
                           ("对话结束后，给人物的反应留一点时间。", "Short films")]:
-        fb.remember(text, purpose, confirmed=True, origin="note")
+        memory.remember(text, purpose, confirmed=True, origin="note")
     a, b = app.App(), app.App()
     a.use_model("claude-sonnet-5-5")
     print(json.dumps([a.url("/settings"), b.url("/remembers")]))

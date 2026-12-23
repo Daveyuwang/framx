@@ -10,8 +10,8 @@ from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
-from . import (captioning, drafts, edit, feedback, follow, footage, hide, layers, records, render, sequence, spoken_words, storage,
-               subtitle_tracks, timeline, timeline_diff)
+from . import (captioning, drafts, edit, edit_log, follow, footage, habits, hide, layers, memory, records, reference_cuts,
+               render, sequence, spoken_words, storage, subtitle_tracks, taste, timeline, timeline_diff)
 from .media import probe
 from .records import made_note
 from .edit import index_of
@@ -356,9 +356,9 @@ def state(out: str) -> dict:
             if shot := shot_map.get(f"overlay {k + 1}"):
                 ov["shot"] = _shot_state(shot)
         overlays.append(ov)
-    titles = feedback.defaults(st.get("purpose")).get("title_style")
+    titles = memory.defaults(st.get("purpose")).get("title_style")
     names = list(dict.fromkeys(Path(c["source"]).name for c in clips if c["source"]))
-    logged = feedback.edits(out, include_rejected=True)
+    logged = edit_log.edits(out, include_rejected=True)
     own = n.get("caption_file")  # the agent's own subtitle script, which the app cannot change
     raw_story = req.get("story")
     story_beats = ([s.strip() for s in raw_story if isinstance(s, str) and s.strip()]
@@ -379,7 +379,7 @@ def state(out: str) -> dict:
             "other_fit": req.get("fit") or "auto",  # how a frame of another shape is filled unless the user chooses
             "settings": {**{k: st.get(k) for k in ("size", "fit", "focus", "captions", "length", "purpose", "caption_style")},
                          "focus": "follow" if st.get("reframe") == "follow" else st.get("focus"),
-                         "caption_style": feedback.kept_look(st.get("caption_style"), st.get("size"), whole=True),
+                         "caption_style": taste.kept_look(st.get("caption_style"), st.get("size"), whole=True),
                          **({"voice_clean": True} if n.get("voice_clean") else {}),
                          "caption_highlight_default": captioning.caption_highlight_default(n)},
             "simple": bool(st.get("cuts")), "clips": clips, "audio": audio, "wave": waves["clips"],
@@ -397,10 +397,10 @@ def state(out: str) -> dict:
                          "size": h["size"], "clips": h["clips"], "outside": h.get("outside") or []}
                         for h in reversed(rec.get("history") or [])],
             "saved": {"by": rec.get("by") or "agent", "time": rec.get("rendered_at", rec["mtime"] / 1e9)},
-            "reference_id": (ref := feedback.reference_for(out)) and ref["id"],
+            "reference_id": (ref := reference_cuts.reference_for(out)) and ref["id"],
             "reviews": sum(e.get("kind", "review") != "proposal_rejected" for e in logged),
             "asks": [asked(e) for e in logged if e.get("kind") == "proposal_rejected" or e.get("outcome") == "accepted"],
-            "profile": feedback.profile()}
+            "profile": memory.profile()}
 
 
 def save(out: str, body: dict, lock: threading.Lock) -> dict:
@@ -1053,7 +1053,7 @@ def apply_fixes(body: dict, index=edit.Index) -> list:
     for f in body.get("fixes") or []:
         idx, k, text = index(f["source"]), int(f["k"]), " ".join(str(f["text"]).split())
         if text and 0 <= k < len(idx.words) and text != idx.words[k]["w"]:
-            fixes.append({**idx.fix(k, text), "term": feedback.spelling(idx, k, text)})
+            fixes.append({**idx.fix(k, text), "term": taste.spelling(idx, k, text)})
     return fixes
 
 
@@ -1119,16 +1119,16 @@ def log_review(out, rec, mine, body, fixes, *, final=None, instruction: str = ""
 
     def compare(a, b, fixes=()):
         idx = index(a["source"]) if a.get("source") and a["source"] == b.get("source") else None
-        return feedback.changes(idx, a["settings"], b["settings"], fixes, timeline_diff.changes(a, b))
+        return taste.changes(idx, a["settings"], b["settings"], fixes, timeline_diff.changes(a, b))
 
     own, saved = compare(rec, mine, fixes), final or mine
     whole = compare(rec, final, fixes) if final else own
     learned = whole if outcome else own
     note, instruction = (" ".join(str(x or "").split()) for x in (body.get("note"), instruction))
     before, source = rec["settings"], saved.get("source")
-    props = feedback.proposals(index(source) if source else None, learned["ops"], before.get("purpose"), fixes, note,
-                               kept=saved["timeline"]["duration"], after=saved, seconds=learned["seconds"], output=out,
-                               source=source, instruction=instruction)
+    props = habits.proposals(index(source) if source else None, learned["ops"], before.get("purpose"), fixes, note,
+                             kept=saved["timeline"]["duration"], after=saved, seconds=learned["seconds"], output=out,
+                             source=source, instruction=instruction)
     entry = {"output": out, "source": rec.get("source"), "purpose": before.get("purpose"), "before": before,
              "after": mine["settings"], **own, "note": note, "proposals": props}
     if final:
@@ -1139,12 +1139,12 @@ def log_review(out, rec, mine, body, fixes, *, final=None, instruction: str = ""
                          proposal_ops=offered["ops"], final_seconds=whole["seconds"])
     if rec.get("outside"):  # the version this save replaced had changes made outside framx, which it leaves out
         entry["outside"] = rec["outside"]
-    logged = feedback.log(entry)
+    logged = edit_log.log(entry)
     for p in props:
         p["edit"] = logged["id"]
-    return {"edit": logged["id"], "changes": feedback.said(whole["ops"]), "edits": whole["edits"],
+    return {"edit": logged["id"], "changes": taste.said(whole["ops"]), "edits": whole["edits"],
             "total_edits": whole["total_edits"], "cost": own["cost"], "proposals": props,
-            "group": feedback.place(before.get("purpose"))}
+            "group": memory.place(before.get("purpose"))}
 
 
 def _snapshot_changes(hit: dict) -> tuple[list[str], list[str]]:

@@ -13,8 +13,8 @@ import re
 import unicodedata
 import wave
 
-from . import (checks, delivery, drafts, edit, feedback, fillers, film, frame_notes, hand_edits, index, media, origin, passages, phrasing,
-               render, review, saved_comparison, spoken_words, timeline, timeline_diff)
+from . import (checks, delivery, drafts, edit, edit_log, fillers, film, frame_notes, habits, hand_edits, index, media, memory,
+               origin, passages, phrasing, render, review, saved_comparison, spoken_words, taste, timeline, timeline_diff)
 from . import hide as hiding, smooth as slow_motion, subtitle_tracks as subs  # edit_video takes arguments of these names
 
 SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1080x1080", "4:5": "1080x1350"}
@@ -512,8 +512,8 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
             result.update(finding)
         if not render.has_edit(path) and (edits := origin.notes([path], cancel=cancel)):
             result["origin"] = edits[0]
-    again = feedback.repeated(purpose)
-    result["preferences"] = {"defaults": feedback.defaults(purpose), "confirmed": feedback.brief_rules(purpose),
+    again = habits.repeated(purpose)
+    result["preferences"] = {"defaults": memory.defaults(purpose), "confirmed": memory.brief_rules(purpose),
                              **({"repeated": again} if again else {})}
     delivery.version(path, version)
     return result
@@ -588,9 +588,9 @@ def _rewrite(request, change):
 def _kept(files, purpose, whole):
     """The settings the user keeps, for a first version made from these files. They are for new clips: with no purpose, a
     request that changes one thing in a `whole` recording leaves its shape, sound and picture as they are."""
-    kept = feedback.defaults(purpose)
+    kept = memory.defaults(purpose)
     if whole and not purpose:
-        kept = {k: v for k, v in kept.items() if k not in feedback.ADDED}
+        kept = {k: v for k, v in kept.items() if k not in taste.ADDED}
     if (kept.get("captions") or kept.get("voice_clean")) and files and all(map(render.has_edit, files)):
         kept = {k: v for k, v in kept.items() if k not in ("captions", "voice_clean")}  # finished movies come with both
     return kept
@@ -1274,7 +1274,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     heard = any(track and track.get("source") == "speech" for track in request.get("subtitle_tracks") or [])
     if by_word or (captions or request.get("captions") or heard) and not request.get("caption_words"):
         _index_dialogue(request, report, cancel, any_track=by_word)
-    title_look = add_text is not None and feedback.defaults(purpose or request.get("purpose")).get("title_style")
+    title_look = add_text is not None and memory.defaults(purpose or request.get("purpose")).get("title_style")
     if add_text is not None:
         plain, request = (_with_text(request, add_text, auto_style=style_title, look=style) for style in (None, title_look))
     # The source for a revision is the movie the caller supplied. Its first
@@ -1369,8 +1369,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                                   written=timeline is not None or not previous, applied=applied)
     if previous and not dry_run:
         made = review.record(out)
-        noted = feedback.log_revision(str(out), previous[1].get("source"), previous[1]["settings"], made["settings"])
-        if noted and (again := feedback.repeated(everywhere=True, reviews=[noted["id"]])):
+        noted = edit_log.log_revision(str(out), previous[1].get("source"), previous[1]["settings"], made["settings"])
+        if noted and (again := habits.repeated(everywhere=True, reviews=[noted["id"]])):
             result["repeated"] = again
     if replace_text is not None:
         result["text_change"] = {"path": changed_path, "before": replace_text[0], "after": replace_text[1]}
@@ -1605,8 +1605,8 @@ def summary(result, *, mcp=False):
         if waiting := result.get("unsaved"):
             lines.append(_unsaved_text(waiting, "This edit leaves them out", mcp))
         if again := result.get("repeated"):
-            lines.append(feedback.repeated_text(again, "Another video was changed to this after its first version too. "
-                                                "If the user asked for it here,"))
+            lines.append(habits.repeated_text(again, "Another video was changed to this after its first version too. "
+                                              "If the user asked for it here,"))
         if quiet := result.get("remove_silence"):
             lines.append(f"Removed {quiet['removed_seconds']:g} s below {quiet['threshold_db']:g} dB, "
                          f"leaving {quiet['padding']:g} s around audible passages.")
@@ -1631,7 +1631,7 @@ def summary(result, *, mcp=False):
             rate = f" at {source['fps']:g} fps" if source["fps"] else ""
             lines.append(f"Input {source['duration']:g} s, {source['width']}x{source['height']}{rate}, {source['format']}{audio}.")
         if result.get("applied"):
-            lines.append(f"From the user's saved preferences: {feedback.in_words(result['applied'])}.")
+            lines.append(f"From the user's saved preferences: {taste.in_words(result['applied'])}.")
         if "edits" in result:
             lines.append(_change_list(result, "timeline change", " from the base"))
         if trim := result.get("trim"):

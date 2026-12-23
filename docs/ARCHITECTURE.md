@@ -134,7 +134,9 @@ The local browser app, CLI and MCP server call the same editing code. MCP suppor
 | Captions and titles | [spoken_words.py](../src/framx/spoken_words.py), [captioning.py](../src/framx/captioning.py), [caption_presets.py](../src/framx/caption_presets.py), [screen_text.py](../src/framx/screen_text.py) |
 | Material records and linked shots | [records.py](../src/framx/records.py) |
 | Checks | [timeline_checks.py](../src/framx/timeline_checks.py), [capcheck.py](../src/framx/capcheck.py), [ocr.py](../src/framx/ocr.py), [crop_checks.py](../src/framx/crop_checks.py), [picture_checks.py](../src/framx/picture_checks.py), [sound_checks.py](../src/framx/sound_checks.py) |
-| Preferences and lessons | [feedback.py](../src/framx/feedback.py), [lessons.py](../src/framx/lessons.py) |
+| Memory: preferences, rules, reference cuts and lessons | [memory.py](../src/framx/memory.py), [reference_cuts.py](../src/framx/reference_cuts.py), [lessons.py](../src/framx/lessons.py) |
+| What a review changed, and what repeats from video to video | [taste.py](../src/framx/taste.py), [edit_log.py](../src/framx/edit_log.py), [habits.py](../src/framx/habits.py), [learning.py](../src/framx/learning.py) |
+| What agents read of both, before and after a review | [briefing.py](../src/framx/briefing.py) |
 | Folders, the shared lock and JSON files | [storage.py](../src/framx/storage.py) |
 | Agent and terminal interfaces | [server.py](../src/framx/server.py), [cli.py](../src/framx/cli.py), [init.py](../src/framx/init.py), [doctor.py](../src/framx/doctor.py) |
 | App, agent runs and review | [app.py](../src/framx/app.py), [runs.py](../src/framx/runs.py), [review.py](../src/framx/review.py), [browser UI](../src/framx/ui/) |

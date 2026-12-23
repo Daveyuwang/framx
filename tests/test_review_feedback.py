@@ -6,7 +6,8 @@ import subprocess
 import threading
 import unittest
 
-from framx import app, edit, feedback, media, proposals, render, review, runs, storage, timeline, timeline_diff
+from framx import (app, briefing, edit, edit_log, habits, media, memory, proposals, reference_cuts, render, review, runs,
+                   storage, taste, timeline, timeline_diff)
 from tests.helpers import IsolatedTestCase, ass, make_index, make_music, make_video, rework, sample_words
 
 
@@ -197,9 +198,9 @@ class TestReviewAndFeedback(IsolatedTestCase):
 
     def test_feedback_blur_formatting_and_proposals(self):
         """feedback.show and proposals describe fit='blur' as blur, not crop."""
-        self.assertNotEqual(feedback.show("fit", "blur"), "crop")
-        self.assertIn("blur", feedback.show("fit", "blur").lower())
-        props = feedback.proposals(
+        self.assertNotEqual(taste.show("fit", "blur"), "crop")
+        self.assertIn("blur", taste.show("fit", "blur").lower())
+        props = habits.proposals(
             None,
             [{"op": "set", "field": "fit", "from": "crop", "to": "blur"}],
             "LinkedIn reel",
@@ -211,7 +212,7 @@ class TestReviewAndFeedback(IsolatedTestCase):
     def test_remembers_formats_all_typed_defaults_and_stated_length(self):
         """The page words each value itself. The text is for agents."""
         purpose = "LinkedIn reel for managers"
-        feedback.keep([
+        memory.keep([
             {"kind": "defaults", "field": "fit", "value": "blur", "purpose": purpose},
             {"kind": "defaults", "field": "caption_style", "value": {"size": 0.065, "background": "#000000AA"}, "purpose": purpose},
             {"kind": "defaults", "field": "music", "value": 15, "purpose": purpose},
@@ -220,7 +221,7 @@ class TestReviewAndFeedback(IsolatedTestCase):
             {"kind": "defaults", "field": "music_fade", "value": 2.0, "purpose": purpose},
             {"kind": "defaults", "field": "length", "value": 52.0, "purpose": purpose},
         ])
-        feedback.answer(purpose, None, "Keep concrete stories", seconds=30)
+        memory.answer(purpose, None, "Keep concrete stories", seconds=30)
 
         data = app.remembers()
         self.assertEqual({row["group"] for row in data["defaults"]}, {"LinkedIn"})
@@ -232,17 +233,17 @@ class TestReviewAndFeedback(IsolatedTestCase):
             "length": (30, "length about 30 s")})
 
     def test_rule_promotion_requires_two_different_videos(self):
-        e1 = feedback.log({"output": "/tmp/a.mp4", "source": "/tmp/talk1.mp4", "purpose": "YouTube recap",
+        e1 = edit_log.log({"output": "/tmp/a.mp4", "source": "/tmp/talk1.mp4", "purpose": "YouTube recap",
                            "before": {}, "after": {}, "ops": [], "cost": {"total": 5}, "note": "", "proposals": []})
-        e2 = feedback.log({"output": "/tmp/b.mp4", "source": "/tmp/talk2.mp4", "purpose": "YouTube recap",
+        e2 = edit_log.log({"output": "/tmp/b.mp4", "source": "/tmp/talk2.mp4", "purpose": "YouTube recap",
                            "before": {}, "after": {}, "ops": [], "cost": {"total": 2}, "note": "", "proposals": []})
-        r1 = feedback.remember("End on the main conclusion", purpose="YouTube recap", review=e1["id"])
-        active, tentative = feedback.rules_for("YouTube highlights")
+        r1 = memory.remember("End on the main conclusion", purpose="YouTube recap", review=e1["id"])
+        active, tentative = memory.rules_for("YouTube highlights")
         self.assertEqual(active, [])
         self.assertEqual([r["id"] for r in tentative], [r1["id"]])
 
-        r2 = feedback.remember("End on the main conclusion", purpose="YouTube recap", review=e2["id"], replaces=[r1["id"]])
-        active, tentative = feedback.rules_for("YouTube highlights")
+        r2 = memory.remember("End on the main conclusion", purpose="YouTube recap", review=e2["id"], replaces=[r1["id"]])
+        active, tentative = memory.rules_for("YouTube highlights")
         self.assertEqual([r["id"] for r in active], [r2["id"]])
         self.assertEqual(tentative, [])
 
@@ -277,9 +278,9 @@ class TestReviewAndFeedback(IsolatedTestCase):
         rec = review.record(str(out))
         self.assertNotIn("outside", rec)
         self.assertEqual(review.state(str(out))["history"][0]["outside"], ["grey grade"])
-        self.assertEqual(feedback.edits(out)[-1]["outside"], ["grey grade"])
+        self.assertEqual(edit_log.edits(out)[-1]["outside"], ["grey grade"])
         self.assertIn("this save replaced the changes made outside framx (grey grade), which are not in the new render: "
-                      "make them again and adopt it", feedback.feedback_text(out))
+                      "make them again and adopt it", briefing.feedback_text(out))
         # an Ask proposal's agent may not adopt, as it may not render; a run's agent may
         self.assertIn("mcp__framx__adopt", runs.command("claude", "claude", "x", None, self.root, proposal=True))
         self.assertNotIn("mcp__framx__adopt", runs.command("claude", "claude", "x", None, self.root))
@@ -324,14 +325,14 @@ class TestDraftProposal(IsolatedTestCase):
         self.assertEqual(out.read_bytes(), original)
         self.assertEqual(words.read_text(), before_words)  # the proposal's words wait beside its own movie
         self.assertEqual(edit.Index(src).fixes(), {})
-        self.assertEqual(feedback.edits(out), [])
+        self.assertEqual(edit_log.edits(out), [])
 
         preview = accepted.movie.read_bytes()
         result = accepted.accept()
         self.assertEqual(accepted.accept(), result)
         # the page lists what the save changed in all; the agent hears which part was the user's own
         self.assertEqual(timeline_diff.as_text(result["edits"]), ["/video/0 talk.mp4 moved from /video/1", "/video/1 talk.mp4 out 1.3 → 1.2"])
-        told = feedback.feedback_text(out)
+        told = briefing.feedback_text(out)
         self.assertIn("- /video/0 talk.mp4 moved from /video/1\n- (from accepted proposal) /video/1 talk.mp4 out 1.3 → 1.2\n", told)
         copied = shutil.copyfile(out, self.root / "a copy.mp4")
         self.assertEqual(review.record(copied)["request"], review.record(out)["request"])
@@ -347,7 +348,7 @@ class TestDraftProposal(IsolatedTestCase):
         self.assertEqual(saved["request"]["video"][0], video[1])
         self.assertTrue(any("HELLO" in cue[2] for cue in saved["cues"]))
         self.assertEqual(len(edit.Index(src).fixes()), 1)
-        entries = feedback.edits(out)
+        entries = edit_log.edits(out)
         self.assertEqual(len(entries), 1)
         self.assertEqual(entries[0]["note"], body["note"])
         self.assertEqual(entries[0]["after"]["cuts"], [[c["in"], c["out"]] for c in reversed(video)])
@@ -369,13 +370,13 @@ class TestDraftProposal(IsolatedTestCase):
         p.run.set(status="done")
         p.discard()
 
-        self.assertEqual(feedback.edits(out), [])
-        all_rows = feedback.edits(out, include_rejected=True)
+        self.assertEqual(edit_log.edits(out), [])
+        all_rows = edit_log.edits(out, include_rejected=True)
         self.assertEqual(len(all_rows), 1)
         self.assertEqual(all_rows[0]["kind"], "proposal_rejected")
         self.assertEqual(all_rows[0]["instruction"], "Open on the second sentence")
-        self.assertEqual(feedback.proposal_stats("LinkedIn post"), {"accepted": 0, "rejected": 1, "total": 1})
-        fb_text = feedback.feedback_text(out)
+        self.assertEqual(habits.proposal_stats("LinkedIn post"), {"accepted": 0, "rejected": 1, "total": 1})
+        fb_text = briefing.feedback_text(out)
         self.assertIn("discarded proposal", fb_text)
         self.assertIn("Open on the second sentence", fb_text)
 
@@ -415,7 +416,7 @@ class TestDraftProposal(IsolatedTestCase):
         out = (self.root / "clip.mp4").resolve()
         video = [{"source": str(src), "in": 0.1, "out": 1.3}, {"source": str(src), "in": 1.5, "out": 2.8}]
         render.render_timeline({"video": video, "captions": True, "purpose": "LinkedIn reel"}, out)
-        feedback.remember("End on the main conclusion", purpose="LinkedIn reel", confirmed=True, origin="user")
+        memory.remember("End on the main conclusion", purpose="LinkedIn reel", confirmed=True, origin="user")
         body = {"version": str(review.record(out)["mtime"]), "clips": [{"i": 0}, {"i": 1}],
                 "settings": {"captions": True}}
 
@@ -423,7 +424,7 @@ class TestDraftProposal(IsolatedTestCase):
         prompts = []
         with mock.patch.object(runs, "turn", lambda run, prompt, *a, **k: prompts.append(prompt)):
             discarded.worker.run()
-        self.assertIn(feedback.profile_text("LinkedIn reel"), prompts[0])
+        self.assertIn(briefing.profile_text("LinkedIn reel"), prompts[0])
         self.assertIn("End on the main conclusion", prompts[0])
 
         discarded.finish(json.dumps({"changes": {"video": [video[1], video[0]]}, "summary": "Moved sentence 2 first."}))
@@ -449,8 +450,8 @@ class TestDraftProposal(IsolatedTestCase):
         make_index(src, sample_words())
         out = (self.root / "clip.mp4").resolve()
         render.render_timeline({"video": [{"source": str(src), "in": 0.1, "out": 1.3}], "captions": True}, out)
-        feedback.remember("Open with a question", purpose="TikTok", confirmed=True, origin="user")
-        feedback.set_defaults("TikTok", {"caption_style": {"size": 1.4, "highlight": "#34C759"}})
+        memory.remember("Open with a question", purpose="TikTok", confirmed=True, origin="user")
+        memory.set_defaults("TikTok", {"caption_style": {"size": 1.4, "highlight": "#34C759"}})
         body = {"version": str(review.record(out)["mtime"]), "clips": [{"i": 0}], "settings": {"captions": True}}
         p = proposals.Proposal(str(out), body, "Trim the end", "codex", None)
         self.addCleanup(p.close)
@@ -460,7 +461,7 @@ class TestDraftProposal(IsolatedTestCase):
         self.assertNotIn("Open with a question", prompts[0])
         self.assertNotIn("preferences for this purpose", prompts[0])
         # with the purpose, the agent gets the kept look as values it can write back, not only as words
-        feedback.set_defaults("LinkedIn reel", {"caption_style": {"size": 1.4, "highlight": "#34C759"}})
+        memory.set_defaults("LinkedIn reel", {"caption_style": {"size": 1.4, "highlight": "#34C759"}})
         render.render_timeline({"video": [{"source": str(src), "in": 0.1, "out": 1.3}], "captions": True,
                                 "purpose": "LinkedIn reel"}, out)
         body["version"] = str(review.record(out)["mtime"])
@@ -487,25 +488,25 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
                 "size": "640x360", "fps": 30, "captions": True, "purpose": purpose,
                 "video": [{"source": str(src), "in": 0.13, "out": 2.75}],
             }, out)
-            outs.append(feedback.add_reference(out, note=f"Ref {idx_i}"))
+            outs.append(reference_cuts.add_reference(out, note=f"Ref {idx_i}"))
 
         self.assertTrue(outs[0]["id"].startswith("x"))
         self.assertEqual(outs[0]["digest"]["mode"], "speech")
         self.assertIn("Hello world.", outs[0]["digest"]["opening"])
 
         # LinkedIn profile sees at most REF_CUTS_SHOWN (2) cuts: closest purpose match (x1) + newest tie (x3), zero TikTok.
-        li_prof = feedback.profile_text("LinkedIn reel")
+        li_prof = briefing.profile_text("LinkedIn reel")
         self.assertIn("reference cuts the user approved", li_prof)
         self.assertIn(outs[0]["id"], li_prof)
         self.assertIn(outs[2]["id"], li_prof)
         self.assertNotIn(outs[1]["id"], li_prof)
         self.assertNotIn(outs[3]["id"], li_prof)
-        self.assertNotIn("reference cuts", feedback.profile_text("LinkedIn reel", include_examples=False))
+        self.assertNotIn("reference cuts", briefing.profile_text("LinkedIn reel", include_examples=False))
 
         # Forget removes xN cleanly.
-        msg = feedback.forget(outs[2]["id"])
+        msg = memory.forget(outs[2]["id"])
         self.assertIn(outs[2]["id"], msg)
-        self.assertIsNone(feedback.reference_for(self.root / "li-3.mp4"))
+        self.assertIsNone(reference_cuts.reference_for(self.root / "li-3.mp4"))
 
         # Non-speech beat-snapped montage reference cut & review length learning.
         broll = make_video(self.media_dir / "broll.mp4", duration=4.0, silent=True)
@@ -520,7 +521,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
             ],
             "audio": [{"source": str(song), "start": 0, "in": 0, "end": 2.8, "fade_out": 0.5}],
         }, montage)
-        m_ref = feedback.add_reference(montage, note="Fast beat-cut opener")
+        m_ref = reference_cuts.add_reference(montage, note="Fast beat-cut opener")
         self.assertEqual(m_ref["digest"]["mode"], "timeline")
         self.assertEqual(m_ref["digest"]["snap"], "beats")
         self.assertEqual(m_ref["digest"]["clips"], 2)
@@ -541,15 +542,15 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi",
                         "-i", "color=c=0x1f2b40:s=640x360:r=30:d=2.5",
                         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-an", str(ext)], check=True)
-        item = feedback.add_reference(ext, purpose="Instagram reel", note="Clean pacing")
+        item = reference_cuts.add_reference(ext, purpose="Instagram reel", note="Clean pacing")
         self.assertTrue(item["imported"])
         self.assertEqual(item["digest"]["mode"], "timeline")
-        self.assertIn(item["id"], feedback.profile_text("Instagram reel"))
+        self.assertIn(item["id"], briefing.profile_text("Instagram reel"))
 
     def test_deterministic_suggestions_and_cross_clip_feedback(self):
         # Two reviews of the SAME source video must NOT trigger repeated-override suggestions.
         for k in (1, 2):
-            feedback.log({
+            edit_log.log({
                 "output": f"/tmp/same-{k}.mp4", "source": "/tmp/talkA.mp4", "purpose": "LinkedIn reel",
                 "before": {"cuts": [[10.0, 25.0], [30.0, 60.0]]}, "after": {"cuts": [[30.0, 60.0]]},
                 "ops": [{"op": "set", "field": "fit", "from": "crop", "to": "blur"},
@@ -557,10 +558,10 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
                 "cost": {"words": 20, "settings": 1, "spellings": 0, "clips": 0, "total": 21},
                 "seconds": {"before": 45.0, "after": 30.0}, "note": "", "proposals": [],
             })
-        self.assertEqual(feedback.suggestions(), [])
+        self.assertEqual(habits.suggestions(), [])
 
         # A second distinct source video triggers setting, opening_drop, and length_short suggestions.
-        feedback.log({
+        edit_log.log({
             "output": "/tmp/other.mp4", "source": "/tmp/talkB.mp4", "purpose": "LinkedIn post for managers",
             "before": {"cuts": [[5.0, 20.0], [25.0, 50.0]]}, "after": {"cuts": [[25.0, 50.0]]},
             "ops": [{"op": "set", "field": "fit", "from": "crop", "to": "blur"},
@@ -569,28 +570,28 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
             "seconds": {"before": 40.0, "after": 25.0}, "note": "", "proposals": [],
         })
         # Separate TikTok review to verify cross-clip feedback filtering.
-        feedback.log({
+        edit_log.log({
             "output": "/tmp/tt.mp4", "source": "/tmp/talkC.mp4", "purpose": "TikTok clip",
             "before": {}, "after": {}, "ops": [],
             "cost": {"words": 0, "settings": 0, "spellings": 0, "clips": 0, "total": 0},
             "seconds": {"before": 30.0, "after": 30.0}, "note": "", "proposals": [],
         })
 
-        sugs = feedback.suggestions()
+        sugs = habits.suggestions()
         kinds = {s["kind"] for s in sugs}
         self.assertEqual(kinds, {"default", "rule", "length"})
 
         # Dismissing removes only that suggestion.
         first_key = sugs[0]["key"]
-        feedback.dismiss(first_key)
-        self.assertTrue(all(s["key"] != first_key for s in feedback.suggestions()))
+        memory.dismiss(first_key)
+        self.assertTrue(all(s["key"] != first_key for s in habits.suggestions()))
 
         # Cross-clip feedback(output=None, purpose=...) reads all unseen LinkedIn reviews and skips TikTok.
-        text = feedback.feedback_text(None, purpose="LinkedIn video")
+        text = briefing.feedback_text(None, purpose="LinkedIn video")
         self.assertIn("same-1.mp4", text)
         self.assertIn("other.mp4", text)
         self.assertNotIn("tt.mp4", text)
-        self.assertIn("no new reviews", feedback.feedback_text(None, purpose="LinkedIn video"))
+        self.assertIn("no new reviews", briefing.feedback_text(None, purpose="LinkedIn video"))
 
     def test_simusers_consensus_sentences(self):
         import importlib.util
@@ -605,7 +606,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
     def test_note_dedup_ask_recognition_and_profile_hygiene(self):
         # 1. Editorial op + note -> ONE grounded revision proposal (no duplicate rules proposal, no ask).
         ops = [{"op": "drop", "s": 0.13, "text": "Hello world."}]
-        props_with_op = feedback.proposals(None, ops, "LinkedIn reel", [], "Cut the greeting and open on data.")
+        props_with_op = habits.proposals(None, ops, "LinkedIn reel", [], "Cut the greeting and open on data.")
         rule_props = [p for p in props_with_op if p["kind"] == "rules"]
         rev_props = [p for p in props_with_op if p["kind"] == "examples" and p.get("example_kind") == "revision"]
         ask_props = [p for p in props_with_op if p["kind"] == "ask"]
@@ -616,7 +617,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertEqual(ask_props, [])
 
         # 2. Setting-only op + note -> ONE standalone rules proposal, NO empty-highlights revision example.
-        props_note_only = feedback.proposals(
+        props_note_only = habits.proposals(
             None, [{"op": "set", "field": "captions", "from": False, "to": True}],
             "LinkedIn reel", [], "Keep the punchy examples.",
         )
@@ -624,14 +625,14 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertEqual([p for p in props_note_only if p["kind"] == "examples"], [])
 
         # 3. Keeping the explained revision makes ask() stop nagging for content (only asks for length).
-        feedback.keep(rev_props)
-        q = feedback.ask("LinkedIn post", ops)
+        memory.keep(rev_props)
+        q = habits.ask("LinkedIn post", ops)
         self.assertIsNotNone(q)
         self.assertFalse(q["content"])
         self.assertTrue(q["length"])
 
         # 4. Unexplained raw diff + unpinned unannotated cut are hidden by default (rationale_only=True).
-        feedback.keep([
+        memory.keep([
             {"kind": "examples", "example_kind": "revision", "purpose": "LinkedIn reel",
              "source": "/tmp/s2.mp4", "highlights": ['dropped "Random tangent."']},
             {"kind": "examples", "example_kind": "cut", "purpose": "LinkedIn reel",
@@ -641,23 +642,23 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
             {"kind": "defaults", "field": "captions", "value": True, "purpose": "LinkedIn reel"},
         ])
         # User-stated LinkedIn brief + 4 two-video agent-inferred rules -> inferred capped to INFERRED_WITH_BRIEF (2).
-        ans = feedback.answer("LinkedIn reel", None, "Open on a concrete number.", seconds=45)
+        ans = memory.answer("LinkedIn reel", None, "Open on a concrete number.", seconds=45)
         user_rule_id = next(x["id"] for x in ans if x["id"].startswith("r"))
-        e1 = feedback.log({"output": "/tmp/a.mp4", "source": "/tmp/v1.mp4", "purpose": "LinkedIn reel",
+        e1 = edit_log.log({"output": "/tmp/a.mp4", "source": "/tmp/v1.mp4", "purpose": "LinkedIn reel",
                            "before": {}, "after": {}, "ops": [], "cost": {"total": 1}, "note": "", "proposals": []})
-        e2 = feedback.log({"output": "/tmp/b.mp4", "source": "/tmp/v2.mp4", "purpose": "LinkedIn reel",
+        e2 = edit_log.log({"output": "/tmp/b.mp4", "source": "/tmp/v2.mp4", "purpose": "LinkedIn reel",
                            "before": {}, "after": {}, "ops": [], "cost": {"total": 1}, "note": "", "proposals": []})
         # Unconfirmed agent remember() cannot overwrite a user-stated rule via replaces.
         with self.assertRaises(ValueError):
-            feedback.remember("Agent rewrite of brief", purpose="LinkedIn reel", review=e1["id"], replaces=[user_rule_id])
-        self.assertTrue(any(r["id"] == user_rule_id for r in feedback.profile()["rules"]))
+            memory.remember("Agent rewrite of brief", purpose="LinkedIn reel", review=e1["id"], replaces=[user_rule_id])
+        self.assertTrue(any(r["id"] == user_rule_id for r in memory.profile()["rules"]))
         inferred = []
         for idx_r in range(4):
-            r = feedback.remember(f"Inferred habit {idx_r}", purpose="LinkedIn reel", review=e1["id"])
-            r = feedback.remember(f"Inferred habit {idx_r}", purpose="LinkedIn reel", review=e2["id"], replaces=[r["id"]])
+            r = memory.remember(f"Inferred habit {idx_r}", purpose="LinkedIn reel", review=e1["id"])
+            r = memory.remember(f"Inferred habit {idx_r}", purpose="LinkedIn reel", review=e2["id"], replaces=[r["id"]])
             inferred.append(r["id"])
 
-        clean_prof = feedback.profile_text("LinkedIn post")
+        clean_prof = briefing.profile_text("LinkedIn post")
         self.assertNotIn("not for this purpose", clean_prof)
         self.assertNotIn("1080x1920", clean_prof)
         self.assertIn("Cut the greeting and open on data.", clean_prof)
@@ -665,11 +666,11 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertNotIn("Unpinned opener.", clean_prof)
         self.assertIn("take precedence over agent-inferred notes", clean_prof)
         shown_inferred = [rid for rid in inferred if f"[{rid}]" in clean_prof]
-        self.assertEqual(len(shown_inferred), feedback.INFERRED_WITH_BRIEF)
+        self.assertEqual(len(shown_inferred), briefing.INFERRED_WITH_BRIEF)
 
         # Legacy mode still shows cross-platform defaults and all active inferred rules, as the profile did before
         # reference cuts, so the simulated-user baseline stays comparable.
-        legacy_prof = feedback.profile_text("LinkedIn post", include_examples=False, legacy_rules=True)
+        legacy_prof = briefing.profile_text("LinkedIn post", include_examples=False, legacy_rules=True)
         self.assertIn("not for this purpose", legacy_prof)
         self.assertEqual(len([rid for rid in inferred if f"[{rid}]" in legacy_prof]), 4)
 
@@ -684,7 +685,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertIsNotNone(before_rec)
         # No re-render -> returns None and logs nothing.
         self.assertIsNone(runs._record_chat_edit(before_rec, str(out), str(out), "What is this clip about?"))
-        self.assertEqual(feedback.edits(out, include_chat=True), [])
+        self.assertEqual(edit_log.edits(out, include_chat=True), [])
 
         # Assistant re-renders clip dropping the opening sentence.
         render.render_timeline({"video": [video[1]], "captions": True, "purpose": "LinkedIn reel"}, out)
@@ -698,17 +699,17 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertEqual(rev_props[0]["edit"], ev["edit"])
 
         # Manual edits() excludes chat_edit so costChart stays clean; include_chat & feedback_text surface it.
-        self.assertEqual(feedback.edits(out), [])
-        chat_rows = feedback.edits(out, include_chat=True)
+        self.assertEqual(edit_log.edits(out), [])
+        chat_rows = edit_log.edits(out, include_chat=True)
         self.assertEqual(len(chat_rows), 1)
         self.assertEqual(chat_rows[0]["kind"], "chat_edit")
         self.assertIsNone(chat_rows[0]["cost"])
         self.assertGreater(chat_rows[0]["chat_cost"]["words"], 0)
-        fb = feedback.feedback_text(out)
+        fb = briefing.feedback_text(out)
         self.assertIn(f"assistant edit {ev['edit']}", fb)
         self.assertIn("Cut the opening greeting", fb)
         # remember() accepts chat_edit ids as supporting evidence.
-        rule = feedback.remember("Skip greetings on LinkedIn", purpose="LinkedIn reel", review=ev["edit"])
+        rule = memory.remember("Skip greetings on LinkedIn", purpose="LinkedIn reel", review=ev["edit"])
         self.assertEqual(rule["support"], [ev["edit"]])
 
         # Pure setting chat edit (captions off, same duration) -> typed default, no empty revision or spurious length.
@@ -722,69 +723,69 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
 
     def test_platform_isolation_rule_scoping_and_validation(self):
         # Identical rule text on another platform must not steal a confirmed LinkedIn rule.
-        r_li = feedback.remember("Start with a hook", purpose="LinkedIn reel", confirmed=True)
-        e_tt = feedback.log({"output": "/tmp/tt.mp4", "source": "/tmp/tt-src.mp4", "purpose": "TikTok clip",
+        r_li = memory.remember("Start with a hook", purpose="LinkedIn reel", confirmed=True)
+        e_tt = edit_log.log({"output": "/tmp/tt.mp4", "source": "/tmp/tt-src.mp4", "purpose": "TikTok clip",
                              "before": {}, "after": {}, "ops": [], "cost": {"total": 1}, "note": "", "proposals": []})
-        r_tt = feedback.remember("Start with a hook", purpose="TikTok clip", review=e_tt["id"], confirmed=False)
+        r_tt = memory.remember("Start with a hook", purpose="TikTok clip", review=e_tt["id"], confirmed=False)
         self.assertNotEqual(r_li["id"], r_tt["id"])
-        rules = feedback.profile()["rules"]
+        rules = memory.profile()["rules"]
         self.assertEqual(len(rules), 2)
         self.assertTrue(any(r["id"] == r_li["id"] and r["confirmed"] for r in rules))
         # Unconfirmed remember on the same platform cannot overwrite the confirmed rule.
-        e_li = feedback.log({"output": "/tmp/li.mp4", "source": "/tmp/li-src.mp4", "purpose": "LinkedIn post",
+        e_li = edit_log.log({"output": "/tmp/li.mp4", "source": "/tmp/li-src.mp4", "purpose": "LinkedIn post",
                              "before": {}, "after": {}, "ops": [], "cost": {"total": 1}, "note": "", "proposals": []})
         with self.assertRaises(ValueError):
-            feedback.remember("Start with a hook", purpose="LinkedIn post", review=e_li["id"], confirmed=False)
+            memory.remember("Start with a hook", purpose="LinkedIn post", review=e_li["id"], confirmed=False)
         # keep() confirms an existing tentative rule in the same group instead of dropping it.
-        kept = feedback.keep([{"kind": "rules", "text": "Start with a hook", "purpose": "TikTok video"}])
+        kept = memory.keep([{"kind": "rules", "text": "Start with a hook", "purpose": "TikTok video"}])
         self.assertEqual(kept[0]["id"], r_tt["id"])
         self.assertTrue(kept[0]["confirmed"])
 
         # Platform vs non-platform purposes never cross-pollinate, and defaults(None) stays global.
-        self.assertEqual(feedback.related("LinkedIn reel", "team reel"), 0.0)
-        feedback.keep([
+        self.assertEqual(memory.related("LinkedIn reel", "team reel"), 0.0)
+        memory.keep([
             {"kind": "defaults", "field": "size", "value": "1080x1920", "purpose": "TikTok clip"},
             {"kind": "defaults", "field": "card", "value": False, "purpose": "TikTok clip"},
             {"kind": "defaults", "field": "length", "value": 30.0, "purpose": "TikTok clip"},
         ])
-        self.assertEqual(feedback.defaults(None), {})
-        self.assertIsNone(feedback.length_note(None))
-        self.assertIsNone(feedback.too_long(None, 90.0))
-        prof_all = feedback.profile_text(None)
+        self.assertEqual(memory.defaults(None), {})
+        self.assertIsNone(memory.length_note(None))
+        self.assertIsNone(memory.too_long(None, 90.0))
+        prof_all = briefing.profile_text(None)
         self.assertIn("for TikTok clips", prof_all)
         self.assertNotIn("no end card for every clip", prof_all)
 
         # Unrelated non-platform purposes keep separate lengths; display_defaults exposes all IDs.
-        feedback.answer("podcast highlight", None, seconds=60)
-        feedback.answer("product demo", None, seconds=25)
-        self.assertEqual(feedback.defaults("podcast highlight")["length"], 60.0)
-        self.assertEqual(feedback.defaults("product demo")["length"], 25.0)
-        disp_ids = [r["ids"] for r in feedback.display_defaults() if r["field"] == "length"]
+        memory.answer("podcast highlight", None, seconds=60)
+        memory.answer("product demo", None, seconds=25)
+        self.assertEqual(memory.defaults("podcast highlight")["length"], 60.0)
+        self.assertEqual(memory.defaults("product demo")["length"], 25.0)
+        disp_ids = [r["ids"] for r in memory.display_defaults() if r["field"] == "length"]
         self.assertGreaterEqual(len(disp_ids), 3)
         self.assertTrue(all(len(ids) >= 1 for ids in disp_ids))
         # set_defaults validates caption_style and rejects bool for music/music_fade; answer validates seconds first.
         with self.assertRaises(ValueError):
-            feedback.set_defaults("LinkedIn reel", {"caption_style": {"bad_key": 1}})
+            memory.set_defaults("LinkedIn reel", {"caption_style": {"bad_key": 1}})
         with self.assertRaises(ValueError):
-            feedback.set_defaults("LinkedIn reel", {"music": True})
+            memory.set_defaults("LinkedIn reel", {"music": True})
         with self.assertRaises(ValueError):
-            feedback.set_defaults("LinkedIn reel", {"music_fade": False})
-        before_rules = len(feedback.profile()["rules"])
+            memory.set_defaults("LinkedIn reel", {"music_fade": False})
+        before_rules = len(memory.profile()["rules"])
         with self.assertRaises(ValueError):
-            feedback.answer("LinkedIn reel", None, "Do not partially commit this", seconds=0)
-        self.assertEqual(len(feedback.profile()["rules"]), before_rules)
+            memory.answer("LinkedIn reel", None, "Do not partially commit this", seconds=0)
+        self.assertEqual(len(memory.profile()["rules"]), before_rules)
 
     def test_changes_empty_cuts_duplicate_clips_and_fit_reframe(self):
         src = make_video(self.media_dir / "talk.mp4", duration=3.0)
         idx = make_index(src, sample_words())
         # Empty cuts list is still diffed as speech drops with 0.0 s after.
-        ch = feedback.changes(idx, {"cuts": [[0.2, 1.2]]}, {"cuts": []}, [])
+        ch = taste.changes(idx, {"cuts": [[0.2, 1.2]]}, {"cuts": []}, [])
         self.assertTrue(any(o["op"] == "drop" for o in ch["ops"]))
         self.assertGreater(ch["cost"]["words"], 0)
         self.assertEqual(ch["seconds"], {"before": 1.0, "after": 0.0})
 
         # Removing one duplicate clip does not emit false "move"; fit change suppresses spurious reframe.
-        ch2 = feedback.changes(
+        ch2 = taste.changes(
             None,
             {"clips": ["a.mp4 [0-1]", "a.mp4 [0-1]"], "fit": "crop", "reframe": "follow"},
             {"clips": ["a.mp4 [0-1]"], "fit": "blur", "reframe": None},
@@ -798,7 +799,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         src = make_video(self.media_dir / "talk.mp4", duration=3.0)
         make_index(src, sample_words())
         out = self.root / "styled.mp4"
-        feedback.keep([{"kind": "defaults", "field": "caption_style", "value": {"size": 0.065}, "purpose": "LinkedIn reel"}])
+        memory.keep([{"kind": "defaults", "field": "caption_style", "value": {"size": 0.065}, "purpose": "LinkedIn reel"}])
         render.render_timeline({
             "size": "640x360", "fps": 30, "captions": True, "purpose": "LinkedIn reel",
             "video": [{"source": str(src), "in": 0.13, "out": 1.27}],
@@ -829,7 +830,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
     def test_proposal_note_instruction_final_duration_rejected_feedback_and_simusers(self):
         from framx import server
         # Both note and instruction emit a rule proposal for note AND an opt-in revision for instruction.
-        props = feedback.proposals(
+        props = habits.proposals(
             None, [{"op": "drop", "s": 0.2, "text": "Hello world."}],
             "LinkedIn reel", [], "Always open with a number.", instruction="Cut the intro sentence",
         )
@@ -841,15 +842,15 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertFalse(revs[0]["default_checked"])
 
         # Rejected-only feedback never instructs remember(review=eN); server.remember sees chat_edit videos.
-        feedback.log_proposal_rejection(str(self.root / "rej.mp4"), None, "TikTok clip", "Cut it shorter", "Trimmed 5s.")
-        fb_rej = feedback.feedback_text(self.root / "rej.mp4")
+        edit_log.log_proposal_rejection(str(self.root / "rej.mp4"), None, "TikTok clip", "Cut it shorter", "Trimmed 5s.")
+        fb_rej = briefing.feedback_text(self.root / "rej.mp4")
         self.assertIn("discarded proposal", fb_rej)
         self.assertNotIn("call remember with review=", fb_rej)
 
-        nothing = feedback.changes(None, {}, {}, [])
-        e1 = feedback.log_chat_edit(str(self.root / "c1.mp4"), "/tmp/s1.mp4", "YouTube recap", {}, {}, nothing, "cut", [])
-        e2 = feedback.log_chat_edit(str(self.root / "c2.mp4"), "/tmp/s2.mp4", "YouTube recap", {}, {}, nothing, "cut", [])
-        r1 = feedback.remember("Keep concrete metrics", purpose="YouTube recap", review=e1["id"])
+        nothing = taste.changes(None, {}, {}, [])
+        e1 = edit_log.log_chat_edit(str(self.root / "c1.mp4"), "/tmp/s1.mp4", "YouTube recap", {}, {}, nothing, "cut", [])
+        e2 = edit_log.log_chat_edit(str(self.root / "c2.mp4"), "/tmp/s2.mp4", "YouTube recap", {}, {}, nothing, "cut", [])
+        r1 = memory.remember("Keep concrete metrics", purpose="YouTube recap", review=e1["id"])
         msg = server.remember("Keep concrete metrics", purpose="YouTube recap", review=e2["id"], replaces=[r1["id"]])
         self.assertIn("applies now", msg)
 
@@ -867,7 +868,7 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         with self.assertRaises(ValueError):
             p.accept()
         p.discard()
-        self.assertEqual(feedback.edits(out, include_rejected=True), [])
+        self.assertEqual(edit_log.edits(out, include_rejected=True), [])
 
         # simusers consensus strict majority on even ballots + report handles 1-round run.
         import importlib.util
@@ -896,45 +897,45 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         prev = storage.DATA
         storage.DATA = fresh_dir
         try:
-            self.assertEqual(feedback.edits(), [])
+            self.assertEqual(edit_log.edits(), [])
             self.assertFalse(fresh_dir.exists())
         finally:
             storage.DATA = prev
 
         # 2. profile_text("") includes platform extra defaults; profile_text(None) isolates related non-platform groups.
-        feedback.keep([
+        memory.keep([
             {"kind": "defaults", "field": "card", "value": False, "purpose": "LinkedIn reel"},
             {"kind": "defaults", "field": "music", "value": 16, "purpose": "LinkedIn reel"},
             {"kind": "defaults", "field": "card", "value": True, "purpose": "sales pitch"},
             {"kind": "defaults", "field": "music", "value": 14, "purpose": "sales demo"},
         ])
-        self.assertIn("no end card for LinkedIn clips", feedback.profile_text(""))
-        self.assertIn("music: 16 dB under the voices for LinkedIn clips", feedback.profile_text(""))
-        prof_all = feedback.profile_text(None)
+        self.assertIn("no end card for LinkedIn clips", briefing.profile_text(""))
+        self.assertIn("music: 16 dB under the voices for LinkedIn clips", briefing.profile_text(""))
+        prof_all = briefing.profile_text(None)
         self.assertNotIn("music: 14 dB under the voices for sales pitch", prof_all)
         self.assertIn("music: 14 dB under the voices for sales demo", prof_all)
 
         # 3. _same_group / display_defaults fold non-platform plurals and case.
-        feedback.keep([
+        memory.keep([
             {"kind": "defaults", "field": "fit", "value": "blur", "purpose": "Podcast Highlight"},
             {"kind": "defaults", "field": "fit", "value": "crop", "purpose": "podcast highlights"},
         ])
-        fit_rows = [r for r in feedback.display_defaults() if r["field"] == "fit"]
+        fit_rows = [r for r in memory.display_defaults() if r["field"] == "fit"]
         self.assertEqual(len(fit_rows), 1)
         self.assertEqual(len(fit_rows[0]["ids"]), 1)
 
         # 4. changes() preserves reframe when switching blur -> crop, and skips false move on duplicate clip delete.
-        ch_crop = feedback.changes(None, {"fit": "blur", "focus": None, "reframe": None},
-                                   {"fit": "crop", "focus": "follow", "reframe": "follow"}, [])
+        ch_crop = taste.changes(None, {"fit": "blur", "focus": None, "reframe": None},
+                                {"fit": "crop", "focus": "follow", "reframe": "follow"}, [])
         fields = {o["field"]: o["to"] for o in ch_crop["ops"] if o["op"] == "set"}
         self.assertEqual(fields, {"fit": "crop", "reframe": "follow"})
-        ch_dup = feedback.changes(None, {"clips": ["a.mp4 [0-1]", "b.mp4 [0-1]", "a.mp4 [0-1]"]},
-                                  {"clips": ["b.mp4 [0-1]", "a.mp4 [0-1]"]}, [])
+        ch_dup = taste.changes(None, {"clips": ["a.mp4 [0-1]", "b.mp4 [0-1]", "a.mp4 [0-1]"]},
+                               {"clips": ["b.mp4 [0-1]", "a.mp4 [0-1]"]}, [])
         self.assertFalse(any(o["op"] == "move" for o in ch_dup["ops"]))
 
         # 5. suggestions() cancels proposal-reverted caption_style->None, end_card->[], and drop+add.
         for i in (1, 2):
-            feedback.log({
+            edit_log.log({
                 "output": str(self.root / f"rev{i}.mp4"), "source": str(self.root / f"s{i}.mp4"), "purpose": "TikTok post",
                 "before": {"caption_style": None, "end_card": [], "cuts": [[0.0, 5.0]]},
                 "after": {"caption_style": {"size": 0.065}, "end_card": ["Hi"], "cuts": [[0.0, 5.0]]},
@@ -951,33 +952,33 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
                 "cost": {"total": 1, "words": 0, "settings": 1, "spellings": 0, "clips": 0},
                 "note": "", "proposals": [],
             })
-        self.assertEqual([s for s in feedback.suggestions() if s["group"] == "TikTok"], [])
+        self.assertEqual([s for s in habits.suggestions() if s["group"] == "TikTok"], [])
 
-        # 6. feedback.log() tolerates non-dict JSON lines; videos_behind counts source-less clips by output path.
+        # 6. edit_log.log() tolerates non-dict JSON lines; videos_behind counts source-less clips by output path.
         edits_path = storage.data_dir() / "edits.jsonl"
         with edits_path.open("a") as f:
             f.write("null\n[]\n")
-        e_a = feedback.log({"output": str(self.root / "montage.mp4"), "source": None, "purpose": "Instagram reel",
+        e_a = edit_log.log({"output": str(self.root / "montage.mp4"), "source": None, "purpose": "Instagram reel",
                             "ops": [], "cost": {"total": 0, "words": 0, "settings": 0, "spellings": 0, "clips": 0}, "note": "", "proposals": []})
-        e_b = feedback.log({"output": str(self.root / "montage.mp4"), "source": None, "purpose": "Instagram reel",
+        e_b = edit_log.log({"output": str(self.root / "montage.mp4"), "source": None, "purpose": "Instagram reel",
                             "ops": [], "cost": {"total": 0, "words": 0, "settings": 0, "spellings": 0, "clips": 0}, "note": "", "proposals": []})
-        r_m = feedback.remember("Keep snappy cuts", purpose="Instagram reel", review=e_a["id"])
-        r_m = feedback.remember("Keep snappy cuts", purpose="Instagram reel", review=e_b["id"], replaces=[r_m["id"]])
-        self.assertEqual(feedback.videos_behind(r_m, feedback.edit_sources()), 1)
-        self.assertFalse(feedback.active(r_m, feedback.edit_sources()))
+        r_m = memory.remember("Keep snappy cuts", purpose="Instagram reel", review=e_a["id"])
+        r_m = memory.remember("Keep snappy cuts", purpose="Instagram reel", review=e_b["id"], replaces=[r_m["id"]])
+        self.assertEqual(memory.videos_behind(r_m, edit_log.edit_sources()), 1)
+        self.assertFalse(memory.active(r_m, edit_log.edit_sources()))
 
         # 7. Validation guards: answer(None, seconds), caption_style=False, size=10x10, server.remember no partial commit.
         with self.assertRaises(ValueError):
-            feedback.answer(None, None, seconds=45)
+            memory.answer(None, None, seconds=45)
         with self.assertRaises(ValueError):
-            feedback.set_defaults("LinkedIn reel", {"caption_style": False})
+            memory.set_defaults("LinkedIn reel", {"caption_style": False})
         with self.assertRaises(ValueError):
-            feedback.set_defaults("LinkedIn reel", {"size": "10x10"})
-        before_prof = feedback.profile()
+            memory.set_defaults("LinkedIn reel", {"size": "10x10"})
+        before_prof = memory.profile()
         with self.assertRaises(Exception):
             server.remember(rule="Keep hooks", purpose="LinkedIn reel", confirmed=False,
                             settings={"fit": "blur"}, seconds=0)
-        self.assertEqual(feedback.profile(), before_prof)
+        self.assertEqual(memory.profile(), before_prof)
 
         # 8. review.log_review uses the saved version's source & index for proposals; review.save rejects bad fixes before rendering.
         src_a = make_video(self.media_dir / "srcA.mp4", duration=2.0)
@@ -1042,7 +1043,7 @@ class TestCaptionLook(IsolatedTestCase):
     SETTLED = {"total": 1, "words": 0, "settings": 1, "spellings": 0, "clips": 0}
 
     def test_show_says_each_key_in_plain_words(self):
-        show = lambda v: feedback.show("caption_style", v)
+        show = lambda v: taste.show("caption_style", v)
         self.assertEqual(show({"size": 1.4, "highlight": "#FFD60A"}), "large (1.4x), yellow highlight")
         self.assertEqual(show({"highlight": False, "background": "#000000AA"}), "no highlight, on a box")
         self.assertEqual(show({"font": "Futura", "color": "#FFFFFF"}), "Futura, white")
@@ -1056,50 +1057,50 @@ class TestCaptionLook(IsolatedTestCase):
         self.assertEqual(show({"size": 0.05}), "medium (0.05 of the height)")
         self.assertEqual(show({"size": 0.065, "position": None, "background": "#000000AA"}),
                          "large (0.065 of the height), on a box")
-        feedback.keep([{"kind": "defaults", "field": "caption_style", "purpose": "TikTok post",
-                        "value": {"size": 1.3, "highlight": False, "background": "#000000AA"}}])
-        row = next(r for r in feedback.display_defaults() if r["field"] == "caption_style")
+        memory.keep([{"kind": "defaults", "field": "caption_style", "purpose": "TikTok post",
+                      "value": {"size": 1.3, "highlight": False, "background": "#000000AA"}}])
+        row = next(r for r in memory.display_defaults() if r["field"] == "caption_style")
         self.assertEqual(row["text"], "caption look large (1.3x), no highlight, on a box")
 
     def test_changes_learn_only_the_look_that_lasts(self):
         old = {"caption_style": {"size": None, "position": 0.7, "background": None}}  # a record from before
-        ch = feedback.changes(None, old, {"caption_style": {"position": 0.7}}, [])
+        ch = taste.changes(None, old, {"caption_style": {"position": 0.7}}, [])
         self.assertEqual((ch["ops"], ch["cost"]["settings"]), ([], 0))
-        ch = feedback.changes(None, {"caption_style": {"position": 0.7}},
-                              {"caption_style": {"position": 0.7, "keywords": ["asteroid"], "area": [0.4, 1.0]}}, [])
+        ch = taste.changes(None, {"caption_style": {"position": 0.7}},
+                           {"caption_style": {"position": 0.7, "keywords": ["asteroid"], "area": [0.4, 1.0]}}, [])
         self.assertEqual(ch["ops"], [])
-        ch = feedback.changes(None, old, {"caption_style": {"position": 0.7, "size": 1.4, "keywords": ["asteroid"]}}, [])
+        ch = taste.changes(None, old, {"caption_style": {"position": 0.7, "size": 1.4, "keywords": ["asteroid"]}}, [])
         self.assertEqual([(o["field"], o["from"], o["to"]) for o in ch["ops"]],
                          [("caption_style", {"position": 0.7}, {"position": 0.7, "size": 1.4})])
-        props = feedback.proposals(None, ch["ops"], "TikTok post", [], "")
+        props = habits.proposals(None, ch["ops"], "TikTok post", [], "")
         self.assertEqual([(p["field"], p["value"]) for p in props], [("caption_style", {"position": 0.7, "size": 1.4})])
         only_words = [{"op": "set", "field": "caption_style", "from": None, "to": {"keywords": ["asteroid"]}}]
-        self.assertEqual(feedback.proposals(None, only_words, "TikTok post", [], ""), [])
+        self.assertEqual(habits.proposals(None, only_words, "TikTok post", [], ""), [])
 
     def test_suggestions_leave_out_what_belongs_to_one_video(self):
         for i, extra in ((1, {"keywords": ["asteroid"]}), (2, {"area": [0.4, 1.0]})):
             old = {"size": None, "position": None, "background": None}
-            feedback.log({"output": str(self.root / f"c{i}.mp4"), "source": str(self.root / f"s{i}.mp4"),
+            edit_log.log({"output": str(self.root / f"c{i}.mp4"), "source": str(self.root / f"s{i}.mp4"),
                           "purpose": "TikTok post", "before": {"caption_style": old},
                           "after": {"caption_style": {"size": 1.4, **extra}},
                           "ops": [{"op": "set", "field": "caption_style", "from": old, "to": {"size": 1.4, **extra}}],
                           "cost": self.SETTLED, "note": "", "proposals": []})
-        got = [s for s in feedback.suggestions() if s["kind"] == "default"]
+        got = [s for s in habits.suggestions() if s["kind"] == "default"]
         self.assertEqual([s["item"]["value"] for s in got], [{"size": 1.4}])
-        feedback.keep([got[0]["item"]])
-        self.assertEqual([s for s in feedback.suggestions() if s["kind"] == "default"], [])
+        memory.keep([got[0]["item"]])
+        self.assertEqual([s for s in habits.suggestions() if s["kind"] == "default"], [])
 
     def test_defaults_refuse_keys_that_belong_to_one_video(self):
         from framx import server
         with self.assertRaisesRegex(ValueError, "one video"):
-            feedback.set_defaults("TikTok post", {"caption_style": {"keywords": ["asteroid"]}})
+            memory.set_defaults("TikTok post", {"caption_style": {"keywords": ["asteroid"]}})
         with self.assertRaisesRegex(Exception, "one video"):  # the tool reports the ValueError as a tool error
             server.remember(settings={"caption_style": {"area": [0.4, 1.0]}}, purpose="TikTok post")
-        self.assertEqual(feedback.profile()["defaults"], [])
-        kept = feedback.set_defaults("TikTok post", {"caption_style": {"font": "futura", "keywords": ["asteroid"]}})
+        self.assertEqual(memory.profile()["defaults"], [])
+        kept = memory.set_defaults("TikTok post", {"caption_style": {"font": "futura", "keywords": ["asteroid"]}})
         self.assertEqual(kept[0]["value"], {"font": "Futura"})
         with self.assertRaisesRegex(ValueError, "color, highlight, font"):  # names the keys a default takes
-            feedback.set_defaults("TikTok post", {"caption_style": {"colour": "#FFFFFF"}})
+            memory.set_defaults("TikTok post", {"caption_style": {"colour": "#FFFFFF"}})
         with self.assertRaisesRegex(Exception, "not a font libass finds on this Mac"):  # it would draw a fallback
             server.remember(settings={"caption_style": {"font": "Comic Sans"}}, purpose="TikTok post")
 
@@ -1151,8 +1152,8 @@ class TestCaptionLook(IsolatedTestCase):
                                    "clips": [{"i": 0, "first": st["clips"][0]["first"], "last": st["clips"][0]["last"]}]},
                         threading.Lock())
         self.assertIn("Ask the agent to change the shape", str(e.exception))
-        feedback.add_reference(out, purpose="LinkedIn reel")  # a reference cut says where its captions came from
-        self.assertIn("captions from own.ass", feedback.profile_text("LinkedIn reel"))
+        reference_cuts.add_reference(out, purpose="LinkedIn reel")  # a reference cut says where its captions came from
+        self.assertIn("captions from own.ass", briefing.profile_text("LinkedIn reel"))
         plain = self.root / "plain.mp4"
         render.render_timeline({"size": "640x360", "fps": 30, "video": [{"source": str(src)}]}, plain)
         self.assertIsNone(review.state(str(plain))["caption_file"])

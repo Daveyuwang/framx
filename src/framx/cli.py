@@ -628,9 +628,9 @@ def main():
             if a.region and isinstance(a.grid, str):
                 print(f"region [{', '.join(f'{v:g}' for v in a.region)}]: {zone_place(a.grid, a.region)}")
         elif a.cmd == "plan":
-            from . import feedback
+            from . import memory
             p = edit.plan(edit.Index(a.video), cut_list(a.cuts), a.target, not a.word)
-            if not a.target and (why := feedback.too_long(a.purpose, p["length"])):
+            if not a.target and (why := memory.too_long(a.purpose, p["length"])):
                 p["problems"].append(why)
             print(edit.plan_report(p))
         elif a.cmd == "render":
@@ -811,9 +811,9 @@ def main():
                 print(json.dumps({"log": where, "calls": len(rows), "tools": usage.summary(rows)}, indent=1) if a.json
                       else usage.summary_text(rows, where))
         elif a.cmd in ("feedback", "learn-rules", "profile", "reference", "remember", "forget", "lessons"):
-            from . import feedback
+            from . import briefing, memory, reference_cuts
             if a.cmd == "feedback":
-                print(feedback.feedback_text(a.video, a.purpose))
+                print(briefing.feedback_text(a.video, a.purpose))
             elif a.cmd == "learn-rules":
                 from .learning import learn_rules
                 print(json.dumps(learn_rules(a.purpose, a.rule, a.reviews, a.save), ensure_ascii=False))
@@ -821,15 +821,15 @@ def main():
                 from . import lessons
                 print(lessons.report())
             elif a.cmd == "profile":
-                print(feedback.profile_text(a.purpose))
+                print(briefing.profile_text(a.purpose))
             elif a.cmd == "reference":
-                item = feedback.add_reference(a.video, a.purpose, a.note, report=progress)
-                print(f"remembered [{item['id']}] {feedback.describe(item)}")
+                item = reference_cuts.add_reference(a.video, a.purpose, a.note, report=progress)
+                print(f"remembered [{item['id']}] {memory.describe(item)}")
             elif a.cmd == "remember":
-                item = feedback.remember(a.rule, a.purpose, None, a.replaces, confirmed=True)
-                print(f"remembered [{item['id']}] {feedback.describe(item)}")
+                item = memory.remember(a.rule, a.purpose, None, a.replaces, confirmed=True)
+                print(f"remembered [{item['id']}] {memory.describe(item)}")
             else:
-                print(feedback.forget(a.item))
+                print(memory.forget(a.item))
         else:
             from .server import serve
             transport = "streamable-http" if a.http else a.transport

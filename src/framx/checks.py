@@ -10,7 +10,7 @@ import re
 import time
 from pathlib import Path
 
-from . import feedback, lessons, storage
+from . import lessons, memory, storage
 
 TIERS = {
     # never: the file is broken or its captions are wrong
@@ -192,7 +192,7 @@ def refusal(issue: dict, scope: str, purpose: str | None) -> str | None:
         return "can be accepted for this clip only"
     if scope == "purpose" and not purpose:
         return "can be accepted for clips like this only when the render has a purpose"
-    if kind == "caption_under_buttons" and (feedback.platforms(purpose)[0] & {"TikTok", "Instagram", "YouTube Shorts"}
+    if kind == "caption_under_buttons" and (memory.platforms(purpose)[0] & {"TikTok", "Instagram", "YouTube Shorts"}
                                             or re.search(r"\breels?\b|\bshorts\b|\btik[ -]?toks?\b|\binstagrams?\b|\big\b",
                                                       purpose or "", re.I)):
         return "cannot be accepted for a video for TikTok, Instagram, Reels or Shorts, where the app's buttons cover the captions"
@@ -204,12 +204,12 @@ def apply(result: dict, output: str | None, purpose: str | None) -> dict:
     accepts it; any other stays, with the scopes the user may accept it for and the agent's ask about it, if any.
     "asked" lists the asks the user has not answered. Only a render framx made (`output`; None for any other file) can
     have accepted problems."""
-    items = feedback.exceptions()["exceptions"] if output else []
+    items = memory.exceptions()["exceptions"] if output else []
     findings, accepted, asked = [], [], []
     for issue, mine in zip(result["findings"], _pairs(items, result["findings"], output, result["version"])):
         hit = mine if mine and mine["state"] == "accepted" else next(
             (x for x in items if x["scope"] == "purpose" and x["state"] == "accepted" and x["kind"] == issue.get("kind")
-             and feedback.like(x["purpose"], purpose)), None)
+             and memory.like(x["purpose"], purpose)), None)
         if hit:
             accepted.append({**issue, "exception": hit["id"], "scope": hit["scope"], "decided": hit["decided"],
                              "like": hit["purpose"] if hit["scope"] == "purpose" else None})
@@ -257,21 +257,21 @@ def _decide(output: str, version: str, key: list, purpose: str | None, state: st
             raise LookupError("That problem is not open in the latest check of this render.")
         # findings that are the same in every way are asked about one at a time; a decision takes the first
         issue = next((x for x in same if not x.get("asked")), same[0]) if state == "asked" else same[0]
-        prof = feedback.exceptions()
-        prof["exceptions"] = [x for x in prof["exceptions"] if not feedback.stale(x)]
+        prof = memory.exceptions()
+        prof["exceptions"] = [x for x in prof["exceptions"] if not memory.stale(x)]
         mine = next((x for x in prof["exceptions"] if x["id"] == (issue.get("asked") or {}).get("id")), None)
         if state == "asked":
             if mine:
                 raise ValueError(f"the user declined to accept it [{mine['id']}]: fix it, or tell the user why you leave it"
                                  if mine["state"] == "declined" else
                                  f"you asked already [{mine['id']}]: it stays a problem until the user answers in the framx app")
-            item = feedback._add(prof, "exceptions", {
+            item = memory.add(prof, "exceptions", {
                 "scope": "clip", "kind": issue["kind"], "output": output, "version": version, "key": key,
                 "purpose": purpose, "asked": {"why": why, "time": now}, "state": "asked", "decided": None})
         elif not mine and state == "declined":
             raise ValueError("The agent has not asked to leave this problem, so there is nothing to decline.")
         else:
-            item = mine or feedback._add(prof, "exceptions", {
+            item = mine or memory.add(prof, "exceptions", {
                 "scope": scope, "kind": issue["kind"], "output": output, "version": version, "key": key,
                 "purpose": purpose, "asked": None, "state": state, "decided": None})
             item.update(scope=scope, purpose=purpose, state=state, decided={"by": "editor", "time": now})

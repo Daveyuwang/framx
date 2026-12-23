@@ -5,7 +5,7 @@ import os
 import re
 from pathlib import Path
 
-from . import app, checks, feedback, review, runs, storage
+from . import app, checks, habits, memory, review, runs, storage
 from .agent_settings import resolve, settings, update_settings
 
 
@@ -73,9 +73,9 @@ def interact(page, name, action, offset=0, item="", version="", query=""):
     if not item or not version or offset or os.environ.get("FRAMX_NONINTERACTIVE") == "1":
         raise ValueError("Use the item and version from Memory in the parent session.")
     if name in ("memory/saved", "memory/suggestions") and action in ("pause", "resume"):
-        feedback.change_rule(item, version, action)
+        memory.change_rule(item, version, action)
     elif name == "memory/suggestions" and action in ("dismiss", "restore"):
-        feedback.decide_suggestion(item, version, action)
+        habits.decide_suggestion(item, version, action)
     else:
         raise ValueError("Use pause or resume for a rule, dismiss or restore for a suggestion.")
     return {"item": item, "action": action, "saved": True}

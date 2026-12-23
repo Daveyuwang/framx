@@ -38,8 +38,8 @@ async def context():
 
 
 def requests(data):
-    from framx import creative, feedback, runs
-    feedback.remember("Keep the requested ending.", "Portfolio", confirmed=True, origin="note")
+    from framx import creative, memory, runs
+    memory.remember("Keep the requested ending.", "Portfolio", confirmed=True, origin="note")
     cases = {}
     for key, task in data["tasks"].items():
         sources = task["sources"]
@@ -182,8 +182,8 @@ def probe_inputs(rows, legacy):
     from functools import partial
     from unittest.mock import patch
     clean_env()
-    from framx import creative, feedback, runs
-    feedback.remember("Hold on the last frame.", "Portfolio", confirmed=True, origin="note")
+    from framx import creative, memory, runs
+    memory.remember("Hold on the last frame.", "Portfolio", confirmed=True, origin="note")
 
     def digest(brief):
         m = dict(want=brief, video=None, length=9, size="1920x1080", output="/work/a.mp4", purpose=None)

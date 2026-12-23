@@ -529,7 +529,7 @@ class TestAppHTTP(IsolatedTestCase):
             self.assertIn(b"changed", error.exception.read())
 
     def test_protected_saved_cut_has_two_seekable_files_and_a_repair(self):
-        from framx import feedback, review
+        from framx import edit_log, review
         out, path, request, agent = self._staged_edit()
         original = out.read_bytes()
         with mock.patch("framx.runs.find", return_value=str(agent)):
@@ -558,18 +558,18 @@ class TestAppHTTP(IsolatedTestCase):
                     self.assertEqual(response.read(), expected[8:64])
             self.assertEqual(original, out.read_bytes())
             self.post_json(first + "/discard", {"superseded": True})
-            self.assertFalse(feedback.edits(out, include_rejected=True))
+            self.assertFalse(edit_log.edits(out, include_rejected=True))
             self.post_json(repair + "/accept", {})
             self.assertEqual(movie, out.read_bytes())
             self.assertEqual(review.record(out)["comparison"]["verification"], "pass")
             self.assertFalse(job.movie.parent.exists())
             with self.assertRaises(urllib.error.HTTPError):
                 self.post_json(repair + "/accept", {})
-            self.assertEqual(len(feedback.edits(out, include_rejected=True)), 1)
+            self.assertEqual(len(edit_log.edits(out, include_rejected=True)), 1)
 
     def test_cancel_while_comparing_or_replace_candidate_before_acceptance(self):
         import threading
-        from framx import feedback
+        from framx import edit_log
         out, path, request, agent = self._staged_edit()
         original = out.read_bytes()
         entered = threading.Event()
@@ -597,16 +597,16 @@ class TestAppHTTP(IsolatedTestCase):
             self.assertIn(b"changed", stale.exception.read())
             self.post_json(pending + "/discard", {})
         self.assertEqual(original, out.read_bytes())
-        self.assertFalse(feedback.edits(out, include_rejected=True))
+        self.assertFalse(edit_log.edits(out, include_rejected=True))
 
     def test_preview_cannot_affect_run_submission(self):
-        from framx import feedback
+        from framx import memory
         want = "A rainy street in Paris. No music."
         args = {"want": want, "length": 7, "purpose": "Festival", "size": "1080x1920"}
-        feedback.remember("No text.", args["purpose"], confirmed=True, origin="note")
-        feedback.set_defaults(args["purpose"], {"size": args["size"]})
+        memory.remember("No text.", args["purpose"], confirmed=True, origin="note")
+        memory.set_defaults(args["purpose"], {"size": args["size"]})
         with mock.patch("framx.runs.start") as start:
-            with mock.patch.object(feedback, "profile", wraps=feedback.profile) as load:
+            with mock.patch.object(memory, "profile", wraps=memory.profile) as load:
                 _, response = self.post_json("/api/video-prompts", dict(args, size=None))
                 load.assert_called_once_with()
             idea = response["choices"][1]
@@ -760,7 +760,7 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(idx.fixes(), {})
 
     def test_clip_revision_history_and_revert_roundtrip(self):
-        from framx import feedback
+        from framx import edit_log, memory
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
         make_index(src, sample_words())
         out = self.root / "clip.mp4"
@@ -796,8 +796,8 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(saved["state"]["history"][0]["by"], "agent")
 
         # Add a later profile default that v1 did not have; revert must NOT pick it up.
-        feedback.keep([{"kind": "defaults", "field": "size", "value": "1080x1920", "purpose": "LinkedIn reel"}])
-        edits_before = len(feedback.edits(str(out)))
+        memory.keep([{"kind": "defaults", "field": "size", "value": "1080x1920", "purpose": "LinkedIn reel"}])
+        edits_before = len(edit_log.edits(str(out)))
 
         # Revert to v1: restores 2 clips, captions on, original 640x360 size, and keeps v2 in history.
         status, rev = self.post_json(f"/api/clips/{cid}/revert", {"id": "v1"})
@@ -806,7 +806,7 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(len(rev["state"]["clips"]), 2)
         self.assertTrue(rev["state"]["settings"]["captions"])
         self.assertEqual(rev["state"]["size"], "640x360")
-        self.assertEqual(len(feedback.edits(str(out))), edits_before)
+        self.assertEqual(len(edit_log.edits(str(out))), edits_before)
         hist_ids = [h["id"] for h in rev["state"]["history"]]
         self.assertEqual(hist_ids, ["v2", "v1"])
 
@@ -930,7 +930,7 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertIn('"kind": "done"', data)
 
     def test_examples_rules_suggestions_and_remembers_http_endpoints(self):
-        from framx import feedback, lessons
+        from framx import edit_log, lessons
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
         make_index(src, sample_words())
         out = self.root / "clip.mp4"
@@ -970,7 +970,7 @@ class TestAppHTTP(IsolatedTestCase):
         lessons.log(self.root / "v1.mp4", ["dead air: silent for 2.5 s"], "LinkedIn reel")
         lessons.log(self.root / "v2.mp4", ["dead air: silent for 3.0 s"], "LinkedIn reel")
         for n in (1, 2):
-            feedback.log({
+            edit_log.log({
                 "output": f"/tmp/c{n}.mp4", "source": f"/tmp/s{n}.mp4", "purpose": "LinkedIn reel",
                 "before": {}, "after": {}, "ops": [{"op": "set", "field": "fit", "from": "crop", "to": "blur"}],
                 "cost": {"words": 0, "settings": 1, "spellings": 0, "clips": 0, "total": 1},

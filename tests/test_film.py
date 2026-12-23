@@ -7,7 +7,8 @@ from unittest import mock
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from framx import auto_frame, feedback, film, follow, headless, media, render, review, screen_text, shot_changes, timeline
+from framx import (auto_frame, briefing, film, follow, habits, headless, media, memory, reference_cuts, render, review, screen_text,
+                   shot_changes, timeline)
 from tests.helpers import SessionTestCase, make_music
 
 TALL = "360x640"
@@ -87,16 +88,18 @@ class FilmTests(SessionTestCase):
         self.assertEqual(page["rhythm"], {"tempo": 120, "bar": 4, "cuts": 5, "on_beat": 5, "on_bar": 4, "shot_beats": beats})
         said = "Cut to music at 120 BPM. All 5 cuts fall on a beat, 4 at the start of a bar of 4. Shots last 4 2 2 8 4 4 beats."
         self.assertIn(said, headless.summary(page))
-        feedback.add_reference(path, purpose="Travel reel", speech=False)
-        self.assertIn(said, feedback.profile_text("Travel reel"))
+        reference_cuts.add_reference(path, purpose="Travel reel", speech=False)
+        self.assertIn(said, briefing.profile_text("Travel reel"))
         self.assertIsNone(film.rhythm(path, [.9, 2.7, 4.4, 6.8, 9.3], 12))
         song, out = make_music(self.media_dir / "slower.wav", duration=15, bpm=100), self.root / "Alike.mp4"
         headless.edit_video(out, check="media", timeline={
             "size": "160x90", "snap": "beats", "audio": [{"source": str(song), "role": "music"}],
             "video": [{"source": str(path), "in": k, "out": k + n * 60 / 100, "mute": True} for k, n in enumerate(beats)]})
-        kept = feedback.add_reference(out)["digest"]["rhythm"]
-        self.assertEqual((kept["tempo"], kept["on_beat"], kept["shot_beats"]), (100, 5, beats))
-        self.assertIn("All 5 cuts fall on a beat. Shots last 4 2", film.rhythm_text({**kept, "on_bar": 1}))
+        ticked = [x for x in habits.proposals(None, [], None, [], "", after=review.record(out), output=str(out)) if x["kind"] == "examples"]
+        for kept in (*reference_cuts.keep(ticked), reference_cuts.add_reference(out)):
+            rhythm = kept["digest"]["rhythm"]
+            self.assertEqual((rhythm["tempo"], rhythm["on_beat"], rhythm["shot_beats"]), (100, 5, beats))
+        self.assertIn("All 5 cuts fall on a beat. Shots last 4 2", film.rhythm_text({**rhythm, "on_bar": 1}))
 
     def test_a_crop_jumps_with_the_cut(self):
         """In every frame, at any rate, speed and direction, the bar that its shot is about stands in the middle."""
@@ -184,7 +187,7 @@ class FilmTests(SessionTestCase):
             self.assertEqual(made(fit="pad"), (1, "pad", []))
             self.assertEqual(made(size="160x90"), (1, None, []))
             self.assertEqual(made(layout={"video": {"0": {"focus": [.2, .5]}}}), (1, "auto", []))
-            with mock.patch.object(feedback, "defaults", return_value={"fit": "blur"}):
+            with mock.patch.object(memory, "defaults", return_value={"fit": "blur"}):
                 self.assertEqual(made(), (1, "blur", []))
 
     def framed(self, *clips, lines=(), look=None):

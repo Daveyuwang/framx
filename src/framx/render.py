@@ -19,7 +19,8 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, caption_presets, edit, feedback, file_size, grade as colour_grade, kinetic, records, sequence, sound, timeline, usage
+from . import (__version__, caption_presets, edit, file_size, grade as colour_grade, kinetic, memory, records, sequence,
+               sound, taste, timeline, usage)
 from .edit import index_of
 from .storage import cache_dir, locked, record_path, write_json
 from .media import attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, probe, sdr, square, video_input
@@ -1082,14 +1083,14 @@ def _speaks(tl: dict) -> bool:
 
 
 def with_defaults(tl: dict, kept: dict) -> tuple[dict, dict]:
-    """The timeline with the settings the user keeps (feedback.defaults) wherever it says nothing, and those it took."""
+    """The timeline with the settings the user keeps (memory.defaults) wherever it says nothing, and those it took."""
     tl, applied, kept = dict(tl), {}, {} if tl.get("codec") == "copy" else dict(kept)  # copied streams stay as they are
     if tl.get("caption_file") and tl.get("captions") is not True:  # the agent's own script captions the video
         tl["captions"] = False
         kept.pop("caption_style", None)
     if (kept.get("captions") or kept.get("voice_clean")) and not _speaks(tl):  # nothing to caption or to clean
         kept = {k: v for k, v in kept.items() if k not in ("captions", "voice_clean")}
-    for field in feedback.DEFAULTABLE:
+    for field in taste.DEFAULTABLE:
         if field in kept and tl.get(field) is None:
             tl[field] = applied[field] = kept[field]
     own, style = tl.get("caption_style"), kept.get("caption_style")
@@ -1869,7 +1870,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     from . import subtitle_tracks
     began = time.monotonic()
     tl = subtitle_tracks.imported(caption_presets.import_words(tl, output))
-    tl, applied = with_defaults(tl, feedback.defaults(tl.get("purpose")) if use_defaults else {})
+    tl, applied = with_defaults(tl, memory.defaults(tl.get("purpose")) if use_defaults else {})
     out, prev = Path(output).expanduser().resolve(), None
     if not private_record and out.is_file():
         try:
@@ -2227,7 +2228,7 @@ def render(idx: edit.Index, cuts: list, output, captions: bool | None = None, si
     fps = idx.meta.get("fps") or 30.0
     cuts = [[round(edit.secs(s), 3), round(edit.secs(e), 3)] for s, e in cuts]
     content = sum(max(1, round((e - s) * fps)) for s, e in cuts) / fps
-    if limit and length is None and (why := feedback.too_long(purpose, content)):
+    if limit and length is None and (why := memory.too_long(purpose, content)):
         raise ValueError(why)
     tl = timeline.from_cuts(idx.source, cuts, fps, captions, size, fit, focus, end_card, card_seconds, length, purpose)
     tl.update(length=length, audio=audio or [], caption_style=caption_style, caption_file=caption_file)
@@ -2301,7 +2302,7 @@ def report(r: dict) -> str:
         lines.append(f"words as they play, in output seconds: {r['words']['path']} ({r['words']['words']} words, "
                      f"{r['words']['captions']} captions as framx groups them)")
     if r["applied"]:
-        lines.append("from the user's profile: " + feedback.in_words(r["applied"]))
+        lines.append("from the user's profile: " + taste.in_words(r["applied"]))
     if r["clipped"]:  # first, after the file line, so they are read
         lines[1:1] = [f"problems to fix before you hand it over ({len(r['clipped'])}):"] + [f"{k}. {m}" for k, m in enumerate(r["clipped"], 1)]
     return "\n".join(lines)

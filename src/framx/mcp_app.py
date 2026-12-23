@@ -86,7 +86,7 @@ def review_card_payload(video: str | None, editor_url: str | None = None, eid: s
                         scrub: bool = False, *, local: bool = False) -> dict[str, Any]:
     """What ui://framx/review-card.html shows. scrub adds the frames its scrubber steps through and a sharper
     poster, for the app-only tool. The library uses the movie itself and needs only small strip images."""
-    from . import agent_settings, checks, feedback, review, timeline
+    from . import agent_settings, checks, edit_log, memory, review, timeline
     from . import app as app_mod
     from .media import probe
 
@@ -136,8 +136,8 @@ def review_card_payload(video: str | None, editor_url: str | None = None, eid: s
                     break
     except Exception:  # noqa: BLE001 - a clip with no picture still gets its card
         pass
-    sources = feedback.edit_sources()
-    active_rules, tentative_rules = feedback.rules_for(clip_row.get("purpose"), sources)
+    sources = edit_log.edit_sources()
+    active_rules, tentative_rules = memory.rules_for(clip_row.get("purpose"), sources)
     rules = [{"id": r["id"], "text": r["text"], "active": True} for r in active_rules[:4]] + \
             [{"id": r["id"], "text": r["text"], "active": False} for r in tentative_rules[:2]]
     payload = {

@@ -5,7 +5,7 @@ import threading
 from pathlib import Path
 from unittest import mock
 
-from framx import feedback, proposals, render, review, runs
+from framx import edit_log, proposals, render, review, runs
 from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
 
 
@@ -77,7 +77,7 @@ class TestProposalGuard(IsolatedTestCase):
         self.assertEqual(self.snapshot(), committed)
         self.assertEqual(review.record(self.out)["comparison"]["base"], "saved")
         self.assertEqual(len(review.record(self.out)["history"]), 1)
-        self.assertEqual(len(feedback.edits(self.out)), 1)
+        self.assertEqual(len(edit_log.edits(self.out)), 1)
         self.body["version"] = str(review.record(self.out)["mtime"])
         pending = proposals.Proposal(self.out, self.body, "Change title", "claude", None, saved=True)
         self.addCleanup(pending.close)
@@ -106,7 +106,7 @@ class TestProposalGuard(IsolatedTestCase):
         self.assertEqual(str(review.state(str(self.out))["version"]), self.body["version"])
         for path in self.paths:
             self.assertFalse(list(path.parent.glob("*." + p.run.id + ".*")))
-        self.assertFalse(feedback.edits(self.out))
+        self.assertFalse(edit_log.edits(self.out))
 
     def test_persistent_restore_error_keeps_the_last_backup_and_finishes_rollback(self):
         p = self.proposal()

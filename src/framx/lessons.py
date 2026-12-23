@@ -12,7 +12,7 @@ import re
 import time
 from pathlib import Path
 
-from . import feedback, storage
+from . import memory, storage
 
 KINDS = (  # (kind, how it reads, what a problem's text says)
     ("caption_words", "wrong caption words", r"wrong caption words|could not settle"),
@@ -93,7 +93,7 @@ def _now(row: dict, accepted: list[dict]) -> tuple[set, set]:
     may have accepted a problem in the app since, or forgotten one."""
     left, done = set(found(row)), set(row.get("accepted", []))
     if done or any(x["kind"] in left and (x["output"] == row["video"] if x["scope"] == "clip"
-                                          else feedback.like(x["purpose"], row.get("purpose"))) for x in accepted):
+                                          else memory.like(x["purpose"], row.get("purpose"))) for x in accepted):
         from .checks import latest
         try:
             report = latest(storage.record_path(row["video"]), str(Path(row["video"]).stat().st_mtime_ns))
@@ -114,7 +114,7 @@ def summary(exclude=None) -> dict:
             continue
         first.setdefault(c["video"], set()).update(found(c), c.get("accepted", []))
         last[c["video"]] = c
-    out, waived = {}, feedback.accepted()
+    out, waived = {}, memory.accepted()
     for video, seen in first.items():
         left, accepted = _now(last[video], waived)
         for k in seen:

@@ -52,7 +52,7 @@ def machine() -> list[dict]:
 
 def folders() -> list[dict]:
     from .storage import cache_dir
-    from .feedback import data_dir
+    from .storage import data_dir
     out = []
     for name, path in (("data", data_dir()), ("cache", cache_dir())):
         try:

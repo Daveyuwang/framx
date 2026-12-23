@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 from threading import Barrier
 
-from framx import app, feedback as fb, review
+from framx import app, briefing, edit_log, habits, memory, review
 from tests.helpers import IsolatedTestCase, SessionTestCase, make_video
 
 
@@ -46,7 +46,7 @@ class TestRepeatedChoices(SessionTestCase):
         self.assertNotIn("repeated", first)
         self.edit("Two square.mp4", video=two, size="180x180", fit="blur")
         self.edit("One square.mp4", video=first["output"], size="180x180", fit="blur")
-        self.assertEqual(fb.repeated(), [])
+        self.assertEqual(habits.repeated(), [])
         self.assertNotIn("repeated", self.edit("Two plan.mp4", video=two, caption_style={"size": 1.35}, dry_run=True)[0])
         again, text = self.edit("Two big.mp4", video=two, caption_style={"size": 1.35})
         found = {"chosen_in": {"caption_style.size": "2 of 2 videos"}, "settings": {"caption_style": {"size": 1.35}}}
@@ -98,121 +98,121 @@ class TestRepeatedChoices(SessionTestCase):
 
     def test_a_choice_the_user_declines_stays_away(self):
         def look(source, size):
-            fb.log(dict(output=f"/clips/{source}.mp4", source=f"/library/{source}.mp4", before={}, cost={"total": 1},
-                        ops=[dict(op="set", field="caption_style", **{"from": None, "to": {"size": size}})]))
+            edit_log.log(dict(output=f"/clips/{source}.mp4", source=f"/library/{source}.mp4", before={}, cost={"total": 1},
+                              ops=[dict(op="set", field="caption_style", **{"from": None, "to": {"size": size}})]))
         look("a", 1.4)
         look("b", 1.4)
-        self.assertEqual(fb.repeated()[0]["settings"], {"caption_style": {"size": 1.4}})
+        self.assertEqual(habits.repeated()[0]["settings"], {"caption_style": {"size": 1.4}})
         [row] = json.loads(self.agent("app", page="memory/suggestions", action="inspect")[1])["items"]
         self.agent("app", page="memory/suggestions", action="dismiss", item=row["key"], version=row["version"])
-        self.assertEqual(fb.repeated(), [])
+        self.assertEqual(habits.repeated(), [])
         look("c", 1.45)  # about the same size again
-        self.assertEqual(fb.repeated(), [])
+        self.assertEqual(habits.repeated(), [])
         look("d", 1.8)
         look("e", 1.8)
         look("f", 1.8)
         look("g", 1.8)
-        self.assertEqual(fb.repeated()[0]["settings"], {"caption_style": {"size": 1.8}})
+        self.assertEqual(habits.repeated()[0]["settings"], {"caption_style": {"size": 1.8}})
 
 
 class TestMemory(IsolatedTestCase):
     def vote(self, source, value="blur", *, to=30, purpose="LinkedIn demo", **extra):
-        return fb.log(dict(output=f"/clips/{source}.mp4", source=f"/library/{source}.mp4", purpose=purpose,
-                           before={"fit": "crop", "cuts": [[0, 50]]}, seconds={"before": 50, "after": to},
-                           ops=[dict(op="set", field="fit", to=value), dict(op="drop", s=0)],
-                           cost={"total": 1}, **extra))
+        return edit_log.log(dict(output=f"/clips/{source}.mp4", source=f"/library/{source}.mp4", purpose=purpose,
+                                 before={"fit": "crop", "cuts": [[0, 50]]}, seconds={"before": 50, "after": to},
+                                 ops=[dict(op="set", field="fit", to=value), dict(op="drop", s=0)],
+                                 cost={"total": 1}, **extra))
 
     def test_one_vote_per_source_with_conflicts_and_reversals(self):
         for _ in range(6):
             self.vote("a", to=12)
-        self.assertEqual(fb.suggestions(), [])
+        self.assertEqual(habits.suggestions(), [])
         self.vote("b", to=32)
-        choices = {s["kind"]: s for s in fb.suggestions()}
+        choices = {s["kind"]: s for s in habits.suggestions()}
         self.assertEqual(choices["length"]["seconds"], 22)
         self.assertEqual(choices["default"]["reviews"], ["e6", "e7"])
         self.vote("a", "pad", to=54)
-        self.assertEqual([s["kind"] for s in fb.suggestions()], ["rule"])
+        self.assertEqual([s["kind"] for s in habits.suggestions()], ["rule"])
         self.vote("c", "pad", to=54)
-        pick = next(s for s in fb.suggestions() if s["kind"] == "default")
+        pick = next(s for s in habits.suggestions() if s["kind"] == "default")
         self.assertEqual(pick["item"]["value"], "pad")
         self.assertEqual((len(pick["reviews"]), pick["videos"], pick["after_first"]), (2, 3, False))
         self.vote("d", "blur", to=54)
-        self.assertFalse(any(s["kind"] == "default" for s in fb.suggestions()))
+        self.assertFalse(any(s["kind"] == "default" for s in habits.suggestions()))
 
     def test_rejections_and_foreign_purposes_cannot_vote(self):
         self.vote("a")
         self.vote("b", kind="proposal_rejected")
         self.vote("c", purpose="TikTok")
-        self.assertEqual(fb.suggestions(), [])
-        self.assertFalse(fb.active({"confirmed": False, "support": ["e1", "e399"]}, fb.edit_sources()))
+        self.assertEqual(habits.suggestions(), [])
+        self.assertFalse(memory.active({"confirmed": False, "support": ["e1", "e399"]}, edit_log.edit_sources()))
 
     def test_videos_with_no_purpose_suggest_choices_for_every_clip(self):
         def saved(source, *ops, purpose=None, **before):
-            fb.log(dict(output=f"/clips/{source}.mp4", source=f"/library/{source}.mp4", purpose=purpose, before=before,
-                        seconds={"before": 50, "after": 20}, cost={"total": 1},
-                        ops=[dict(op="set", field=f, **{"from": was, "to": now}) for f, was, now in ops]))
+            edit_log.log(dict(output=f"/clips/{source}.mp4", source=f"/library/{source}.mp4", purpose=purpose, before=before,
+                              seconds={"before": 50, "after": 20}, cost={"total": 1},
+                              ops=[dict(op="set", field=f, **{"from": was, "to": now}) for f, was, now in ops]))
         for source, level in ("a", 24), ("b", 22):
             saved(source, ("music", 18, level), ("size", "1920x1080", "1080x1920"), ("fit", "crop", "blur"),
                   ("caption_style", {"background": "#000000AA"}, {"highlight": False}), caption_style={"background": "#000000AA"})
-        found = {tuple(s["choice"][:2]) for s in fb.suggestions()}
+        found = {tuple(s["choice"][:2]) for s in habits.suggestions()}
         # The shape and the length depend on where a clip goes, so they need a purpose. No default draws a box.
         self.assertEqual(found, {("music", 22), ("fit", "blur"), ("caption_style.highlight", False)})
-        self.assertEqual({s["group"] for s in fb.suggestions()}, {None})
+        self.assertEqual({s["group"] for s in habits.suggestions()}, {None})
         every = {"music": 22, "fit": "blur", "caption_style": {"highlight": False}}
-        self.assertEqual(fb.repeated("TikTok post"), [{"chosen_in": dict.fromkeys(
+        self.assertEqual(habits.repeated("TikTok post"), [{"chosen_in": dict.fromkeys(
             ("music", "fit", "caption_style.highlight"), "2 of 2 videos"), "settings": every}])
         # What the user chose or kept for LinkedIn comes before what they chose elsewhere.
         for source in "xy":
             saved(source, ("fit", "crop", "pad"), purpose="LinkedIn demo")
-        fb.set_defaults("LinkedIn", {"music": 15})
-        self.assertEqual([(x.get("purpose"), x["settings"]) for x in fb.repeated("LinkedIn reel")],
+        memory.set_defaults("LinkedIn", {"music": 15})
+        self.assertEqual([(x.get("purpose"), x["settings"]) for x in habits.repeated("LinkedIn reel")],
                          [("LinkedIn demo", {"fit": "pad"}), (None, {"caption_style": {"highlight": False}})])
 
-        fb.set_defaults(None, {"caption_style": {"background": "#000000AA", "size": 1.2}})
-        box = next(s for s in fb.suggestions() if s["choice"][0] == "caption_style.background")
+        memory.set_defaults(None, {"caption_style": {"background": "#000000AA", "size": 1.2}})
+        box = next(s for s in habits.suggestions() if s["choice"][0] == "caption_style.background")
         self.assertEqual((box["item"]["value"], box["replaces"]), ({"size": 1.2}, {"background": "#000000AA", "size": 1.2}))
-        self.assertEqual(fb.repeated()[0]["settings"]["caption_style"], {"size": 1.2, "highlight": False})
+        self.assertEqual(habits.repeated()[0]["settings"]["caption_style"], {"size": 1.2, "highlight": False})
         for wrong, why in ({"font": "Impact"}, r"title_style \({size, color, background, bold}\)"), ({"size": 9}, "0.01 to 0.4"):
             with self.assertRaisesRegex(ValueError, why):
-                fb.set_defaults(None, {"title_style": wrong})
+                memory.set_defaults(None, {"title_style": wrong})
         # Music the user adds plays at framx's own level, which is no choice of theirs.
         for source in "cd":
             saved(source, ("music", None, 18), purpose="TikTok post")
-        self.assertEqual([s for s in fb.suggestions() if s["purpose"] == "TikTok post" and s["kind"] == "default"], [])
+        self.assertEqual([s for s in habits.suggestions() if s["purpose"] == "TikTok post" and s["kind"] == "default"], [])
 
     def test_suggestion_revalidated_and_dismissal_is_reversible(self):
         self.vote("a")
         self.vote("b")
         def pick():
-            return next(s for s in fb.suggestions(include_dismissed=True) if s["kind"] == "default")
+            return next(s for s in habits.suggestions(include_dismissed=True) if s["kind"] == "default")
 
         old = pick()
-        fb.decide_suggestion(old["key"], old["version"], "dismiss")
+        habits.decide_suggestion(old["key"], old["version"], "dismiss")
         self.assertTrue(pick()["dismissed"])
-        self.assertNotIn(old["key"], [s["key"] for s in fb.suggestions()])
-        fb.decide_suggestion(old["key"], pick()["version"], "restore")
+        self.assertNotIn(old["key"], [s["key"] for s in habits.suggestions()])
+        habits.decide_suggestion(old["key"], pick()["version"], "restore")
         self.vote("c")
         with self.assertRaisesRegex(ValueError, "changed"):
-            fb.decide_suggestion(old["key"], old["version"], "keep")
+            habits.decide_suggestion(old["key"], old["version"], "keep")
         current = pick()
-        self.assertFalse(fb.defaults("LinkedIn"))
-        fb.decide_suggestion(current["key"], current["version"], "keep")
-        self.assertEqual(fb.defaults("LinkedIn")["fit"], "blur")
-        self.assertFalse(fb.defaults("TikTok"))
-        self.assertEqual(fb.profile()["defaults"][0]["support"], ["e1", "e2", "e3"])
+        self.assertFalse(memory.defaults("LinkedIn"))
+        habits.decide_suggestion(current["key"], current["version"], "keep")
+        self.assertEqual(memory.defaults("LinkedIn")["fit"], "blur")
+        self.assertFalse(memory.defaults("TikTok"))
+        self.assertEqual(memory.profile()["defaults"][0]["support"], ["e1", "e2", "e3"])
         with self.assertRaises(ValueError):
-            fb.decide_suggestion(current["key"], current["version"], "keep")
+            habits.decide_suggestion(current["key"], current["version"], "keep")
 
     def test_concurrent_keep_writes_one_default(self):
         self.vote("a")
         self.vote("b")
-        choice = next(s for s in fb.suggestions() if s["kind"] == "default")
+        choice = next(s for s in habits.suggestions() if s["kind"] == "default")
         ready = Barrier(8, timeout=10)
 
         def submit(_):
             ready.wait()
             try:
-                fb.decide_suggestion(choice["key"], choice["version"], "keep")
+                habits.decide_suggestion(choice["key"], choice["version"], "keep")
                 return True
             except ValueError as err:
                 self.assertIn("changed", str(err))
@@ -220,68 +220,68 @@ class TestMemory(IsolatedTestCase):
 
         with ThreadPoolExecutor(max_workers=8) as pool:
             self.assertEqual(sum(pool.map(submit, range(8))), 1)
-        self.assertEqual(len(fb.profile()["defaults"]), 1)
+        self.assertEqual(len(memory.profile()["defaults"]), 1)
 
     def test_rule_pause_edit_and_replay_across_surfaces(self):
         self.vote("a")
         self.vote("b")
-        sug = next(s for s in fb.suggestions() if s["kind"] == "rule")
-        fb.decide_suggestion(sug["key"], sug["version"], "keep")
+        sug = next(s for s in habits.suggestions() if s["kind"] == "rule")
+        habits.decide_suggestion(sug["key"], sug["version"], "keep")
 
         def current():
             return app.remembers()["profile"]["rules"][0]
         rule = current()
         self.assertEqual(rule["videos"], 2)
         rid, text = rule["id"], rule["text"]
-        self.assertIn(text, fb.confirmed_guidance("LinkedIn"))
-        fb.change_rule(rid, rule["version"], "pause")
+        self.assertIn(text, memory.confirmed_guidance("LinkedIn"))
+        memory.change_rule(rid, rule["version"], "pause")
         self.assertFalse(current()["active"])
-        self.assertEqual(fb.rules_for("LinkedIn"), ([], []))
-        self.assertNotIn(text, fb.confirmed_guidance("LinkedIn"))
-        self.assertNotIn(text, fb.profile_text("LinkedIn"))
+        self.assertEqual(memory.rules_for("LinkedIn"), ([], []))
+        self.assertNotIn(text, memory.confirmed_guidance("LinkedIn"))
+        self.assertNotIn(text, briefing.profile_text("LinkedIn"))
         with self.assertRaisesRegex(ValueError, "changed"):
-            fb.change_rule(rid, rule["version"], "forget")
+            memory.change_rule(rid, rule["version"], "forget")
         with self.assertRaisesRegex(ValueError, "paused"):
-            fb.remember(text, "LinkedIn", confirmed=True)
-        fb.change_rule(rid, current()["version"], "edit", "Keep the opening question", "TikTok")
+            memory.remember(text, "LinkedIn", confirmed=True)
+        memory.change_rule(rid, current()["version"], "edit", "Keep the opening question", "TikTok")
         self.assertTrue(current()["paused"])
         self.assertEqual(current()["videos"], 0)
-        fb.change_rule(rid, current()["version"], "resume")
-        self.assertIn("opening question", fb.confirmed_guidance("TikTok launch"))
-        self.assertNotIn("opening question", fb.profile_text("LinkedIn"))
-        fb.change_rule(rid, current()["version"], "forget")
-        self.assertFalse(fb.profile()["rules"])
+        memory.change_rule(rid, current()["version"], "resume")
+        self.assertIn("opening question", memory.confirmed_guidance("TikTok launch"))
+        self.assertNotIn("opening question", briefing.profile_text("LinkedIn"))
+        memory.change_rule(rid, current()["version"], "forget")
+        self.assertFalse(memory.profile()["rules"])
 
     def test_inferred_rules_cannot_borrow_another_platforms_evidence(self):
         a = self.vote("a")
         b = self.vote("b", purpose="TikTok")
-        rule = fb.remember("Skip introductions", review=a["id"])
+        rule = memory.remember("Skip introductions", review=a["id"])
         self.assertEqual(rule["purpose"], a["purpose"])
         with self.assertRaisesRegex(ValueError, "same purpose"):
-            fb.remember("Skip introductions", a["purpose"], b["id"])
+            memory.remember("Skip introductions", a["purpose"], b["id"])
         with self.assertRaisesRegex(ValueError, "different purposes"):
-            fb.remember("Skip introductions", b["purpose"], b["id"], [rule["id"]])
-        self.assertEqual(fb.rules_for("TikTok"), ([], []))
-        self.assertEqual(fb.rules_for("LinkedIn")[0], [])
+            memory.remember("Skip introductions", b["purpose"], b["id"], [rule["id"]])
+        self.assertEqual(memory.rules_for("TikTok"), ([], []))
+        self.assertEqual(memory.rules_for("LinkedIn")[0], [])
 
     def test_brief_prioritizes_specific_rules_and_never_includes_paused_rules(self):
-        fb.remember("Keep the intro", "LinkedIn", confirmed=True)
+        memory.remember("Keep the intro", "LinkedIn", confirmed=True)
         for i in range(14):
-            fb.remember(f"General rule {i}", confirmed=True)
-        brief = fb.brief_rules("LinkedIn demo")
+            memory.remember(f"General rule {i}", confirmed=True)
+        brief = memory.brief_rules("LinkedIn demo")
         self.assertEqual(len(brief), 12)
         self.assertIn("Keep the intro", brief)
-        self.assertNotIn("Keep the intro", fb.brief_rules("TikTok"))
-        self.assertNotIn("Keep the intro", fb.brief_rules(None))
+        self.assertNotIn("Keep the intro", memory.brief_rules("TikTok"))
+        self.assertNotIn("Keep the intro", memory.brief_rules(None))
 
     def test_grouped_removal_is_atomic(self):
         def add(length):
-            fb.keep([dict(kind="defaults", field="length", value=length, purpose="LinkedIn")])
+            memory.keep([dict(kind="defaults", field="length", value=length, purpose="LinkedIn")])
         add(20)
-        old = fb.display_defaults()[0]
+        old = memory.display_defaults()[0]
         add(25)
         with self.assertRaises(ValueError):
-            fb.forget_defaults(old["ids"])
-        self.assertEqual(len(fb.profile()["defaults"]), 2)
-        fb.forget_defaults(fb.display_defaults()[0]["ids"])
-        self.assertEqual(fb.profile()["defaults"], [])
+            memory.forget_defaults(old["ids"])
+        self.assertEqual(len(memory.profile()["defaults"]), 2)
+        memory.forget_defaults(memory.display_defaults()[0]["ids"])
+        self.assertEqual(memory.profile()["defaults"], [])

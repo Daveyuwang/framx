@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, cloud, feedback, phrasing, shot_changes
+from . import __version__, cloud, memory, phrasing, shot_changes
 from .edit import VERSION, index_dir, join
 from .storage import cache_dir, read_json, write_json
 from .media import JPEG, SR, capture, check_cancel, compile_swift, ffmpeg, held_frame, load_audio, probe, sdr, size_text
@@ -976,7 +976,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
     if not src.is_file():
         raise FileNotFoundError(f"{video}: no such file")
     out = index_dir(src)
-    glossary = feedback.glossary()  # spellings the user kept in review; used here only, never sent as hints
+    glossary = memory.glossary()  # spellings the user kept in review; used here only, never sent as hints
     old = read_json(out / "meta.json")
     want_speech = (old.get("speech", True) if old else True) if speech is None else speech
     if (want_speech and old and "pause_breaks" not in old

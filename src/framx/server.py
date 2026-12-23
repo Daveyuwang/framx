@@ -28,7 +28,7 @@ from mcp_types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field, StrictBool, StrictFloat
 
 from . import __version__, contract, edit
-from . import feedback as fb
+from . import briefing, edit_log, memory, reference_cuts
 from . import interact
 from . import usage
 from .jobs import CURRENT_JOB, JobManager, current_cancel
@@ -162,7 +162,7 @@ Cuts = Annotated[list[list[float]], Field(description="[start, end] pairs in sec
     mime_type="text/plain",
 )
 def profile_resource() -> str:
-    return fb.profile_text(None)
+    return briefing.profile_text(None)
 
 
 def progress(ctx: Context | None):
@@ -759,7 +759,7 @@ def plan_cuts(
     that points back to something said before the clip, overlaps, unsure words, wrong length, far longer
     than the user keeps for this purpose)."""
     p = edit.plan(edit.Index(video), cuts, target, whole_sentences)
-    if not target and (why := fb.too_long(purpose, p["length"])):
+    if not target and (why := memory.too_long(purpose, p["length"])):
         p["problems"].append(why)
     return edit.plan_report(p)
 
@@ -1133,7 +1133,7 @@ async def review(
                         break
                 if action == "accept" and not modern:
                     await interact.notify_url_complete(ctx, eid)
-                return result(fb.feedback_text(out_resolved))
+                return result(briefing.feedback_text(out_resolved))
         except TimeoutError:
             return result(f"Timed out waiting for review of {Path(out_resolved).name}.")
         finally:
@@ -1183,12 +1183,12 @@ def framx_app_action(
     if action == "confirm":
         if not id:
             raise ValueError("id is required for confirm")
-        item = fb.confirm(id)
+        item = memory.confirm(id)
         return CallToolResult(content=[TextContent(type="text", text=f"Kept [{item['id']}] {item['text']}")])
     if action == "forget":
         if not id:
             raise ValueError("id is required for forget")
-        msg = fb.forget(id)
+        msg = memory.forget(id)
         return CallToolResult(content=[TextContent(type="text", text=msg)])
     payload = review_card_payload(video, eid=eid, scrub=scrub)
     if payload.get("clip"):
@@ -1212,10 +1212,10 @@ async def feedback(
         rule = response.data.keep_and_cut.strip()
         seconds = response.data.target_seconds
         if rule or seconds is not None:
-            kept = fb.answer(pending["purpose"], pending["review"], rule, (), seconds)
-            summary = "; ".join(f"[{i['id']}] {fb.describe(i)}" for i in kept)
+            kept = memory.answer(pending["purpose"], pending["review"], rule, (), seconds)
+            summary = "; ".join(f"[{i['id']}] {memory.describe(i)}" for i in kept)
             text += f"\nUser answered directly: remembered {summary} (applies now)."
-    fb.mark_seen(ids)
+    briefing.mark_seen(ids)
     return text
 
 
@@ -1224,7 +1224,7 @@ def profile(
     purpose: Annotated[str | None, Field(description="who the video is for and where it goes, in a few words")] = None,
 ) -> str:
     """Before editing, read local render defaults, editorial rules, examples, recent revisions and spellings."""
-    return fb.profile_text(purpose)
+    return briefing.profile_text(purpose)
 
 
 @tool(annotations=ToolAnnotations(idempotentHint=True, openWorldHint=False))
@@ -1259,38 +1259,38 @@ def _remember_impl(
     if seconds is not None and not (purpose or "").strip():
         raise ValueError("give the purpose the length is for")
     if seconds is not None:
-        fb.parse_seconds(seconds)
+        memory.parse_seconds(seconds)
     if not rule.strip() and seconds is None and not settings and not reference:
         raise ValueError("give the rule as one short sentence, or seconds, settings, or reference")
     if settings:
-        fb.check_settings(settings)
-    sources = fb.edit_sources()
+        memory.check_settings(settings)
+    sources = edit_log.edit_sources()
     if review and review not in sources:
         raise LookupError(f"no review {review}: feedback names the reviews, such as e3")
     will_write_rule = bool(rule.strip()) and not reference
     if will_write_rule and replaces:
-        prof = fb.profile()
+        prof = memory.profile()
         old = [r for r in prof["rules"] if r["id"] in set(replaces)]
         missing = set(replaces) - {r["id"] for r in old}
         if missing:
             raise LookupError(f"no rule {', '.join(sorted(missing))}: profile lists the rule ids")
-        protected = [r["id"] for r in old if not confirmed and fb.stated(r)]
+        protected = [r["id"] for r in old if not confirmed and memory.stated(r)]
         if protected:
             raise ValueError(f"cannot replace user-confirmed rule {', '.join(protected)} without confirmed=true: ask the user first")
-    kept = fb.set_defaults(purpose, settings, review) if settings else []
+    kept = memory.set_defaults(purpose, settings, review) if settings else []
     if reference:
-        kept.append(fb.add_reference(reference, purpose=purpose, note=rule))
+        kept.append(reference_cuts.add_reference(reference, purpose=purpose, note=rule))
         rule = ""
     if not rule.strip() and seconds is None:
-        return "\n".join(f"remembered [{i['id']}] {fb.describe(i)}; applies now" for i in kept) or "nothing new to keep"
+        return "\n".join(f"remembered [{i['id']}] {memory.describe(i)}; applies now" for i in kept) or "nothing new to keep"
     if confirmed or seconds is not None:
-        items = fb.answer(purpose, review, rule, replaces or (), seconds) if confirmed or not rule.strip() else \
-            [fb.remember(rule, purpose, review, replaces or ()), *fb.answer(purpose, review, "", (), seconds)]
+        items = memory.answer(purpose, review, rule, replaces or (), seconds) if confirmed or not rule.strip() else \
+            [memory.remember(rule, purpose, review, replaces or ()), *memory.answer(purpose, review, "", (), seconds)]
     else:
-        items = [fb.remember(rule, purpose, review, replaces or ())]
+        items = [memory.remember(rule, purpose, review, replaces or ())]
     items = kept + items
-    return "\n".join(f"remembered [{i['id']}] {fb.describe(i)}; " + (
-        "applies now" if "field" in i or "example_kind" in i or fb.active(i, sources)
+    return "\n".join(f"remembered [{i['id']}] {memory.describe(i)}; " + (
+        "applies now" if "field" in i or "example_kind" in i or memory.active(i, sources)
         else "tentative until a review of another video supports it")
         for i in items)
 
@@ -1341,7 +1341,7 @@ async def _mcp_remember(
 @tool()
 def forget(item: Annotated[str, Field(description="the id profile lists, such as r3")]) -> str:
     """Remove a preference, or a problem the user accepted, from the profile when the user asks."""
-    return fb.forget(item)
+    return memory.forget(item)
 
 
 @tool()

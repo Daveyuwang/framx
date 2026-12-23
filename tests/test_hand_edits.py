@@ -1,5 +1,5 @@
 """A person and an agent take turns on one movie. The agent often writes the whole edit out again from memory."""
-from framx import feedback, review, runs, timeline_diff
+from framx import edit_log, review, runs, taste, timeline_diff
 from tests.helpers import SessionTestCase, make_index, make_music, make_video, sample_words
 
 
@@ -86,8 +86,8 @@ c.mp4 [0.5–2.5] removed, was /video/2
         self.assertEqual(saved["changes"], [{"op": "drop", "s": .3, "text": "Hello world."}])
         self.assertEqual(timeline_diff.as_text(saved["edits"]), ['/overlays/0 "Hello" end 1 → 0.8', "/video/0 talk.mp4 in 0.1 → 1.5"])
         self.assertEqual(saved["cost"], {"words": 2, "settings": 0, "spellings": 0, "clips": 1, "total": 3})
-        [logged] = feedback.edits(movie)
-        self.assertEqual(feedback.told(logged["ops"], logged),
+        [logged] = edit_log.edits(movie)
+        self.assertEqual(taste.told(logged["ops"], logged),
                          ['dropped "Hello world." (at 0.30 s)', *timeline_diff.as_text(saved["edits"])])
 
     def test_a_loss_is_reported_once_and_never_for_another_movie(self):
