@@ -61,7 +61,7 @@ class TestCropPaths(SessionTestCase):
                 self.shows(again["output"], [(0, 210), (300, 390)])
             with self.subTest("a check draws frames again"):
                 rec = review.record(cut["output"])
-                drawn = capcheck.drawn_again(rec["request"], [100, 200], rec["timeline"]["size"])
+                drawn = capcheck.drawn_again(rec, rec["request"], [100, 200], rec["timeline"]["size"])
                 for k in drawn:
                     self.assertLess(np.abs(drawn[k][0] - self.pictures(cut["output"])[k]).mean(), 3)
             with self.subTest("the user trims in Studio, then goes back"):

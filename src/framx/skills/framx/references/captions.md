@@ -10,6 +10,7 @@
 - The default check reads each supplied line on its middle frame and gives the time of any it cannot read. Inspect those frames. Verify wording and translations yourself, even when every line matches. Only a full check compares speech captions with the sound.
 - In `edit_video`, `captions` in the result counts all delivered lines. `speech_captions` counts speech cues, including ASS lines styled Caption. The SRT contains both speech cues and supplied lines in time order. Keep any SRT the user has edited and choose a fresh output name.
 - By default, captions are styled for phone viewing (heavy white type, outline and soft shadow, spoken word highlighted in yellow, placed clear of TikTok/Reels/Shorts UI in 9:16 and between the pictures of a tall split screen).
+- Lines that would cover text in the footage, such as a name plate, a score or burned-in subtitles, move clear of it, and the notes give the times. Leave `caption_style.position` out to keep this. A position holds for every line, so set one only when the user asks for a fixed place.
 - When a clip makes a clear point, pass the few short phrases that carry it in `caption_style.keywords` so those phrases highlight in place of the spoken word.
 - `caption_style.font` accepts any font installed on the Mac.
 - Set `caption_style.preset` to `clean`, `bold-box`, `karaoke-highlight`, `word-pop` or `bilingual-stack`. For the last one, put the translation in `subtitles` below speech captions, or supply both languages with a line break. Verify the translation.

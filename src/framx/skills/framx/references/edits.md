@@ -13,7 +13,7 @@ Pass it as `video`. A saved file reopens its tracks, including what the user has
 | Trim a source | `cuts=[[2,5],[8,10]]` keeps these ranges. `remove=[[5,8]]` drops an interval. |
 | Find words or pictures | Call `prepare_edit(video,query="…")` or `prepare_edit(video,mode="shots")` first. |
 | One continuous speech excerpt | `quotes={from:"first words",through:"last words"}`. Omit either key to keep that end. A list selects separate quotes. |
-| Captions | `captions=true` or `subtitles=[{start:0,end:2,text:"Hi"}]` in output time. For phones keep `caption_style.position` at 0.73 or less. |
+| Captions | `captions=true` or `subtitles=[{start:0,end:2,text:"Hi"}]` in output time. They keep clear of text in the footage. `caption_style.position` turns that off and fixes every line, at 0.73 or less for phones. |
 | Move a title with a shot | `add_text={text:"Now",position:"top-right",shot:"last"}`. Or use start and end. `order=[1,0]` swaps two shots. |
 | Save a copy | Use just `video` and a new `output`. This reopens saved layers and can copy an unchanged MP4 byte for byte. Keep the returned name, since moving the file can separate it from its record. |
 | Add layers | `overlays={"image":"/badge.png","box":[0.74,0.06,0.18,0.18],"fade":[0.4,0]}` or `audio={"source":"/track.wav","fade_out":1}`. These append to an existing edit. Add `mute=true` to hear only the new sound. |

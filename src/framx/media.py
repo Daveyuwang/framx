@@ -295,16 +295,17 @@ def picture_input(path, at, info=None, *, near=None, speed=1, early=False):
 
 @functools.lru_cache(maxsize=64)
 def _picture_times(path, revision):
-    """When each picture of a video is due, in ticks, and the ticks in a second. None when a second is no whole number of
-    them, or when reading the whole file takes too long to be worth it."""
+    """When each picture of a video is due, in ticks, the ticks in a second, and when its keyframes are due. None when a second
+    is no whole number of ticks, or when reading the whole file takes too long to be worth it."""
     try:
         listing = subprocess.run([ffmpeg(), "-v", "error", "-i", path, "-map", "0:v:0", "-c:v", "copy", "-f", "framecrc", "-"],
                                  capture_output=True, text=True, timeout=5).stdout
     except subprocess.TimeoutExpired:
         return None
     second = re.search(r"^#tb 0: 1/(\d+)$", listing, re.M)
-    times = np.sort(np.array(re.findall(r"^0,\s*-?\d+,\s*(-?\d+),", listing, re.M), dtype=np.int64))
-    return (times, int(second[1])) if second and len(times) else None
+    due = lambda rows: np.sort(np.array([row for row, _ in rows], dtype=np.int64))
+    rows = re.findall(r"^0,\s*-?\d+,\s*(-?\d+),(.*)$", listing, re.M)
+    return (due(rows), int(second[1]), due(row for row in rows if "F=" not in row[1])) if second and rows else None
 
 
 def _times(path):
@@ -319,7 +320,7 @@ def shown(path, at, frames, rate):
     when that is unknown. As picture_input and FFmpeg's fps filter choose them: the last one whose nearest frame has come."""
     if not (known := _times(path)):
         return None
-    times, second = known
+    times, second, _ = known
     until = math.floor(at * second + .5) + (2 * np.asarray(frames) + 1) * second * rate.denominator / (2 * rate.numerator)
     return np.maximum(0, np.searchsorted(times, until) - 1)
 
@@ -329,9 +330,15 @@ def opening(path, at, rate):
     video has no picture that close, or that is unknown."""
     if (first := shown(path, at, 0, rate)) is None:
         return None
-    times, second = _times(path)
+    times, second, _ = _times(path)
     due = float(times[first] / second)
     return due if abs(due - at) <= .5 / rate + 1 / second else None
+
+
+def keyframes(path):
+    """When the pictures of a video are due that can be decoded on their own, in seconds. None when that is unknown."""
+    known = _times(path)
+    return known and known[2] / known[1]
 
 
 def frames_later(path, old, new, rate):

@@ -41,7 +41,7 @@ from .checks import finding
 from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT
 from .media import SR, added, capture, check_cancel, compile_swift, ffmpeg, filtered_size, held_frame, load_audio, probe, sampled_pictures
 from .partial import leave_out
-from .render import (caption_box, caption_look, crop_window, placed_region, played_through, record_path, silenced_words,
+from .render import (caption_bottom, caption_box, caption_look, crop_window, placed_region, played_through, record_path, silenced_words,
                      speech_of, spoken_cjk)
 from .timeline import halves, keeps_audio_timing, split
 
@@ -146,11 +146,25 @@ def ocr_tool(cancel=None) -> str:
     return compile_swift("ocr.swift", "ocr", "the caption check", cancel=cancel)
 
 
+def line_band(rec: dict | None, start: float, end: float) -> list[float] | None:
+    """Where a render drew a line of captions, as [top, bottom] shares of the frame's height. None when its record does not say."""
+    if not (box := rec and rec.get("caption_box")):
+        return None
+    low = caption_bottom(rec.get("timeline") or {}, box[1], start, end)
+    return [low - (box[1] - box[0]), low]
+
+
+def caption_bands(rec: dict | None) -> list[list[float]]:
+    """Every such place: the usual one, then those of lines that keep clear of text in the picture."""
+    if not (box := rec and rec.get("caption_box")):
+        return []
+    return [box, *(line_band(rec, s, e) for s, e, low in (rec.get("timeline") or {}).get("caption_places") or [] if low)]
+
+
 def band_top(rec: dict | None) -> float:
     """Where OCR starts reading, as a share of the frame's height from the top: BAND, or higher when the render's
     record says its captions reach above it (caption_box [top, bottom]), with a little room over them."""
-    box = rec and rec.get("caption_box")
-    return max(0.0, min(BAND, box[0] - 0.03)) if box else BAND
+    return max(0.0, min([BAND, *(top - 0.03 for top, _ in caption_bands(rec))]))
 
 
 def ocr_lines(video: Path, lang: str = "en", top: float = BAND, cancel=None, *, start: float = 0.0,
@@ -670,9 +684,9 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cance
         written_frames = frames
         if supplied and written != reading and (spoken_lines or written != "en"):
             written_frames = ocr_lines(v, written, top, cancel, readings=readings, step=step)
-        if supplied and step > 1 and subtitle_readings(written_frames, supplied, top, rec.get("caption_box"))["unread"]:
+        if supplied and step > 1 and subtitle_readings(written_frames, supplied, top, rec)["unread"]:
             written_frames = ocr_lines(v, written, top, cancel, readings=readings)  # one clear reading of a line is enough
-        coverage = subtitle_readings(frames, pops, top, rec.get("caption_box")) if pops else None
+        coverage = subtitle_readings(frames, pops, top, rec) if pops else None
         return ocr_events(without_text_on_screen(frames, rec)), written_frames, coverage
 
     words = []
@@ -716,7 +730,7 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cance
                          lag=timing["median"] if abs(timing["median"]) >= LATE else None)
     guarded = not coverage and rec and rec.get("caption_box") and not r["captions"] and ocr_reads(rec["cues"], lang)
     r.update(band=top, unread=unread(events, rec["cues"], hidden_spans(rec)) if guarded else [],
-             subtitles=bool(supplied), supplied=subtitle_readings(written_frames, supplied, top, rec and rec.get("caption_box")),
+             subtitles=bool(supplied), supplied=subtitle_readings(written_frames, supplied, top, rec),
              caption_boxes=caption_boxes(events, top))
     if supplied and timeline.by_word(timeline_record) and timeline_record["caption_style"]["preset"] == "word-pop":
         r["supplied"]["unit"] = "words, shown one at a time,"
@@ -998,7 +1012,7 @@ def _written_rows(frame, target, top=0., box=None):
     return set()
 
 
-def subtitle_readings(frames, lines, top, box):
+def subtitle_readings(frames, lines, top, rec):
     """Look for each supplied line on at least one sampled frame, including wrapped rows."""
     if not lines:
         return None
@@ -1006,7 +1020,7 @@ def subtitle_readings(frames, lines, top, box):
     for start, end, text in lines:
         target = _letters(text)
         window = frames[math.ceil(round(start * 100) * FPS / 100):math.ceil(round(end * 100) * FPS / 100)]
-        if not any(_written_rows(frame, target, top, box) for frame in window):
+        if not any(_written_rows(frame, target, top, line_band(rec, start, end)) for frame in window):
             missing.append(start)
     return {"total": len(lines), "unread": missing}
 
@@ -1155,10 +1169,10 @@ def sound_check(video, n, cancel=None):
             "notice": f"Decoded streams. Checked clipping and long silences.{unsure} Speech, text and composition unchecked."}
 
 
-def _unread_rows(paths, frames, cues, top, box, language, readings, cancel):
+def _unread_rows(paths, frames, cues, top, rec, language, readings, cancel):
     """Cues OCR did not find in these frames. Retry a few on enlarged luminance from the same decoded frames."""
-    missing = [i for i, (frame, (_, _, text)) in enumerate(zip(frames, cues))
-               if not _written_rows(frame, _letters(text), top, box)]
+    seen = lambda frame, start, end, text: _written_rows(frame, _letters(text), top, line_band(rec, start, end))
+    missing = [i for i, (frame, cue) in enumerate(zip(frames, cues)) if not seen(frame, *cue)]
     if not missing or len(missing) > 4:
         return missing
     from PIL import Image
@@ -1173,7 +1187,7 @@ def _unread_rows(paths, frames, cues, top, box, language, readings, cancel):
             frame.convert("L").resize((2 * frame.width, 2 * frame.height), Image.Resampling.LANCZOS).save(path)
             detail.append(path)
     enlarged = _recognize(detail, language, readings, cancel)
-    return [i for frame, i in zip(enlarged, missing) if not _written_rows(frame, _letters(cues[i][2]), top, box)]
+    return [i for frame, i in zip(enlarged, missing) if not seen(frame, *cues[i])]
 
 
 def verify_written(video: Path, version: str, cancel=None, same=()):
@@ -1200,14 +1214,14 @@ def verify_written(video: Path, version: str, cancel=None, same=()):
     sample = [(a+b-1)//2 for a, b in ticks if a < b]
     if len(set(sample)) != len(cues) or sample != sorted(sample):
         return None
-    language, box, readings = subtitle_language(cues), rec["caption_box"], recognition.Readings(video, rec)
+    language, readings = subtitle_language(cues), recognition.Readings(video, rec)
     reader = recognition.engine(ocr_tool(cancel), _languages(language))
 
     def before(k):
         for first, end, shift in same:
             if first <= k < end:
                 return readings.get(recognition.frame_key(reader, rec["revision"]["base"]["digest"], k + shift, top))
-    lines = {i: rows for i, k in enumerate(sample) if (rows := before(k)) and _written_rows(rows, _letters(cues[i][2]), top, box)}
+    lines = {i: rows for i, k in enumerate(sample) if (rows := before(k)) and _written_rows(rows, _letters(cues[i][2]), top, line_band(rec, *cues[i][:2]))}
     unread, left = [], [i for i in range(len(cues)) if i not in lines]
     if left:
         choose = added([f"eq(round(t*{fps})\\,{sample[i]})" for i in left])
@@ -1222,7 +1236,7 @@ def verify_written(video: Path, version: str, cancel=None, same=()):
             if r.returncode or len(paths) != len(left):
                 return None
             frames = _recognize(paths, language, readings, cancel)
-            unread = [left[k] for k in _unread_rows(paths, frames, [cues[i] for i in left], top, box, language, readings, cancel)]
+            unread = [left[k] for k in _unread_rows(paths, frames, [cues[i] for i in left], top, rec, language, readings, cancel)]
         lines.update(zip(left, frames))
     movie = rec.get("movie_hash") or _movie_hash(video)
     readings.current.update({recognition.frame_key(reader, movie, sample[i], top): rows for i, rows in lines.items()})
@@ -1922,13 +1936,13 @@ def still_spans(change, area) -> list[tuple[float, float]]:
 
 def still_mask(rec: dict | None, r: dict, h: int, w: int) -> np.ndarray:
     """The part of a (h, w) frame the still check leaves out, where captions change while the picture stands still:
-    the caption band a render drew, 2% wider each way, or, for the agent's own caption_file (drawn anywhere) and a
+    the caption bands a render drew, 2% wider each way, or, for the agent's own caption_file (drawn anywhere) and a
     file with no captions framx drew, everywhere OCR read a caption line in the whole video. Never frame by frame: a
     caption OCR missed for a moment would read as movement."""
     m = np.zeros((h, w), bool)
-    box = rec and rec.get("caption_box")
-    if box and list(box) != [0.0, 1.0]:
-        m[max(0, int((box[0] - 0.02) * h)):min(h, int(np.ceil((box[1] + 0.02) * h))), :] = True
+    if (bands := caption_bands(rec)) and list(bands[0]) != [0.0, 1.0]:
+        for top, bottom in bands:
+            m[max(0, int((top - 0.02) * h)):min(h, int(np.ceil((bottom + 0.02) * h))), :] = True
         return m
     for left, top, right, bottom in r.get("caption_boxes") or []:
         m[max(0, int((top - 0.01) * h)):min(h, int(np.ceil((bottom + 0.01) * h))),
@@ -2130,8 +2144,8 @@ def ranges(frames, gap: int = 12) -> list[tuple[int, int]]:
     return [(a, b) for a, b in out]
 
 
-def drawn_again(tl: dict, frames, size: tuple[int, int], cancel=None) -> dict:
-    """Output frames of the timeline `tl` (as a render record's request holds it) drawn again through framx's
+def drawn_again(rec: dict, tl: dict, frames, size: tuple[int, int], cancel=None) -> dict:
+    """Output frames of the timeline `tl`, the request of a render's record or a change of it, drawn again through framx's
     lossless range preview: {frame: (y, u, v)} at full size."""
     from .render import render_timeline
     w, h = size
@@ -2139,7 +2153,7 @@ def drawn_again(tl: dict, frames, size: tuple[int, int], cancel=None) -> dict:
     with tempfile.TemporaryDirectory() as tmp:
         for i, (a, b) in enumerate(ranges(frames)):
             out = Path(tmp) / f"{i}.mov"
-            render_timeline(tl, out, use_defaults=False, preview_frames=[a, b], cancel=cancel)
+            render_timeline(tl, out, use_defaults=False, preview_frames=[a, b], reuse_from=(None, rec), cancel=cancel)
             want = [f for f in sorted(set(frames)) if a <= f < b]
             r = capture([ffmpeg(), "-v", "error", "-i", str(out), "-vf",
                          "select='" + added([f"eq(n,{f - a})" for f in want]) + "',format=yuv420p",
@@ -2287,7 +2301,7 @@ def transparency(n: dict, rec: dict, samples: dict, shown: dict, cancel=None) ->
         return [], [f"transparency: not compared with the render, since {gone} changed after it"]
     band = rec.get("caption_box") if rec.get("caption_box") != [0.0, 1.0] else None
     try:
-        under = drawn_again(req, [f for fs in samples.values() for f in fs], size, cancel)
+        under = drawn_again(rec, req, [f for fs in samples.values() for f in fs], size, cancel)
     except UNDRAWN as e:
         return [], [f"transparency: not compared with the render, which could not be drawn again: {str(e)[:200]}"]
     problems, lines = [], []
@@ -2295,7 +2309,7 @@ def transparency(n: dict, rec: dict, samples: dict, shown: dict, cancel=None) ->
         o = n["overlays"][k]
         name = Path(o["path"]).name
         try:
-            mask = drawn_again(mask_timeline(n, req, k), frames, size, cancel)
+            mask = drawn_again(rec, mask_timeline(n, req, k), frames, size, cancel)
         except UNDRAWN as e:
             lines.append(f"transparency: overlay {k + 1} ({name}) not compared: {str(e)[:200]}")
             continue
@@ -2452,7 +2466,7 @@ def contrasts(n: dict, rec: dict, samples: dict, shown: dict, cancel=None) -> st
     req = rec["request"]
     quiet = {**req, "overlays": [{**o, "opacity": 0} if o.get("text") else o for o in req.get("overlays") or []]}
     try:
-        under = drawn_again(quiet, samples.values(), n["size"], cancel)
+        under = drawn_again(rec, quiet, samples.values(), n["size"], cancel)
     except UNDRAWN as e:
         return f"text contrast: not measured, the frames could not be drawn again without the text: {str(e)[:200]}"
     band = rec.get("caption_box") if rec.get("caption_box") != [0.0, 1.0] else None

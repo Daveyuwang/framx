@@ -8,7 +8,8 @@ const { once } = require("node:events");
 const app = spawn("python", ["-u", "-c", `
 import json, os, sys, tempfile
 from pathlib import Path
-from framx import app, headless, local_cut, review, runs, subtitle_tracks
+from framx import app, headless, local_cut, review, runs, screen_text, subtitle_tracks
+screen_text.places = lambda *_: [[.3, 2.1, .5]]  # as when the picture has text where the first line would be
 with tempfile.TemporaryDirectory() as root:
     os.environ.update(FRAMX_CACHE=root+"/cache", FRAMX_DATA=root+"/data", FRAMX_NO_BROWSER="1")
     runs.statuses = lambda: []
@@ -64,9 +65,20 @@ with tempfile.TemporaryDirectory() as root:
         return video && video.currentTime >= 3.14 && video.currentTime < 3.18 && !video.seeking;
       });
       await capture("subtitle-" + width);
+      const bottom = value => page.waitForFunction(v => document.querySelector(".stage-layer[data-kind=subtitle]")?.style.top === v,value);
       await button("Previous subtitle").press("Enter");
       assert.equal(await text.inputValue(),"听见了吗？");
+      await bottom("50%");
+      const note = page.getByText("From 0:00.3, some lines sit elsewhere");
+      await note.waitFor();
+      await page.getByLabel("Subtitle bottom percent").fill("70");
+      await bottom("70%");
+      await note.waitFor({state:"hidden"});
+      await button("Undo").click();
+      await bottom("50%");
+      await note.waitFor();
       await button("Next subtitle").click();
+      await bottom("88%");
       assert.equal(await time("end").inputValue(),"5.55");
       await text.fill("把声音调大一点。");
       assert.equal(await lane.locator(".rough").count(),1);

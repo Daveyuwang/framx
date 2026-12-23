@@ -8,6 +8,8 @@ In **New clip**, select your file and **What is said**. Name the point to keep a
 
 In the editor, click a word to trim, omit, mute or correct it. To restore a sentence, open **Source transcript**, listen from its timestamp and select **+**. Press **Preview changes** before **Save and render**. Saving updates the same movie.
 
+Captions keep clear of text that is already in the picture, such as a name or a score. To put them all in one place, drag them on the picture.
+
 ## Cut to music {#music}
 
 Select **The pictures** for footage without a talk. Use **Add music…** and tell the agent which visual event should land on a beat.

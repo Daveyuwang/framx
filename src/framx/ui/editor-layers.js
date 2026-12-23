@@ -1,7 +1,7 @@
 import { tx } from "./i18n.js";
 import { api, clock, h, icon, mins, plural, secs, shape, toast, when } from "./api.js";
 import { editList } from "./edit-list.js";
-import { captionStyle, shapeOf, titlePoint } from "./stage-geometry.js";
+import { captionStyle, clearPlaces, shapeOf, titlePoint } from "./stage-geometry.js";
 import { clipChanged, deriveTimeline, followShots, hides, restyle, said, strays, TEXT_POSITIONS } from "./draft.js";
 import { HOLD, PLACES, REV_BY, round2, sentenceCase } from "./editor-utils.js";
 
@@ -272,8 +272,13 @@ export function createLayers(context, studio) {
     const d = draft(), st = server.clip;
     const look = captionStyle(st,d,shapeOf(st,d));
     return h("div",{class:"layer-fields"},
-      fraction(tx("ui.bottom"),tx("layers.subtitleBottom"),look.bottom,10,100,(n,v)=>restyle(n.set,{position:v})),
+      fraction(tx("ui.bottom"),tx("layers.subtitleBottom"),look.bottom,10,100,(n,v)=>restyle(n.set,{position:v}),
+        undefined,()=>el.side.querySelector("[data-clear]")?.remove()),
       fraction(tx("ui.size"),tx("layers.subtitleSize"),d.set.caption_style?.size ?? 1,50,200,(n,v)=>restyle(n.set,{size:v})));
+  }
+  function clearNote() { // why some lines sit elsewhere
+    const [place] = clearPlaces(server.clip,draft(),shapeOf(server.clip,draft()));
+    return place && h("p",{class:"hint","data-clear":true},tx("layers.clearOfText",clock(place[0])));
   }
 
   function layerControls(o, i) {
@@ -516,6 +521,6 @@ export function createLayers(context, studio) {
 
   return {
     addSubtitleHere, atPlayhead, drawStrays, exportForm, pictureForm, previewSubtitle, removeSubtitle, selectSubtitle,
-    soundForm, strayNotice, textForm, subtitleMetrics, validLayers, listSaves, versionsForm,
+    soundForm, strayNotice, textForm, subtitleMetrics, clearNote, validLayers, listSaves, versionsForm,
   };
 }

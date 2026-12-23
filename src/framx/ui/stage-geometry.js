@@ -28,11 +28,13 @@ export function titlePoint(o, original) {
   return { xy, align };
 }
 
+const sameFrame = (st, frame) => parseSize(st.size)?.every((v,i) => v === frame[i]);
+
 export function captionStyle(st, d, frame) {
   const [w,h] = frame;
   const style = d.set.caption_style || {};
   const prev = st.caption_look;
-  const same = parseSize(st.size)?.every((v,i) => v === frame[i]);
+  const same = sameFrame(st,frame);
   const base = prev && same ? prev.size / Math.min(w,h) / (st.settings.caption_style?.size || 1) : h/w > 1.5 ? .088 : .08;
   return {
     size: base * (style.size || 1), bottom: style.position ?? (same ? prev?.bottom : null) ?? (h>w ? .73 : .88),
@@ -42,6 +44,12 @@ export function captionStyle(st, d, frame) {
     background: style.background || (style.preset === "bold-box" ? "#11131cf2" : null),
   };
 }
+
+// The times at which the movie's captions keep clear of text in the picture, as [start, end, bottom]. framx finds them when it
+// renders: another frame shape has none yet, and with a position of the user's own there are none.
+export const clearPlaces = (st, d, frame) =>
+  d.set.caption_style?.position == null && sameFrame(st,frame) && st.caption_look?.places || [];
+export const clearPlace = (places, start, end) => places.find(([a,b]) => a <= (start+end)/2 && (start+end)/2 < b)?.[2];
 
 const EFFECTS = ["word-pop","karaoke-highlight"];
 

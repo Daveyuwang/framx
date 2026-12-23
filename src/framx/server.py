@@ -291,7 +291,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      replace_text: Annotated[list[str] | None, Field(description='["Old", "New"] replaces one exact phrase in a saved title, motion label or written subtitle.')] = None,
                      replace: Annotated[dict | None, Field(description='With base and version, sets or adds values by path, e.g. {"/video/0/out":4,"/fade_out":1}. null takes out an overlay, sound or subtitle.')] = None,
                      rules: dict | None = None, captions: bool | None = None,
-                     caption_style: Annotated[dict | None, Field(description='{"position":0.73,"size":0.9}. Bottom edge 0.1–1 (≤0.73 on phones). Size 0.5–2. preset: clean, bold-box, karaoke-highlight, word-pop, bilingual-stack. Word effects follow speech, subtitles or a words_file (.words.json).')] = None,
+                     caption_style: Annotated[dict | None, Field(description='{"preset":"bold-box","size":0.9}. Lines keep clear of text in the picture. position (bottom edge 0.1–1, ≤0.73 on phones) fixes them all. Size 0.5–2. preset: clean, bold-box, karaoke-highlight, word-pop, bilingual-stack. Word effects follow speech, subtitles or a words_file (.words.json).')] = None,
                      subtitles: Annotated[list[dict] | str | None, Field(description='Written subtitles drawn on the picture, in output seconds, e.g. [{"start":0,"end":2,"text":"Hello"}]. Or an .srt, .vtt or .ass path timed to the given video. For automatic speech captions use captions=true alone.')] = None,
                      subtitle_tracks: Annotated[list[dict] | None, Field(description='Tracks viewers switch on, e.g. [{"source":"/en.srt","language":"en"},{"source":"/ja.srt","language":"ja"}], timed to the given video. source="speech" writes what is said. They follow later cuts. The same language replaces a track, [] removes all.')] = None,
                      size: str | None = None, fit: contract.Fit | None = None,
@@ -827,8 +827,8 @@ For 9:16 allow room for player text and buttons.
 "caption_style" accepts "preset" (clean, bold-box, karaoke-highlight, word-pop or bilingual-stack), "keywords"
 (short phrases to mark instead of active words), "highlight" (colour or false), "color", "background" (box),
 "font" (installed family such as Arial Black, Arial, Helvetica Neue, Avenir Next, Futura, Georgia, PingFang SC
-or Hiragino Sans GB), "size" (scale), "position" (bottom edge 0.1 to 1, at most 0.73 on a phone), "area"
-([left,right] width fractions). null restores defaults. Text at "bottom" avoids captions. Watch for overlaps.
+or Hiragino Sans GB), "size" (scale), "position" (bottom edge of every line, 0.1 to 1, at most 0.73 on a phone. Without it, lines keep
+clear of text in the footage), "area" ([left,right] width fractions). null restores defaults. Text at "bottom" avoids captions.
 Use fix_words for indexed speech or "caption_words" with a .words.json path for edited output-time words.
 Write translations and other "subtitles" as [{"start":s,"end":s,"text":"..."}] in output seconds, or give an .srt path.
 "subtitle_tracks" [{"source":"/en.srt","language":"en"}] are switched on by the viewer and follow cuts. With "captions"

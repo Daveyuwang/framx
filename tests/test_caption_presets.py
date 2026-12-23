@@ -125,9 +125,9 @@ class Presets(IsolatedTestCase):
         frames = [[] for _ in range(12)]
         frames[2] = [{"text": "Monday", "conf": .9, "y": .16}]
         frames[6] = [{"text": "mornings", "conf": .95, "y": .16}]
-        self.assertEqual(capcheck.subtitle_readings(frames, events, 0, [.72,.88]), {"total":2,"unread":[.5]})
+        self.assertEqual(capcheck.subtitle_readings(frames, events, 0, {"caption_box": [.72,.88]}), {"total":2,"unread":[.5]})
         frames[6][0]["text"] = "morning"
-        self.assertFalse(capcheck.subtitle_readings(frames, events, 0, [.72,.88])["unread"])
+        self.assertFalse(capcheck.subtitle_readings(frames, events, 0, {"caption_box": [.72,.88]})["unread"])
 
     def test_bilingual_fixed_baselines_and_single_srt(self):
         spoken = [(.1, .5, "Good"), (.5, .95, "morning")]

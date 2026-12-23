@@ -166,7 +166,7 @@ def _edit_commands(sub):
     picture.add_argument("--overlays", metavar="JSON", help="append image, text or video layers in output seconds")
     picture.add_argument("--audio", metavar="JSON", help="add music, voice or effects, or set replace=true in a single layer to replace the mix")
     picture.add_argument("--captions", action=argparse.BooleanOptionalAction, help="speech captions, on for quotes and selections")
-    picture.add_argument("--caption-style", metavar="JSON", help='preset, words_file, bottom edge and scale, e.g. {"preset":"word-pop","position":0.73}')
+    picture.add_argument("--caption-style", metavar="JSON", help='preset, words_file, scale and one bottom edge for all lines, e.g. {"preset":"word-pop","size":1.2}')
     picture.add_argument("--subtitles", metavar="FILE|JSON", help="an .srt, .vtt or .ass file timed to the given video, or a list of {start,end,text} in output seconds")
     picture.add_argument("--subtitle-tracks", metavar="JSON", help='tracks viewers switch on, e.g. \'[{"source":"/en.srt","language":"en"}]\'. "speech" as source writes what is said, [] removes them')
 

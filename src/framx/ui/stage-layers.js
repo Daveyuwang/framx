@@ -3,7 +3,7 @@
 import { tx } from "./i18n.js";
 import { h } from "./api.js";
 import { restyle } from "./draft.js";
-import { activeWord, byWord, captionStyle, focusPosition, lineCue, speechCues, titlePoint, transformLayer } from "./stage-geometry.js";
+import { activeWord, byWord, captionStyle, clearPlace, clearPlaces, focusPosition, lineCue, speechCues, titlePoint, transformLayer } from "./stage-geometry.js";
 import { mediaURL, releaseMedia, syncMedia } from "./stage-media.js";
 
 // libass sizes the font's line box. CSS sizes its em. Measure each local face once.
@@ -304,10 +304,11 @@ export function createLayers(root, context, studio, controls) {
         }
         node.firstElementChild.style.opacity = o.opacity ?? 1;
       }
-      const style = captionStyle(st,d,frame);
+      const usual = captionStyle(st,d,frame), places = clearPlaces(st,d,frame);
+      const clear = (start,end) => ({...usual,bottom:clearPlace(places,start,end) ?? usual.bottom});
       for (const line of sid) {
-        const {index,text} = line;
-        const translation = stacked && d.set.captions;
+        const {index,text} = line, saved = st.subtitles?.[line.i];
+        const translation = stacked && d.set.captions, style = saved ? clear(saved.start,saved.end) : usual;
         const written = translation ? {...style,size:style.size*.78} : style;
         const node = put("subtitle-"+index,{ kind:"subtitle",index,style:written,size:d.set.caption_style?.size || 1 },
           tx("stageLayers.moveSubtitles"),ui.selectedSubtitle === index);
@@ -322,6 +323,7 @@ export function createLayers(root, context, studio, controls) {
       }
       if (speech) {
         const lift = stacked && tl.subtitles.length ? Math.max(1,...sid.map(x=>x.text.split("\n").length)) : 0;
+        const style = tl.cues?.length ? clear(speech[0],speech[1]) : usual; // the saved lines, while they hold
         const spoken = lift ? {...style,bottom:style.bottom - (lift*.93+.2)*style.size*Math.min(...frame)/frame[1]} : style;
         const node = put("cue",{kind:"subtitle",index:null,style:spoken,size:d.set.caption_style?.size || 1},tx("stageLayers.moveCaptions"),false);
         drawWords(node.firstElementChild,speech[2],speech[3],word,d.set.caption_style);

@@ -224,6 +224,12 @@ def caption_box(n: dict, look: dict, rows: int) -> list[float]:
     return [round(max(0.0, look["bottom"] - (1.1 * look["size"] * rows + 2 * look["outline"]) / h), 3), look["bottom"]]
 
 
+def caption_bottom(n: dict, usual: float, start: float, end: float) -> float:
+    """Where a line of captions ends, as a share of the frame's height: in the usual place, or clear of text that is already in the
+    picture (screen_text.places)."""
+    return next((bottom for a, b, bottom in n.get("caption_places") or [] if bottom and a <= (start + end) / 2 < b), usual)
+
+
 def between_views(n: dict, block: float, usual: float) -> float | None:
     """Where captions `block` high end when they would cover the lower picture of a tall split screen: midway between
     two pictures stacked on a plain background, inside the strip they leave empty. None when the usual place is clear
@@ -435,9 +441,9 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
     events = []
     room = w - look["left"] - look["right"]
     stack = preset == "bilingual-stack"
-    x, y = round(look["left"] + room / 2), round(h * look["bottom"])
-    lifted = round(y - ((look["rows"] - 2) * .93 + .2) * look["size"])
-    speech_pos = rf"\pos({x},{lifted})" if stack and n["subtitles"] else ""
+    x, lift = round(look["left"] + room / 2), ((look["rows"] - 2) * .93 + .2) * look["size"]
+    low = lambda s, e: round(h * caption_bottom(n, look["bottom"], s, e))
+    raised = lambda s, e: (h - low(s, e)) * (low(s, e) != round(h * look["bottom"]))  # 0: as its style says
     for s, e, rows in on_frames(n, cues):
         if isinstance(rows, str):
             rows = [[(s, e, x, False) for x in line.split()] for line in rows.splitlines()]
@@ -448,14 +454,15 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
                 scale = caption_presets.pop_scale(end - begin, room / wide)
                 flat = r"\fsp0" if shaped(literal) else ""
                 accent = rf"\1c{ass_bgr(look['highlight'])}" if look["highlight"] and not look["keywords"] else ""
-                tags = rf"\q2\pos({x},{y}){flat}{scale}{accent}"
+                tags = rf"\q2\pos({x},{low(s, e)}){flat}{scale}{accent}"
                 events.append(f"Dialogue: 0,{stamp(begin)},{stamp(end)},Word,,0,0,0,,{{{tags}}}{keyed_text(literal, look)}")
             continue
         wide = max(edit.width(edit.join(x[2] for x in row)) for row in rows) * look["size"] * look["per"]
         fit = f"\\fscx{int(100 * room / wide)}\\fscy{int(100 * room / wide)}" if wide > room else ""  # one long word
         flat = "\\fsp0" if shaped("".join(x[2] for row in rows for x in row)) else ""
-        tags = rf"\q2{speech_pos}{fit}{flat}"
-        events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{{{tags}}}{marked(rows, s, look)}")
+        lifted = rf"\pos({x},{round(low(s, e) - lift)})" if stack and n["subtitles"] else ""
+        tags = rf"\q2{lifted}{fit}{flat}"
+        events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,{raised(s, e)},,{{{tags}}}{marked(rows, s, look)}")
     for s, e, t in [] if timeline.by_word(n) else n["subtitles"]:
         if stack:
             first, _, second = t.partition("\n")
@@ -470,11 +477,11 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
                 tags = rf"\fs{max(1, round(look['size'] * scale))}{face}"
                 lines.append(f"{{{tags}}}{keyed_text(text, look)}")
             body = r"\N".join(lines)
-            events.append(rf"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{{\pos({x},{y})\q2}}{body}")
+            events.append(rf"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{{\pos({x},{low(s, e)})\q2}}{body}")
             continue
         t = "\n".join(edit.written_lines(t, look["max_chars"], look["keywords"]))
         flat = "{\\fsp0}" if shaped(t) else ""
-        events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{flat}{keyed_text(t, look)}")
+        events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,{raised(s, e)},,{flat}{keyed_text(t, look)}")
     for c, (s, e) in zip(n["video"], timeline.times(n)):
         if c["kind"] == "title" and not c.get("motion"):
             text = "{\\fad(250,0)}" + ass_text(c["title"][0]) + ("\\N{\\rLine}" + "\\N".join(map(ass_text, c["title"][1:])) if c["title"][1:] else "")
@@ -1679,7 +1686,8 @@ def unspoken(n: dict, speech: list) -> list[dict]:
 
 def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
     """Captions that caption_style placed under a phone app's own text and buttons (the bottom quarter and right
-    edge of a 9:16 frame), and text overlays and waveforms that cover the captions while they are up."""
+    edge of a 9:16 frame), captions over text that is already in the picture, and text overlays and waveforms that cover
+    the captions while they are up."""
     w, h = n["size"]
     spans = sorted([(s, e) for s, e, _ in cues] + [(s, e) for s, e, _ in n["subtitles"]])
     if not spans:
@@ -1694,24 +1702,37 @@ def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
                            + ('"position": null for framx\'s placement (null also clears one the user\'s profile keeps), '
                               "or 0.73 or less" if low else '"area": null, or keep its right edge at 0.88 or less'),
                            spans[0][0], spans[-1][1], kind="caption_under_buttons", track="captions"))
-    top, bottom = caption_box(n, look, rows_high(n, look, cues))
-    box = caption_box(n, look, look["rows"])
+    if over := [(s, e) for s, e, bottom in n.get("caption_places") or [] if bottom is None]:
+        out.append(finding("Captions cover text in the picture",
+                           "they lie over text that is already in the picture at "
+                           + ", ".join(f"{s:.1f}-{e:.1f} s" for s, e in over[:4]) + ", …" * (len(over) > 4) + ": "
+                           + ('leave out caption_style position, or give null, and framx puts them clear of it'
+                              if (n["caption_style"] or {}).get("position") else
+                              'framx found no clear place. "caption_safe": true on the shot makes room'),
+                           over[0][0], over[-1][1], kind="covers_captions", track="captions", by="picture"))
+    top, usual = caption_box(n, look, rows_high(n, look, cues))
+    box, high = caption_box(n, look, look["rows"]), usual - top
     unit = min(w, h)
     for k, o in enumerate(n["overlays"], 1):
-        hit = [(max(s, o["start"]), min(e, o["end"])) for s, e in spans if s < o["end"] and e > o["start"]]
-        if o["kind"] == "waveform" and hit and o["box"][1] < bottom and o["box"][1] + o["box"][3] > top:
-            out.append(finding("Waveform covers the captions",
-                               f"the waveform, overlay {k}, sits across the captions, which span {top:.2f} to {bottom:.2f} of "
-                               f"the frame's height, at {hit[0][0]:.1f}-{hit[-1][1]:.1f} s: move its box clear of them",
-                               hit[0][0], hit[-1][1], kind="covers_captions", by="waveform"))
-        if o["kind"] != "text":
+        if o["kind"] == "waveform":
+            top, bottom = o["box"][1], o["box"][1] + o["box"][3]
+        elif o["kind"] == "text":
+            half = unit * o["size"] * 0.6 * len(o["text"].splitlines() or [""]) / h
+            top, bottom = text_y(o, n, box) - half, text_y(o, n, box) + half
+        else:
             continue
-        y = text_y(o, n, box)
-        half = unit * o["size"] * 0.6 * len(o["text"].splitlines() or [""]) / h
-        if y - half < bottom and y + half > top and hit:
+        hit = [(max(s, o["start"]), min(e, o["end"]), low) for s, e in spans if s < o["end"] and e > o["start"]
+               and top < (low := caption_bottom(n, usual, s, e)) and bottom > low - high]
+        if not hit:
+            continue
+        where = (f"sits across the captions, which span {hit[0][2] - high:.2f} to {hit[0][2]:.2f} of the frame's height, at "
+                 f"{hit[0][0]:.1f}-{hit[-1][1]:.1f} s: move ")
+        if o["kind"] == "waveform":
+            out.append(finding("Waveform covers the captions", f"the waveform, overlay {k}, {where}its box clear of them",
+                               hit[0][0], hit[-1][1], kind="covers_captions", by="waveform"))
+        else:
             out.append(finding("Text covers the captions",
-                               f"text overlay {k} (“{o['text'][:40]}”) sits across the captions, which span {top:.2f} to "
-                               f"{bottom:.2f} of the frame's height, at {hit[0][0]:.1f}-{hit[-1][1]:.1f} s: move it with "
+                               f"text overlay {k} (“{o['text'][:40]}”) {where}it with "
                                '"position": "top", "bottom" or [x, y] clear of them, or move the captions with caption_style '
                                "position", hit[0][0], hit[-1][1], kind="covers_captions", by="text"))
     return out
@@ -1972,6 +1993,21 @@ def _caption_cues(n, speech, grouped=False, cancel=None) -> tuple[list, dict]:
     # finish inside the delivered movie, including at fractional frame rates.
     end = _last_ms(n)
     return [(s, min(e, end), rows) for s, e, rows in cues if s < end], look
+
+
+def _placed_captions(n, speech, before=None, report=None, cancel=None) -> tuple[list, dict]:
+    """_caption_cues, and where the lines go that would cover text in the picture (n["caption_places"]). A movie saved before framx
+    looked for such text keeps its captions in their place."""
+    from . import screen_text
+    cues, look = _caption_cues(n, speech, cancel=cancel)
+    was = before and before["timeline"]
+    if (cues or n["subtitles"]) and not (was and "caption_places" not in was and (before.get("cues") or was.get("subtitles"))
+                                         and all(was.get(key) == n[key] for key in ("size", "caption_style"))):
+        try:
+            n["caption_places"] = screen_text.places(n, cues, look, cancel, report or (lambda share: None))
+        except (OSError, RuntimeError):  # without Apple's compiler, for example
+            pass
+    return cues, look
 
 
 def _last_ms(n):
@@ -2276,7 +2312,7 @@ def render_preview(tl: dict, out: Path, fixes: list, preview_frames=None, *, pre
     bounds = frame_range(n, preview_frames) if preview_frames is not None else None
     speech = speech_of(n, require_word_times=n["captions"] is not False)
     _preview_spellings(speech, fixes)
-    _encode(n, out, _caption_cues(n, speech, cancel=cancel), draft=True, preview_frames=bounds, cancel=cancel)
+    _encode(n, out, _placed_captions(n, speech, prev, cancel=cancel), draft=True, preview_frames=bounds, cancel=cancel)
     res = {"spans": timeline.times(n), **({"preview_frames": list(bounds), "fps": n["fps"]} if bounds else {}),
            "sourceStarts": [c["in"] if c["kind"] == "clip" and not c["mute"] and not c["reverse"] else None
                             for c in n["video"]]}
@@ -3111,7 +3147,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         if not dry_run:
             speech = speech_of(n, require_word_times=n["captions"] is not False)
             _preview_spellings(speech, fixes)
-            result.update(_encode(n, out, _caption_cues(n, speech, cancel=cancel), draft=True, report=report, cancel=cancel,
+            result.update(_encode(n, out, _placed_captions(n, speech, before, cancel=cancel), draft=True, report=report, cancel=cancel,
                                   preview_frames=(first, end)))
         usage.note("render", mode="preview", frames=end - first, seconds=round(time.monotonic() - began, 2))
         return result
@@ -3125,7 +3161,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     fps = timeline.rate(n)
     speech, spans = speech_of(n, require_word_times=True), timeline.times(n)
     _preview_spellings(speech, fixes)
-    captioned = _caption_cues(n, speech, cancel=cancel)
+    captioned = _placed_captions(n, speech, before, lambda share: report(.04 * share, "looking for text in the picture"), cancel)
     cues, look = plain(captioned[0]), captioned[1]
     pops = [[round(a, 6), round(b, 6), edit.join(w[2] for w in words).strip()] for _, e, rows in on_frames(n, captioned[0])
             for a, b, words in caption_presets.pop_events(rows, e, fps)] if look.get("preset") == "word-pop" else []
@@ -3152,6 +3188,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         notes.append(f"video clip {stacked[0]} stacks two crops and other clips show one picture, so the captions keep their "
                      f"usual place, over the lower crop: give caption_style \"position\": {look['seam']:g} to put them on "
                      "the seam between the crops, for the whole video")
+    if moved := [f"{s:.1f}-{e:.1f} s" for s, e, bottom in n.get("caption_places") or [] if bottom]:
+        notes.append(f"Captions at {', '.join(moved[:4])}{', …' * (len(moved) > 4)} keep clear of text that is already in the picture. "
+                     "caption_style position would keep every line in one place.")
     from .capcheck import flat_grounds  # capcheck imports this module
     if ground := flat_grounds(n, cancel):  # an opaque overlay on a flat ground may have lost its transparency
         notes.append(ground)

@@ -7,7 +7,7 @@ const SIDES = { left: tx("problem.cutLeft"), right: tx("problem.cutRight"), top:
   bottom: tx("problem.cutBottom"), edges: tx("problem.cutEdges") };
 const HALVES = { top: x => tx("problem.topHalf", x), bottom: x => tx("problem.bottomHalf", x),
   left: x => tx("problem.leftHalf", x), right: x => tx("problem.rightHalf", x) };
-const COVERS = { waveform: tx("problem.waveformCovers"), text: tx("problem.textCovers") };
+const COVERS = { waveform: tx("problem.waveformCovers"), text: tx("problem.textCovers"), picture: tx("problem.coversText") };
 const JOINS = { start: tx("problem.startsOffBar"), end: tx("problem.endsOffBar") };
 const UNREAD = { line: [tx("problem.unreadLine"), tx("problem.unreadLineHelp")],
   words: [tx("problem.unreadWords"), tx("problem.unreadWordsHelp")] };
@@ -41,7 +41,8 @@ const PROBLEMS = {
   cue_lost: { name: tx("problem.cue"), help: tx("problem.cueHelp") },
   flash: { name: tx("problem.flash"), help: tx("problem.flashHelp") },
   caption_under_buttons: { name: tx("problem.buttons"), help: tx("problem.buttonsHelp") },
-  covers_captions: { name: tx("problem.covered"), help: tx("problem.coveredHelp"), title: ({ by }) => COVERS[by] },
+  covers_captions: { name: tx("problem.covered"), help: ({ by }) => (by === "picture" ? tx("problem.coversTextHelp") : tx("problem.coveredHelp")),
+    title: ({ by }) => COVERS[by] },
   missing_subtitle: { name: tx("problem.language"), help: tx("problem.languageHelp"),
     title: ({ language }) => language && tx("problem.inLanguage", languageName(language)) },
   music_off_bar: { name: tx("problem.offBar"), help: tx("problem.offBarHelp"), title: ({ edge }) => JOINS[edge] },

@@ -356,7 +356,8 @@ def state(out: str) -> dict:
                    if isinstance(raw_story, list) else [])
     return {"output": out, "name": Path(out).name, "version": rec["mtime"], "duration": n["duration"],
             "fps": fps_val, "frames": int(n.get("frames", 0)),
-            "caption_look": {k: look[k] for k in ("face", "size", "colour", "box", "bottom", "left", "right")},
+            "caption_look": {**{k: look[k] for k in ("face", "size", "colour", "box", "bottom", "left", "right")},
+                             "places": [place for place in n.get("caption_places") or [] if place[2]]},
             "complex_picture": bool(n.get("filters") or n.get("caption_file")),
             **({"story": story_beats} if story_beats else {}),
             **({"compared_to": Path(rec["revision"]["base"]["output"]).name}

@@ -141,7 +141,7 @@ class TestCaptionCheck(IsolatedTestCase):
         frames = on_screen(("A whole", 0, .8, [.1, .18, .8, .1]), ("summer!", 0, .8, [.1, .05, .8, .1]),
                            ("Start", 1, 2, [.1, .05, .8, .1]), ("Later", 2, 3, [.1, .8, .8, .1]))
         lines = [[0, 1, "A WHOLE summer."], [1, 2, "art"], [2, 3, "Later"], [3, 4, "Start"]]
-        read = capcheck.subtitle_readings(frames, lines, .5, [.85, .99])
+        read = capcheck.subtitle_readings(frames, lines, .5, {"caption_box": [.85, .99]})
         self.assertEqual(read, {"total": 4, "unread": [1, 2, 3]})
         problems, details = caption_findings(checked(supplied=read, subtitles=True))
         self.assertFalse(problems)

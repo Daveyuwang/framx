@@ -1202,7 +1202,7 @@ test("Split preserves source coverage and only keeps transitions and split sound
   assert.deepEqual([120,65,42,13,6,1].map(tickSpacing),[.5,1,2,5,10,100]);
 });
 
-import { activeWord, byWord, cameraBox, captionStyle, focusPosition, followBox, frameIn, lineCue, partInFrame, shapeOf, speechCues, titlePoint, transformLayer } from "../src/framx/ui/stage-geometry.js";
+import { activeWord, byWord, cameraBox, captionStyle, clearPlace, clearPlaces, focusPosition, followBox, frameIn, lineCue, partInFrame, shapeOf, speechCues, titlePoint, transformLayer } from "../src/framx/ui/stage-geometry.js";
 
 test("stage uses visible pixels, saved camera tracks and the same editable coordinates", () => {
   const st = sampleClip(), draft=createDraft(st);
@@ -1297,6 +1297,14 @@ test("a word effect on a written line follows the saved words, then the length o
   assert.deepEqual(type, ["0.0704", "0.0880", "0.1100"]); // Small, Medium and Large grow in that order
   const on = (captions, preset) => byWord({ captions, caption_style: { preset } });
   assert.deepEqual([on(false, "word-pop"), on(true, "word-pop"), on(false, "clean"), byWord({ captions: false })], [true, false, false, false]);
+});
+
+test("Live captions keep clear of text in the picture only while the movie's own places hold", () => {
+  const places = [[2.2, 4.6, .75]], st = { size: "1920x1080", settings: {}, caption_look: { places } };
+  const found = (style, frame = [1920, 1080], from = st) => clearPlaces(from, { set: { caption_style: style } }, frame);
+  assert.deepEqual([found(null), found({ size: 1.2 }), found({ position: null })], [places, places, places]);
+  assert.deepEqual([found({ position: .7 }), found(null, [1080, 1920]), found(null, [1920, 1080], { ...st, caption_look: {} })], [[], [], []]);
+  assert.deepEqual([clearPlace(places, 2.2, 3.3), clearPlace(places, 4.2, 6), clearPlace([], 2.2, 3.3)], [.75, undefined, undefined]);
 });
 
 test("A muted word takes the pause beside it, joins its neighbour and comes back on its own", () => {

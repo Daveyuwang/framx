@@ -1190,7 +1190,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if caption_style is not None:
         from .timeline import caption_position, caption_style as validate_style
         if not isinstance(caption_style, dict) or not caption_style:
-            raise ValueError('Give caption_style as an object, e.g. {"position":0.73}.')
+            raise ValueError('Give caption_style as an object, e.g. {"preset":"bold-box"}.')
         if isinstance(layout, dict) and "caption_style" in layout:
             raise ValueError("Set caption_style once, directly or in layout.")
         if not captions and not any(request.get(key) for key in ("captions", "subtitles", "caption_file")):
