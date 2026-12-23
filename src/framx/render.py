@@ -543,6 +543,9 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
     rate, sec = n["fps"], lambda f: f"{float(f / fps):.6f}"
     clock = f"settb={fps.denominator}/{fps.numerator}"
     held = lambda frames: f"loop=-1:1,{clock},setpts=N,fps={rate},trim=end_frame={frames}"  # one picture for that many frames
+    # One picture that ends by itself. Without it a later filter can close the file before its end is read, and ffmpeg 9 then
+    # sometimes waits for that file forever.
+    single = "loop=-1:1,trim=end_frame=1"
     ins, parts, count = [], [], [0]
 
     def source(c: dict) -> str:
@@ -572,9 +575,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             again = ["-stream_loop", "-1", "-t", sec(c["frames"] + 2)] if _plays(c["image"]) else []
             ins.extend([*again, "-i", photo(c["image"], cancel=cancel)])
         else:
-            # one frame, converted from RGB for its exact colour, then repeated
-            ins.extend(["-f", "lavfi", "-t", sec(c["frames"] + 2), "-i",
-                        f"color=c=0x{c['color'].lstrip('#')[:6]}:s={w}x{h}:r={rate},trim=end_frame=1,format=gbrp,{bt709()},loop=-1:1"])
+            # one frame, converted from RGB for its exact colour
+            ins.extend(["-f", "lavfi", "-i", f"color=c=0x{c['color'].lstrip('#')[:6]}:s={w}x{h}:r={rate},trim=end_frame=1,format=gbrp,{bt709()}"])
         return f"[{k}:v:0]"
 
     def cropped(fx, fy, cw: int, ch: int, k: float = 1.0) -> str:
@@ -602,8 +604,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             x, y = f"2*trunc(({x})/2)", f"2*trunc(({y})/2)"
             options = ":format=yuv444:alpha=straight,scale=flags=area,format=yuv420p"
         if bg.startswith("#"):  # a colour source rather than pad, so the colour shows through a transparent picture too
-            pic = source({"kind": "color", "color": bg, "frames": c["frames"]})
-            parts.append(f"{pic}fps={rate},trim=end_frame={c['frames']},setsar=1[{tag}bg];{label}{f}[{tag}fg]")
+            pic = source({"kind": "color", "color": bg})
+            parts.append(f"{pic}{held(c['frames'])},setsar=1[{tag}bg];{label}{f}[{tag}fg]")
         elif bg == "blur" and c.get("auto_surround"):
             # A soft field of colours from the whole shot, without duplicating
             # faces or titles. Downsample before blurring even on a 4K canvas.
@@ -734,14 +736,14 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             head = f"{timing},trim=end_frame={frames}" + (",reverse" if base["reverse"] else "")
         elif base["kind"] == "image" and _plays(base["image"]):
             head = f"fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}"
-        else:
-            head = f"fps={rate},trim=end_frame={frames}" if base["kind"] == "color" else held(frames)
+        else:  # a motion title comes as a movie of its own
+            head = f"fps={rate},trim=end_frame={frames}" if c.get("motion") else held(frames)
         # A still picture is fitted and coloured once, then repeated, unless something on the way changes from frame to frame.
         still = base["kind"] in ("image", "freeze") and not (
             _plays(base.get("image")) or _plays(base.get("background")) or c["filters"] or base.get("hide") or base.get("camera")
             or timeline.split(base) and base["zoom"])
         if still:
-            head, base = "null", {**base, "frames": 1}
+            head, base = single, {**base, "frames": 1}
         grade = colour_grade.filters(c, tmp)
         pic = base["kind"] != "color"
         associated = bool(base.get("alpha") or "sequence" in base and c["filters"])  # it can be transparent
@@ -910,7 +912,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         still = o["still"] and not _plays(o["path"])
         repeat, once = held(math.ceil((dur + 0.5) * fps)), still and not (resized or o.get("hide") or o["filters"] or _plays(o.get("background")))
         if still:
-            f = [] if once else [repeat]
+            f = [single if once else repeat]
         elif o["still"]:
             f += [f"tpad=stop_mode=clone:stop_duration={dur + 0.5:.3f}", f"trim=duration={dur + 0.5:.3f}"]
         input_label = f"[{i}:v:0]"

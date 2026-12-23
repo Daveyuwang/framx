@@ -1,5 +1,6 @@
 """Photos and screenshots as phones and Macs store them: in wide colours, on their side and in HEIC."""
 import io
+import re
 import subprocess
 import unittest
 import urllib.request
@@ -9,8 +10,8 @@ from unittest import mock
 import numpy as np
 from PIL import Image, ImageCms
 
-from framx import media
-from tests.helpers import SessionTestCase
+from framx import media, render, timeline
+from tests.helpers import SessionTestCase, make_video
 
 RED, BLUE = (192, 32, 32), (32, 64, 192)
 P3 = Path("/System/Library/ColorSync/Profiles/Display P3.icc")
@@ -98,6 +99,22 @@ class TestPhotos(SessionTestCase):
             self.assertNotEqual(media.photo(path), copy)
         with Image.open(copy) as first:
             self.assertEqual(first.size, (300, 400))
+
+    def test_a_still_never_waits_for_a_second_picture(self):
+        """A filter can close a still before the end of its file was read. If the still was asked for another picture by then,
+        ffmpeg 9 sometimes hangs, so what reads a still repeats its only picture."""
+        photo, plain = self.photo("photo.jpg"), {"duration": .5, "fit": "pad"}
+        video = str(make_video(self.root / "talk.mp4", 1))
+        n = timeline.normalize({"size": "640x360", "captions": False, "video": [
+            {"image": photo, **plain}, {"image": photo, **plain, "background": photo}, {"image": photo, "duration": .5, "fit": "blur"},
+            {"source": video, "at": .5, **plain}, {"title": ["Hello"], "duration": .5}],
+            "overlays": [{"image": photo, "start": 0, "end": .5, "box": [0, 0, 1, 1], "fit": "auto"},
+                         {"image": photo, "start": 0, "end": .5, "box": [0, 0, .5, .5], "fit": "contain"}]})
+        inputs, filters = render.graph(n)
+        reads = [part for part in filters.split(";") if re.match(r"\[\d+:v:0\]", part)]
+        self.assertEqual(len(reads), inputs.count("-i"))
+        for part in reads:
+            self.assertIn("loop=-1:1,", part)
 
     def test_a_file_that_only_looks_like_a_phone_photo_is_named(self):
         path = self.root / "broken.heic"
