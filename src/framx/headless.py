@@ -1134,7 +1134,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                 # would. Explicit track changes use base and version.
                 if not captions or request.get("subtitles") or request.get("caption_file"):
                     captions = None
-    if video and not recovered and (replace_text is not None or arrange or order is not None):
+    raw = video is not None and not recovered  # a file without an edit, which can have many shots
+    if raw and (replace_text is not None or arrange or order is not None):
         why = fallback or " ".join(origin.notes([src], cancel=cancel))
         if replace_text is not None:
             raise ValueError("replace_text needs the original editable timeline. " + (why or "The supplied movie has no saved edit."))
@@ -1172,7 +1173,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         if replace and any(isinstance(v, (list, dict)) for v in replace.values()):
             request = _canonical_layers(request)
             _timeline_input(request)
-    elif video is not None and not recovered:
+    elif raw:
         if trim is not None:
             cuts = recut.trim_range(trim, info["duration"])
         if preset and captions is None and not subtitles:
@@ -1254,10 +1255,10 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         style = caption_position({**(request.get("caption_style") or {}), **caption_style})
         request = caption_presets.import_words({**request, "caption_style": style}, out)
         bottom = (validate_style(request["caption_style"]) or {}).get("position")
-    if (video and not recovered and (request.get("captions") or subtitles) and not music_bed
+    from . import auto_frame, film, framing
+    if (raw and (request.get("captions") or subtitles) and not music_bed
             and (bottom is None or bottom >= .8)
             and not layout and (fit or kept.get("fit")) not in ("crop", "pad") and speed in (None, 1) and retime_to is None):
-        from . import auto_frame
         try:
             indexed = edit.Index(src)
         except LookupError:
@@ -1302,21 +1303,18 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if add_text and not layout and (margins.get("margin_mark") or recovered):
         from .shot_sheet import place_credit
         margins.update(place_credit(request))
-    reshaped, by_shot = opened if previous and size and timeline is None else None, False
-    if layout is not None or reshaped:
-        from . import framing
+    reshaped, pieces = opened if previous and size and timeline is None else None, len(request["video"])
+    if layout is not None or reshaped or raw and size and auto_frame.reshapes(SIZES.get(size, size), {"timeline": _whole(src)}):
         if not size or not isinstance(size, str):
             raise ValueError("Give the destination size with layout, e.g. 9:16.")
-        fit = fit or (None if layout is None else "auto")
-        request = framing.adapt(request, SIZES.get(size, size), fit, layout, saved=reshaped, cancel=cancel)
+        fit = request.get("fit") or "auto" if raw else fit or (None if layout is None else "auto")
+        request = framing.adapt(request, SIZES.get(size, size), fit, layout, saved=reshaped, finished=raw, cancel=cancel)
     elif any(item.get("fit") == "auto" for item in (request, *(request.get("overlays") or []))):
-        from . import auto_frame
         request = deepcopy(request)
         if not previous and request.get("fit") == "auto":
-            pieces = len(request["video"])
-            auto_frame.fill(request, request.get("size"), finished=bool(video), cancel=cancel)
-            by_shot = len(request["video"]) > pieces
+            auto_frame.fill(request, request.get("size"), cancel=cancel)
         auto_frame.fill_overlays(request, opened["request"].get("overlays") or () if previous else (), cancel=cancel)
+    by_shot = len(request["video"]) > pieces
     excerpt = None
     if trimmed:
         # Copy the delivered picture only if the trim is the whole change to it. The sound may still be remixed.
@@ -1354,7 +1352,6 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     frames, sheets = [], []
 
     def sample_plan(clock, captioned):
-        from . import framing
         frames.extend(framing.check_times(preview_times, clock, 1))
         if dry_run:
             sheets.append(render.draft_sheet(clock, captioned, frames, report, cancel))
@@ -1421,8 +1418,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             side = margins.get("margin_corner", "upper right")
             result["notes"].append(f"Retained a possible margin credit as an editable {side} overlay. Inspect its placement.")
     if by_shot:
-        from .film import NOTE
-        result["notes"].append(NOTE)
+        result["notes"].append(film.NOTES[fit])
     if fallback:
         result["notes"].append(fallback)
     elif not previous:
@@ -1439,7 +1435,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if recovered:
         result["resumed"] = {"base": str(src), "version": version}
         result["notes"].append("Rebuilt the saved edit from its original sources. Titles and captions remain editable.")
-    if video is not None and not recovered:
+    if raw:
         if omitted:
             # Use the actual output clock, including frame rounding and any requested retiming.
             starts = [clip["in"] for clip in request["video"]]

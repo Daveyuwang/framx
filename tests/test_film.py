@@ -7,7 +7,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from framx import auto_frame, film, follow, media, render, review, screen_text, timeline
+from framx import auto_frame, feedback, film, follow, media, render, review, screen_text, timeline
 from tests.helpers import SessionTestCase
 
 TALL = "360x640"
@@ -46,24 +46,60 @@ class FilmTests(SessionTestCase):
         path = self.film("cuts", (black, 9), (view(1), 40), (flash, 1), (view(1), 30), (view(2), 25), (black, 6), (view(3), 31),
                          *((fast[:, 6 * k:6 * k + 320], 1) for k in range(40)))
         cuts = [80, 111, 142]
-        self.assertEqual([k for k, _ in film.shots(path, 0, 182 / 30, 30)], [0, *cuts])
-        for rate in (25, Fraction(30000, 1001), 60):  # counted on the clock of the movie that shows it
-            shown = media.shown(path, 0, np.arange(int(6 * rate)), rate)
-            self.assertEqual([k for k, _ in film.shots(path, 0, 6, rate)], [0, *(int(np.argmax(shown >= cut)) for cut in cuts)])
+        self.assertEqual([round(30 * t, 3) for t, _ in film.shots(path, 0, 182 / 30)], [0, *cuts])
+        for rate in ("25", "30000/1001", "60"):  # each clip starts with the frame of the movie that first shows its shot
+            tl = {"size": TALL, "fps": rate, "video": [{"source": str(path)}]}
+            film.split(tl)
+            shown = media.shown(path, 0, np.arange(6 * int(Fraction(rate))), Fraction(rate))
+            self.assertEqual([c["start"] for c in timeline.normalize(tl)["video"]], [0, *(int(np.argmax(shown >= cut)) for cut in cuts)])
+
+    def test_a_dissolve_and_a_fade_begin_a_shot(self):
+        """In the middle of the dissolve, and where black ends. A title that fades in does not, nor does a camera that moves."""
+        def mix(a, b, frames):
+            return [(a + (b - a.astype(float)) * k / frames, 1) for k in range(frames)]
+        black, titled, wide = np.zeros((180, 320, 3)), view(3).copy(), np.concatenate([view(4), view(5)], axis=1)
+        titled[70:110, 100:220] = 235
+        path = self.film("mixed", (view(1), 40), *mix(view(1), view(2), 20), (view(2), 40), *mix(view(2), black, 10), (black, 9),
+                         *mix(black, view(3), 10), (view(3), 30), *mix(view(3), titled, 10), (titled, 30),
+                         *((wide[:, 4 * k:4 * k + 320], 1) for k in range(80)))
+        np.testing.assert_allclose([30 * t for t, _ in film.shots(path, 0, 279 / 30)], [0, 50, 121, 199], atol=2)
+
+    def test_a_crop_jumps_with_the_cut(self):
+        """In every frame, at any rate, speed and direction, the bar that its shot is about stands in the middle."""
+        shots = [(.2, 40), (.8, 37), (.2, 29), (.8, 44)]
+        ends, pictures = np.cumsum([frames for _, frames in shots]), []
+        for k, (at, frames) in enumerate(shots):
+            pictures.append((view(k), frames))
+            pictures[-1][0][:, round(320 * (at - .03)):round(320 * (at + .03))] = 255
+        path = self.film("bars", *pictures)
+
+        def looks(_, start, end, **__):
+            shown = media.shown(path, start, np.arange((end - start) * follow.FPS), Fraction(follow.FPS))
+            return [{"faces": [[shots[k][0] - .04, .3, .08, .2]]} for k in np.searchsorted(ends, shown, "right")]
+        with mock.patch.object(follow, "subjects", looks):
+            for rate, options in (("30", {}), ("25", {"in": .11}), ("30", {"speed": 1.7}), ("60000/1001", {"speed": .7, "reverse": True})):
+                with self.subTest(rate=rate, **options):
+                    out = self.root / f"{rate[:2]} {options.get('speed')}.mp4"
+                    render.render_timeline({"size": "90x160", "fps": rate, "captions": False, "video": [
+                        {"source": str(path), "in": 0, "out": 4.9, "mute": True, **options}]}, out)
+                    raw = media.capture([media.ffmpeg(), "-v", "error", "-i", str(out), "-f", "rawvideo", "-pix_fmt", "gray", "-"], check=True).stdout
+                    self.assertGreater(np.frombuffer(raw, np.uint8).reshape(-1, 160, 90)[:, :, 41:49].mean(axis=(1, 2)).min(), 220)
+        with mock.patch.object(film, "shots", side_effect=AssertionError("looked again")):  # a part of what was searched
+            self.assertEqual([round(30 * t) for t in film.cuts(path, 1, 3)], [40, 77])
 
     def test_black_bars_go_where_nothing_stands_in_them(self):
         subtitled = barred(view(3))
         subtitled[162:172, 100:220] = 255
         path = self.film("wide", (barred(view(1)), 30), (view(2), 20), (subtitled, 30), (barred(view(4)), 30), (barred(view(5)), 30))
-        regions = [region for _, region in film.shots(path, 0, 140 / 30, 30)]
+        regions = [region for _, region in film.shots(path, 0, 140 / 30)]
         self.assertEqual([bool(region) for region in regions], [True, False, False, True, True])
         np.testing.assert_allclose(regions[0], [0, 24 / 180, 1, 132 / 180], atol=.02)
         self.assertGreater(regions[0][1], 24 / 180 - 1e-5)  # no black row is left
         logo = np.zeros((180, 320, 3), np.uint8)
         logo[70:110, 130:190] = 255
-        self.assertEqual(film.shots(self.film("logo", (logo, 30)), 0, 1, 30), [(0, None)])
+        self.assertEqual(film.shots(self.film("logo", (logo, 30)), 0, 1), [(0, None)])
         few = [(barred(view(k)) if k in (3, 9, 14) else view(k), 12) for k in range(20)]  # three shots of a long film
-        self.assertEqual([k for k, (_, region) in enumerate(film.shots(self.film("few", *few), 0, 8, 30)) if region], [3, 9, 14])
+        self.assertEqual([k for k, (_, region) in enumerate(film.shots(self.film("few", *few), 0, 8)) if region], [3, 9, 14])
 
     def test_each_shot_is_framed_on_its_own_and_its_title_stays_whole(self):
         """Apple Vision reads the title. The new movie has every frame and the sound of the film."""
@@ -81,7 +117,7 @@ class FilmTests(SessionTestCase):
         made, _ = self.agent("deliver_versions", video=str(path), directory=str(self.root / "sizes"), sizes=[TALL], sidecars="none")
         row, = made["versions"]
         self.assertTrue(row["same_audio_packets"])
-        self.assertIn(film.NOTE, made["notes"])
+        self.assertIn(film.NOTES["auto"], made["notes"])
         rec = review.record(row["output"])
         clips = rec["timeline"]["video"]
         self.assertEqual(([c["start"] for c in clips], rec["timeline"]["frames"]), ([0, 40, 100], 150))
@@ -96,6 +132,26 @@ class FilmTests(SessionTestCase):
             made, _ = self.edit("four by five.mp4", base=row["output"], version=row["version"], size="480x600")
         self.assertTrue(made["same_audio_packets"])
         self.assertAlmostEqual(title(made["output"]), title(path), delta=.4)
+
+    def test_a_plain_file_in_another_shape(self):
+        """Its shots are framed one by one, unless the request or a setting that the user keeps says how."""
+        path = self.film("two", (view(1), 45), (view(2), 45))
+
+        def made(**options):
+            made.count += 1
+            answer, _ = self.edit(f"{made.count}.mp4", video=str(path), **{"size": "90x160", **options})
+            request = review.record(answer["output"])["request"]
+            return len(request["video"]), request.get("fit"), [fit for fit, note in film.NOTES.items() if note in answer["notes"]]
+        made.count = 0
+        with (mock.patch.object(follow, "subjects", lambda *a, **k: [{"faces": [[.4, .3, .1, .2]]} for _ in range(12)]),
+              mock.patch.object(screen_text, "seen", lambda asks, cancel=None: [([], [])] * len(asks))):
+            self.assertEqual(made(), (2, "crop", ["auto"]))
+            self.assertEqual(made(fit="cover"), (2, "crop", ["crop"]))
+            self.assertEqual(made(fit="pad"), (1, "pad", []))
+            self.assertEqual(made(size="160x90"), (1, None, []))
+            self.assertEqual(made(layout={"video": {"0": {"focus": [.2, .5]}}}), (1, "auto", []))
+            with mock.patch.object(feedback, "defaults", return_value={"fit": "blur"}):
+                self.assertEqual(made(), (1, "blur", []))
 
     def framed(self, *clips, lines=(), look=None):
         """The crop that each clip keeps, where Vision reads these lines and finds this in every picture."""

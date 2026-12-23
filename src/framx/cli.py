@@ -159,7 +159,7 @@ def _edit_commands(sub):
     picture.add_argument("--hide-areas", metavar="JSON", help='blur areas of the video, e.g. \'[{"box":[0.6,0.05,0.35,0.06],"start":3,"end":8}]\'')
     picture.add_argument("--region", metavar="JSON", help="crop [left,top,width,height] in fractions or active for black bars")
     picture.add_argument("--size", metavar="SIZE", help="WxH, source, 9:16, 16:9, 4:5 or 1:1")
-    picture.add_argument("--fit", **_option("fit"), help="auto extends plain edges or softens the background")
+    picture.add_argument("--fit", **_option("fit"), help="how the picture fills a new shape. auto frames each shot on its own")
     picture.add_argument("--layout", metavar="JSON", help='per shot, e.g. {"video":{"0":{"focus":[0.7,0.5]}}}')
     picture.add_argument("--add-text", metavar="JSON", help='{"text":"Go","position":"top-left","end":3}, '
                          '{"text":"Fin","shot":"last"} or a list')

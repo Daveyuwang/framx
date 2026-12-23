@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
 
@@ -22,7 +23,7 @@ from . import __version__, caption_presets, edit, feedback, file_size, grade as 
 from .edit import index_of
 from .storage import cache_dir, locked, write_json
 from .media import bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, picture_input, probe, sdr, video_input
-from . import captioning, follow, footage, hide, smooth, spoken_words, timeline_checks
+from . import captioning, film, follow, footage, hide, smooth, spoken_words, timeline_checks
 
 
 def record_path(output) -> Path:
@@ -112,16 +113,16 @@ def _title_base(video: list[dict], k: int, fps: Fraction) -> dict:
 @functools.lru_cache(maxsize=64)
 def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int,
           own: tuple | None = None, text: tuple = ()) -> tuple[tuple, float, float, float]:
-    idx = index_of(source)
-    cuts = [s["s"] for s in idx.shots] if idx else []
     if own:  # the picture the clip's own filters make: what graph fits to the frame and follows in
         pw, ph = filtered_size(source, own[0], a)
     else:
         src = probe(source)
         pw, ph = src["width"], src["height"]
     native = min(1.0, (size[0] / size[1]) / (pw / ph)) if pw else 0.5
-    looks = follow.hold(follow.subjects(source, a, b, own=own), text, native)
-    keys, window, lost = follow.plan(looks, native, [t - a for t in cuts if a < t < b])
+    with ThreadPoolExecutor(1) as pool:
+        cuts = pool.submit(film.cuts, source, a, b)
+        looks = follow.hold(follow.subjects(source, a, b, own=own), text, native)
+    keys, window, lost = follow.plan(looks, native, [t - a for t in cuts.result()])
     return tuple(keys), native, window, lost
 
 
@@ -208,11 +209,7 @@ def follow_expr(c: dict, fps: float, size: tuple[int, int]) -> tuple[str, float,
     own time (the path found in the source, at the clip's speed and direction), with the window's width as a
     share of the picture: the native one, and the one the subject needs (wider shows the picture smaller)."""
     keys, native, window = follow_plan(c, size)
-    span = (c["out"] - c["in"]) / c["speed"]
-    keys = [(t / c["speed"], x) for t, x in keys]
-    if c["reverse"]:
-        keys = [(span - t, x) for t, x in reversed(keys)]
-    return follow.expr([(t - c.get("skip_frames", 0) / fps, x) for t, x in keys]), native, window
+    return follow.expr([(t - c.get("skip_frames", 0) / fps, x) for t, x in follow.on_frames(keys, c, fps)]), native, window
 
 
 def crop_window(c: dict, size, src_size, k: int, fps: float) -> tuple[float, float, float, float]:
@@ -230,8 +227,7 @@ def crop_window(c: dict, size, src_size, k: int, fps: float) -> tuple[float, flo
     x = fx
     if c["focus"] == "follow" and wide > w + 1:  # the window moves along the subject's path, at the clip's speed
         keys, native, window = follow_plan(c, tuple(size))
-        at = k / fps * c["speed"]
-        x = float(np.interp(c["out"] - c["in"] - at if c["reverse"] else at, *zip(*keys))) if keys else 0.5
+        x = float(np.interp(k / fps, *zip(*follow.on_frames(keys, c, fps)))) if keys else 0.5
         if window > native + 0.01:
             left = max(0.0, min(1 - window, x - window / 2))
             return left, 0.0, left + window, 1.0

@@ -330,7 +330,7 @@ def fill(tl, size, graphics=(), *, finished=False, cancel=None):
     can have many shots, and text in them that a crop leaves whole (film.split). The choice is saved with the edit, so an older
     one opens as it was."""
     from . import film, follow, timeline
-    counts = film.split(tl, _shape(size), cancel) if finished and _shape(size) else [0] * len(tl["video"])
+    counts = film.split(tl, cancel) if finished else [0] * len(tl["video"])
     try:
         now = timeline.normalize({**tl, "fit": "crop"}) if _shape(size) else {"video": []}
     except ValueError:

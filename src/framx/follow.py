@@ -25,6 +25,7 @@ TITLE = 2        # or a title or a caption for this many seconds in a row
 WIDER = 1.18     # a window that widens does so by this much at least: thin bars look like a mistake
 SPEED = 1.5      # the window moves at most this many of its own widths per second: fast enough for sport
 SLACK = 0.05     # s. A clip may run past its saved path by this much, where the window holds still
+JUMP = 0.001     # s. How long before the next shot a path holds the place it has in this one
 
 
 def tool(cancel=None) -> str:
@@ -169,30 +170,33 @@ def subject(row: dict) -> tuple[float, tuple[float, float] | None] | None:
 def plan(rows: list[dict], native: float, cuts: list[float] = ()) -> tuple[list[tuple[float, float]], float, float]:
     """The crop window for a clip Vision looked at FPS times a second: (seconds, x from 0 to 1) keyframes of its centre,
     its width as a share of the picture's, and the share of the looks where it cuts what has to stay whole. `native` is
-    the width that fills the frame. A wider window shows the picture smaller. The window may jump at `cuts`, in seconds."""
+    the width that fills the frame. A wider window shows the picture smaller. The window jumps at `cuts`, in seconds."""
     if not rows:
         return [(0.0, 0.5)], native, 0.0
     n = len(rows)
-    edges = sorted({0, n} | {min(n, max(0, round(c * FPS))) for c in cuts})
-    shots, seen = list(zip(edges, edges[1:])), [subject(row) for row in rows]
+    starts = {0: 0.0, **{k: t for t in sorted(cuts) if (k := int(t * FPS + .5)) < n}}  # of each shot, by the first look at it
+    edges, seen = [*starts.items(), (n, n / FPS)], [subject(row) for row in rows]
+    shots = list(zip(edges, edges[1:]))
+    times = np.concatenate([np.maximum(np.arange(a, b) / FPS, start) for (a, start), (b, _) in shots])
     spans = [look[1][1] - look[1][0] for look in seen if look and look[1]]
     room = float(np.percentile(spans, 85)) + 0.04 if spans else 0.0
     titled = np.array([bool(row.get("text")) for row in rows])
     window = native
     while True:
         keys = path(seen, shots, window)
-        lost = misses(seen, keys, window)
+        lost = misses(seen, times, keys, window)
         run = np.convolve(lost & titled, np.ones(TITLE * FPS), "same").max() >= TITLE * FPS
         if window == 1 or lost.mean() <= MISS and not run:
             return simplify(keys), window, float(lost.mean())
         window = min(1.0, max(room, window * WIDER))
 
 
-def path(seen: list, shots: list[tuple[int, int]], window: float) -> list[tuple[float, float]]:
-    """Keyframes for the centre of a crop window of this width, from what subject saw in each look of each shot. How far
-    the subject may drift and how fast the window may move both scale with its width."""
+def path(seen: list, shots: list[tuple], window: float) -> list[tuple[float, float]]:
+    """Keyframes for the centre of a crop window of this width, from what subject saw in each look of each shot. A shot is
+    the number and the time of its first look and of the next one's. How far the subject may drift and how fast the window
+    may move both scale with its width."""
     keys, step = [], SPEED * window / FPS
-    for a, b in shots:
+    for (a, start), (b, end) in shots:
         xs = np.array([look[0] if look else np.nan for look in seen[a:b]])
         hold = window * np.array([HOLD if look and look[1] else LOOSE for look in seen[a:b]])
         if np.isnan(xs).all():
@@ -209,9 +213,24 @@ def path(seen: list, shots: list[tuple[int, int]], window: float) -> list[tuple[
                 cam += float(np.clip(x - np.sign(x - cam) * free * 0.5 - cam, -step, step))
             out.append(cam)
         out = np.convolve(np.pad(out, 2, mode="edge"), np.ones(5) / 5, "valid") if len(out) >= 5 else np.array(out)
-        keys += [((a + k) / FPS, float(v)) for k, v in enumerate(out)]
-        keys.append(((b - 0.001 * FPS) / FPS, float(out[-1])))  # hold to the shot's last frame, then jump
+        keys.append((start, float(out[0])))
+        keys += [((a + k) / FPS, float(v)) for k, v in enumerate(out) if (a + k) / FPS > start]
+        keys.append((end - JUMP, float(out[-1])))  # hold to the shot's last frame, then jump
     return keys
+
+
+def on_frames(keys: list[tuple[float, float]], c: dict, fps: float) -> list[tuple[float, float]]:
+    """A path in the seconds of its clip, at the clip's speed and direction. A jump falls between two frames of the movie: the
+    first one of a shot is the nearest to the shot's first picture."""
+    times = [t / c["speed"] for t, _ in keys]
+    for k in range(1, len(keys)):
+        if keys[k][0] - keys[k-1][0] <= 1.5 * JUMP:
+            edge = (int(times[k] * fps + .5) - .5) / fps
+            while k >= 0 and times[k] > edge:
+                times[k] = edge
+                k -= 1
+    path = [(t, x) for t, (_, x) in zip(times, keys)]
+    return [((c["frames"] - 1) / fps - t, x) for t, x in reversed(path)] if c["reverse"] else path
 
 
 def cut(look, left: float, right: float) -> str | None:
@@ -221,10 +240,9 @@ def cut(look, left: float, right: float) -> str | None:
     return "left" if look[1][0] < left - 0.002 else "right" if look[1][1] > right + 0.002 else None
 
 
-def misses(seen: list, keys: list[tuple[float, float]], window: float) -> np.ndarray:
-    """The looks where the window, moving along `keys`, cuts what has to stay in view."""
-    ts, xs = zip(*keys)
-    cams = np.clip(np.interp(np.arange(len(seen)) / FPS, ts, xs), window / 2, 1 - window / 2)
+def misses(seen: list, times, keys: list[tuple[float, float]], window: float) -> np.ndarray:
+    """The looks, taken at `times`, where the window, moving along `keys`, cuts what has to stay in view."""
+    cams = np.clip(np.interp(times, *zip(*keys)), window / 2, 1 - window / 2)
     return np.array([cut(look, cam - window / 2, cam + window / 2) is not None for look, cam in zip(seen, cams)])
 
 

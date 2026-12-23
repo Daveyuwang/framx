@@ -152,8 +152,8 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
     if mode == "movie":
         result["notes"] += ["framx has no edit of this movie, so its titles and captions stay in the picture. Check their size and "
                             "the mix comparison.", *origin.notes([src], cancel=cancel)]
-        if fit == "auto" and any(auto_frame.reshapes(size, rec) for size in sizes):
-            result["notes"].append(film.NOTE)
+        if fit in film.NOTES and any(auto_frame.reshapes(size, rec) for size in sizes):
+            result["notes"].append(film.NOTES[fit])
     elif waiting := review.unsaved(rec):
         result["notes"].append(f"The user has unsaved changes to {Path(rec['output']).name} in Studio, last edited {waiting['edited']}. "
                                "These files leave them out. To include them, make a movie with edit_video and unsaved=true, "

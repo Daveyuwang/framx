@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
-from . import auto_frame, captioning, delivery, headless, layers, media, render, timeline
+from . import auto_frame, captioning, delivery, film, headless, layers, media, render, timeline
 
 
 def _fraction(x):
@@ -62,7 +62,8 @@ def _anchor_captions(tl, original, size):
 def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel=None):
     """Materialize layout overrides into a normal editable timeline before preflight. fit=None keeps the timeline's own, or
     "auto" in another shape. `saved` is the record the request comes from, whose zooms, captions and small layers are laid
-    out for that shape. A `finished` movie is a file without an edit, used as its own footage: "auto" frames each shot in it."""
+    out for that shape. A `finished` movie is a file without an edit, used as its own footage. "auto" and a crop without a focus
+    frame each shot in it on its own."""
     tl = deepcopy(request)
     reshaped = bool(saved) and auto_frame.reshapes(size, saved)
     pushes = auto_frame.carry_framing(tl, saved, size, cancel) if reshaped else []
@@ -114,6 +115,8 @@ def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel
     graphics = layers.full_frame(tl, saved, placed) if reshaped else ()
     if fit == "auto":
         auto_frame.fill(tl, size, graphics, finished=finished, cancel=cancel)
+    elif fit == "crop" and finished and not isinstance(tl.get("focus"), list):
+        film.split(tl, cancel)
     if fit not in ("pad", "blur"):
         auto_frame.fill_overlays(tl, () if reshaped or not saved else saved["request"].get("overlays") or (), cancel=cancel)
     for clip, point, picture in pushes:
