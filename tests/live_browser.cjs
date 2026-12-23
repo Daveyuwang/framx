@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory() as root:
     headless.edit_video(frames, timeline={"size":"640x360","video":[{**numbered("clear"),"background":"#803020"}],"captions":False,
         "overlays":[{**numbered("solid"),"box":[.1,.1,.4,.4],"start":0,"end":3},{**numbered("clear"),"box":[.1,.6,.8,.3],"start":0,"end":3,"fit":"cover"}]})
     still = Path(root)/"Still.mp4"
-    headless.edit_video(still, timeline={"size":"640x360","video":[{"image":root+"/clear-30.png","duration":3,"background":"#803020"}],"captions":False,
+    headless.edit_video(still, timeline={"size":"640x360","video":[{"image":root+"/clear-30.png","duration":3,"background":"#803020","look":{"brightness":.1,"saturation":.5}}],"captions":False,
         "overlays":[{"image":root+"/solid-10.png","box":[.1,.1,.4,.4],"start":0,"end":3,"blend":"multiply"}]})
     for k in range(100): # each picture names its number in seven dark or light fields
         bars = Image.new("L",(640,360),90)
@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory() as root:
         "overlays":[{"source":count,"in":.55,"box":[.7,.7,.3,.3],"start":.41,"end":1.43,"mute":True}]})
     moves = Path(root)/"Moves.mp4"
     headless.edit_video(moves, timeline={"fps":30,"captions":False,"video":[{"source":src,"in":8,"out":10,"mute":True,"zoom":[1,1.6],"focus":[.3,.6]},
-        {"source":src,"in":1,"out":3,"mute":True,"camera":{"from":[.4,.5,1.1],"to":[.6,.5,1.7],"ease":"linear"}}]})
+        {"source":src,"in":1,"out":3,"mute":True,"camera":{"from":[.4,.5,1.1],"to":[.6,.5,1.7],"ease":"linear"},"look":{"saturation":.2,"contrast":1.3,"brightness":-.1}}]})
     mixes = Path(root)/"Mixes.mp4"
     kinds = ["dissolve","fadeblack","fadewhite","wipeup","slideleft","smoothright","circleclose","radial","zoomin"]
     headless.edit_video(mixes, timeline={"fps":30,"captions":False,"video":[{"source":src,"in":.5,"out":1.5,"mute":True},
@@ -74,7 +74,7 @@ with tempfile.TemporaryDirectory() as root:
     for (const [name, link] of Object.entries({
       photo, // as light as in the movie
       frames, // numbered pictures as a shot and over it, transparent ones too
-      still, // a transparent picture over its background, and one that darkens it
+      still, // a transparent picture over its background, with a look of its own, and one that darkens it
     })) {
       await page.goto(link);
       await page.locator(".tracks").waitFor();
@@ -145,7 +145,7 @@ with tempfile.TemporaryDirectory() as root:
     await page.evaluate(()=>document.activeElement.blur());
     await store();
     assert.deepEqual((await walk(here+20)).slice(here-1),[after[here-1],...Array(20).fill(held)]);
-    // Cut in two or held, a shot that zooms or pans looks as it did.
+    // Cut in two or held, a shot that zooms or pans looks as it did, in its own colours.
     await page.goto(moves);
     await page.locator(".clip.v").nth(1).waitFor();
     const step = async (key, times) => { for (let k=0; k<times; k++) await page.keyboard.press(key); };
@@ -217,6 +217,6 @@ with tempfile.TemporaryDirectory() as root:
     assert.deepEqual([clips[1].transition,clips[1].start_frame],[{type:"wipeleft",d:.5},15]);
     await alike("mixes-chosen-saved",chosen,wiped);
     assert.deepEqual(errors,[]);
-    console.log("Live pictures of stills, frames, cuts, moves and transitions passed.");
+    console.log("Live pictures of stills, frames, cuts, moves, looks and transitions passed.");
   } finally {await browser.close();}
 })().catch(e=>{console.error(e); process.exitCode=1;}).finally(()=>app.stdin.end());

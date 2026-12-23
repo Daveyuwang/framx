@@ -1,7 +1,7 @@
 // A fast rehearsal of the edit. The saved movie remains the reference for sound and effects.
 import { h } from "./api.js";
 import { clipSourceRange, hasSourceRange, hides, hidesAny, isSilent } from "./draft.js";
-import { cameraBox, clipTo, drawsTransition, followBox, partInFrame, transitionLooks, viewPart, zoomedIn } from "./stage-geometry.js";
+import { cameraBox, clipTo, drawsLook, drawsTransition, followBox, partInFrame, transitionLooks, viewPart, zoomedIn } from "./stage-geometry.js";
 import { clamp } from "./editor-utils.js";
 
 const SIDES = ["left","top","width","height"];
@@ -15,7 +15,7 @@ export function canCompose(st, d, tl) {
   if (tl.segs.some(s => {
     const row = d.clips[s.draftIndex];
     return !row || s.fade && !drawsTransition(row.transition.type) || row.reverse || row.split || row.take === "alternative" ||
-      row.stabilize || hides(st,row).faces || row.look || !["clip","sequence","image","freeze","color"].includes(row.kind) ||
+      row.stabilize || hides(st,row).faces || row.look && !drawsLook(row) || !["clip","sequence","image","freeze","color"].includes(row.kind) ||
       (row.kind !== "color" && !row.media_id) || (row.camera ? row.filtered : (row.filtered || row.zoom) && !s.view);
   })) return false;
   return !tl.overlays.some(o => o.kind === "waveform" || o.filtered || o.moving || o.panel_box || o.region && (o.fit === "pad" || o.fit === "blur") ||
@@ -56,11 +56,25 @@ function volume(row, elapsed, duration) {
 // twice with those around it and dimmed. "field" keeps the colours of a whole picture, "blur" a copy of it that fills the frame.
 const BLOCK = 8;
 // On a Mac Chrome shows videos with Apple's gamma, a little lighter than the same values in a canvas, a photo or a plain colour.
-const SHOWN = Uint8ClampedArray.from({length:256},(_,v)=>{
-  const light = (v/255)**1.961;
-  return navigator.userAgentData ? 255*(light<.0031308 ? 12.92*light : 1.055*light**(1/2.4)-.055) : v;
-});
+const tone = v => {
+  const light = v**1.961;
+  return !navigator.userAgentData ? v : light<.0031308 ? 12.92*light : 1.055*light**(1/2.4)-.055;
+};
+const SHOWN = Uint8ClampedArray.from({length:256},(_,v)=>255*tone(v/255));
 export const shown = color => color?.replace(/^#[0-9a-f]{6}/i,rgb=>"#"+rgb.match(/\w\w/g).map(v=>SHOWN[parseInt(v,16)].toString(16).padStart(2,"0")).join(""));
+// The look of a shot as filters that every browser can put on a video. framx moves the light along a line and scales the colours. On
+// screen that line is nearly straight too, so take the one that fits best, in the order that cuts nothing off on the way.
+function graded({ brightness = 0, contrast = 1, saturation = 1 }) {
+  const dots = [];
+  for (let v=16; v<=235; v++) {
+    const to = contrast*(v-127.5)+127.5+255*brightness;
+    if (to>18 && to<233) dots.push([v,to].map(x=>tone((x-16)/219)));
+  }
+  const [x,y] = [0,1].map(k=>dots.reduce((sum,dot)=>sum+dot[k],0)/dots.length);
+  const slope = dots.reduce((sum,[from,to])=>sum+(from-x)*(to-y),0)/dots.reduce((sum,[from])=>sum+(from-x)**2,0), base = y-slope*x;
+  const light = base>0 ? `contrast(${slope/(slope+2*base)}) brightness(${slope+2*base})` : `brightness(${slope/(1-2*base)}) contrast(${1-2*base})`;
+  return `${light} saturate(${clamp(saturation,0,3)/slope})`;
+}
 function soften(from, to, kind) {
   const {width:w,height:h} = to.canvas, {data} = from.getImageData(0,0,w*BLOCK,h*BLOCK), image = to.createImageData(w,h), px = new Float32Array(w*h*3);
   for (let y=0,k=0; y<h*BLOCK; y++) for (let x=0; x<w*BLOCK; x++,k+=4) for (let c=0; c<3; c++) {
@@ -236,6 +250,9 @@ export function createMedia(root, invalidate, failed) {
         const level = row.mute || crop || isSilent(row,at) ? 0 : loud*volume(row,local,seg.d);
         syncMedia(node,playing ? at : stopAt(st,row,local),row.speed,playing && hasSourceRange(row),level);
       }
+    }
+    if (node) for (const picture of [node,deck.around]) {
+      picture.style.filter = row.look ? (picture.matches("img, .alpha") ? "url(#shown) " : "")+graded(row.look) : "";
     }
     if (decoded(deck)) surround(deck,view,frame,share);
   }

@@ -433,10 +433,10 @@ PREMULTIPLY = "format=gbrap16le,premultiply=inplace=1:planes=7"
 UNPREMULTIPLY = "format=gbrap16le,unpremultiply=inplace=1:planes=7,format=rgba"
 
 
-def _surround(c) -> list[str]:
-    """How this version draws the blurred surround of a picture. The surround used to keep sharper shapes, to be brighter around
-    a full-range picture and to have harder colours around an RGB one. Frames from then are not used again beside new ones."""
-    return ["defocus-v4"] if c.get("fit") == "blur" or c.get("background") == "blur" else []
+def _drawn(c) -> list[str]:
+    """How this version draws what an older one drew in another way: the blurred surround of a picture, which used to keep sharper
+    shapes and harder colours, and a look, which used to be slightly green. Frames from then are not used again beside new ones."""
+    return ["defocus-v5"] * (c.get("fit") == "blur" or c.get("background") == "blur") + ["tones"] * bool(c.get("look"))
 
 
 def _defocus(tag, w, h, edges):
@@ -460,7 +460,7 @@ def _defocus(tag, w, h, edges):
                  f"boxblur=lr=4:lp=2:cr=2:cp=2[{tag}colors];"
                  f"[{tag}soft][{tag}colors]blend=all_opacity=.35")
     # Dim bright regions while retaining colour in dark canvases.
-    return (cover + ",lutyuv=y='val-clip((val-44)*.5,0,29)',eq=saturation=.92,"
+    return (cover + ",lutyuv=y='val-clip((val-44)*.5,0,29)':u='.92*(val-128)+128.5':v='.92*(val-128)+128.5',"
             f"scale={w}:{h}:flags=bilinear,setsar=1")
 
 
@@ -613,7 +613,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             # A soft field of colours from the whole shot, without duplicating
             # faces or titles. Downsample before blurring even on a 4K canvas.
             parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]scale=12:12:flags=area:out_range=tv,format=yuv420p,"
-                         f"boxblur=lr=2:lp=2:cr=1:cp=2,eq=brightness=-0.16:saturation=0.76,"
+                         f"boxblur=lr=2:lp=2:cr=1:cp=2,lutyuv=y='val-40.3':u='.76*(val-128)+128.5':v='.76*(val-128)+128.5',"
                          f"scale={w}:{h}:flags=bilinear,setsar=1[{tag}bg];[{tag}b]{f}[{tag}fg]")
         elif bg == "blur":
             field = _defocus(tag, w, h, c.get("blur_edges"))
@@ -1610,14 +1610,14 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
             picture.append("stack-v2")
         if version := kinetic.art_version(c):
             picture.append(version)
-        picture += _surround(c)
+        picture += _drawn(c)
         parts.append([c["start"], c["start"] + c["frames"], _digest(picture)])
         shots.append([c["start"], c["start"] + c["frames"], picture])
     drawn = []
     for o in n["overlays"]:
         if o["kind"] != "text":  # text overlays are lines of the script
             a, b = timeline.overlay_frames(o, fps)
-            drawn.append([a, b, _digest([o, _stamp(o.get("path")), *_surround(o), [d for x, y, d in drawn if x < b and a < y]])])
+            drawn.append([a, b, _digest([o, _stamp(o.get("path")), *_drawn(o), [d for x, y, d in drawn if x < b and a < y]])])
     parts += drawn
     if n["fade_in"]:
         parts.append([0, math.ceil(n["fade_in"] * fps) + 1, _digest(["fade_in", n["fade_in"]])])
@@ -1658,7 +1658,7 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
         picture = [{k: v for k, v in c.items() if k not in timeline.SOUND} for c in visual]
         if revisions := [v for c in n["video"] if (v := kinetic.art_version(c))]:
             picture.append(revisions)
-        picture += {mark for c in visual for mark in _surround(c)}
+        picture += sorted({mark for c in visual for mark in _drawn(c)})
         if n.get("codec"):
             picture.append(n["codec"])
         streams["picture"] = _digest([common, files, picture, n["size"], n["fade_in"], n["fade_out"],

@@ -321,4 +321,7 @@ const TRANSITIONS = {
   zoomin:q=>[{ transform:`scale(${1/Math.max(.001,smooth(1-2*q))})` },{ opacity:1-smooth(2-2*q) }],
 };
 export const drawsTransition = type => type in TRANSITIONS;
+// The page has no filter for a colour table or a curve, and a plain colour is no picture to put one on.
+export const drawsLook = ({ kind, look: { lut, gamma = 1, contrast = 1, brightness = 0 } }) =>
+  kind !== "color" && !lut && gamma === 1 && contrast>=.2 && contrast<=10 && Math.abs(brightness)<=.3;
 export const transitionLooks = (type, q) => TRANSITIONS[type](q);
