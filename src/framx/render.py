@@ -22,7 +22,7 @@ from . import __version__, caption_presets, edit, feedback, file_size, grade as 
 from .edit import index_of
 from .storage import cache_dir, locked, write_json
 from .media import bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, picture_input, probe, sdr, video_input
-from . import captioning, follow, hide, smooth, spoken_words, timeline_checks
+from . import captioning, follow, footage, hide, smooth, spoken_words, timeline_checks
 
 
 def record_path(output) -> Path:
@@ -111,7 +111,7 @@ def _title_base(video: list[dict], k: int, fps: Fraction) -> dict:
 
 @functools.lru_cache(maxsize=64)
 def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int,
-          own: tuple | None = None) -> tuple[tuple, float, float, float]:
+          own: tuple | None = None, text: tuple = ()) -> tuple[tuple, float, float, float]:
     idx = index_of(source)
     cuts = [s["s"] for s in idx.shots] if idx else []
     if own:  # the picture the clip's own filters make: what graph fits to the frame and follows in
@@ -120,17 +120,20 @@ def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int,
         src = probe(source)
         pw, ph = src["width"], src["height"]
     native = min(1.0, (size[0] / size[1]) / (pw / ph)) if pw else 0.5
-    keys, window, lost = follow.plan(follow.subjects(source, a, b, own=own), native, [t - a for t in cuts if a < t < b])
+    looks = follow.hold(follow.subjects(source, a, b, own=own), text, native)
+    keys, window, lost = follow.plan(looks, native, [t - a for t in cuts if a < t < b])
     return tuple(keys), native, window, lost
 
 
 def planned(c: dict, size) -> tuple[tuple, float, float, float]:
     """The path of a clip's crop: the one its edit keeps, or _plan on the picture its own filters make, run at its speed
-    and direction."""
+    and direction, with the text of a film whole."""
     if path := c.get("crop_path"):
         start = c["in"] - path["in"]
         return tuple(follow.part(path["keys"], start, start + c["out"] - c["in"])), path["native"], path["window"], path["lost"]
-    return _plan(c["source"], c["in"], c["out"], tuple(size), Path(c["source"]).stat().st_mtime_ns, follow.own(c))
+    left, _, across, _ = footage._window(c) or (0, 0, 1, 1)
+    text = tuple((start - c["in"], end - c["in"], (x0 - left) / across, (x1 - left) / across) for start, end, x0, x1 in c.get("crop_text") or ())
+    return _plan(c["source"], c["in"], c["out"], tuple(size), Path(c["source"]).stat().st_mtime_ns, follow.own(c), text)
 
 
 def keep_paths(tl: dict, n: dict) -> dict:
@@ -141,7 +144,8 @@ def keep_paths(tl: dict, n: dict) -> dict:
         if "crop_path" not in c:
             keys, native, window, lost = planned(c, n["size"])
             c["crop_path"] = {**follow.seen_in(c, n["size"]), "in": c["in"], "out": c["out"], "keys": [list(key) for key in keys],
-                              "native": native, "window": window, "lost": lost}
+                              "native": native, "window": window, "lost": lost,
+                              **({"text": c.pop("crop_text")} if "crop_text" in c else {})}
         if c["crop_path"] not in paths:
             paths.append(c["crop_path"])
     return {**{k: v for k, v in tl.items() if k != "crop_paths"}, **({"crop_paths": paths} if paths else {})}
@@ -156,8 +160,8 @@ def follow_plan(c: dict, size: tuple[int, int]) -> tuple[list[tuple[float, float
 
 
 def widened(n: dict) -> list[str]:
-    """Notes on clips that a crop does not simply fill the frame with."""
-    notes = []
+    """Notes on clips that a crop does not simply fill the frame with. More than three of a kind share one."""
+    notes, fixed, smaller, shares = [], {}, {}, {}
     w, h = n["size"]
     for k, c in enumerate(n["video"], 1):
         if c.get("slide_panels"):
@@ -165,19 +169,38 @@ def widened(n: dict) -> list[str]:
         if slide := c.get("slide_window"):
             notes.append(f"Shot {k} trims dark slide margins to {slide[2]}x{slide[3]}. Check labels on both sides.")
         if window := c.get("auto_window"):
-            notes.append(f"Shot {k} uses a fixed {window[2]}x{window[3]} window at {window[0]}, {window[1]} "
-                         "with extended edges. Check the subject at both ends.")
+            fixed[k] = (f"Shot {k} uses a fixed {window[2]}x{window[3]} window at {window[0]}, {window[1]} "
+                        "with extended edges. Check the subject at both ends.")
         if follow.moves(c):
             _, native, window, _ = planned(c, n["size"])
             if window > native + 0.01:
                 bg = c.get("background") or "#000000"
                 on = "black" if bg == "#000000" else "a blurred copy of itself" if bg == "blur" else \
                     bg if bg.startswith("#") else Path(bg).name
-                notes.append(f"Shot {k} shows " + ("the whole picture" if window >= 0.999 else f"{window:.0%} of the picture's width")
-                             + f" at {native / window:.0%} of the frame's height, on {on} (its \"background\"). A {w}x{h} crop would "
-                               'cut its people, a title or caption in it, or a slide or screen. To fill the frame, give it a fixed '
-                               '"focus", or split it and give each part its own.')
-    return notes
+                shares[k] = native / window
+                smaller[k] = (f"Shot {k} shows " + ("the whole picture" if window >= 0.999 else f"{window:.0%} of the picture's width")
+                              + f" at {shares[k]:.0%} of the frame's height, on {on} (its \"background\"). A {w}x{h} crop would "
+                                'cut its people, a title or caption in it, or a slide or screen. To fill the frame, give it a fixed '
+                                '"focus", or split it and give each part its own.')
+    if len(fixed) > 3:
+        fixed = {0: f"Shots {_numbers(fixed)} use a fixed window with extended edges. Check the subject at both ends."}
+    if len(smaller) > 3:
+        smaller = {0: f"Shots {_numbers(smaller)} stand on their \"background\", at {min(shares.values()):.0%} to {max(shares.values()):.0%} "
+                      f"of the frame's height. A {w}x{h} crop would cut their people, a title or caption in them, or a slide or screen. To "
+                      'fill the frame with one, give it a fixed "focus", or split it and give each part its own.'}
+    return [*notes, *fixed.values(), *smaller.values()]
+
+
+def _numbers(shots) -> str:
+    """Shot numbers in a sentence, such as "2, 5-8 and 11"."""
+    runs = []
+    for k in shots:
+        if runs and k == runs[-1][1] + 1:
+            runs[-1][1] = k
+        else:
+            runs.append([k, k])
+    said = [str(a) if a == b else f"{a}-{b}" for a, b in runs]
+    return " and ".join([", ".join(said[:-1]), said[-1]] if said[1:] else said)
 
 
 def follow_expr(c: dict, fps: float, size: tuple[int, int]) -> tuple[str, float, float]:
@@ -1496,7 +1519,7 @@ def _blocks_captions(o: dict) -> bool:
 
 SLOW = 20.0  # s: after a full render this long, a render that changes a fifth of the frames or less suggests a preview
 LONG = 60.0  # s: a dry run of an edit this long to a file framx has not rendered says how to preview a part first
-PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "zoom", "camera", "look", "lut", "filters", "background", "hdr", "alpha_decoder", "link", "hide", "smooth")  # clip fields no sound uses
+PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "crop_path", "crop_text", "zoom", "camera", "look", "lut", "filters", "background", "hdr", "alpha_decoder", "link", "hide", "smooth")  # clip fields no sound uses
 
 
 def _stamp(path) -> list | None:

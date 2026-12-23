@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from . import delivery, framing, headless, media, origin, render, review, revision, sound, subtitle_tracks, timeline
+from . import auto_frame, delivery, film, framing, headless, media, origin, render, review, revision, sound, subtitle_tracks, timeline
 
 PROTECT_MIX = {"version": 1, "preserve": [{"track": "mix"}]}
 
@@ -150,8 +150,10 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
 
         preview = save_sheet
     if mode == "movie":
-        result["notes"] += ["Reframing the supplied movie as one clip. Baked-in titles and captions stay "
-                            "inside the picture. Check their size and the mix comparison.", *origin.notes([src], cancel=cancel)]
+        result["notes"] += ["framx has no edit of this movie, so its titles and captions stay in the picture. Check their size and "
+                            "the mix comparison.", *origin.notes([src], cancel=cancel)]
+        if fit == "auto" and any(auto_frame.reshapes(size, rec) for size in sizes):
+            result["notes"].append(film.NOTE)
     elif waiting := review.unsaved(rec):
         result["notes"].append(f"The user has unsaved changes to {Path(rec['output']).name} in Studio, last edited {waiting['edited']}. "
                                "These files leave them out. To include them, make a movie with edit_video and unsaved=true, "

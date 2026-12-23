@@ -1923,6 +1923,8 @@ def normalize(tl: dict) -> dict:
             try:
                 if path := follow.known(tl["crop_paths"], c, (w, h)):
                     c["crop_path"] = path
+                elif (text := follow.text_in(tl["crop_paths"], c)) is not None:
+                    c["crop_text"] = text
             except (AttributeError, KeyError, TypeError):
                 raise ValueError("Leave crop_paths out. framx keeps them with a saved edit.") from None
     heard = {"video": video, "overlays": overlays, "audio": audio, "duration": duration}

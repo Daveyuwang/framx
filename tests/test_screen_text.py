@@ -90,7 +90,7 @@ class NamePlate(SessionTestCase):
         self.assertGreater(read, 0)
         self.assertEqual(decoded, 1)
         for lines, until in ((early, 4), (late, 5)):  # blocks of two seconds make one line again
-            [[start, end, _]] = lines
+            [[start, end, *_]] = lines
             self.assertAlmostEqual(start, 2, delta=.51)
             self.assertAlmostEqual(end, until, delta=.51)
         self.assertEqual(seen((0, 8, screen_text.WHOLE))[1:], (0, 0))  # with text there, all of the picture was read

@@ -99,10 +99,11 @@ def _same(one, other) -> bool:
 
 
 def _read(jobs, cancel) -> list[tuple]:
-    """What stretches of videos show, each (path, start, end, part): the lines of text that stand still, as [from, to, box], and the
-    faces, as [seconds, box]. Boxes are (left, top, right, bottom) in shares of the picture. Titles stand still, and signs do when the
-    camera does. While no text shows in `part`, from top to bottom, text elsewhere can be missing, and faces are. The last value says
-    which part is complete."""
+    """What stretches of videos show, each (path, start, end, part): the lines of text that stand still, as [from, to, box, first,
+    last], and the faces, as [seconds, box]. Boxes are (left, top, right, bottom) in shares of the picture. The line was seen from
+    `first` to `last`, and can have stood there from `from` to `to`. Titles stand still, and signs do when the camera does. While no
+    text shows in `part`, from top to bottom, text elsewhere can be missing, and faces are. The last value says which part is
+    complete."""
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(3) as pool:
         looks = list(pool.map(lambda i: _looks(*jobs[i][:3], Path(folder) / str(i), cancel), range(len(jobs))))
         parts, lines, done, left = [job[3] for job in jobs], [[] for _ in jobs], [[] for _ in jobs], range(len(jobs))
@@ -124,7 +125,7 @@ def _read(jobs, cancel) -> list[tuple]:
     out = []
     for i, (_, start, end, _) in enumerate(jobs):
         around = [start, *looks[i][0], end]  # a line can come and go at any moment between two looks
-        out.append(([[around[a], around[b + 2], box] for a, b, box in lines[i]], faces[i], parts[i]))
+        out.append(([[around[a], around[b + 2], box, around[a + 1], around[b + 1]] for a, b, box in lines[i]], faces[i], parts[i]))
     return out
 
 
@@ -135,7 +136,7 @@ def seen(wanted, cancel=None, report=lambda share: None) -> list[tuple[list, lis
     for path, start, end, part in wanted:
         if (path := Path(path).expanduser().resolve()) not in files:
             stat = path.stat()
-            store = cache_dir() / "text" / (hashlib.sha1(f"1|{path}|{stat.st_size}|{stat.st_mtime_ns}".encode()).hexdigest()[:16] + ".json")
+            store = cache_dir() / "text" / (hashlib.sha1(f"2|{path}|{stat.st_size}|{stat.st_mtime_ns}".encode()).hexdigest()[:16] + ".json")
             try:
                 kept = {int(k): block for k, block in json.loads(store.read_text()).items()}
             except (OSError, ValueError):
@@ -167,18 +168,18 @@ def seen(wanted, cancel=None, report=lambda share: None) -> list[tuple[list, lis
                 store, kept, _ = files[path]
                 for a in range(start, end, BLOCK):
                     b = a + BLOCK
-                    kept[a // BLOCK] = {"part": part, "lines": [[max(a, s), min(b, e), box] for s, e, box in lines if s < b and e > a],
+                    kept[a // BLOCK] = {"part": part, "lines": [[max(a, s), min(b, e), *rest] for s, e, *rest in lines if s < b and e > a],
                                         "faces": [[t, box] for t, box in faces if a <= t < b]}
                 write_json(store, kept, compact=True)
             report(count / len(groups))
     out = []
     for kept, blocks, start, end in stretches:
         lines, ends = [], {}
-        for s, e, box in (line for k in blocks for line in kept[k]["lines"]):  # one line again where a block ends
+        for s, e, box, first, last in (line for k in blocks for line in kept[k]["lines"]):  # one line again where a block ends
             if row := next((row for row in ends.get(s, []) if _same(row[2], box)), None):
-                row[1] = e
+                row[1], row[4] = e, last
             else:
-                lines.append(row := [s, e, box])
+                lines.append(row := [s, e, box, first, last])
             ends.setdefault(e, []).append(row)
         out.append(([row for row in lines if row[0] < end and row[1] > start],
                     [face for k in blocks for face in kept[k]["faces"] if start - .5 <= face[0] <= end + .5]))
@@ -217,7 +218,7 @@ def _in_frame(n, spans, block, band=None, cancel=None, report=lambda share: None
         wanted.append((path, float(at[on].min()), float(at[on].max()) + .01, part))
     for (c, a, now, on, at), (lines, looks) in zip(shots, seen(wanted, cancel, report)):
         for found, known in ((texts, lines), (faces, [[t - .3, t + .3, box] for t, box in looks])):
-            for s, e, box in known:
+            for s, e, box, *_ in known:
                 if not len(here := on[(at[on] >= s) & (at[on] <= e)]):
                     continue
                 boxes = []

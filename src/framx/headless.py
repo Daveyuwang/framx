@@ -1302,7 +1302,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if add_text and not layout and (margins.get("margin_mark") or recovered):
         from .shot_sheet import place_credit
         margins.update(place_credit(request))
-    reshaped = opened if previous and size and timeline is None else None
+    reshaped, by_shot = opened if previous and size and timeline is None else None, False
     if layout is not None or reshaped:
         from . import framing
         if not size or not isinstance(size, str):
@@ -1313,7 +1313,9 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         from . import auto_frame
         request = deepcopy(request)
         if not previous and request.get("fit") == "auto":
-            auto_frame.fill(request, request.get("size"), cancel=cancel)
+            pieces = len(request["video"])
+            auto_frame.fill(request, request.get("size"), finished=bool(video), cancel=cancel)
+            by_shot = len(request["video"]) > pieces
         auto_frame.fill_overlays(request, opened["request"].get("overlays") or () if previous else (), cancel=cancel)
     excerpt = None
     if trimmed:
@@ -1418,6 +1420,9 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         if margins.get("margin_mark") or margins.get("margin_corner"):
             side = margins.get("margin_corner", "upper right")
             result["notes"].append(f"Retained a possible margin credit as an editable {side} overlay. Inspect its placement.")
+    if by_shot:
+        from .film import NOTE
+        result["notes"].append(NOTE)
     if fallback:
         result["notes"].append(fallback)
     elif not previous:

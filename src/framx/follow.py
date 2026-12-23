@@ -55,10 +55,33 @@ def known(paths: list, c: dict, size) -> dict | None:
 
     def holds(path):
         early, late = c["in"] - path["in"], path["out"] - c["out"]
-        return (path["footage"] == mine["footage"] and path["own"] == mine["own"]
+        return ("keys" in path and path["footage"] == mine["footage"] and path["own"] == mine["own"]
                 and abs(path["size"][0] / path["size"][1] - shape) < .005 * shape
                 and min(early, late) >= -SLACK and (not mine["own"] or max(early, late) <= SLACK))  # filters can count time
     return min(filter(holds, paths), key=lambda path: path["out"] - path["in"], default=None)
+
+
+def text_in(paths: list, c: dict) -> list | None:
+    """The text in a film that a crop of this clip leaves whole, as its edit keeps it: (from, to, left, right) in seconds of the
+    file and shares of its picture (film.texts). None where nobody has looked for it."""
+    footage = seen_in(c, ())["footage"]
+    found = [path["text"] for path in paths if path.get("text") is not None and path["footage"] == footage
+             and min(path["out"], c["out"]) - max(path["in"], c["in"]) > SLACK]
+    return [line for text in found for line in text] if found else None
+
+
+def hold(rows: list[dict], text, native: float) -> list[dict]:
+    """The looks at a clip with lines of text that have to stay whole, each (from, to, left, right) in seconds from the first look
+    and shares of the picture. What draws the eye stays in view beside them."""
+    out = []
+    for k, row in enumerate(rows):
+        spans = [(left - .01, right + .01) for start, end, left, right in text if start <= k / FPS <= end]
+        if spans and (seen := subject({**row, "text": []})) and not seen[1]:
+            spans.append((seen[0] - native / 4, seen[0] + native / 4))
+        if spans and row.get("text"):
+            spans.append(row["text"])
+        out.append({**row, "text": [max(0, min(a for a, _ in spans)), min(1, max(b for _, b in spans))]} if spans else row)
+    return out
 
 
 def subjects(video, start: float, end: float, every: float | None = None, region: tuple | None = None,

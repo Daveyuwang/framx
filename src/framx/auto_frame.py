@@ -2,6 +2,7 @@
 import io
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache, partial
 from pathlib import Path
 
@@ -322,12 +323,14 @@ def reshapes(size, saved):
     return bool(w) and abs(w * oh - h * ow) >= .02 * w * oh
 
 
-def fill(tl, size, graphics=(), *, cancel=None):
+def fill(tl, size, graphics=(), *, finished=False, cancel=None):
     """Decide fit="auto" for a new layout: a crop fills a narrower frame, follows what each shot is about and widens over a
     blurred surround where it would cut that (follow.plan). The shots that keep their whole picture stay on "auto", and
-    those under `graphics` (overlay, start, end) drawn across the picture go over blur. The choice is saved with the edit,
-    so an older one opens as it was."""
-    from . import timeline
+    those under `graphics` (overlay, start, end) drawn across the picture go over blur. With `finished`, `tl` plays a file that
+    can have many shots, and text in them that a crop leaves whole (film.split). The choice is saved with the edit, so an older
+    one opens as it was."""
+    from . import film, follow, timeline
+    counts = film.split(tl, _shape(size), cancel) if finished and _shape(size) else [0] * len(tl["video"])
     try:
         now = timeline.normalize({**tl, "fit": "crop"}) if _shape(size) else {"video": []}
     except ValueError:
@@ -339,7 +342,15 @@ def fill(tl, size, graphics=(), *, cancel=None):
             clip["fit"] = "blur"
     open_ = [(clip, c) for clip, c in zip(tl["video"], shots) if any(map(clip.get, PICTURES))
              and (clip.get("fit") or "auto") == "auto" and not clip.get("camera")]
-    whole = [clip for clip, c in open_ if not _fills(c, _shape(size), clip.get("focus") or tl.get("focus"), cancel)]
+    with ThreadPoolExecutor(3) as pool:
+        filled = list(pool.map(lambda pair: _fills(pair[1], _shape(size), pair[0].get("focus") or tl.get("focus"), cancel), open_))
+    whole = [clip for (clip, _), fills in zip(open_, filled) if not fills]
+    moving = [(clip, c, count) for clip, c, count in zip(tl["video"], shots, counts) if count and follow.moves(c) and clip not in whole]
+    try:
+        if moving:
+            tl["crop_paths"] = [*(tl.get("crop_paths") or ()), *film.texts([row[1:] for row in moving], cancel)]
+    except (OSError, RuntimeError):  # nothing to read text with
+        whole += [clip for clip, *_ in moving]
     if len(whole) < len(open_):
         tl["fit"] = "crop"
         tl["background"] = tl.get("background") or "blur"

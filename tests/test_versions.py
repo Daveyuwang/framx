@@ -88,7 +88,7 @@ class TestVersions(IsolatedTestCase):
         plan = versions.deliver_versions(self.src, self.dir, ["180x320", "240x240"], dry_run=True)
         self.assertEqual(plan["source_mode"], "movie")
         self.assertFalse(self.dir.exists())
-        self.assertIn("as one clip", versions.summary(plan))
+        self.assertIn("no edit of this movie", versions.summary(plan))
         with self.assertRaisesRegex(ValueError, "saved timeline"):
             versions.deliver_versions(self.src, self.dir, ["240x240"], version=plan["version"],
                                       layouts={"240x240": {"video": {"0": {"fit": "crop"}}}})
@@ -137,7 +137,8 @@ class TestVersions(IsolatedTestCase):
         self.assertEqual(result["source_mode"], "movie")
         self.assertEqual(len(result["versions"]), 1, result)
         prepared = headless.prepare_edit(result["versions"][0]["output"])
-        self.assertEqual(prepared["timeline"]["video"], [{"source": str(self.out.resolve()), "in": 0, "out": 1.5}])
+        movie = str(self.out.resolve())
+        self.assertEqual(prepared["timeline"]["video"], [{"source": movie, "in": 0, "out": 1}, {"source": movie, "in": 1, "out": 1.5}])
         self.assertTrue(review.record(self.out)["outside"])
 
     def test_fresh_session_can_reframe_by_filename_and_still_guards_the_master(self):
