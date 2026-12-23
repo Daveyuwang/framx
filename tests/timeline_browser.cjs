@@ -161,6 +161,12 @@ async function workflow(browser,width,colorScheme,zh) {
   await context.close();
 }
 
+// How many seconds of drawn sound each shot has.
+const soundOf=p=>p.locator('[data-lane="A1"] .clip').evaluateAll((blocks,span)=>blocks.map(b=>{
+  const drawn=b.querySelector(".wave")?.getBoundingClientRect().width || 0;
+  return Math.round(drawn/b.parentElement.getBoundingClientRect().width*span*10)/10;
+}),72*1.02);
+
 async function longCut(browser,zh,width,colorScheme) {
   const {url}=await request("long");
   const p=await browser.newPage({locale:zh?"zh-CN":"en-US",viewport:{width,height:900},colorScheme,reducedMotion:"reduce"});
@@ -180,6 +186,7 @@ async function longCut(browser,zh,width,colorScheme) {
     await slider.fill("5");
   }
   assert.equal(await ruler.getAttribute("data-step"),"0.5");
+  assert.deepEqual(await soundOf(p),Array(6).fill(12));
   await scroller.evaluate(n=>n.scrollLeft=n.scrollWidth*.5);
   const b=await ruler.boundingBox();
   const t=38.5;
@@ -190,6 +197,7 @@ async function longCut(browser,zh,width,colorScheme) {
   await p.keyboard.press("s");
   const items=p.locator(".clip.v");
   assert.equal(await items.count(),7);
+  assert.deepEqual(await soundOf(p),[12,12,12,2.5,9.5,12,12],"Each piece keeps its part of the waveform");
   const splitWidth=(await items.nth(3).boundingBox()).width;
   assert.ok(Math.abs((splitWidth+2)*72*1.02/b.width-2.5)<.01);
   await p.keyboard.press("Meta+z");

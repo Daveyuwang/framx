@@ -16,23 +16,29 @@ function playedPart(row) {
     row.reverse && tx("timeline.reversed")].filter(Boolean);
 }
 
-function wave(env, from, to) {
-  const a = Math.max(0, Math.floor(from * 20));
-  const b = Math.min(env.length, Math.ceil(to * 20));
-  const n = Math.max(2, b - a);
-  let top = "";
-  let bottom = "";
-  for (let i = 0; i < n; i++) {
-    const v = Math.max(1, Math.pow((env[a + i] || 0) / 255, 0.6) * 46);
-    top += `${i ? "L" : "M"}${i} ${(50 - v).toFixed(1)}`;
-    bottom = `L${i} ${(50 + v).toFixed(1)}` + bottom;
+// The upper and lower edge of a saved waveform, a point for each 1/20 s. Every change draws parts of it again.
+const outlines = new WeakMap();
+function outline(env) {
+  if (!outlines.has(env)) {
+    const levels = env.map((v) => Math.max(1, (v / 255) ** .6 * 46));
+    outlines.set(env, [-1, 1].map((side) => levels.map((v, i) => `${i + .5} ${(50 + side * v).toFixed(1)}`)));
   }
+  return outlines.get(env);
+}
+
+// The part of a saved waveform that a block of the draft still plays, in its place there.
+function wave(env, saved, at, length) {
+  if (!saved || !env?.length) return null;
+  const { from, to, start, end } = saved;
+  const [top, bottom] = outline(env).map((edge) => edge.slice(Math.max(0, Math.floor(from * 20) - 1), Math.ceil(to * 20) + 1));
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", `0 0 ${n - 1} 100`);
+  svg.setAttribute("viewBox", `${from * 20} 0 ${(to - from) * 20} 100`);
   svg.setAttribute("preserveAspectRatio", "none");
   svg.setAttribute("class", "wave");
   svg.setAttribute("aria-hidden", "true");
-  svg.innerHTML = `<path d="${top}${bottom}Z"/>`;
+  svg.style.left = `${100 * (start - at) / length}%`;
+  svg.style.width = `${100 * (end - start) / length}%`;
+  svg.innerHTML = `<path d="M${[...top, ...bottom.reverse()].join("L")}Z"/>`;
   return svg;
 }
 
@@ -203,7 +209,6 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
           if (sp.j_cut > 0) parts.push(tx("ui.jCut", secs(sp.j_cut)));
           if (sp.l_cut > 0) parts.push(tx("ui.lCut", secs(sp.l_cut)));
           const desc = parts.join(", ");
-          const showWave = derived.timingIntact && !sp.rough && clip.wave.length > 0;
           A.el.append(h("button", {
             type: "button",
             class: `clip a${sp.rough ? " rough" : ""}${hasJ ? " overhang-j" : ""}${hasL ? " overhang-l" : ""}`,
@@ -213,12 +218,13 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
             style: box(sp.start, dur),
             onclick: (e) => { e.stopPropagation(); onSelectAudioClip?.(sp); },
           },
-          showWave ? wave(clip.wave, sp.start, sp.end) : null,
+          wave(clip.wave, sp.saved, sp.start, dur),
           hasJ ? h("span", { class: "cut-tick cut-j", "aria-hidden": "true", style: { left: `${((sp.cutStart - sp.start) / dur) * 100}%` } }) : null,
           hasL ? h("span", { class: "cut-tick cut-l", "aria-hidden": "true", style: { left: `${((sp.cutEnd - sp.start) / dur) * 100}%` } }) : null));
         }
       } else if (derived.timingIntact) {
-        A.el.append(h("span", { class: "clip a", style: box(0, clip.duration) }, wave(clip.wave, 0, clip.duration)));
+        A.el.append(h("span", { class: "clip a", style: box(0, clip.duration) },
+          wave(clip.wave, { from: 0, to: clip.duration, start: 0, end: clip.duration }, 0, clip.duration)));
       }
     }
     let musics = 0;
@@ -262,7 +268,7 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
         style: box(a.start, dur),
         onclick: (e) => { e.stopPropagation(); onSelectAudio?.(a); },
       },
-      !a.rough && a.wave ? wave(a.wave, a.start, a.end) : null,
+      wave(clip.audio[a.i]?.wave, a.saved, a.start, dur),
       ...(!a.rough && a.parts?.length > 1 ? a.parts.map(([t, p]) => h("span", { class: "part", style: { left: at(t) } }, p)) : []),
       dur * pxPerSec >= 36 ? h("span", { class: "name" }, a.name) : null));
 

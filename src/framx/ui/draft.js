@@ -263,7 +263,8 @@ export function deriveTimeline(st, draft) {
         ownerDraftIndex: null, pinAtOut: null, rough: isNew || unpinned ||
           a.start !== orig.start || a.end !== orig.end || a.in !== orig.in,
       };
-    });
+    })
+    .map((a) => ({ ...a, saved: savedTrack(st, a) }));
 
   // The saved lines hold until the speech under them moves: a clip, narration, or a talk in a split screen.
   const moved = (st.track_speech || []).some(({ kind, i }) => {
@@ -335,6 +336,7 @@ export function deriveTimeline(st, draft) {
       j_cut: x.j_cut,
       l_cut: x.l_cut,
       rough: x.audioRough,
+      saved: savedSound(st, x),
     }));
 
   return { segs, overlays, audio, audioSpans, cues, subtitles, total, dirty, timingIntact };
@@ -398,6 +400,34 @@ export function clipSourceRange(st, c) {
   return [c.in ?? 0, c.out ?? 0];
 }
 
+// Where a saved shot's moments stand in its row of the draft: how far its start lies after the row's own, and how many
+// seconds each of its seconds takes.
+function shift(st, row) {
+  const was = st.clips[row?.i];
+  if (!was || !hasSourceRange(row)) return [0, 1];
+  const [from, to] = clipSourceRange(st, row), speed = row.speed || 1;
+  return [(was.reverse ? to - was.out : was.in - from) / speed, (was.speed || 1) / speed];
+}
+
+// The part of the saved movie, from and to, that holds the sound of a shot, and when the draft plays it. The drawn waveform
+// moves along with a cut, a trim or a new order. Sound that the movie does not have yet stays blank.
+function savedSound(st, { seg, c, orig: was, start, end }) {
+  if (!was || was.mute || (c.take || "original") !== (was.take || "original")) return null;
+  const [head, pace] = shift(st, c), zero = seg.t + head - was.t * pace;
+  const from = Math.max((start - zero) / pace, was.t - (was.j_cut || 0) + (st.clips[was.i - 1]?.l_cut || 0));
+  const to = Math.min((end - zero) / pace, was.end + (was.l_cut || 0) - (st.clips[was.i + 1]?.j_cut || 0));
+  return to > from ? { from, to, start: zero + from * pace, end: zero + to * pace } : null;
+}
+
+// The same for a sound track.
+function savedTrack(st, a) {
+  const was = st.audio[a.i], speed = a.speed || 1;
+  if (!was || was.lost || a.lost || (was.speed || 1) !== speed) return null;
+  const late = a.start - was.start - ((a.in || 0) - (was.in || 0)) / speed;
+  const from = Math.max(a.start - late, was.start), to = Math.min(a.end - late, was.end);
+  return to > from ? { from, to, start: from + late, end: to + late } : null;
+}
+
 // Where the part of the saved movie from a to b plays in the draft, or null when none of it is left.
 // A new order can scatter that part. The piece that begins it counts, with whatever still adjoins it.
 function playsAt(st, draft, segs, a, b) {
@@ -405,12 +435,8 @@ function playsAt(st, draft, segs, a, b) {
     const was = st.clips[seg.k], row = draft.clips[seg.draftIndex];
     const lo = Math.max(a, was?.t), hi = Math.min(b, was?.end);
     if (!(hi - lo > .02)) return [];
-    const [from, to] = row && hasSourceRange(row) ? clipSourceRange(st, row) : [];
-    const at = (t) => {
-      const moment = from == null ? t - was.t : // a trimmed head takes its moments along
-        ((was.reverse ? to - was.out : was.in - from) + (t - was.t) * (was.speed || 1)) / (row.speed || 1);
-      return seg.t + Math.max(0, Math.min(seg.d, moment));
-    };
+    const [head, pace] = shift(st, row); // a trimmed head takes its moments along
+    const at = (t) => seg.t + Math.max(0, Math.min(seg.d, head + (t - was.t) * pace));
     return at(hi) - at(lo) > .02 ? [{ start: at(lo), end: at(hi), from: lo }] : [];
   }).sort((x, y) => x.start - y.start);
   const runs = [];

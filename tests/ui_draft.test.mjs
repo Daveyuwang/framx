@@ -1339,6 +1339,31 @@ test("Live captions keep clear of text in the picture only while the movie's own
   assert.deepEqual([clearPlace(places, 2.2, 3.3), clearPlace(places, 4.2, 6), clearPlace([], 2.2, 3.3)], [.75, undefined, undefined]);
 });
 
+test("A waveform moves along with its shot, and sound that the movie does not have yet stays blank", () => {
+  const spans = (change, st = sampleClip(), track = "audioSpans") => {
+    const d = createDraft(st);
+    change(d.clips, d.audio);
+    return deriveTimeline(st, d)[track].map(({ saved: x }) => x && [x.from, x.to, x.start, x.end].map((t) => +t.toFixed(2)));
+  };
+  // from and to in the saved movie, then start and end in the draft
+  assert.deepEqual(spans(() => {}), [[0, 2, 0, 2], [2, 5, 2, 5]]);
+  assert.deepEqual(spans((clips) => { clips[0].last = 0; }), [[0, .57, 0, .57], [2, 5, .57, 3.57]]);
+  assert.deepEqual(spans((clips) => { clips[1].first = 3; }), [[0, 2, 0, 2], [2.9, 5, 2, 4.1]]);
+  assert.deepEqual(spans((clips) => clips.reverse()), [[2, 5, 0, 3], [0, 2, 3, 5]]);
+  assert.deepEqual(spans((clips) => { clips[1].speed = 2; }), [[0, 2, 0, 2], [2, 5, 2, 3.5]]);
+  const silent = sampleClip();
+  for (const c of silent.clips) Object.assign(c, { words: [], first: null, last: null });
+  assert.deepEqual(spans((clips) => { clips[1].in = 4; clips[1].out = 9; }, silent), [[0, 2, 0, 2], [2, 5, 3, 6]]);
+  silent.clips[0].l_cut = .5; // this stretch of the movie sounds of the first shot
+  assert.deepEqual(spans((clips) => clips.shift(), silent), [[2.5, 5, .5, 3]]);
+  silent.clips[1].mute = true;
+  assert.deepEqual(spans((clips) => { clips[1].mute = false; }, silent)[1], null);
+
+  const music = (change) => spans((_, audio) => change(audio[0]), sampleClip(), "audio");
+  assert.deepEqual(music((a) => Object.assign(a, { start: 1, in: 1 })), [[1, 5, 1, 5]]);
+  assert.deepEqual(music((a) => { a.start = 1; }), [[0, 4, 1, 5]]);
+});
+
 test("A muted word takes the pause beside it, joins its neighbour and comes back on its own", () => {
   const st = sampleClip(), d = createDraft(st), [c] = d.clips, [hello, world] = c.words.map((w) => wordSpan(c.words, w));
   assert.deepEqual([hello, world], [[1.05, 1.55], [1.55, 2.75]]); // .05 s around a word, half of a shorter pause
