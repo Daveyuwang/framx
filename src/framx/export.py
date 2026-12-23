@@ -544,10 +544,13 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
     def asset(path: str) -> str:
         if path not in assets:
             f = files(path)
-            key = (f["width"], f["height"], f["fps"])
+            w, h, shape = f.get("stored") or (f["width"], f["height"], None)
+            key = (w, h, shape, f["fps"])
             if f["width"] and key not in formats:
                 formats[key] = next(ids)
-                attrs = {"id": formats[key], "width": str(f["width"]), "height": str(f["height"])}
+                attrs = {"id": formats[key], "width": str(w), "height": str(h)}
+                if shape:
+                    attrs.update(zip(("paspH", "paspV"), shape.split("/")))
                 if f["fps"]:
                     attrs["frameDuration"] = secs(1 / f["fps"])
                 else:

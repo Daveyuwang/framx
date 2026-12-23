@@ -196,20 +196,13 @@ def state(out: str) -> dict:
         if c.get("sequence"):
             return [int(c["sequence"]["width"]), int(c["sequence"]["height"])]
         src_path = c.get("source") or c.get("image")
-        if src_path and c["kind"] in ("clip", "freeze"):
-            idx = index(src_path)
-            if idx and idx.meta.get("width") and idx.meta.get("height"):
-                return [int(idx.meta["width"]), int(idx.meta["height"])]
         if src_path:
             if src_path not in pic_probed:
                 try:
                     meta = probe(src_path)
-                    pic_probed[src_path] = (
-                        [int(meta["width"]), int(meta["height"])]
-                        if meta.get("width") and meta.get("height") else None
-                    )
-                except (OSError, RuntimeError, ValueError):
-                    pic_probed[src_path] = None
+                except (OSError, RuntimeError, ValueError):  # a file that was moved may still have its transcript
+                    meta = getattr(index(src_path), "meta", {})
+                pic_probed[src_path] = [int(meta["width"]), int(meta["height"])] if meta.get("width") and meta.get("height") else None
             if pic_probed[src_path]:
                 return list(pic_probed[src_path])
         if c.get("link") and c["link"].get("media_size"):
@@ -772,10 +765,7 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
             if first.get("link") and first["link"]["stage"] == "preview":
                 meta = {"width": first["link"]["size"][0], "height": first["link"]["size"][1]}
             else:
-                meta = first.get("sequence")
-                if not meta:
-                    info = index(first["source"])
-                    meta = info.meta if info else probe(first["source"])
+                meta = first.get("sequence") or probe(first["source"])
             size = f"{meta['width']}x{meta['height']}"
         if size != before.get("size"):
             raise ValueError(f"The captions come from {Path(req['caption_file']).name}, which the agent wrote for this "

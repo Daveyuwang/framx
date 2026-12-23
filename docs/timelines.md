@@ -97,7 +97,7 @@ Replace the paths with your own files and index the spoken source for captions. 
 | `stabilize` | Use `true` on moving footage for small handheld shakes. Motion correction runs before other filters and mirrors the edges. Check pans and moving subjects in the rendered clip. |
 | `smooth` | Use `true` to make slow motion [move in every frame](agent-workflow.md#slow-a-shot-down). It draws the pictures that slowed footage lacks and changes nothing when there are enough. Video overlays take it too. Stills, sequences, loops and transparent videos do not. |
 | `look` | Set brightness, contrast, saturation or gamma. To apply a local 1D or 3D colour table after those adjustments, use `{"look":{"lut":"/path/to/film.cube"}}`. Keep the table with the footage. A revised render checks its contents. |
-| `filters` | Run FFmpeg filters on the clip before fitting it to the frame. Excess frames are trimmed. Short output holds the final frame. |
+| `filters` | Run FFmpeg filters on the clip before fitting it to the frame. Excess frames are trimmed. Short output holds the final frame. DV, DVD and HDV footage has its true shape without a filter. Pixel numbers in a filter count in the size that the file stores. |
 | `sequence` | Read numbered PNG or WebP files with a pattern, first number, count and frame rate. Export produces a ProRes 4444 MOV with alpha. |
 | `story`, `alternative` | Label a clip's part in the story (up to 80 characters), and attach one backup picture clip to audition or swap in without moving cuts. |
 

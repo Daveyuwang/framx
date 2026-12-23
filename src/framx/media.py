@@ -16,6 +16,7 @@ import threading
 import time
 from collections import OrderedDict
 from concurrent.futures import CancelledError, ThreadPoolExecutor, wait
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -301,9 +302,10 @@ def photo(path, *, cancel=None) -> str:
 
 
 def probe(path, *, cancel=None) -> dict:
-    """Duration (0 for a still picture), picture size as displayed (after rotation), frame rate, whether
+    """Duration (0 for a still picture), picture size as displayed (after rotation, with square pixels), frame rate, whether
     there is sound, the codecs in words ("hevc HDR (HLG), aac stereo 48 kHz"), and for an HDR picture its
-    colours as "matrix/primaries/transfer" under "hdr" (None for SDR). A picture not in RGB has a "matrix": how its
+    colours as "matrix/primaries/transfer" under "hdr" (None for SDR). Footage with wide or narrow pixels, such as DV and HDV,
+    has "stored", the width and height in the file and the shape of a pixel. A picture not in RGB has a "matrix": how its
     colours are coded or, where the file does not say, what players assume."""
     check_cancel(cancel)
     p = Path(path).expanduser().resolve()
@@ -345,8 +347,14 @@ def _inspect(path, exe, cancel):
     v = re.search(r"^\s*Stream (?:group )?#[^\n]*?: (?:Video|Tile Grid): (?!.*attached pic).*?(\d{2,5})x(\d{2,5})(?:.*?([\d.]+) fps)?", err, re.M)
     if v:
         w, h = int(v[1]), int(v[2])
+        # What the container says comes last, and counts for players. They ignore the density of a still picture.
+        said = re.findall(r"\bSAR (\d+):(\d+)", re.match(".*", err[v.start(1):])[0]) if kind not in IMAGES else []
+        shape = Fraction(int(said[-1][0]), int(said[-1][1]) or 1) if said else Fraction(1)
         if side or re.search(r"rotation of -?(90|270)\.00 degrees|rotate\s*:\s*-?(90|270)\b", err):
-            w, h = h, w
+            w, h, shape = h, w, 1 / (shape or 1)
+        if abs(shape - 1) > .01 and .25 < shape < 4:  # closer to square is a rounding error, farther off a broken file
+            info["stored"] = [w, h, str(shape)]
+            w, h = (2 * math.floor(w * shape / 2 + Fraction(1, 2)), h) if shape > 1 else (w, 2 * math.floor(h / shape / 2 + Fraction(1, 2)))
         info.update(width=w, height=h, fps=float(v[3]) if v[3] else None)
     if texts := sum(name in TEXT for name in re.findall(r"^\s*Stream #[^\n]*?: Subtitle: (\w+)", err, re.M)):
         info["subtitle_tracks"] = texts
@@ -401,6 +409,18 @@ def named(info) -> str:
     return f",setparams=colorspace={info['matrix']}" if info.get("matrix") else ""
 
 
+def square(info) -> str:
+    """The filters, after a comma, that give footage with wide or narrow pixels the shape that players show."""
+    return f",scale={info['width']}:{info['height']},setsar=1" if info.get("stored") else ""
+
+
+def on_stored(filters: str, info) -> str:
+    """Filters that were written for the picture as such a file stores it, to run on the one that `square` gives."""
+    w, h, shape = info["stored"]
+    return (f"scale={w}:{h},setsar={shape},{filters},scale=w='if(gt(sar,1),2*round(iw*sar/2),iw)'"
+            ":h='if(lt(sar,1),2*round(ih/sar/2),ih)',setsar=1")
+
+
 def added(terms: list[str]) -> str:
     """The terms as one sum for an FFmpeg expression. FFmpeg refuses a hundred in a row, so longer sums get brackets."""
     while len(terms) > 20:
@@ -413,7 +433,8 @@ def _picture_clock(path, at, info, near=None):
     second = int(near if near is not None else at)
     seek = _preroll(path, second, _revision(Path(path))) if second > 0 else 0
     args = (["-ss", str(seek), "-noaccurate_seek"] if seek else []) + video_input(path, info or {})
-    return args, f"PTS-round(({at - seek:.9f})/TB)", named(probe(path))
+    said = probe(path)
+    return args, f"PTS-round(({at - seek:.9f})/TB)", named(said) + square(said)
 
 
 def picture_input(path, at, info=None, *, near=None, speed=1, early=False):
@@ -510,7 +531,8 @@ def filtered_size(path, filters: str, at: float = 0.0, *, cancel=None) -> tuple[
 
 @functools.lru_cache(maxsize=256)
 def _filtered_size(path: str, revision, at: float, filters: str) -> tuple[int, int]:
-    r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{at:.3f}", *video_input(path, probe(path)), "-frames:v", "1", "-vf", filters,
+    info = probe(path)
+    r = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{at:.3f}", *video_input(path, info), "-frames:v", "1", "-vf", f"null{square(info)},{filters}",
                         "-c:v", "ppm", "-f", "image2pipe", "-"], capture_output=True)
     m = re.match(rb"P[56]\s+(\d+)\s+(\d+)\s", r.stdout)
     if r.returncode or not m:
@@ -552,6 +574,11 @@ def sdr(hdr: str | None, *, alpha: bool = False, rgb: bool = False) -> str:
         output = "gbrap16le" if alpha else "gbrp16le"
     return (f",setparams=colorspace={matrix}:color_primaries={primaries}:color_trc={transfer},zscale=t=linear:npl={npl},"
             f"format={linear},zscale=p=bt709,tonemap={curve},zscale=t=bt709:{encoding},format={output}")
+
+
+def size_text(info) -> str:
+    """The size of a picture in words for an agent."""
+    return f"{info['width']}x{info['height']}" + (" (stored as {}x{})".format(*info["stored"]) if info.get("stored") else "")
 
 
 def rate(fps: float) -> str:
@@ -639,7 +666,6 @@ def check_region(region) -> tuple[float, float, float, float]:
 
 def output_frame(path, frame, fps, width, height, hdr, *, gray=False, cancel=None):
     """Decode the exact zero-based tick on a constant output clock, even next to a fractional-rate cut."""
-    from fractions import Fraction
     rate = Fraction(fps)
     start = max(0, float((frame-2) / rate))
     filters = f"select='eq(round(t*{rate}),{frame})'{named(probe(path))},scale={width}:{height}" + sdr(hdr)

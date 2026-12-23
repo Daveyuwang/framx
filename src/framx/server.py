@@ -555,7 +555,7 @@ def media(path: Annotated[str, Field(description="absolute path of a file, or of
     """What a file is (video, sound or picture: length, size, frame rate, whether it has sound, its codecs,
     whether it is indexed), or the media files in a folder, so you know what there is to edit with."""
     from . import records, sequence
-    from .media import group_media, inspect_sequence_pattern, is_sequence_pattern, probe
+    from .media import group_media, inspect_sequence_pattern, is_sequence_pattern, probe, size_text
     p = Path(path).expanduser()
     if not p.exists():
         if is_sequence_pattern(p):
@@ -609,7 +609,7 @@ def media(path: Annotated[str, Field(description="absolute path of a file, or of
             continue
         kind = MEDIA.get(f.suffix.lower()) or ("video" if i["width"] and i["duration"] else "picture" if i["width"] else "sound")
         bits = [kind] + ([f"{i['duration']:.2f} s"] if i["duration"] and kind != "picture" else []) \
-            + ([f"{i['width']}x{i['height']}"] if i["width"] else []) \
+            + ([size_text(i)] if i["width"] else []) \
             + ([f"{i['fps']:g} fps"] if i["fps"] and kind == "video" else []) \
             + (["with sound" if i["audio"] else "no sound"] if kind == "video" else []) + ([i["format"]] if i["format"] else [])
         if kind == "video":

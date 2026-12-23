@@ -22,7 +22,7 @@ import numpy as np
 from . import __version__, caption_presets, edit, feedback, file_size, grade as colour_grade, kinetic, records, sequence, sound, timeline, usage
 from .edit import index_of
 from .storage import cache_dir, locked, write_json
-from .media import bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, probe, sdr, video_input
+from .media import bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, probe, sdr, square, video_input
 from . import captioning, film, follow, footage, hide, smooth, spoken_words, timeline_checks
 
 
@@ -888,7 +888,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             ins.extend([*again, "-i", photo(o["path"], cancel=cancel)])
         elif loop and not o["in"]:  # ffmpeg reads the file again from its start each time it ends
             ins.extend(["-stream_loop", "-1", "-t", f"{played + 0.5:.3f}", *video_input(o["path"], o)])
-            relative = "null" + named(probe(o["path"], cancel=cancel))
+            info = probe(o["path"], cancel=cancel)
+            relative = "null" + named(info) + square(info)
         else:
             args, relative = smooth.reading(o, fps, cancel) if o.get("smooth") else picture_input(o["path"], o["in"], o, speed=1 if loop else speed)
             ins.extend(args)
@@ -1525,7 +1526,7 @@ def _blocks_captions(o: dict) -> bool:
 
 SLOW = 20.0  # s: after a full render this long, a render that changes a fifth of the frames or less suggests a preview
 LONG = 60.0  # s: a dry run of an edit this long to a file framx has not rendered says how to preview a part first
-PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "crop_path", "crop_text", "zoom", "camera", "look", "lut", "filters", "background", "hdr", "alpha", "alpha_decoder", "link", "hide", "smooth")  # clip fields no sound uses
+PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "crop_path", "crop_text", "zoom", "camera", "look", "lut", "filters", "background", "hdr", "alpha", "alpha_decoder", "stored", "link", "hide", "smooth")  # clip fields no sound uses
 
 
 def _stamp(path) -> list | None:
@@ -1854,6 +1855,15 @@ def changed_frames(rec: dict, layout: dict, total: int) -> list[int] | None:
     return _bounds(changed_ranges(rec, layout, total))
 
 
+def _reshaped(n: dict, tl: dict, before: dict | None) -> list[str]:
+    """The files that an older framx showed in the wrong shape in this edit, since their pixels are not square."""
+    clips = lambda edit: [(c.get("source") or c.get("path"), c) for track in ("video", "overlays") for c in edit.get(track) or []]
+    was = {path for path, c in clips((before or {}).get("timeline") or {}) if "stored" not in c}
+    # A filter of the edit that names the shape of the pixels had set it right.
+    return sorted({Path(path).name for (path, c), (_, raw) in zip(clips(n), clips(tl))
+                   if path in was and "stored" in c and "setsar" not in (raw.get("filters") or "")})
+
+
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
                     private_record: Path | None = None, fixes=(), report=lambda frac, msg: None,
                     cancel: threading.Event | None = None, preview_frames=None, *, reuse_from=None, title_regions=(), source_mix=None,
@@ -1988,6 +1998,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     notes += smooth.advice(tl, n, before)
     if before and any(follow.moves(c) and "crop_path" not in c for c in (before.get("timeline") or {}).get("video", [])):
         notes.append("An older framx saved this edit. Its shots that follow a subject are framed again, so look at them.")
+    if names := _reshaped(n, tl, before):
+        notes.append(f"An older framx showed {', '.join(names)} too narrow or too wide, since its pixels are not square. "
+                     "It has its true shape now, so look at the framing.")
     tl = keep_paths(tl, n)
     result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(lines),
               "speech_captions": len(drawn), "timeline_findings": issues,

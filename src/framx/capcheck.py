@@ -39,7 +39,7 @@ import numpy as np
 from . import checks, cloud, edit, hide, index, recognition, records, sequence, timeline
 from .checks import finding
 from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT
-from .media import SR, added, capture, check_cancel, compile_swift, ffmpeg, filtered_size, held_frame, load_audio, probe, sampled_pictures, video_input
+from .media import SR, added, capture, check_cancel, compile_swift, ffmpeg, filtered_size, held_frame, load_audio, probe, sampled_pictures, square, video_input
 from .partial import leave_out
 from .captioning import caption_bottom, caption_box, caption_look, spoken_cjk
 from .render import crop_window, placed_region, record_path
@@ -2055,7 +2055,7 @@ def scan(video: Path, size: tuple[int, int], keep: np.ndarray, picks=(), cancel=
     full_w, full_h = p["width"], p["height"]
     picks = sorted(set(picks))
     chosen = added([f"eq(n,{k})" for k in picks])
-    graph = (f"[0:v:0]showinfo=checksum=0,split=2[a][b];[a]scale={w}:{h}:flags=area:out_range=tv,format=yuv420p[s];"
+    graph = (f"[0:v:0]showinfo=checksum=0{square(p)},split=2[a][b];[a]scale={w}:{h}:flags=area:out_range=tv,format=yuv420p[s];"
              + (f"[b]select='{chosen}',scale=out_range=tv,format=yuv420p[k]" if picks else "[b]nullsink"))
     keep_uv = keep.reshape(h // 2, 2, w // 2, 2).all(axis=(1, 3))
     stats, held = [], []

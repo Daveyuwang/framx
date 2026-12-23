@@ -28,7 +28,7 @@ import numpy as np
 from . import __version__, cloud, feedback, phrasing
 from .edit import VERSION, index_dir, join
 from .storage import cache_dir, read_json, write_json
-from .media import JPEG, SR, capture, check_cancel, compile_swift, ffmpeg, held_frame, load_audio, probe, sdr
+from .media import JPEG, SR, capture, check_cancel, compile_swift, ffmpeg, held_frame, load_audio, probe, sdr, size_text
 
 ASR_MODEL = "mlx-community/whisper-large-v3-turbo"
 HOP = 0.01    # energy envelope hop, seconds
@@ -1205,7 +1205,7 @@ def _listener(cfg: dict, audio: np.ndarray, names: str, path: Path, cancel=None)
 
 
 def summary(meta: dict) -> str:
-    size = f", {meta['width']}x{meta['height']}" if meta.get("width") else ""
+    size = f", {size_text(meta)}" if meta.get("width") else ""
     size += f" at {meta['fps']:g} fps" if meta.get("fps") else ""
     lines = [f"{Path(meta['source']).name}: {meta['duration']:.1f} s{size}",
              (f"speech: {meta['speech_seconds']:.0f} s in {meta['n_sentences']} sentences, {meta['n_words']} words; "

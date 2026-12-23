@@ -102,7 +102,7 @@ def _slide_edges(path, stamp, start, end):
     try:
         result = media.capture([media.ffmpeg(), "-nostdin", "-v", "error", "-xerror", "-ss", str(start),
                                 "-i", str(path), "-map", "0:v:0", "-an", "-vf",
-                                f"trim=duration={end-start:.6f},crop=iw:ih-4:0:2,bbox=min_val=30,metadata=print:file=-",
+                                f"trim=duration={end-start:.6f}{media.square(media.probe(path))},crop=iw:ih-4:0:2,bbox=min_val=30,metadata=print:file=-",
                                 "-frames:v", "2401", "-f", "null", "-"], text=True, timeout=6)
     except (subprocess.TimeoutExpired, OSError):
         return None
@@ -231,7 +231,7 @@ def _slide_panels(path, stamp, start, end, window):
     cols, rows = 320, round(160*height/width)*2
     if rows < 96 or rows > 260 or end-start > 18:
         return []
-    box = f"trim=duration={end-start:.6f},crop={width}:{height}:{x}:{y}"
+    box = f"trim=duration={end-start:.6f}{media.square(media.probe(path))},crop={width}:{height}:{x}:{y}"
     cmd = [media.ffmpeg(), "-v", "error", "-nostdin", "-xerror", "-ss", str(start), "-i", str(path),
            "-map", "0:v:0", "-an", "-vf"]
     try:

@@ -165,7 +165,7 @@ def _part(c, fps) -> tuple:
 def _kept(c, fps) -> Path:
     path, *part = _part(c, fps)
     st = Path(path).stat()
-    key = json.dumps([path, st.st_size, st.st_mtime_ns, str(fps), *part, 1])
+    key = json.dumps([path, st.st_size, st.st_mtime_ns, str(fps), *part, 1, *probe(path).get("stored", ())])
     return cache_dir() / "smooth" / f"{hashlib.sha1(key.encode()).hexdigest()[:20]}.mp4"
 
 

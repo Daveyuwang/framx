@@ -33,7 +33,7 @@ from typing import NamedTuple
 
 from . import caption_presets, grade, hide, kinetic, records, sequence, smooth, subtitle_tracks
 from .edit import union
-from .media import IMAGES, filtered_size, font as measured_font, probe
+from .media import IMAGES, filtered_size, font as measured_font, on_stored, probe
 
 TRANSITIONS = ("fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",
                "slideleft", "slideright", "slideup", "slidedown", "smoothleft", "smoothright", "circleopen",
@@ -1093,6 +1093,14 @@ def normalize(tl: dict) -> dict:
         """What to hide in this picture, as the field of a clip or an overlay, or nothing."""
         found = hide.of(item, everywhere, what)
         return {"hide": found} if found else {}
+
+    def shaped(item, out, src):
+        """Footage with wide or narrow pixels. Filters of the edit's own still get its picture as the file stores it."""
+        if "stored" in src:
+            out["stored"] = src["stored"]
+            if item.get("filters"):
+                out["filters"] = on_stored(out["filters"], src)
+
     video = []
     for n, c in enumerate(tl["video"], 1):
         what = f"video clip {n}"
@@ -1153,6 +1161,7 @@ def normalize(tl: dict) -> dict:
             out["source"], out["hdr"] = src["path"], src["hdr"]
             if src["alpha"]:
                 out["alpha"] = True
+            shaped(c, out, src)
             if "alpha_decoder" in src:
                 out["alpha_decoder"] = src["alpha_decoder"]
             if "link" in src:
@@ -1660,6 +1669,7 @@ def normalize(tl: dict) -> dict:
                        box=box_of({"box": path["from"]} if path else o, what, [0.6, 0.6, 0.35, 0.35]),
                        fit=fit, filters=filters, blend=blend, alpha=src["alpha"],
                        gain=num(o.get("gain", 0), f"{what} gain", -60, 24), mute=o.get("mute", True) or not src["audio"])
+            shaped(o, out, src)
             if fit == "cover" and focus:
                 out["focus"] = [float(v) for v in focus]
             if "alpha_decoder" in src:

@@ -1530,7 +1530,7 @@ def summary(result, *, mcp=False):
     if "mode" in result:
         # A transcript line can be used as a quote verbatim. Show surrounding lines with a distinct prefix.
         info = result["media"]
-        dims = f", {info['width']}x{info['height']} at {info['fps']:g} fps" if info.get("width") else ""
+        dims = f", {media.size_text(info)} at {info['fps']:g} fps" if info.get("width") else ""
         audio = ", silent audio track" if info.get("silent_track") else ", audio" if info.get("audio") else ", silent"
         lines = [f"{result['video']} ({info['duration']:g} s{dims}{audio})\nversion {result['version']}"]
         if result.get("origin"):
