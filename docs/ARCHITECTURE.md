@@ -131,7 +131,8 @@ The local browser app, CLI and MCP server call the same editing code. MCP suppor
 | Timeline, compositing and sound | [timeline.py](../src/framx/timeline.py), [sequence.py](../src/framx/sequence.py), [render.py](../src/framx/render.py), [partial.py](../src/framx/partial.py), [sound.py](../src/framx/sound.py) |
 | Captions and titles | [spoken_words.py](../src/framx/spoken_words.py), [captioning.py](../src/framx/captioning.py), [caption_presets.py](../src/framx/caption_presets.py), [screen_text.py](../src/framx/screen_text.py) |
 | Material records and linked shots | [records.py](../src/framx/records.py) |
-| Checks and preferences | [timeline_checks.py](../src/framx/timeline_checks.py), [capcheck.py](../src/framx/capcheck.py), [feedback.py](../src/framx/feedback.py), [lessons.py](../src/framx/lessons.py) |
+| Checks | [timeline_checks.py](../src/framx/timeline_checks.py), [capcheck.py](../src/framx/capcheck.py), [ocr.py](../src/framx/ocr.py), [crop_checks.py](../src/framx/crop_checks.py), [picture_checks.py](../src/framx/picture_checks.py), [sound_checks.py](../src/framx/sound_checks.py) |
+| Preferences and lessons | [feedback.py](../src/framx/feedback.py), [lessons.py](../src/framx/lessons.py) |
 | Folders, the shared lock and JSON files | [storage.py](../src/framx/storage.py) |
 | Agent and terminal interfaces | [server.py](../src/framx/server.py), [cli.py](../src/framx/cli.py), [init.py](../src/framx/init.py), [doctor.py](../src/framx/doctor.py) |
 | App, agent runs and review | [app.py](../src/framx/app.py), [runs.py](../src/framx/runs.py), [review.py](../src/framx/review.py), [browser UI](../src/framx/ui/) |

@@ -21,14 +21,9 @@ import numpy as np
 
 from . import __version__, caption_presets, edit, feedback, file_size, grade as colour_grade, kinetic, records, sequence, sound, timeline, usage
 from .edit import index_of
-from .storage import cache_dir, locked, write_json
+from .storage import cache_dir, locked, record_path, write_json
 from .media import bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, probe, sdr, square, video_input
 from . import captioning, film, follow, footage, hide, smooth, spoken_words, timeline_checks
-
-
-def record_path(output) -> Path:
-    """Where render notes what it made, so the app and check_video know the timeline behind a file."""
-    return cache_dir() / "renders" / (hashlib.sha1(str(Path(output).expanduser().resolve()).encode()).hexdigest()[:12] + ".json")
 
 
 def rendered_here(out: Path) -> bool:
@@ -297,9 +292,9 @@ def camera_speed(c: dict, size, fps: Fraction) -> tuple[float, float]:
 def camera_notes(n: dict, cancel=None) -> list[str]:
     """What a dry run and a render say about each clip with a camera: its two windows in the units frames takes for a
     region, when it moves in the output and how, and how far it enlarges the picture's pixels; then notes on a window
-    moved inside the picture, a person the start or landing window cuts (capcheck.camera_cuts), a fast move, and where
+    moved inside the picture, a person the start or landing window cuts (crop_checks.camera_cuts), a fast move, and where
     the landing falls against the beats and bars of the music playing there."""
-    from . import capcheck  # capcheck imports this module
+    from . import crop_checks, sound_checks  # crop_checks imports this module
     fps, (w, h), lines = timeline.rate(n), n["size"], []
     box = lambda win: "[" + ", ".join(f"{round(v, 3):g}" for v in (win[0], win[1], win[2] - win[0], win[3] - win[1])) + "]"
     for k, c in enumerate(n["video"], 1):
@@ -326,7 +321,7 @@ def camera_notes(n: dict, cancel=None) -> list[str]:
                 lines.append(f'{what}: "{key}" [{cam[key][0]:g}, {cam[key][1]:g}] would leave the picture, so its window '
                              f"is centred at [{centre[0]:.3f}, {centre[1]:.3f}]")
         try:
-            cuts = capcheck.camera_cuts(c, capcheck.camera_looks(c, fps, cancel), fps)
+            cuts = crop_checks.camera_cuts(c, crop_checks.camera_looks(c, fps, cancel), fps)
         except (OSError, RuntimeError, ValueError):
             cuts = []  # Apple Vision could not look: check_video looks again
         for cut in cuts:
@@ -350,8 +345,8 @@ def camera_notes(n: dict, cancel=None) -> list[str]:
         if m and m.get("beats"):
             near = lambda marks: min(marks, key=lambda t: abs(t - landing), default=None)
             say = lambda t: "on" if abs(landing - t) < 0.5 / fps else f"{abs(landing - t):.2f} s {'after' if landing > t else 'before'}"
-            beat = near(capcheck._track_beats(music, m))
-            bar = near(capcheck._track_beats(music, {**m, "beats": m["bars"]}) if m.get("bars") else [])
+            beat = near(sound_checks.track_beats(music, m))
+            bar = near(sound_checks.track_beats(music, {**m, "beats": m["bars"]}) if m.get("bars") else [])
             if beat is not None:
                 lines.append(f"{what} lands at {landing:.2f} s: {say(beat)} a beat of {Path(music['source']).name} "
                              f"({beat:.2f} s)" + (f", {say(bar)} a bar ({bar:.2f} s)" if bar is not None else ""))
@@ -1987,7 +1982,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     if moved := [f"{s:.1f}-{e:.1f} s" for s, e, bottom in n.get("caption_places") or [] if bottom]:
         notes.append(f"Captions at {', '.join(moved[:4])}{', …' * (len(moved) > 4)} keep clear of text that is already in the picture. "
                      "caption_style position would keep every line in one place.")
-    from .capcheck import flat_grounds  # capcheck imports this module
+    from .picture_checks import flat_grounds  # loads OpenCV
     if ground := flat_grounds(n, cancel):  # an opaque overlay on a flat ground may have lost its transparency
         notes.append(ground)
     notes += smooth.advice(tl, n, before)

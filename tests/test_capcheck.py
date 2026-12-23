@@ -1,19 +1,15 @@
-"""Tests for the caption check: where it reads, two-line captions, other text on screen, captions it cannot read,
-captions the agent drew itself, and framing hints; and for sound that a cut stops while it is still loud."""
+"""Tests for the caption check: where it reads, two-line captions, other text on screen, captions it cannot read and
+captions the agent drew itself."""
 import json
-import os
 import subprocess
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
-import numpy as np
-
-from framx import capcheck, captioning, checks, lessons, media, render, sound, voice
-from framx.capcheck import (FPS, band_top, caption_findings, cut_findings, find, ocr_events, ocr_lines, tokens,
-                            unread, verdict)
+from framx import capcheck, captioning, checks, lessons, media, ocr, render, voice
+from framx.capcheck import caption_findings, find, unread, verdict
 from framx.index import dictionary, name_targets
-from tests.helpers import EMPTY_BOX, IsolatedTestCase, ass, make_index, make_video, rework, sample_words
+from framx.ocr import FPS, band_top, ocr_events, ocr_lines, tokens
+from tests.helpers import IsolatedTestCase, make_index, make_video, rework, sample_words
 
 line = lambda text, y: {"text": text, "conf": 0.9, "y": y}
 spoken = lambda text, start, step=0.3: [{"w": w, "s": start + k * step, "e": start + k * step + 0.25, "p": 0.9}
@@ -31,7 +27,7 @@ def on_screen(*lines) -> list[list[dict]]:
 def checked(**r) -> dict:
     """What capcheck.run returns for a check that found nothing, with `r` in place."""
     return {"captions": 0, "words": 0, "cuts": [], "text": [], "carryover": [], "lag": None, "lags": 0, "clipped": [],
-            "cloud_seconds": 0.0, "band": capcheck.BAND, "unread": [], "unheard": None, "subtitles": False, **r}
+            "cloud_seconds": 0.0, "band": ocr.BAND, "unread": [], "unheard": None, "subtitles": False, **r}
 
 
 class TestCaptionCheck(IsolatedTestCase):
@@ -54,10 +50,10 @@ class TestCaptionCheck(IsolatedTestCase):
     def test_numbers_compare_by_value_in_either_direction(self):
         for shown, heard in (("七", "7"), ("兩", "２"), ("二〇二四", "2024"), ("十", "10"),
                              ("十 二", "12"), ("三十", "30"), ("二十六", "26")):
-            self.assertTrue(capcheck.variant(tokens(shown), tokens(heard)))
-            self.assertTrue(capcheck.variant(tokens(heard), tokens(shown)))
+            self.assertTrue(ocr.variant(tokens(shown), tokens(heard)))
+            self.assertTrue(ocr.variant(tokens(heard), tokens(shown)))
         for shown, heard in (("七", "8"), ("十一", "10"), ("一", "十一"), ("十二", "二十"), ("三十", "三")):
-            self.assertFalse(capcheck.variant(tokens(shown), tokens(heard)))
+            self.assertFalse(ocr.variant(tokens(shown), tokens(heard)))
 
 
     def test_picture_index_does_not_dictate_spoken_language(self):
@@ -65,7 +61,7 @@ class TestCaptionCheck(IsolatedTestCase):
         idx = make_index(video, [])
         (idx.dir / "meta.json").write_text(json.dumps({**idx.meta, "speech": False, "language": "en"}))
         with patch.object(capcheck.index, "detect_language", return_value="zh") as detect, \
-                patch.object(capcheck, "ocr_lines", return_value=[]) as read, \
+                patch.object(ocr, "ocr_lines", return_value=[]) as read, \
                 patch.object(capcheck, "asr_words", return_value=[]) as listen:
             result = capcheck.run(video, source=video, use_cloud=False)
         detect.assert_called_once()
@@ -108,7 +104,7 @@ class TestCaptionCheck(IsolatedTestCase):
         def recognize(paths, *args):
             read.extend(paths)
             return [frames[int(p.stem[1:]) - 1] for p in paths]
-        with patch.object(capcheck, "_recognize", recognize):
+        with patch.object(ocr, "recognize", recognize):
             every = ocr_lines(video)
             total = len(read)
             stepped = ocr_lines(video, step=capcheck.STEP)
@@ -124,7 +120,7 @@ class TestCaptionCheck(IsolatedTestCase):
         shown = {"text": "Good morning", "conf": 1, "y": .33, "box": [.3, .33, .4, .1]}
         for clear, unread_at in (("f00005", []), ("none", [.2])):  # one clear frame, between two of those read first
             with self.subTest(clear=clear), \
-                    patch.object(capcheck, "_recognize", lambda paths, *args: [[shown] if p.stem == clear else [] for p in paths]), \
+                    patch.object(ocr, "recognize", lambda paths, *args: [[shown] if p.stem == clear else [] for p in paths]), \
                     patch.object(capcheck, "asr_words", return_value=[]), \
                     patch.object(capcheck.index, "detect_language", return_value="en"):
                 self.assertEqual(capcheck.run(out, use_cloud=False)["supplied"], {"total": 1, "unread": unread_at})
@@ -203,7 +199,7 @@ class TestCaptionCheck(IsolatedTestCase):
         rec = json.loads(render.record_path(out).read_text())
         read = lambda top: {t for e in ocr_events(ocr_lines(out, top=top)) for t in tokens(e["text"])}
         said = {"hello", "world", "build", "fast"}
-        self.assertFalse(read(capcheck.BAND) & said)
+        self.assertFalse(read(ocr.BAND) & said)
         self.assertLessEqual(said, read(band_top(rec)))
 
     def test_two_line_cues_read_as_one_line(self):
@@ -511,126 +507,6 @@ class TestCaptionCheck(IsolatedTestCase):
         self.assertEqual([x["text"] for x in kept[0]], ["we spent the summer here"])  # the translation goes, the caption stays
         self.assertEqual(capcheck.without_text_on_screen(frames, {"timeline": {}}), frames)  # a record from before
 
-    def test_framing_hint_offers_follow_first_and_the_whole_picture_last(self):
-        hits = [(1.0, "left"), (1.5, "left"), (2.0, "left"), (2.5, None)]
-        fixed, = cut_findings(2, hits, 3.0, follows=False)
-        detail = fixed["detail"]
-        self.assertTrue(detail.startswith("video clip 2: the subject is cut by the frame's left edge at 1.0-2.5 s"))
-        self.assertLess(detail.index('"focus": "follow"'), detail.index("split it where the subject moves"))
-        self.assertLess(detail.index("split it"), detail.index('the whole picture on the clip\'s "background" ("fit": "pad")'))
-        self.assertEqual(lessons.kind(detail), "subject_cut")
-        following, = cut_findings(2, hits, 3.0, follows=True)
-        self.assertNotIn('"focus": "follow"', following["detail"])
-        self.assertLess(following["detail"].index("split it where the subject moves"), following["detail"].index('"fit": "pad"'))
-        self.assertEqual(cut_findings(1, [(1.0, "right"), (1.5, None)], 2.0, follows=False), [])  # half a second is brief
-        # each crop of a split is a picture of its own: the fix names its point, and the seam between side-by-side crops
-        bottom, = cut_findings(3, hits, 3.0, follows=False, half="bottom")
-        self.assertIn("video clip 3: the subject in the bottom half is cut by the frame's left edge at 1.0-2.5 s: move the "
-                      "second focus point toward the left", bottom["detail"])
-        seam, = cut_findings(3, [(t, "right" if s else None) for t, s in hits], 3.0, follows=False, half="left")
-        self.assertEqual((seam["title"], seam["facts"]), ("Subject is cut off on the right of the left half", {"side": "right", "half": "left"}))
-        self.assertIn("in the left half is cut by the frame's seam at 1.0-2.5 s: move the first focus point toward the right",
-                      seam["detail"])
-        self.assertEqual([lessons.kind(x["detail"]) for x in (bottom, seam)], ["subject_cut", "subject_cut"])
-
-    def test_each_crop_of_a_split_is_checked_where_it_trims_the_source(self):
-        from framx.capcheck import half_window
-        shown = lambda c, point, size: tuple(round(v, 3) for v in half_window(c, point, size, (1920, 1080)))
-        # a square frame's 2:1 crop of 16:9 footage keeps the whole width and trims rows: checked at the top and bottom
-        self.assertEqual(shown({"zoom": None}, [0.5, 0.5], (1080, 540)), (0.0, 0.056, 1.0, 0.944))
-        # zoomed, as a panel split is: a window around the point, trimming both ways
-        left, top, right, bottom = shown({"zoom": [2.5, 2.5]}, [0.11, 0.42], (1080, 960))
-        self.assertEqual(left, 0.0)  # kept inside the picture
-        self.assertLess(right - left, 0.9)
-        self.assertLess(bottom - top, 0.9)
-        # a push in starts on the whole crop and tightens toward the point frame by frame, as render's zoompan does
-        push = {"zoom": [1.0, 1.6], "frames": 60}
-        first, last, tightest = (tuple(round(v, 3) for v in half_window(push, [0.25, 0.4], (360, 320), (1280, 720), k))
-                                 for k in (0, 59, None))
-        self.assertEqual((first[1], first[3]), (0.0, 1.0))  # every row at the start
-        self.assertEqual((last[1], last[3]), (0.15, 0.775))
-        self.assertEqual(tightest, last)  # what decides whether the crop is checked at all
-        # a crop's edge against the other crop is the seam, stacked or side by side
-        seam, = cut_findings(2, [(1.0, "bottom"), (1.5, "bottom"), (2.0, None)], 3.0, follows=False, half="top")
-        self.assertIn("in the top half is cut by the frame's seam at 1.0-2.0 s: move the first focus point toward the bottom",
-                      seam["detail"])
-
-    def test_vision_looks_at_one_crop_of_a_split_on_its_own(self):
-        from framx import follow
-        src = make_video(self.media_dir / "wide.mp4", duration=1.5)
-        whole = follow.subjects(src, 0.0, 1.0, every=0.5)
-        top = follow.subjects(src, 0.0, 1.0, every=0.5, region=(0, 0, 1, 0.5))
-        self.assertEqual(len(top), len(whole))
-        self.assertEqual(len(list((self.cache_dir / "follow").glob("*.json"))), 2)  # kept apart from the whole frame
-
-    def test_framing_checks_the_rows_a_wider_crop_keeps_and_quick_cuts(self):
-        # the rows of a 4:3 picture a 16:9 crop keeps, as graph crops and zooms it
-        clip = lambda focus, zoom=None: {"focus": focus, "zoom": zoom, "frames": 30}
-        rows = lambda c, k=0: tuple(round(v, 3) for v in render.crop_window(c, (1280, 720), (960, 720), k, 30.0)[1::2])
-        self.assertEqual(rows(clip([0.5, 0.5])), (0.125, 0.875))
-        self.assertEqual(rows(clip("follow")), (0.125, 0.875))  # following moves the window only from side to side
-        self.assertEqual(rows(clip([0.5, 1.0])), (0.25, 1.0))
-        self.assertEqual(rows(clip([0.5, 1.0], [1.4, 1.4])), (0.464, 1.0))
-        self.assertEqual(rows(clip([0.5, 0.0], [1.0, 2.0]), 29), (0.0, 0.375))  # the zoom's last frame
-        top, = cut_findings(3, [(4.0, "top"), (4.5, "top"), (5.0, None)], 6.0, follows=True)
-        self.assertEqual((top["title"], top["facts"]), ("Subject is cut off at the top", {"side": "top", "half": None}))
-        self.assertIn('"focus" [x, y] with y toward the top', top["detail"])
-        self.assertNotIn('"follow"', top["detail"])  # following moves the window only from side to side
-        self.assertEqual(lessons.kind(top["detail"]), "subject_cut")
-        # a one-second clip looked at four times: two looks in a row are half the clip
-        quick = [(10.0, "left"), (10.25, "left"), (10.5, None), (10.75, None)]
-        self.assertEqual(len(cut_findings(1, quick, 11.0, follows=False, least=0.5)), 1)
-        self.assertEqual(cut_findings(1, quick[1:], 11.0, follows=False, least=0.5), [])  # one look is not enough
-
-    def test_a_zoomed_tall_crop_is_checked_at_the_top_within_its_columns(self):
-        # a 9:16 crop of a 4:3 talk keeps every row: only its sides can cut the speaker
-        clip = lambda focus, zoom=None: {"focus": focus, "zoom": zoom, "frames": 60}
-        view = lambda c, k=0: tuple(round(v, 3) for v in render.crop_window(c, (1080, 1920), (960, 720), k, 30.0))
-        self.assertEqual(view(clip([0.5, 0.5])), (0.289, 0.0, 0.711, 1.0))
-        # a zoom trims rows and columns toward the focus, as render's zoompan does
-        self.assertEqual(view(clip([0.5, 0.3], [1.5, 1.5])), (0.359, 0.1, 0.641, 0.767))
-        self.assertEqual(view(clip([0.5, 0.5], [1.0, 2.0])), (0.289, 0.0, 0.711, 1.0))  # a push in starts whole
-        self.assertEqual(view(clip([0.5, 0.5], [1.0, 2.0]), 59), (0.395, 0.25, 0.605, 0.75))
-        # the speaker's face in the source, whole there, as Apple Vision boxes it: from about the brows down
-        face = [0.42, 0.12, 0.16, 0.24]
-        side = lambda focus, zoom, k=0: capcheck.rows_side([face], render.crop_window(clip(focus, zoom), (1080, 1920),
-                                                                                     (960, 720), k, 30.0))
-        self.assertIsNone(side([0.5, 0.5], None))
-        self.assertEqual(side([0.5, 0.7], [1.5, 1.5]), "top")  # the zoom toward a low point cuts off half the face
-        self.assertIsNone(side([0.5, 0.5], [1.5, 1.5]))  # a close-up that trims the brows, under a fifth of the face
-        self.assertIsNone(side([0.5, 0.2], [1.5, 1.5]))  # the same zoom toward a high point keeps the face
-        self.assertEqual(side([0.5, 0.5], [1.0, 2.0], 59), "top")  # the push in's last frame
-        # a face beside the crop is not in the frame, whatever the rows
-        low = render.crop_window(clip([0.5, 0.7], [1.5, 1.5]), (1080, 1920), (960, 720), 0, 30.0)
-        self.assertIsNone(capcheck.rows_side([[0.05, 0.0, 0.15, 0.24]], low))
-        # a cut caused by the zoom may also be fixed by zooming less
-        zoomed, = cut_findings(2, [(1.0, "top"), (1.5, "top"), (2.0, None)], 3.0, follows=False, zooms=True)
-        self.assertIn('"focus" [x, y] with y toward the top (y = 0 is the top) or a smaller "zoom", or split', zoomed["detail"])
-        self.assertEqual(lessons.kind(zoomed["detail"]), "subject_cut")
-
-    def test_a_crop_in_a_clips_own_filters_is_what_framx_frames_and_checks(self):
-        # a 4:3 talk the agent cropped to 9:16 itself, panning, in the clip's "filters", with no focus
-        from framx import timeline
-        src = make_video(self.media_dir / "talk.mp4", duration=2.0, size="960x720")
-        tall = lambda **c: {"size": "360x640", "fps": 30, "captions": False,
-                            "video": [{"source": str(src), "in": 0.0, "out": 1.5, **c}]}
-        self.assertEqual(timeline.normalize(tall())["video"][0]["focus"], "follow")  # the whole 4:3 picture is followed
-        out = self.root / "cropped.mp4"
-        res = render.render_timeline(tall(filters="crop=w=405:h=720:x='100+40*t':y=0"), out)
-        self.assertEqual(res["widened"], [])  # nothing is left to follow, so no view widens on black
-        rec = json.loads(render.record_path(out).read_text())
-        c = rec["timeline"]["video"][0]
-        self.assertEqual(c["focus"], [0.5, 0.5])
-        # the agent's crop is a crop too: Vision looks at the sides of the rendered clip
-        self.assertEqual(capcheck.framing(out, rec), [])  # no faces in this picture
-        self.assertEqual(len(list((self.cache_dir / "follow").glob("*.json"))), 1)
-        # asked to follow, it follows in the picture the filters make, which already has the frame's shape
-        self.assertEqual(render.follow_plan({**c, "focus": "follow"}, (360, 640))[1], 1.0)
-        cut, = cut_findings(1, [(1.0, "left"), (1.5, "left"), (2.0, None)], 3.0, follows=False, cropped=True)
-        self.assertIn('that clip\'s own "filters" crop its picture: move their crop toward the left, or take the crop out '
-                      'of "filters" and give the clip "focus": "follow"', cut["detail"])
-        self.assertEqual(lessons.kind(cut["detail"]), "subject_cut")
-
     def test_a_name_is_listened_to_not_taken_as_written(self):
         flag = {"t0": 1.0, "t1": 2.0, "text": "the build is sabre now", "shown": "sabre", "said": "stable", "p": [0.9]}
         # the check's Whisper heard "stable" where the caption shows "sabre": a name does not hide the flag
@@ -709,380 +585,14 @@ class TestCaptionCheck(IsolatedTestCase):
         r = capcheck.check_video(out, use_cloud=False)
         self.assertFalse(any(p["title"] == "Changed after framx rendered it" for p in r["findings"]))
 
-
-
-class TestStillPicture(IsolatedTestCase):
-    """The check that the picture moves: a voice over one card with only the captions changing is NOT READY; footage,
-    a small inset that moves, a waveform and slides that change are not."""
-
-    def picture(self, name: str, seconds: float, vf: str = "null", color: str = "0x1f2b40", captions: bool = True,
-                inset: bool = False) -> Path:
-        """A 640x360 picture with a line of captions low in the frame that changes every 1.5 s, drawn with `vf`; with
-        `inset`, a 12-pixel square moves inside a small box in the lower left, as a speaker's inset on a slide."""
-        path = self.media_dir / name
-        script = self.root / f"{name}.ass"
-        ts = lambda t: f"0:{int(t // 60):02d}:{t % 60:05.2f}"
-        words = ["the first part", "and then the next", "what we found", "why it matters", "where it goes"]
-        script.write_text(ass(640, 360, [f"Dialogue: 0,{ts(1.5 * k)},{ts(1.5 * k + 1.4)},Caption,,0,0,0,,{words[k % 5]}"
-                                         for k in range(int(seconds / 1.5))] if captions else []))
-        moving = ("[0:v]drawbox=x=20:y=250:w=60:h=60:color=0x8899aa:t=fill[p];"
-                  "[p][1:v]overlay=x='24+20*abs(sin(t*3))':y='260+10*abs(cos(t*2))'[q];[q]") if inset else "[0:v]"
-        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={color}:s=640x360:r=30:d={seconds}",
-                        "-f", "lavfi", "-i", f"color=c=white:s=12x12:r=30:d={seconds}", "-filter_complex",
-                        f"{moving}{vf},subtitles=filename={script.name}:fontsdir={captioning.FONTS}[v]", "-map", "[v]",
-                        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(path)], check=True, cwd=self.root)
-        return path
-
-    def check(self, video: Path, rec=None) -> tuple[list, list]:
-        """still_picture as check_video runs it, with the caption lines OCR reads in the lower part of the frame."""
-        top = band_top(rec)
-        return capcheck.still_picture(video, rec, {"caption_boxes": capcheck.caption_boxes(ocr_events(ocr_lines(video, top=top)), top)})
-
-    def test_one_card_under_changing_captions_stands_still(self):
-        problems, details = self.check(self.picture("card.mp4", 12))
-        self.assertEqual([p["title"] for p in problems], ["Picture stands still"])
-        self.assertIn("waveform", problems[0]["detail"])
-        self.assertNotIn("zoom", problems[0]["detail"])
-        self.assertEqual(lessons.kind(problems[0]["detail"]), "still_picture")
-        self.assertGreaterEqual(problems[0]["end"] - problems[0]["at"], 11)
-        self.assertIn("picture still", details[0])
-        # the agent's own caption_file is read over the whole frame (caption_box [0, 1]): measured from what OCR reads
-        problems, _ = self.check(self.picture("own.mp4", 12), {"caption_box": [0.0, 1.0]})
-        self.assertEqual([p["title"] for p in problems], ["Picture stands still"])
-        # framx's own caption band, from its record, is left out the same way
-        problems, _ = capcheck.still_picture(self.picture("band.mp4", 12), {"caption_box": [0.8, 0.95]}, {})
-        self.assertEqual([p["title"] for p in problems], ["Picture stands still"])
-
-    def test_footage_a_small_inset_and_changing_slides_do_not(self):
-        self.assertEqual(self.check(make_video(self.media_dir / "moving.mp4", duration=12.0)), ([], []))
-        self.assertEqual(self.check(self.picture("inset.mp4", 12, inset=True)), ([], []))
-        # three slides of 12 s, each a new picture: still stretches are measured, none is a problem
-        slides = [self.picture(f"slide{k}.mp4", 12, f"drawbox=x={40 + 180 * k}:y=40:w=200:h=150:color=white:t=fill", c, captions=False)
-                  for k, c in enumerate(("0x1f2b40", "0x402b1f", "0x1f4030"))]
-        talk = self.media_dir / "slides.mp4"
-        subprocess.run([media.ffmpeg(), "-v", "error", "-y", *sum((["-i", str(v)] for v in slides), []), "-filter_complex",
-                        "concat=n=3:v=1:a=0", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(talk)], check=True)
-        problems, details = capcheck.still_picture(talk, None, {})
-        self.assertEqual(problems, [])
-        self.assertIn("at 0.0-11.5, 12.0-23.5, 24.0-35.5 s, the longest 11.5 s of 36.0 s", details[0])
-
-    def test_still_stretches_break_at_a_new_picture_or_movement_not_at_a_swapped_label(self):
-        still, label, cut = (0.0, 0.0), (5.0, 0.01), (40.0, 0.6)
-        pairs = [still] * 20 + [label] * 3 + [still] * 20 + [cut] + [still] * 6 + [label] * 4 + [still] * 5
-        change, area = zip(*pairs)
-        self.assertEqual(capcheck.still_spans(change, area), [(0.0, 21.5), (22.0, 25.0), (27.0, 29.5)])
-        self.assertEqual(capcheck.still_spans([0.4] * 6, [0.0] * 6), [(0.0, 3.0)])  # under MOVES: noise, not movement
-        self.assertEqual(capcheck.still_spans([], []), [])
-
-    def test_a_filtered_crop_that_cuts_both_sides_needs_widening(self):
-        issue, = cut_findings(1, [(0, "left"), (0.5, "right")], 1, False, cropped=True, fit="pad")
-        self.assertIn("left and right edges", issue["detail"])
-        self.assertIn("widen the crop", issue["detail"])
-        self.assertEqual((issue["at"], issue["end"]), (0, 1))
-
-    def test_filtered_pad_and_blur_check_the_foreground_edges(self):
-        from unittest.mock import patch
-
-        src = make_video(self.media_dir / "src.mp4", duration=1)
-        for fit, filters, captions in (("pad", "crop=240:180", False), ("pad", "crop=240:180", True),
-                                       ("blur", "crop=240:180", True), ("pad", "", False),
-                                       ("pad", "scale=240:180", False)):
-            with self.subTest(fit=fit, filters=filters, captions=captions):
-                clip = {"source": str(src), "fit": fit}
-                if filters:
-                    clip["filters"] = filters
-                video = self.root / f"{fit}-{filters[:4]}-{captions}.mp4"
-                render.render_timeline({"size": "180x320", "video": [clip], "captions": False,
-                                        "subtitles": [{"start": 0, "end": 1, "text": "Caption"}] if captions else []}, video)
-                rec = json.loads(render.record_path(video).read_text())
-                with patch("framx.follow.subjects", return_value=[{"faces": [[0, 0.3, 0.2, 0.3]]}] * 2 + [{}, {}]) as subjects:
-                    findings = capcheck.framing(video, rec)
-                if not filters.startswith("crop"):
-                    subjects.assert_not_called()
-                    self.assertEqual(findings, [])
-                    continue
-                issue, = findings
-                self.assertEqual((issue["at"], issue["end"]), (0, 0.5))
-                self.assertIn('"filters"', issue["detail"])
-                self.assertIn('"fit": "crop" with "focus": "follow"', issue["detail"])
-                x, y, w, h = subjects.call_args.kwargs["region"]
-                self.assertEqual((x, w), (0, 1))
-                self.assertAlmostEqual(h * 320, 135, delta=1)
-                if captions:
-                    self.assertLess(y * 320, 85)
-                if fit == "pad":
-                    raw = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(video), "-frames:v", "1",
-                                                   "-pix_fmt", "gray", "-f", "rawvideo", "-"])
-                    frame = np.frombuffer(raw, np.uint8).reshape(320, 180)
-                    rows = np.flatnonzero(frame[:, 4] > 15)
-                    self.assertAlmostEqual(rows[0], y * 320, delta=2)
-                    self.assertAlmostEqual(rows[-1] + 1, (y + h) * 320, delta=2)
-
-    def test_subprocess_stderr_and_vertical_face_cuts_on_filtered_crops(self):
-        from unittest import mock
-
-        # 1. Subprocess failures surface stderr instead of bare exit codes
+    def test_a_reader_that_fails_says_why(self):
         bad_helper = self.root / "fail-ocr"
         bad_helper.write_text("#!/bin/sh\necho 'Vision framework boom' >&2\nexit 2\n")
         bad_helper.chmod(0o755)
         src = make_video(self.media_dir / "tiny.mp4", duration=0.6)
-        with mock.patch("framx.capcheck.ocr_tool", return_value=str(bad_helper)):
+        with patch("framx.ocr.ocr_tool", return_value=str(bad_helper)):
             with self.assertRaisesRegex(RuntimeError, "Apple Vision OCR helper failed.*Vision framework boom"):
-                capcheck.ocr_lines(src)
-
-        # 2. cut_side detects top/bottom face cuts when check_vertical=True (e.g., custom crop filters)
-        row_top_cut = {"faces": [[0.35, 0.0, 0.25, 0.22]], "people": []}
-        row_bottom_cut = {"faces": [[0.35, 0.80, 0.25, 0.20]], "people": []}
-        self.assertIsNone(capcheck.cut_side(row_top_cut))
-        self.assertEqual(capcheck.cut_side(row_top_cut, check_vertical=True), "top")
-        self.assertEqual(capcheck.cut_side(row_bottom_cut, check_vertical=True), "bottom")
-
-        # 3. framing checks vertical face cuts on narrow crops with custom filters
-        out = self.root / "narrow.mp4"
-        render.render_timeline({
-            "size": "360x640",
-            "fps": 30,
-            "captions": False,
-            "video": [{"source": str(src), "filters": "crop=iw:ih:0:0"}],
-        }, out)
-        rec = json.loads(render.record_path(out).read_text())
-        fake_rows = [row_top_cut] * 4
-        with mock.patch("framx.follow.subjects", return_value=fake_rows):
-            found = capcheck.framing(out, rec)
-        self.assertEqual(len(found), 1)
-        self.assertEqual(found[0]["title"], "Subject is cut off at the top")
-
-
-class TestPictureChecks(IsolatedTestCase):
-    """Frames a change after the render dropped and an overlay's transparent ground drawn opaque by one are problems;
-    a single colour, flicker, low text contrast and an opaque overlay on a flat ground are measured, with where."""
-
-    def footage(self, name="footage.mp4", seconds=3, vf="null") -> Path:
-        path = self.media_dir / name
-        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s=640x360:r=30:d={seconds}",
-                        "-vf", vf, "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(path)], check=True)
-        return path
-
-    def picture_checks(self, out: Path) -> tuple[list, list]:
-        rec = capcheck._load_record(render.record_path(out), out.stat().st_mtime_ns)
-        return capcheck.picture_checks(out, rec, {"caption_boxes": []})
-
-    def test_frames_a_change_dropped_make_the_render_not_ready(self):
-        from framx import review
-        tl = {"size": "640x360", "fps": 30, "captions": False, "video": [{"source": str(self.footage()), "in": 0, "out": 2}]}
-        out = self.root / "clip.mp4"
-        render.render_timeline(tl, out)
-        self.assertEqual(self.picture_checks(out)[0], [])
-        rework(out, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30", "-c:a", "copy")  # every frame kept
-        review.adopt(out, "made it smaller")
-        self.assertEqual(self.picture_checks(out)[0], [])
-        rework(out, "-t", "1.9", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy")  # within the length adopt allows
-        review.adopt(out, "trimmed the end")
-        problems, _ = self.picture_checks(out)
-        self.assertEqual([p["title"] for p in problems], ["Frames missing"])
-        self.assertIn("the file has 57 of the 60 frames framx rendered, missing at 1.90-2.00 s", problems[0]["detail"])
-        self.assertEqual(lessons.kind(problems[0]["detail"]), "frames_missing")
-
-    def test_an_overlays_transparent_ground_drawn_opaque_is_not_ready_and_a_grade_is_not(self):
-        from PIL import Image, ImageDraw
-
-        from framx import review
-        badge = self.media_dir / "badge.png"
-        im = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
-        ImageDraw.Draw(im).ellipse((50, 50, 150, 150), fill=(240, 60, 50, 255))
-        im.save(badge)
-        flat = Image.new("RGB", im.size, (0, 0, 0))
-        flat.paste(im, mask=im.split()[3])
-        flat.save(self.media_dir / "flat.png")
-        footage = self.footage()
-        tl = lambda image: {"size": "640x360", "fps": 30, "captions": False,
-                            "video": [{"source": str(footage), "in": 0, "out": 2}],
-                            "overlays": [{"image": str(image), "box": [0.5, 0.1, 0.45, 0.8], "start": 0.2, "end": 1.8}]}
-        graded, out, side = self.root / "graded.mp4", self.root / "clip.mp4", self.root / "side.mp4"
-        render.render_timeline(tl(badge), graded)
-        rework(graded, "-vf", "eq=contrast=1.2:saturation=0.5", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "copy")
-        review.adopt(graded, "a grade")
-        problems, lines = self.picture_checks(graded)
-        self.assertEqual(problems, [])
-        self.assertTrue(any(x.startswith("transparency: overlay 1 (badge.png) compared with the render in 3 frames") for x in lines))
-        render.render_timeline(tl(badge), out)
-        render.render_timeline(tl(self.media_dir / "flat.png"), side)
-        out.write_bytes(side.read_bytes() + EMPTY_BOX)  # the badge composited again without its transparency
-        review.adopt(out, "composited the badge again")
-        problems, _ = self.picture_checks(out)
-        self.assertEqual([p["title"] for p in problems], ["Transparent region drawn opaque"])
-        self.assertIn("overlay 1 (badge.png) is drawn opaque where its picture is transparent", problems[0]["detail"])
-        self.assertIn("the file shows black there", problems[0]["detail"])
-        self.assertEqual((problems[0]["at"], problems[0]["end"]), (0.2, 1.8))
-        self.assertEqual(lessons.kind(problems[0]["detail"]), "transparency_lost")
-
-    def test_a_prores_4444_overlay_is_compared_too(self):
-        # ProRes 4444 decodes with 12-bit alpha; its transparent ground must still be found
-        from PIL import Image, ImageDraw
-
-        from framx import review
-        im = Image.new("RGBA", (200, 200), (0, 0, 0, 0))
-        ImageDraw.Draw(im).ellipse((50, 50, 150, 150), fill=(240, 60, 50, 255))
-        im.save(self.media_dir / "badge.png")
-        clips = {}
-        for name, codec in (("badge.mov", ("4444", "yuva444p10le")), ("flat.mov", ("3", "yuv422p10le"))):  # flat: black ground
-            clips[name] = self.media_dir / name
-            subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-loop", "1", "-framerate", "30", "-i",
-                            str(self.media_dir / "badge.png"), "-t", "2", "-c:v", "prores_ks", "-profile:v", codec[0],
-                            "-pix_fmt", codec[1], str(clips[name])], check=True)
-        footage = self.footage()
-        tl = lambda source: {"size": "640x360", "fps": 30, "captions": False,
-                             "video": [{"source": str(footage), "in": 0, "out": 2}],
-                             "overlays": [{"source": str(source), "box": [0.5, 0.1, 0.45, 0.8], "start": 0.2, "end": 1.8}]}
-        out, side = self.root / "clip.mp4", self.root / "side.mp4"
-        render.render_timeline(tl(clips["badge.mov"]), out)
-        render.render_timeline(tl(clips["flat.mov"]), side)
-        out.write_bytes(side.read_bytes() + EMPTY_BOX)
-        review.adopt(out, "composited the badge again")
-        problems, _ = self.picture_checks(out)
-        self.assertEqual([lessons.kind(p["detail"]) for p in problems], ["transparency_lost"])
-
-    def test_a_sequence_changed_after_the_render_is_named_by_its_pattern(self):
-        # a numbered sequence has no file of its own: it counts as changed when one of its frames is newer or gone
-        from PIL import Image
-
-        from framx import review
-
-        def frames(name, mode):
-            seq = {"pattern": str(self.media_dir / name), "start_number": 1, "count": 6, "fps": 12}
-            for i in range(1, 7):
-                Image.new(mode, (64, 48), (40 * i, 120, 60, 160)[:len(mode)]).save(seq["pattern"] % i)
-            return seq
-
-        clip, badge = frames("frame-%04d.png", "RGB"), frames("badge-%02d.png", "RGBA")
-        out = self.root / "clip.mp4"
-        render.render_timeline({"size": "64x48", "fps": 12, "captions": False, "video": [{"sequence": clip}],
-                                "overlays": [{"sequence": badge, "box": [0.5, 0.5, 0.4, 0.4]}]}, out)
-        rec = review.record(out)
-        changed = lambda: capcheck.changed_since(rec["timeline"], rec["rendered_at"])
-        self.assertIsNone(changed())
-        for seq, k in ((clip, 3), (badge, 6)):
-            path, name = Path(seq["pattern"] % k), Path(seq["pattern"]).name
-            data, st = path.read_bytes(), path.stat()
-            os.utime(path, (rec["rendered_at"] + 1, rec["rendered_at"] + 1))  # rewritten after the render
-            self.assertEqual(changed(), name)
-            path.unlink()
-            self.assertEqual(changed(), name)
-            path.write_bytes(data)
-            os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
-            self.assertIsNone(changed())
-
-    def test_measurements_say_where(self):
-        video = self.footage("bad.mp4", 4, "drawbox=c=black:t=fill:enable='gte(t,1)*lt(t,2)',"
-                                           "eq=brightness=0.08:enable='between(t,2.5,3.5)*mod(n,2)'")
-        s = capcheck.scan(video, (160, 92), capcheck.np.ones((92, 160), bool))
-        self.assertEqual(len(s["times"]), 120)
-        self.assertEqual(capcheck.blank_spans(s, None), ["black for 1.0 s at 1.00-2.00 s"])
-        # from the frame before the first brightened one to the frame after the last
-        self.assertEqual(capcheck.flicker_spans(s), ["2.47-3.57 s (32 changes of 17 levels on average)"])
-
-        from PIL import Image
-        logo = self.media_dir / "logo.png"
-        im = Image.new("RGB", (200, 100), (255, 255, 255))  # a logo saved on a white ground, without transparency
-        im.paste((30, 80, 200), (40, 30, 160, 70))
-        im.save(logo)
-        out = self.root / "clip.mp4"
-        render.render_timeline({"size": "640x360", "fps": 30, "captions": False,
-                                "video": [{"source": str(self.footage("bright.mp4", 3, "eq=brightness=0.45:contrast=0.5")),
-                                           "in": 0, "out": 3}],
-                                "overlays": [{"text": "Summer sale", "start": 0.5, "end": 2.5, "size": 0.1},
-                                             {"text": "Last days", "position": [0.5, 0.8], "opacity": 0.5, "start": 0.5,
-                                              "end": 2.5, "size": 0.1},
-                                             {"image": str(logo), "box": [0.7, 0.05, 0.25, 0.25], "start": 1, "end": 2}]}, out)
-        problems, lines = self.picture_checks(out)
-        self.assertEqual(problems, [])
-        contrast = next(x for x in lines if x.startswith("text contrast"))
-        # white letters on a light picture stay readable inside framx's black outline; at half opacity both fade
-        self.assertRegex(contrast, r"'Summer sale' \d+\.\d:1 at 0\.50-2\.50 s; ")
-        self.assertRegex(contrast, r"'Last days' [12]\.\d:1 at 0\.50-2\.50 s, too low")
-        ground = next(x for x in lines if x.startswith("opaque overlay with a flat border"))
-        self.assertIn("overlay 3 (logo.png) at 1.00-2.00 s sits on a flat white ground", ground)
-
-
-class TestSoundStops(IsolatedTestCase):
-    """Sound that a cut stops while it is still loud, in a file framx did not render. The sound is PCM, so each stop
-    stays as abrupt as the cut made it."""
-
-    def file(self, y: np.ndarray, name: str) -> Path:
-        out = self.media_dir / f"{name}.mov"
-        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x22313f:s=320x180:r=30",
-                        "-f", "f32le", "-ar", str(sound.RATE), "-ac", "1", "-i", "-", "-shortest", "-c:v", "libx264",
-                        "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", str(out)],
-                       input=y.astype(np.float32).tobytes(), check=True)
-        return out
-
-    @staticmethod
-    def tone(*parts) -> np.ndarray:
-        """A 1 kHz tone in parts of (seconds, dBFS) or (seconds, dBFS at the start, dBFS at the end), None for digital
-        silence. Every 5 ms holds whole cycles, so each 5 ms the check measures has the level asked for."""
-        out = []
-        for seconds, a, *b in parts:
-            n = round(seconds * sound.RATE)
-            level = 10 ** (np.linspace(a, b[0] if b else a, n) / 20) if a is not None else np.zeros(n)
-            out.append(np.sqrt(2) * level * np.sin(2 * np.pi * 1000 * np.arange(n) / sound.RATE))
-        return np.concatenate(out)
-
-    def test_a_cut_on_a_fading_tail_passes_and_one_that_stops_loud_sound_is_flagged(self):
-        """A narrated line in a room with a 0.8 s reverb tail, cut once and joined to the next line after 15 ms of
-        digital silence, as a render joins two clips. Cut on the room's tail in the pause after "tool.", where the
-        sound is still loud enough that 0.4.0 took the stop for a word cut off, the stop is found and passes as a faded
-        tail. Cut just after the loudest 5 ms of the line past its first 0.2 s, inside a word, it is flagged. The voice
-        is fixed: each voice speaks the line with its own timing and loudness."""
-        if "Samantha" not in voice.voices("en"):
-            self.skipTest("the Samantha voice is not installed on this Mac")
-        lines = voice.narrate("We spent the whole summer building this tool. It reads every caption on the screen.",
-                              self.media_dir / "talk.wav", voice="Samantha")["lines"]
-        dry = sound.decode(str(self.media_dir / "talk.wav"))[:, 0].astype(np.float64)
-        rate, hop = sound.RATE, int(0.005 * sound.RATE)
-        rng = np.random.default_rng(1)
-        ir = rng.standard_normal(int(0.96 * rate)) * np.exp(-6.9 * np.arange(int(0.96 * rate)) / rate / 0.8)
-        y = np.r_[dry, np.zeros(int(0.3 * rate))]
-        n = len(y) + len(ir)
-        y += 0.6 * np.fft.irfft(np.fft.rfft(dry, n) * np.fft.rfft(ir / np.sqrt(np.sum(ir ** 2)), n), n)[:len(y)]
-        y += 1e-3 * rng.standard_normal(len(y))
-        y *= 0.5 / np.abs(y).max()
-        env = 20 * np.log10(np.sqrt((y[:len(y) // hop * hop].reshape(-1, hop) ** 2).mean(axis=1)) + 1e-9)
-        level = np.median(env[env > -45])  # the check's voice level: 0.4.0 flagged abrupt stops within 12 dB of it
-        end, after = round(lines[0]["e"] / 0.005), round(lines[1]["s"] / 0.005)
-        tail = max(k for k in range(end - 20, after) if env[k - 1] > level - 12)  # the latest such stop in the pause
-        loud = 40 + int(np.argmax(env[40:end])) + 1  # the check leaves out the first 0.1 s
-        cut = lambda k, name: self.file(np.r_[y[:k * hop], np.zeros(int(0.015 * rate)), y[(after - 20) * hop:]], name)
-
-        tailed = cut(tail, "tail")
-        self.assertEqual(capcheck.sound_problems(tailed, None), [])
-        stop, = [s for s in capcheck.stops(capcheck.envelope(sound.decode(str(tailed)))) if abs(s[0] - tail * 0.005) <= 0.011]
-        self.assertGreaterEqual(stop[1], capcheck.FADED)  # judged: it falls far enough from its peak
-        self.assertLessEqual(stop[2], capcheck.RISEN)  # and nothing starts again just before it
-        found = capcheck.sound_problems(cut(loud, "loud"), None)
-        self.assertEqual(len(found), 1, found)
-        self.assertAlmostEqual(found[0]["at"], loud * 0.005, delta=0.011)
-        self.assertIn("stops abruptly", found[0]["detail"])
-        self.assertIn("while it is still loud", found[0]["detail"])
-        self.assertEqual(lessons.kind(found[0]["detail"]), "clipped_word")
-
-    def test_a_loud_stop_soon_after_one_that_passes_is_judged_on_its_own(self):
-        """A word fades from -10 to -30 dBFS and is cut at 1.35 s; after 15 ms of digital silence, a 0.15 s piece of the
-        next word is cut while still at -14 dBFS. The first stop ends a faded tail and passes. The second, 0.165 s
-        later, stops loud sound just after the join's silence and is reported."""
-        y = self.tone((0.3, None), (0.7, -21), (0.35, -10, -30), (0.015, None), (0.15, -14), (0.5, None))
-        found = capcheck.sound_problems(self.file(y, "pieces"), None)
-        self.assertEqual([round(p["at"], 2) for p in found], [1.51], found)
-        self.assertIn("still loud, after digital silence in the 0.2 s before", found[0]["detail"])
-
-    def test_a_loud_stop_is_described_past_the_level_that_passes(self):
-        """A stop 11.7 dB below its peak fails the 12 dB that passes, and one 6.2 dB above the quietest moment before it
-        fails the 6 dB that passes: the message gives 11 and 7, not the 12 and 6 that pass."""
-        fell = self.tone((0.3, None), (0.7, -16), (0.1, -10), (0.1, -10, -21.7), (0.2, -21.7), (0.6, None))
-        rose = self.tone((0.3, None), (0.7, -16), (0.2, -30), (0.05, -23.8), (0.55, None))
-        found = [capcheck.sound_problems(self.file(y, name), None) for y, name in ((fell, "fell"), (rose, "rose"))]
-        self.assertEqual([len(f) for f in found], [1, 1], found)
-        self.assertIn("still loud, 11 dB below its peak in the half second before", found[0][0]["detail"])
-        self.assertIn("still loud, 7 dB above a quieter moment in the 0.2 s before", found[1][0]["detail"])
+                ocr.ocr_lines(src)
 
 
 if __name__ == "__main__":

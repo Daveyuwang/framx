@@ -10,7 +10,7 @@ from unittest import mock
 
 from PIL import Image
 
-from framx import capcheck, checks, export, generate, lessons, media, records, render, review, server, timeline
+from framx import capcheck, checks, export, generate, lessons, media, picture_checks, records, render, review, server, timeline
 from tests.helpers import IsolatedTestCase, make_music, make_video
 
 
@@ -409,13 +409,13 @@ class TestLinkedShots(IsolatedTestCase):
         self.assertEqual(st_swap["reasons"], [])
         self.assertEqual(st_swap["marks"], {"fold_start": 0.5, "open": 1.5})
 
-        # Full render of final and verify capcheck.changed_since sequence fix stays intact.
+        # Full render of final and verify picture_checks.changed_since sequence fix stays intact.
         render.render_timeline(tl_final, out, use_defaults=False)
         rec_final = review.record(out)
-        self.assertIsNone(capcheck.changed_since(rec_final["timeline"], rec_final["rendered_at"]))
+        self.assertIsNone(picture_checks.changed_since(rec_final["timeline"], rec_final["rendered_at"]))
         touched = Path(fseq["pattern"] % 10)
         os.utime(touched, (rec_final["rendered_at"] + 2, rec_final["rendered_at"] + 2))
-        self.assertEqual(capcheck.changed_since(rec_final["timeline"], rec_final["rendered_at"]), "street-%04d.png")
+        self.assertEqual(picture_checks.changed_since(rec_final["timeline"], rec_final["rendered_at"]), "street-%04d.png")
 
     def test_movie_linked_shot_clip_overlay_range_outside_and_stale(self):
         mov = make_video(self.media_dir / "shot.mp4", duration=2.0, size="64x36", fps=24, silent=True)

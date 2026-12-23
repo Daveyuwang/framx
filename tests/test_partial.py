@@ -11,7 +11,7 @@ from unittest import mock
 
 import numpy as np
 
-from framx import capcheck, media, partial, recut, render, review, revision, timeline
+from framx import media, ocr, partial, recut, render, review, revision, timeline
 from tests.helpers import SessionTestCase, make_index, make_music, make_video, sample_words
 
 
@@ -228,7 +228,7 @@ class PartialEncodeTests(SessionTestCase):
             made = self.edit(name, **args)[0]
             self.assertIn("written cues", made["check"]["notice"])
             return made["output"], made["check"]["read"]
-        with mock.patch.object(capcheck, "_recognize", read):
+        with mock.patch.object(ocr, "recognize", read):
             whole, found = edit("whole.mp4", ["line 3.2", "line 4.4", "?"], timeline=self.cut)
             self.assertEqual(found, 2)
             looked.clear()  # the new words, and the line that was missed

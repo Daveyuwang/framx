@@ -6,7 +6,7 @@ import subprocess
 
 import numpy as np
 
-from framx import capcheck, captioning, grade, headless, media, render, review, timeline
+from framx import captioning, grade, headless, media, picture_checks, render, review, timeline
 from tests.helpers import IsolatedTestCase, make_video
 
 
@@ -80,7 +80,7 @@ class ClipGrade(IsolatedTestCase):
         stat = self.table.stat()
         cube(self.table, False)
         os.utime(self.table,ns=(stat.st_atime_ns,stat.st_mtime_ns))
-        self.assertEqual(capcheck.changed_since(n,rec["rendered_at"]),self.table.name)
+        self.assertEqual(picture_checks.changed_since(n,rec["rendered_at"]),self.table.name)
         with self.assertRaisesRegex(ValueError,"changed"):
             headless.revision_guard(self.out,rec)()
         with self.assertRaisesRegex(ValueError,"changed"):

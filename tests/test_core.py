@@ -252,7 +252,7 @@ for line in sys.stdin:
     def test_a_waveform_of_the_voices_moves_where_the_voice_does_and_the_picture_is_not_still(self):
         """A voice over one plain card, with music under it: the waveform of the voices moves in its box while the voice
         speaks and lies flat where only the music plays, and the still check, which flags the card alone, passes it."""
-        from framx import capcheck
+        from framx import picture_checks
         rate = sound.RATE
         t = np.arange(12 * rate) / rate
         speech = (0.3 * np.sin(2 * np.pi * 180 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 1.5 * t)) * (t < 9)).astype(np.float32)
@@ -278,8 +278,8 @@ for line in sys.stdin:
         self.assertLess(outside.max(), 0.5)
 
         rec = json.loads(render.record_path(drawn).read_text())
-        self.assertEqual(capcheck.still_picture(drawn, rec, {})[0], [])
-        still = capcheck.still_picture(card, json.loads(render.record_path(card).read_text()), {})[0]
+        self.assertEqual(picture_checks.still_picture(drawn, rec, {})[0], [])
+        still = picture_checks.still_picture(card, json.loads(render.record_path(card).read_text()), {})[0]
         self.assertEqual([p["title"] for p in still], ["Picture stands still"])
 
         with self.assertRaisesRegex(ValueError, 'no voice to draw; give "mix"'):
@@ -1057,7 +1057,8 @@ for line in sys.stdin:
         self.assertEqual(flash((2.5, 3.3), (1.9, 3.5, {"transition": "fade"})), [])
 
     def test_caption_check_reads_captions_under_a_name_tag(self):
-        from framx.capcheck import FPS, without_text_on_screen
+        from framx.capcheck import without_text_on_screen
+        from framx.ocr import FPS
         line = lambda text, y=0.2: {"text": text, "conf": 0.9, "y": y}
         frames = [[line("Jerry Liu - LlamaIndex", 0.6), line("we shipped it last week")] for _ in range(int(2 * FPS))]
         rec = {"timeline": {"overlays": [{"kind": "text", "text": "Jerry Liu · LlamaIndex", "start": 0.0, "end": 2.0}]},
@@ -1317,7 +1318,7 @@ for line in sys.stdin:
             review.adopt(src, "a grade")
 
     def test_framing_counts_cut_faces_not_cropped_shoulders(self):
-        from framx.capcheck import cut_side
+        from framx.crop_checks import cut_side
         face_in = [0.35, 0.45, 0.3, 0.35]
         # a close-up: the speaker's body runs past the left edge, the face is whole
         self.assertIsNone(cut_side({"people": [[0.0, 0.0, 0.8, 0.9, 0.9]], "faces": [face_in]}))
@@ -1336,7 +1337,7 @@ for line in sys.stdin:
     def test_media_follow_sound_index_capcheck_lessons_edge_cases(self):
         import subprocess
         import numpy as np
-        from framx import capcheck, follow, index, lessons, voice
+        from framx import capcheck, follow, index, lessons, ocr, sound_checks, voice
 
         # capcheck.listen_tool compiles via compile_swift without NameError.
         try:
@@ -1351,18 +1352,18 @@ for line in sys.stdin:
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi",
                         "-i", "color=c=0x112233:s=320x240:r=15:d=1.0",
                         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-an", str(no_audio)], check=True)
-        self.assertEqual(capcheck.sound_problems(no_audio, None), [])
-        self.assertEqual(capcheck.sound_report(no_audio, None), ["sound: the video has no sound"])
+        self.assertEqual(sound_checks.sound_problems(no_audio, None), [])
+        self.assertEqual(sound_checks.sound_report(no_audio, None), ["sound: the video has no sound"])
         title_out = self.root / "title-only.mp4"
         render.render_timeline({"size": "320x240", "fps": 15, "captions": False,
                                 "video": [{"title": ["Hello"], "duration": 1.0, "background": "#101014"}]}, title_out)
         chk = capcheck.check_video(title_out)
         self.assertEqual(chk["findings"], [])
 
-        # capcheck.tokens preserves non-Latin scripts while keeping Latin normalization.
-        self.assertEqual(capcheck.tokens("안녕하세요 세계"), ["안녕하세요", "세계"])
-        self.assertEqual(capcheck.tokens("Привет, мир!"), ["привет", "мир"])
-        self.assertEqual(capcheck.tokens("you re colour stigmatising café"), ["you", "are", "color", "stigmatizing", "cafe"])
+        # ocr.tokens preserves non-Latin scripts while keeping Latin normalization.
+        self.assertEqual(ocr.tokens("안녕하세요 세계"), ["안녕하세요", "세계"])
+        self.assertEqual(ocr.tokens("Привет, мир!"), ["привет", "мир"])
+        self.assertEqual(ocr.tokens("you re colour stigmatising café"), ["you", "are", "color", "stigmatizing", "cafe"])
 
         # lessons.kind matches contractions and lessons.note excludes the current video.
         self.assertEqual(lessons.kind('the edge at 1.20 cuts into "don\'t", which sounds from 1.1 to 1.4'), "clipped_word")
@@ -1419,15 +1420,15 @@ for line in sys.stdin:
         import subprocess
         import wave
         import numpy as np
-        from framx import capcheck, cloud, follow, index
+        from framx import cloud, follow, index, ocr, sound_checks
 
         # 1. Non-decomposing Latin characters fold cleanly without splitting or apostrophe-gluing.
-        self.assertEqual(capcheck.tokens("ma sœur"), ["ma", "soeur"])
-        self.assertEqual(capcheck.tokens("det søde"), ["det", "sode"])
-        self.assertEqual(capcheck.tokens("die Straße"), ["die", "strasse"])
-        self.assertEqual(capcheck.tokens("na mały"), ["na", "maly"])
-        self.assertEqual(capcheck.tokens("København"), ["kobenhavn"])
-        self.assertEqual(capcheck.tokens("Işık"), ["isik"])
+        self.assertEqual(ocr.tokens("ma sœur"), ["ma", "soeur"])
+        self.assertEqual(ocr.tokens("det søde"), ["det", "sode"])
+        self.assertEqual(ocr.tokens("die Straße"), ["die", "strasse"])
+        self.assertEqual(ocr.tokens("na mały"), ["na", "maly"])
+        self.assertEqual(ocr.tokens("København"), ["kobenhavn"])
+        self.assertEqual(ocr.tokens("Işık"), ["isik"])
 
         # 2. Out-of-phase stereo audio is not misreported as dead air or silent.
         anti = self.media_dir / "antiphase.wav"
@@ -1443,8 +1444,8 @@ for line in sys.stdin:
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x112233:s=160x120:r=15:d=1.5",
                         "-i", str(anti), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
                         "-c:a", "aac", "-shortest", str(anti_mp4)], check=True)
-        self.assertFalse(any("dead air" in f["detail"] for f in capcheck.sound_problems(anti_mp4, None)))
-        self.assertFalse(any("silent throughout" in line for line in capcheck.sound_report(anti_mp4, None)))
+        self.assertFalse(any("dead air" in f["detail"] for f in sound_checks.sound_problems(anti_mp4, None)))
+        self.assertFalse(any("silent throughout" in line for line in sound_checks.sound_report(anti_mp4, None)))
 
         # 3. index.vote multi-token boundary alignment handles insert, chained overlap, and in-word insert.
         A1 = [{"w": "foo-bar", "s": 0.0, "e": 0.6, "p": 0.9}]

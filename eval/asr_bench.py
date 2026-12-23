@@ -20,7 +20,7 @@ import mlx.nn as nn
 import mlx_whisper
 from mlx_whisper.load_models import load_model
 
-from framx.capcheck import tokens
+from framx.ocr import tokens
 
 mt = sys.modules["mlx_whisper.transcribe"]  # the module; the package's own name for it is the function
 from framx.index import DECODE, SR, asr_model, chunk_bounds, energy_db, load_audio, reuse_encoding

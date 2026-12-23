@@ -11,8 +11,8 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 from .sample_files import save_sample as save_sample
-from . import (capcheck, captioning, checks, file_size, hand_edits, media, partial, render, revision, saved_comparison, storage,
-               subtitle_tracks, timeline, timeline_diff)
+from . import (capcheck, captioning, checks, crop_checks, file_size, hand_edits, media, partial, render, revision, saved_comparison,
+               sound_checks, storage, subtitle_tracks, timeline, timeline_diff)
 
 
 def chat_link(path):
@@ -382,12 +382,12 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         report(.8, "Checking the encoded sound" if check == "source" else "Checking each written subtitle on the encoded picture")
         issues += r.get("timeline_findings") or []
         try:
-            light = (capcheck.source_match(out, n, cancel) if check == "source" else
-                     capcheck.verify_written(out, result["version"], cancel, same[0])) or capcheck.sound_check(out, n, cancel)
+            light = (sound_checks.source_match(out, n, cancel) if check == "source" else
+                     capcheck.verify_written(out, result["version"], cancel, same[0])) or sound_checks.sound_check(out, n, cancel)
             if light:
                 result["check"] = light
                 issues += light.get("findings", [])
-            issues += capcheck.camera_problems(n, cancel)
+            issues += crop_checks.camera_problems(n, cancel)
         except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
             media.check_cancel(cancel)
             result["check"]["notice"] += f" The rest of the default check could not finish. {exc}"
@@ -400,7 +400,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
             result["check"]["notice"] += " Music starts or stops between bars. Keep exact timing when requested and flag the cut."
     if result["check"]["scope"] != "source" and result["media"]["audio"] and not result.get("same_audio_packets"):
         try:
-            if runs := capcheck.clip_evidence(out, n, cancel):
+            if runs := sound_checks.clip_evidence(out, n, cancel):
                 result["clip_audio"] = runs
         except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError):
             media.check_cancel(cancel)

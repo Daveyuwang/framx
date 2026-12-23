@@ -35,7 +35,7 @@ def _saved(path, version, *, allow_adopted=False):
 
 def revision_guard(path, rec):
     """The saved plan depends on the original assets, not just the flat export."""
-    from . import capcheck
+    from .picture_checks import changed_since
     verified = None
     when = rec.get("rendered_at", rec["mtime"] / 1e9)
 
@@ -49,7 +49,7 @@ def revision_guard(path, rec):
             if rec["movie_hash"] != render._movie_hash(path):
                 raise ValueError(f"{path.name} changed. Read the movie as a new source.")
             verified = identity
-        changed = capcheck.changed_since(rec["timeline"], when)
+        changed = changed_since(rec["timeline"], when)
         for row in rec["timeline"].get("audio", []):
             src = Path(row["source"])
             if not src.is_file() or src.stat().st_mtime > when:

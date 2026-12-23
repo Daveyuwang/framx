@@ -11,6 +11,7 @@ import numpy as np
 from . import captioning, edit, index, sound, spoken_words, timeline
 from .checks import finding
 from .media import SR, ffmpeg
+from .ocr import tokens
 
 
 def lost_cues(n: dict) -> list[dict]:
@@ -153,7 +154,6 @@ def unspoken(n: dict, speech: list) -> list[dict]:
     played = spoken_words.played_words(n, speech) if own.get("captions") else []
     if not played:
         return []
-    from .capcheck import tokens  # capcheck imports this module
     said = [(s, e, set(tokens(w["w"]))) for s, e, w, _ in played]
     known = [(at, at + (b - a) / sp) for _, _, i, a, b, at, sp in spoken_words.played_through(speech, n)  # spans whose transcript has
              if any(w["s"] < b and w["e"] > a for w in i.words)]  # words there (not b-roll indexed without speech)

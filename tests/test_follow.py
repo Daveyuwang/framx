@@ -7,7 +7,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from framx import capcheck, follow, headless, media, render
+from framx import crop_checks, follow, headless, media, render
 from tests.helpers import IsolatedTestCase, make_recording
 
 FILLS = .316  # the share of a 16:9 picture's width that fills a 9:16 frame
@@ -131,11 +131,11 @@ class TestFilledMovies(IsolatedTestCase):
         with mock.patch("framx.follow.subjects", return_value=looks):
             render.render_timeline(tall, self.root / "runs.mp4")
             rec = json.loads(render.record_path(self.root / "runs.mp4").read_text())
-            found = capcheck.framing(self.root / "runs.mp4", rec)
+            found = crop_checks.framing(self.root / "runs.mp4", rec)
         self.assertEqual([x["facts"]["side"] for x in found], ["right", "left"])  # on the way there, and on the way back
         self.assertTrue(all(10 <= x["at"] < x["end"] < 14 for x in found), found)
         crowd = [{"faces": [face(x) for x in (.05, .3, .5, .7, .95)]}] * 80
         with mock.patch("framx.follow.subjects", return_value=crowd):
             render.render_timeline(tall, self.root / "crowd.mp4")
             rec = json.loads(render.record_path(self.root / "crowd.mp4").read_text())
-            self.assertEqual(capcheck.framing(self.root / "crowd.mp4", rec), [])
+            self.assertEqual(crop_checks.framing(self.root / "crowd.mp4", rec), [])

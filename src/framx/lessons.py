@@ -95,9 +95,8 @@ def _now(row: dict, accepted: list[dict]) -> tuple[set, set]:
     if done or any(x["kind"] in left and (x["output"] == row["video"] if x["scope"] == "clip"
                                           else feedback.like(x["purpose"], row.get("purpose"))) for x in accepted):
         from .checks import latest
-        from .render import record_path
         try:
-            report = latest(record_path(row["video"]), str(Path(row["video"]).stat().st_mtime_ns))
+            report = latest(storage.record_path(row["video"]), str(Path(row["video"]).stat().st_mtime_ns))
         except OSError:
             report = None
         if report:  # None when the file changed since its last check

@@ -10,13 +10,13 @@ import os
 from pathlib import Path
 import tempfile
 
-from . import checks, index, render
+from . import checks, index, storage
 
 _LIMIT = 4 * 1024 * 1024
 
 
 def _path(movie):
-    return checks.cache_path(render.record_path(movie)).with_suffix(".recognition.json")
+    return checks.cache_path(storage.record_path(movie)).with_suffix(".recognition.json")
 
 
 def _key(*parts):

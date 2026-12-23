@@ -1,5 +1,6 @@
 """The files framx keeps on this Mac: where they live, the lock its processes share, and JSON that is replaced in one step."""
 import fcntl
+import hashlib
 import json
 import os
 import tempfile
@@ -20,6 +21,11 @@ def data_dir() -> Path:
 def cache_dir() -> Path:
     """Where indexes, renders, thumbnails and helpers live."""
     return Path(os.environ.get("FRAMX_CACHE") or Path.home() / ".cache" / "framx")
+
+
+def record_path(output) -> Path:
+    """Where render notes what it made, so the app and check_video know the timeline behind a file."""
+    return cache_dir() / "renders" / (hashlib.sha1(str(Path(output).expanduser().resolve()).encode()).hexdigest()[:12] + ".json")
 
 
 def library_overrides() -> dict[str, str]:

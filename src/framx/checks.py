@@ -133,8 +133,7 @@ def numbers_path(record: Path) -> Path:
 def numbered(video, result: dict):
     """Keep which problem each number of the agent's report names, for ask(). Only the agent's check_video writes
     this, so a check run from the app or a decision there since does not move the numbers."""
-    from .render import record_path
-    record = record_path(Path(video).expanduser().resolve())
+    record = storage.record_path(Path(video).expanduser().resolve())
     with storage.locked():
         try:
             saved = json.loads(cache_path(record).read_text())["version"]
@@ -228,11 +227,10 @@ def apply(result: dict, output: str | None, purpose: str | None) -> dict:
 
 def rendered(video) -> tuple[str, str, str | None, dict]:
     """(output, version, purpose, latest report) of a video framx rendered and checked, as the file is now."""
-    from .render import record_path  # render imports this module
     v = Path(video).expanduser().resolve()
     if not v.is_file():
         raise FileNotFoundError(f"{video}: no such file")
-    version, record = str(v.stat().st_mtime_ns), record_path(v)
+    version, record = str(v.stat().st_mtime_ns), storage.record_path(v)
     try:
         rec = json.loads(record.read_text())
     except (OSError, ValueError):
@@ -252,10 +250,9 @@ def _decide(output: str, version: str, key: list, purpose: str | None, state: st
     """Store the agent's ask (state "asked") or the user's decision ("accepted" or "declined") on the open finding
     `key` names in the latest check of one render; a decision answers the ask about it, if any. Exceptions for a
     render that is another version now, or was removed, are dropped; ones for a file that cannot be reached stay."""
-    from .render import record_path
     now = time.strftime("%Y-%m-%d %H:%M")
     with storage.locked():  # the report is read under the lock, so two asks or decisions never take one finding
-        same = [x for x in (latest(record_path(output), version) or {"findings": []})["findings"] if _key(x) == key]
+        same = [x for x in (latest(storage.record_path(output), version) or {"findings": []})["findings"] if _key(x) == key]
         if not same:
             raise LookupError("That problem is not open in the latest check of this render.")
         # findings that are the same in every way are asked about one at a time; a decision takes the first
@@ -285,7 +282,6 @@ def _decide(output: str, version: str, key: list, purpose: str | None, state: st
 def ask(video, number: int, why: str) -> str:
     """The agent asks the user to accept problem `number` of its latest check_video report on a render, for `why`. It
     only asks: the problem stays until the user accepts it in the app."""
-    from .render import record_path
     why = " ".join(str(why or "").split())
     if not why:
         raise ValueError("why: say in a sentence or two why you leave the problem")
@@ -293,7 +289,7 @@ def ask(video, number: int, why: str) -> str:
         raise ValueError(f"why: at most 300 characters, not {len(why)}")
     output, version, purpose, report = rendered(video)
     try:
-        shown = json.loads(numbers_path(record_path(output)).read_text())
+        shown = json.loads(numbers_path(storage.record_path(output)).read_text())
     except (OSError, ValueError):
         shown = None
     if not shown or shown["version"] != version:
@@ -319,7 +315,6 @@ def ask(video, number: int, why: str) -> str:
 def decide(video, version, key: list, accept: bool, scope: str = "clip") -> dict:
     """The user's decision in the app on a finding of the latest check of a render, given by its key (kind, track,
     at, end, title, detail): accept it for `scope`, or decline the agent's ask. Returns the report as it now reads."""
-    from .render import record_path
     output, now, purpose, report = rendered(video)
     if str(version) != now:
         raise ValueError("The video changed since this check. Reopen the clip to review the new render.")
@@ -330,4 +325,4 @@ def decide(video, version, key: list, accept: bool, scope: str = "clip") -> dict
     if accept and (why_not := refusal(issue, scope, purpose)):
         raise ValueError(f"{issue['title']} {why_not}.")
     _decide(output, now, key, purpose, "accepted" if accept else "declined", scope=scope if accept else "clip")
-    return latest(record_path(output), now)
+    return latest(storage.record_path(output), now)

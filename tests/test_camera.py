@@ -17,7 +17,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from framx import capcheck, feedback, media, render, review, self_review, sound, timeline, timeline_checks
+from framx import crop_checks, feedback, media, render, review, self_review, sound, timeline, timeline_checks
 from framx.export import export
 from tests.helpers import IsolatedTestCase, make_music
 
@@ -291,7 +291,7 @@ class TestCameraReports(CameraMedia):
             ("a small face in a crowd", {"faces": [[0.19, 0.35, 0.03, 0.03]]}, None),
         ]:
             with self.subTest(name):
-                self.assertEqual(capcheck.window_side(row, box), side)
+                self.assertEqual(crop_checks.window_side(row, box), side)
 
     def test_a_dry_run_says_where_each_camera_looks_and_what_to_mind(self):
         small = self.root / "small.png"
@@ -352,7 +352,7 @@ class TestCameraReports(CameraMedia):
             render.render_timeline(tl, out)
         rec = json.loads(render.record_path(out).read_text())
         with mock.patch("framx.follow.subjects", return_value=[row]) as subjects:
-            found = capcheck.framing(out, rec)
+            found = crop_checks.framing(out, rec)
         looks = [(Path(c.args[0]).name, round(c.args[1], 3)) for c in subjects.call_args_list]
         # the video where the camera starts, where its move starts and lands, and its last frame; the sequence, whose
         # camera holds one window, at its first and last frame, as the render shows them

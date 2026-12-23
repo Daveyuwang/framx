@@ -192,7 +192,7 @@ class TestRecut(IsolatedTestCase):
 
     def test_verify_faded_soundtrack_without_transcription_or_loosening_recut(self):
         from unittest.mock import patch
-        from framx import capcheck, timeline
+        from framx import capcheck, sound_checks, timeline
 
         spec = {"video": [{"source": str(self.original), "in": start, "out": start + 1, "mute": True}
                           for start in (1, 0)],
@@ -208,11 +208,11 @@ class TestRecut(IsolatedTestCase):
         track, = n["audio"]
         for change in ({"fade_in": 0}, {"fade_out": 0}, {"in": .25}, {"loop": True}, {"filters": "volume=0.5"}):
             with self.subTest(change=change):
-                self.assertIsNone(capcheck.source_match(output, {**n, "audio": [{**track, **change}]}))
+                self.assertIsNone(sound_checks.source_match(output, {**n, "audio": [{**track, **change}]}))
 
     def test_check_every_source_sound_and_fail_closed_on_bad_order_dropouts_and_shifts(self):
         import subprocess
-        from framx import capcheck, media
+        from framx import media, sound_checks
 
         other = make_video(self.media_dir / "Other.mp4", tone_hz=593)
         source = {"source":str(self.original), "in":0, "out":1.4}
@@ -225,13 +225,13 @@ class TestRecut(IsolatedTestCase):
         n = review.record(target)["timeline"]
         bad = self.root / "Reverse.mp4"
         headless.edit_video(bad, timeline={**spec, "video":[second,source]}, sidecars="none", check="media")
-        self.assertIsNone(capcheck.clip_evidence(bad, n))
+        self.assertIsNone(sound_checks.clip_evidence(bad, n))
         for i, chain in enumerate(("adelay=120:all=1", "pan=stereo|c0=c0|c1=0*c1", "volume=0",
                                    "volume=0:enable='between(t,1.7,2.1)'")):
             wav = self.root / f"Fault {i}.wav"
             subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(target), "-vn", "-af", chain, str(wav)], check=True)
             with self.subTest(chain=chain):
-                self.assertIsNone(capcheck.clip_evidence(wav, n))
+                self.assertIsNone(sound_checks.clip_evidence(wav, n))
 
     def test_move_the_closing_shot_with_title_subtitle_and_its_sound(self):
         before = self.out.read_bytes()
@@ -415,9 +415,9 @@ class TestRecut(IsolatedTestCase):
         self.assertEqual(first["check"]["scope"], "source")
         self.assertEqual(first["check"]["file"], self.original.name)
         self.assertGreater(first["check"]["min_correlation"], .98)
-        from framx import capcheck
+        from framx import sound_checks
         # The insert audio would be wrong even with identical length and rate.
-        self.assertIsNone(capcheck.source_match(cutaway, review.record(base)["timeline"]))
+        self.assertIsNone(sound_checks.source_match(cutaway, review.record(base)["timeline"]))
         self.assertTrue({14, 15, 74, 75}.issubset({int(t*30) for t in first["frame_times"]}))
         self.assertIn("Cutaway.mp4 from 0.2 s, muted", headless.summary(first))
         out = self.root / "Short.mp4"

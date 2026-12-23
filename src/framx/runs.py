@@ -472,9 +472,8 @@ MATERIAL = ("Beyond framx's tools you may use any other tool you have. If the ed
 
 
 def change_prompt(m: dict, text: str, output: str | None = None) -> str:
-    from .render import record_path
     output = output or m["output"]
-    saved = record_path(output)
+    saved = storage.record_path(output)
     if not m["video"] and not saved.is_file():
         return (first_prompt({**m, "propose": False}) + "\nContinue the conversation before the first render. "
                 f"The user's latest reply takes precedence over earlier instructions: {text}")

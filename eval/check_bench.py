@@ -41,7 +41,7 @@ for k in ("FRAMX_CLOUD_BASE_URL", "FRAMX_CLOUD_API_KEY", "FRAMX_CLOUD_MODEL"):
 
 import numpy as np  # noqa: E402
 
-from framx import capcheck, captioning, edit, index, lessons, render, review, storage, voice
+from framx import capcheck, captioning, edit, index, lessons, ocr, render, review, storage, voice
 from framx.media import ffmpeg, probe  # noqa: E402
 
 SCRIPTS = {
@@ -227,7 +227,7 @@ def srt_cues(path: Path) -> list:
 def truth_errors(srt: Path, lines: list, cuts: list) -> int:
     """Caption words that differ from the script over the cut spans: real caption errors in a 'clean' clip."""
     said = [ln["text"] for ln in lines if any(min(e, ln["e"]) - max(s, ln["s"]) > 0.5 * (ln["e"] - ln["s"]) for s, e in cuts)]
-    a, b = capcheck.tokens(" ".join(c[2] for c in srt_cues(srt))), capcheck.tokens(" ".join(said))
+    a, b = ocr.tokens(" ".join(c[2] for c in srt_cues(srt))), ocr.tokens(" ".join(said))
     return sum(max(i2 - i1, j2 - j1) for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if op != "equal")
 
 
@@ -525,7 +525,7 @@ def main():
     index.build(footage, speech=False)
     pictures = make_pictures(src)
     took = []  # seconds the picture checks took in each check
-    checks = capcheck.picture_checks
+    checks = capcheck.picture_problems
 
     def timed(*args, **kw):
         t0 = time.time()
@@ -533,7 +533,7 @@ def main():
             return checks(*args, **kw)
         finally:
             took.append(time.time() - t0)
-    capcheck.picture_checks = timed
+    capcheck.picture_problems = timed
     rows = []
     every = [(*c, None) for c in cases(talks, song, footage)] + picture_cases(footage, pictures) + held_out(A.held_out)
     kept = {r["case"]: r for r in json.loads((OUT / "results.json").read_text())} \

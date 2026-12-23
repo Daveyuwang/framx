@@ -298,7 +298,7 @@ def run(proposal, n, *, feedback_only=False):
                 return finish("No clear shot or title to isolate. Your edit is unchanged.")
     proposal.prepare_base()
     if proposal.saved:
-        from .capcheck import changed_since
+        from .picture_checks import changed_since
         rec = proposal._before_record
         if (changed_since(n, rec.get("rendered_at", 0)) or rec.get("movie_hash") != render._movie_hash(proposal.before)
                 or (rec["timeline"]["frames"], rec["timeline"]["fps"]) != (n["frames"], n["fps"])):

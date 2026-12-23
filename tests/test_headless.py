@@ -137,7 +137,7 @@ class TestHeadless(IsolatedTestCase):
         cues = [{"start": .2, "end": 1.2, "text": "Rain"}, {"start": 1.5, "end": 2.5, "text": "Sun"}]
         checked = {"scope":"full", "findings":[{"detail":"mistake"}]}
         with mock.patch("framx.delivery._full_check", return_value=checked) as full, \
-                mock.patch("framx.capcheck._recognize") as read:
+                mock.patch("framx.ocr.recognize") as read:
             read.return_value = [[{"text":cue["text"], "conf":.95, "y":.35}] for cue in cues]
             result = headless.edit_video(self.out, video=self.video, subtitles=cues)
             self.assertEqual(result["status"], "decoded")
@@ -187,7 +187,7 @@ class TestHeadless(IsolatedTestCase):
         def read(paths, *_):
             return [[{"text": f"line {int(p.stem[1:]) - 1}", "conf": .95, "y": .7}] for p in paths]
         shot = {"source": str(talk), "in": 0, "out": 40, "focus": "follow"}
-        with mock.patch("framx.follow.subjects", return_value=walk), mock.patch("framx.capcheck._recognize", read):
+        with mock.patch("framx.follow.subjects", return_value=walk), mock.patch("framx.ocr.recognize", read):
             made = headless.edit_video(self.out, timeline={"size": "90x160", "video": [shot], "subtitles": cues})
         self.assertEqual((made["check"]["scope"], made["check"]["read"]), ("subtitles", 130))
 
