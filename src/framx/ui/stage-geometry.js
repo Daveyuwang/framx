@@ -292,3 +292,33 @@ export function transformLayer(start, dx, dy, tolerance = [0,0]) {
   h=round3(h);
   return { box:[round3(clamp(x,0,1-w)),round3(clamp(y,0,1-h)),w,h], mark };
 }
+
+// Transitions as the movie draws them, by the rules of FFmpeg's xfade: the styles of the old picture and of the new one, which lies
+// over it, when a share `q` of the time has passed.
+const percent = v => (100*v).toFixed(3)+"%";
+const smooth = v => { const x = clamp(v,0,1); return x*x*(3-2*x); };
+// A soft edge of length 1 from `start`. The new picture shows past it, or before it where the edge is falling.
+const edge = (start, falling = false, unit = percent) => Array.from({length:11},(_,k)=>
+  `rgb(0 0 0 / ${smooth(falling ? 1-k/10 : k/10).toFixed(4)}) ${unit(start+k/10)}`).join();
+const wipe = side => q => [{},{ clipPath:`inset(${[0,1,2,3].map(k=>percent(k === side ? 1-q : 0)).join(" ")})` }];
+const slide = (axis, way) => q => [q,q-1].map(v=>({ transform:`translate${axis}(${percent(way*v)})` }));
+const sweep = way => q => [{},{ maskImage:`linear-gradient(to ${way},${edge(1-2*q)})` }];
+// The old picture is gone after a fifth of the time. The colour between them is a little darker than black, or lighter than white.
+const through = (beyond, flip) => q => {
+  const first = q < .2, light = first ? smooth(1-5*q)*(1-q) : (1-smooth(1-1.25*q))*q, k = 1+2*beyond*(1-light);
+  const look = { filter:`${flip} brightness(${light/k}) contrast(${k}) ${flip}` };
+  return first ? [look,{ opacity:0 }] : [{},look];
+};
+const fade = q => [{},{ opacity:q }];
+const TRANSITIONS = {
+  fade, dissolve:fade, fadeblack:through(16/219,""), fadewhite:through(20/219,"invert(1)"),
+  wipeleft:wipe(3), wiperight:wipe(1), wipeup:wipe(0), wipedown:wipe(2),
+  slideleft:slide("X",-1), slideright:slide("X",1), slideup:slide("Y",-1), slidedown:slide("Y",1),
+  smoothleft:sweep("right"), smoothright:sweep("left"),
+  circleopen:q=>[{},{ maskImage:`radial-gradient(circle farthest-corner,${edge(3*q-1.5,true)})` }],
+  circleclose:q=>[{},{ maskImage:`radial-gradient(circle farthest-corner,${edge(1.5-3*q)})` }],
+  radial:q=>[{},{ maskImage:`conic-gradient(${edge(Math.PI*(2.5*q-.25)-1,true,v=>v.toFixed(4)+"rad")})` }],
+  zoomin:q=>[{ transform:`scale(${1/Math.max(.001,smooth(1-2*q))})` },{ opacity:1-smooth(2-2*q) }],
+};
+export const drawsTransition = type => type in TRANSITIONS;
+export const transitionLooks = (type, q) => TRANSITIONS[type](q);

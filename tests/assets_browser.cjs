@@ -111,7 +111,7 @@ async function run(browser,width,colorScheme,zh) {
     await act(ask("Audio Pulse.wav","音频 Pulse.wav"));
     await page.locator(".clip.m").waitFor();
     const lane=page.locator('[data-lane="V1"]');
-    const current=page.locator("video.draft-source:not([hidden])");
+    const current=page.locator(".draft-shot:not([hidden]) video.draft-source");
     await current.waitFor();
     const oldURL=await current.getAttribute("src");
     // Hold back the new decoder for one insertion. The old picture should remain visible.
@@ -135,7 +135,7 @@ async function run(browser,width,colorScheme,zh) {
       } finally { release(); }
     }
     await page.waitForFunction(old=>{
-      const v=document.querySelector("video.draft-source:not([hidden])");
+      const v=document.querySelector(".draft-shot:not([hidden]) video.draft-source");
       return v && v.getAttribute("src")!==old && v.readyState>=2 && !v.seeking;
     },oldURL);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&

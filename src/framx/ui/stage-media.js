@@ -1,7 +1,7 @@
-// A fast rehearsal of ordinary cuts. The saved movie remains the reference for sound and effects.
+// A fast rehearsal of the edit. The saved movie remains the reference for sound and effects.
 import { h } from "./api.js";
 import { clipSourceRange, hasSourceRange, hides, hidesAny, isSilent } from "./draft.js";
-import { cameraBox, clipTo, followBox, partInFrame, viewPart, zoomedIn } from "./stage-geometry.js";
+import { cameraBox, clipTo, drawsTransition, followBox, partInFrame, transitionLooks, viewPart, zoomedIn } from "./stage-geometry.js";
 import { clamp } from "./editor-utils.js";
 
 const SIDES = ["left","top","width","height"];
@@ -14,7 +14,7 @@ export function canCompose(st, d, tl) {
   if (!tl?.total || !tl.segs.length || st.changed || st.replaced || st.complex_picture || st.outside?.length) return false;
   if (tl.segs.some(s => {
     const row = d.clips[s.draftIndex];
-    return !row || s.fade || row.reverse || row.split || row.take === "alternative" ||
+    return !row || s.fade && !drawsTransition(row.transition.type) || row.reverse || row.split || row.take === "alternative" ||
       row.stabilize || hides(st,row).faces || row.look || !["clip","sequence","image","freeze","color"].includes(row.kind) ||
       (row.kind !== "color" && !row.media_id) || (row.camera ? row.filtered : (row.filtered || row.zoom) && !s.view);
   })) return false;
@@ -81,38 +81,50 @@ function soften(from, to, kind) {
 
 export function createMedia(root, invalidate, failed) {
   const offsets = new WeakMap();
-  const cache = new Map();
   const audio = new Map();
-  const covers = [];
-  const around = h("canvas", { class:"draft-around", hidden:true }), small = h("canvas");
+  const small = h("canvas");
   const curve = Array.from(SHOWN,v=>v/255).join(" ");
   root.insertAdjacentHTML("beforebegin",`<svg class="sr-only" aria-hidden="true"><filter id="shown" color-interpolation-filters="sRGB">
     <feComponentTransfer>${["R","G","B"].map(c=>`<feFunc${c} type="table" tableValues="${curve}"/>`).join("")}</feComponentTransfer></filter></svg>`);
-  let requested = null;
-  let visible = null;
-  function source(row) {
-    if (row.kind === "color") return null;
-    const url = mediaURL(row);
-    if (!url) return null;
-    if (!cache.has(url)) {
-      const node = row.kind === "image" ? h("img", { draggable:false, alt:"" }) :
-        h("video", { playsinline:true, muted:true, preload:"auto" });
-      node.hidden = true;
-      node.className = row.alpha ? "draft-source alpha" : "draft-source";
-      node.addEventListener("error", () => { if (node === requested) failed(); });
-      node.addEventListener(node.tagName === "IMG" ? "load" : "loadeddata", invalidate);
-      node.addEventListener("loadedmetadata", invalidate);
-      node.addEventListener("seeked", invalidate);
-      node.src = url;
-      root.append(node);
-      cache.set(url,node);
-      // One playing source and one ready for the next shot.
-      if (cache.size > 2) {
-        const evict = [...cache].find(([,v]) => v !== visible && v !== node);
-        if (evict) { cache.delete(evict[0]); stop(evict[1]); }
-      }
+  // Room for two shots, each with its file, what surrounds the picture and the covers over what it hides. Both show during a transition.
+  // Otherwise the second one waits with the first picture of the next shot.
+  const decks = [0,1].map(()=>{
+    const around = h("canvas", { class:"draft-around", hidden:true }), plane = h("div", { class:"draft-shot", hidden:true },around);
+    root.append(plane);
+    return { plane, around, covers:[], node:null, url:null, shot:null };
+  });
+  let wanted = [], visible = [];
+
+  // Give a shot the deck that has its file, at best at this very shot, or else one that nobody sees.
+  function load(row, shot) {
+    const url = row.kind === "color" ? null : mediaURL(row);
+    const fits = x => (x.url === url ? x.shot === shot ? 6 : 4 : 0) + !visible.includes(x);
+    const deck = decks.filter(x=>!wanted.includes(x)).reduce((a,b)=>fits(b)>fits(a) ? b : a);
+    deck.shot = shot;
+    if (deck.url === url) return deck;
+    if (deck.node) stop(deck.node);
+    if (visible.includes(deck)) show(visible.filter(x=>x !== deck));
+    const node = !url ? null : row.kind === "image" ? h("img", { draggable:false, alt:"" }) :
+      h("video", { playsinline:true, muted:true, preload:"auto" });
+    Object.assign(deck,{ url, node });
+    if (!node) return deck;
+    node.className = row.alpha ? "draft-source alpha" : "draft-source";
+    node.addEventListener("error",()=>{ if (deck.node === node && wanted.includes(deck)) failed(); });
+    for (const event of ["load","loadeddata","loadedmetadata","seeked"]) node.addEventListener(event,invalidate);
+    node.src = url;
+    deck.plane.append(node);
+    return deck;
+  }
+  const decoded = ({node}) => !node || (node.tagName === "IMG" ? node.naturalWidth > 0 : node.readyState >= 2 && !node.seeking);
+
+  function show(shots, type, done) {
+    const looks = shots.length > 1 ? transitionLooks(type,done) : [];
+    for (const deck of decks) {
+      const k = shots.indexOf(deck);
+      deck.plane.hidden = k < 0;
+      Object.assign(deck.plane.style,{ zIndex:Math.max(0,k), opacity:"", clipPath:"", maskImage:"", transform:"", filter:"", ...looks[k] });
     }
-    return cache.get(url);
+    visible = shots;
   }
 
   function sourceTime(st, row, local) {
@@ -124,17 +136,28 @@ export function createMedia(root, invalidate, failed) {
   // Where a video stops for a frame of the movie, which shows the last picture that is due before its middle.
   const stopAt = (st, row, local) => sourceTime(st,row,local) + (hasSourceRange(row) ? .5/st.fps * (row.speed || 1) - .0002 : 0);
 
-  function prime(st, row, local) {
-    const node = source(row);
-    if (node?.tagName === "VIDEO") syncMedia(node, stopAt(st,row,local), 1, false, 0);
+  function prime(st, row, shot, local) {
+    const { node } = load(row,shot);
+    if (node?.tagName === "VIDEO") syncMedia(node, stopAt(st,row,local), row.speed, false, 0);
+  }
+
+  // A video takes about a tenth of a second to start. While the movie plays, the next shot starts unseen before its first picture and
+  // catches up, to be running in time at the cut.
+  const LEAD = .5;
+  function comeIn(st, row, shot, wait, playing) {
+    const deck = load(row,shot), early = sourceTime(st,row,-Math.min(wait,LEAD));
+    if (playing && hasSourceRange(row)) {
+      const runs = wait < LEAD && early > 0, late = early-deck.node.currentTime;
+      syncMedia(deck.node, early, (row.speed || 1)*(runs ? 1+clamp(4*late,-.25,.25) : 1), runs, 0);
+    } else prime(st,row,shot,0);
+    return deck;
   }
 
   // What a picture leaves of the frame: its own edges drawn out, or its colours. A plain colour needs no canvas.
-  function surround(node, view, frame, share) {
+  function surround({ node, around }, view, frame, share) {
     const kind = view && !view.around.startsWith("#") && view.around;
     around.hidden = !kind;
     if (!kind) return;
-    if (!around.parentElement) root.prepend(around);
     zoomedIn([0,0,1,1],view,share).forEach((v,i)=>{ around.style[SIDES[i]] = 100*v+"%"; });
     const whole = [node.videoWidth || node.naturalWidth,node.videoHeight || node.naturalHeight];
     const [ox,oy,...picture] = (view.within || [0,0,1,1]).map((v,i)=>v*whole[i%2]);
@@ -169,12 +192,12 @@ export function createMedia(root, invalidate, failed) {
   }
 
   // Blur the areas a shot hides at this moment of its file, wherever the crop puts them.
-  function cover(areas, at, node, view, fill, place) {
+  function cover({ node, plane, covers }, areas, at, view, fill, place) {
     const picture = [node?.videoWidth || node?.naturalWidth, node?.videoHeight || node?.naturalHeight];
     const now = picture[0] ? areas.filter(([, , , , first, last])=>at >= (first ?? 0)-.001 && at < (last ?? Infinity)) : [];
     while (covers.length < now.length) {
       covers.push(h("div",{class:"draft-cover"}));
-      root.append(covers.at(-1));
+      plane.append(covers.at(-1));
     }
     const {clientWidth,clientHeight} = root.parentElement; // it has its size while the picture still loads
     covers.forEach((cover,i)=>{
@@ -186,17 +209,14 @@ export function createMedia(root, invalidate, failed) {
     });
   }
 
-  function draw(st, d, tl, seg, t, frame, playing, crop) {
-    const row = d.clips[seg.draftIndex];
-    const next = source(row);
-    if (requested !== next) requested?.pause?.();
-    requested = next;
+  // Draw one shot in its deck, with a share `loud` of its sound.
+  function drawShot(deck, st, d, seg, t, frame, playing, crop, loud) {
+    const row = d.clips[seg.draftIndex], { node } = deck;
     const local = Math.max(0,playing ? t-seg.t : Math.round((t-seg.t)*st.fps)/st.fps), share = local/Math.max(.001,seg.d-1/st.fps);
     const camera = seg.camera || row.camera, view = !crop && !camera && seg.view; // as framx lays the shot out
-    root.style.background = shown(row.kind === "color" ? row.color : view ? view.around.startsWith("#") && view.around || "#000" : row.background || "#000");
-    if (!next) cover([]);
+    deck.plane.style.background = shown(row.kind === "color" ? row.color : view ? view.around.startsWith("#") && view.around || "#000" : row.background || "#000");
+    if (!node) cover(deck,[]);
     else {
-      if (next.error) { failed(); return; }
       const fit = (d.set.fit !== st.settings.fit && d.set.fit) || row.own_fit || st.settings.fit || "crop";
       const fill = !crop && (camera || fit === "crop");
       const at = sourceTime(st,row,local);
@@ -206,33 +226,32 @@ export function createMedia(root, invalidate, failed) {
       const [x,y,w,h] = view ? viewPart(view,at) : follow ? followBox(row.tracking,at-row.tracking.in) :
         fill ? cameraBox({ ...row, camera },frame,local,seg.d,{ focus, fps:st.fps }) : [0,0,1,1];
       const place = view ? zoomedIn(view.place,view,share) : [0,0,1,1], [left,top,across,down] = place;
-      Object.assign(next.style, {
+      Object.assign(node.style, {
         width:100*across/w+"%", height:100*down/h+"%", left:100*(left-x*across/w)+"%", top:100*(top-y*down/h)+"%",
         objectFit:fill || view ? "cover" : "contain",
         clipPath:view ? clipTo([x,y,w,h]) : "",
       });
-      cover(hides(st,row).areas,at,next,[x,y,w,h],fill || view,place);
-      if (next.tagName === "VIDEO") {
-        const speed = row.speed || 1;
-        syncMedia(next,playing ? at : stopAt(st,row,local),speed,playing && hasSourceRange(row),row.mute || crop || isSilent(row,at) ? 0 : volume(row,local,seg.d));
+      cover(deck,hides(st,row).areas,at,[x,y,w,h],fill || view,place);
+      if (node.tagName === "VIDEO") {
+        const level = row.mute || crop || isSilent(row,at) ? 0 : loud*volume(row,local,seg.d);
+        syncMedia(node,playing ? at : stopAt(st,row,local),row.speed,playing && hasSourceRange(row),level);
       }
     }
-    // Keep the last decoded frame on screen while a newly inserted source starts.
-    const decoded = !next || (next.tagName === "IMG" ? next.naturalWidth > 0 : next.readyState >= 2 && !next.seeking);
-    if (decoded) surround(next,view,frame,share);
-    if (next !== visible && decoded) {
-      if (visible) visible.hidden = true;
-      visible = next;
-      if (visible) visible.hidden = false;
-    }
-    const after = tl.segs[tl.segs.indexOf(seg)+1];
-    if (visible === next && after && local+1 > seg.d) {
-      const item = d.clips[after.draftIndex];
-      const queued = source(item);
-      if (queued && queued !== next && queued.tagName === "VIDEO") {
-        syncMedia(queued,stopAt(st,item,0),item.speed,false,0);
-      }
-    }
+    if (decoded(deck)) surround(deck,view,frame,share);
+  }
+
+  function draw(st, d, tl, seg, t, frame, playing, crop) {
+    const k = tl.segs.indexOf(seg), after = tl.segs[k+1], next = after && d.clips[after.draftIndex];
+    const done = k && seg.fade && !crop ? (t-seg.t)/(Math.round(seg.fade*st.fps)/st.fps) : 1; // of the transition into this shot
+    const shots = done < .999 ? [tl.segs[k-1],seg] : [seg];
+    wanted = [];
+    for (const s of shots) wanted.push(load(d.clips[s.draftIndex],s.draftIndex));
+    if (wanted.some(({node})=>node?.error)) { failed(); return; }
+    shots.forEach((s,i)=>drawShot(wanted[i],st,d,s,t,frame,playing,crop,s === seg ? Math.min(1,done) : 1-done));
+    // The last decoded picture stays on screen until every shot has its own.
+    if (wanted.every(decoded)) show(wanted,d.clips[seg.draftIndex].transition?.type,done);
+    const coming = next && shots.length === 1 && visible === wanted && t+1 > after.t && comeIn(st,next,after.draftIndex,after.t-t,playing);
+    for (const deck of decks) if (deck !== coming && !wanted.includes(deck)) deck.node?.pause?.();
     const used = new Set();
     for (const a of tl.audio) {
       if (!a.media_id || a.lost || t < a.start || t >= a.end || crop) continue;
@@ -252,15 +271,15 @@ export function createMedia(root, invalidate, failed) {
       syncMedia(audio.get(id),at,speed,playing,isSilent(a,at) ? 0 : volume(a,t-a.start,a.end-a.start));
     }
     for (const [key,node] of audio) if (!used.has(key)) { stop(node); audio.delete(key); }
-    // A solid colour is ready immediately. For the first media source keep the
-    // saved player on screen until a frame at the requested source time exists.
-    return !next || !!visible;
+    // Until the first source has a frame at the requested time, the saved player stays on screen.
+    return visible.length > 0;
   }
   function clear() {
-    requested = visible = null;
     releaseMedia(root);
     audio.clear();
-    cache.clear();
+    wanted = [];
+    for (const deck of decks) Object.assign(deck,{ node:null, url:null, shot:null });
+    show([]);
   }
   return { draw, clear, prime };
 }

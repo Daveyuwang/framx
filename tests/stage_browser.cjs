@@ -55,7 +55,7 @@ async function workflow(browser,width,colorScheme,zh) {
   const content=page.locator(".stage-plane");
   const st=page.locator(".clip.subtitle").first();
   const waitSource=()=>page.waitForFunction(()=> {
-    const v=document.querySelector(".screen.live video.draft-source:not([hidden])");
+    const v=document.querySelector(".screen.live .draft-shot:not([hidden]) video.draft-source");
     return v && !v.seeking && v.readyState>=2 && Math.abs(v.currentTime-2)<.04;
   });
   try {

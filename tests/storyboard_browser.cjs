@@ -86,7 +86,7 @@ with tempfile.TemporaryDirectory() as root:
     assert.deepEqual(await labels(page),moved);
     await button("Play from shot 3").click();
     await page.waitForFunction(() => {
-      const v = document.querySelector(".screen.live .draft-source:not([hidden])");
+      const v = document.querySelector(".screen.live .draft-shot:not([hidden]) .draft-source");
       return v && !v.paused && v.currentTime > .01 && v.currentTime < 2.5
         && document.querySelector("#now").textContent.startsWith("0:05");
     });

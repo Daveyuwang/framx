@@ -526,8 +526,9 @@ button.asset-poster { display: grid; place-items: center; aspect-ratio: 16/10; w
 .layer-fields label input[type=number] { width: 100%; min-width: 0; padding-inline: 7px; color: var(--ink); font-variant-numeric: tabular-nums; }
 .stage-plane { position: absolute; z-index: 1; isolation: isolate; pointer-events: none; }
 .screen:has(.stage-plane) { overflow: hidden; padding: 0; }
-.draft-picture, .edit-plane, .safe-guides { position: absolute; inset: 0; }
-.draft-picture { pointer-events: auto; overflow: hidden; cursor: pointer; }
+.draft-picture, .draft-shot, .edit-plane, .safe-guides { position: absolute; inset: 0; }
+.draft-picture { isolation: isolate; pointer-events: auto; overflow: hidden; cursor: pointer; }
+.draft-shot { overflow: hidden; }
 .draft-source { position: absolute; display: block; max-width: none; }
 img.draft-source, .stage-layer img, video.alpha { filter: url(#shown); } /* as light as other videos, see stage-media.js */
 .draft-around { position: absolute; }

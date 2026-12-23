@@ -157,7 +157,7 @@ export function createStage(context, studio) {
   function prime(t) {
     if (live || !available || !timeline || owner !== server.clip) return;
     const seg = timeline.segs.findLast(s=>s.t <= t+.0006);
-    if (seg) media.prime(owner,draft().clips[seg.draftIndex],t-seg.t);
+    if (seg) media.prime(owner,draft().clips[seg.draftIndex],seg.draftIndex,t-seg.t);
   }
   function invalidate() {
     if (!pending && !playing && live) pending = requestAnimationFrame(()=>{ pending = 0; if (live) render(); });
