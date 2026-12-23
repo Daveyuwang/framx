@@ -285,7 +285,8 @@ def _inspect(path, exe, cancel):
     if not m and "Duration: N/A" not in err:
         raise ValueError(f"{path}: ffmpeg cannot read it as a video, a picture or a sound")
     info = {"duration": round(int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]), 3) if m else 0.0,  # a still has none
-            "audio": bool(re.search(r"^\s*Stream #[^\n]*?: Audio: ", err, re.M)), "width": None, "height": None, "fps": None}
+            "audio": bool(re.search(r"^\s*Stream #[^\n]*?: Audio: ", err, re.M)), "width": None, "height": None, "fps": None,
+            "alpha": False}
     v = re.search(r"^\s*Stream #[^\n]*?: Video: (?!.*attached pic).*?(\d{2,5})x(\d{2,5})(?:.*?([\d.]+) fps)?", err, re.M)
     if v:
         w, h = int(v[1]), int(v[2])

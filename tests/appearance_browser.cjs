@@ -212,6 +212,7 @@ with tempfile.TemporaryDirectory() as folder:
     const access = page.getByLabel("Tool access", {exact:true});
     await access.focus();
     await access.selectOption("own");
+    await page.locator("#setting-access:enabled").waitFor(); // disabled until it is saved
     await page.getByText(/Actions that need approval are blocked/).waitFor();
     assert.ok(await access.evaluate(el => document.activeElement === el));
     const agent = page.getByLabel("Default agent", {exact:true});

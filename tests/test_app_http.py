@@ -12,7 +12,7 @@ from fractions import Fraction
 from unittest import mock
 
 from framx import app, media, render, runs
-from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
+from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
 # a request may index a video or check one with Whisper, which takes a while on a cold CI runner
@@ -229,6 +229,14 @@ class TestAppHTTP(IsolatedTestCase):
                     self.post_json(url, request)
             self.post_json(url, {"cancel": created["id"]})
             self.assertTrue(ended.wait(timeout=3))
+
+    def test_a_chosen_sound_is_described(self):
+        bed = make_music(self.media_dir / "Bed.wav", duration=2)
+        with mock.patch.object(app, "pick", return_value=[str(bed)]):
+            for request in ({"kind": "assets"}, {"kind": "music"}, {"kind": "music", "forTitle": True}):
+                chosen = self.post_json("/api/pick", request)[1]["files"][0]
+                self.assertEqual({k: chosen[k] for k in ("name", "duration", "audio", "video", "still", "source_fps")},
+                                 {"name": "Bed.wav", "duration": 2, "audio": True, "video": False, "still": False, "source_fps": None})
 
     def test_live_draft_media_is_bound_to_picked_file_and_local_origin(self):
         from framx import app_media, local_cut
