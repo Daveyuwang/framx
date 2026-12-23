@@ -9,14 +9,15 @@ from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
-from . import (captioning, drafts, edit, feedback, hide, records, render, sequence, spoken_words, storage, subtitle_tracks, timeline,
-               timeline_diff)
+from . import (captioning, drafts, edit, feedback, follow, hide, layers, records, render, sequence, spoken_words, storage,
+               subtitle_tracks, timeline, timeline_diff)
 from .media import probe
 from .records import made_note
 from .edit import index_of
 from .render import record_path, render_preview, render_timeline
 
 CONTEXT = 12  # words shown around each spoken clip, so its edges can move out by a few words
+CAPTION_LOOK = "face", "size", "colour", "box", "bottom", "left", "right"  # what the page draws captions with
 
 
 def record(output) -> dict:
@@ -330,8 +331,7 @@ def state(out: str) -> dict:
         if o.get("move"):
             ov["moving"] = True
         if o["kind"] == "text":
-            ov.update(text=o["text"], position=o["position"], anchor=[captioning.text_anchor(o)[0],
-                       captioning.text_y(o, n, caption_box)], text_size=captioning.text_pixels(o, n) / min(n["size"]))
+            ov.update(text=o["text"], **_text_place(o, n, caption_box))
         elif o["kind"] == "waveform":
             ov.update(name=f"Waveform of the {o['waveform']}", waveform=o["waveform"], box=o["box"])
         else:
@@ -357,7 +357,7 @@ def state(out: str) -> dict:
                    if isinstance(raw_story, list) else [])
     return {"output": out, "name": Path(out).name, "version": rec["mtime"], "duration": n["duration"],
             "fps": fps_val, "frames": int(n.get("frames", 0)),
-            "caption_look": {**{k: look[k] for k in ("face", "size", "colour", "box", "bottom", "left", "right")},
+            "caption_look": {**{k: look[k] for k in CAPTION_LOOK},
                              "places": [place for place in n.get("caption_places") or [] if place[2]]},
             "complex_picture": bool(n.get("filters") or n.get("caption_file")),
             **({"story": story_beats} if story_beats else {}),
@@ -856,15 +856,75 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
     return tl
 
 
-def laid_out(rec: dict, tl: dict, body: dict) -> dict:
+def laid_out(rec: dict, tl: dict, body: dict, cancel=None) -> dict:
     """The timeline of a draft as it is rendered. In another shape than the saved edit has, its shots, zooms and small layers are laid
-    out as in chat. What the user placed in the draft stays there."""
+    out as in chat. Then those that the user placed in that shape go there, which leaves the others where they are."""
     from . import auto_frame, framing
     size = tl["size"]
     shape = "x".join(map(str, timeline.normalize(tl)["size"])) if size == "source" else size
     if not auto_frame.reshapes(shape, rec):
         return tl
-    return {**framing.adapt(tl, shape, (body.get("settings") or {}).get("fit"), saved=rec), "size": size}
+    before = {**tl, **{key: rec["request"].get(key) for key in ("size", "fit", "caption_style")}}  # the draft in the saved shape
+    laid = framing.adapt(tl, shape, (body.get("settings") or {}).get("fit"),
+                         saved={**rec, "request": {k: v for k, v in before.items() if v is not None}}, cancel=cancel)
+    return {**_placed(laid, body), "size": size}
+
+
+def _placed(tl: dict, body: dict) -> dict:
+    """A timeline with its overlays where the user put them in the shape that is on show (`layout` in what the page sends)."""
+    for o, sent in zip(tl.get("overlays") or (), body.get("overlays") or ()):
+        place = {key: value for key, value in (sent.get("layout") or {}).items() if key in ("position", "size", "box", "region")}
+        if "size" in place:
+            o.pop("font_size", None)
+        o.update(place)
+    return tl
+
+
+def layout(out: str, body: dict, cancel=None) -> dict:
+    """How the shots and layers of a draft lie in a frame of another shape than the saved edit has, for the page to draw them live."""
+    rec = _current_render(out, body)
+    tl = laid_out(rec, _edited_timeline(rec, body, cache(edit.Index)), body, cancel)
+    n = timeline.normalize(tl)
+    look = captioning.caption_look(n)
+    captions = n["subtitles"] or n["captions"] is not False and (rec.get("cues") or n["captions"])
+    block = captioning.caption_box(n, look, look["rows"]) if captions else None
+    overlays = []
+    for o, raw, sent in zip(n["overlays"], tl.get("overlays") or (), body.get("overlays") or ()):
+        if o["kind"] == "text":
+            row = {"text": o["text"], **_text_place(o, n, block)}
+            row["size"] = (sent.get("layout") or {}).get("size") or round(row["text_size"], 4)  # a long title is drawn below its own size
+        else:
+            row = {"box": o["box"], "region": raw.get("region"), **{key: o.get(key) for key in ("fit", "focus", "background")}}
+            if row["focus"] or row["region"]:
+                info = probe(o["path"])
+                row["picture"] = [info["width"], info["height"]]
+        overlays.append(row)
+    return {"clips": [_view(c, n, block, cancel) for c in n["video"]], "overlays": overlays,
+            "caption_look": {k: look[k] for k in CAPTION_LOOK}}
+
+
+def _text_place(o: dict, n: dict, block: list | None) -> dict:
+    return {"position": o["position"], "anchor": [captioning.text_anchor(o)[0], captioning.text_y(o, n, block)],
+            "text_size": captioning.text_pixels(o, n) / min(n["size"])}
+
+
+def _view(c: dict, n: dict, block: list | None, cancel) -> dict | None:
+    """The part of a shot's picture that the frame shows and where it lies in the frame, both as [x, y, width, height] in shares, the
+    path of a crop that moves, and what is drawn around the picture: a colour, its own edges drawn out ("edges"), a blurred copy
+    ("blur") or its colours alone ("field"). None for a shot that the page frames itself, by its camera move."""
+    if c.get("camera") or not (seen := layers.showing(c, n, block, cancel)):
+        return None
+    w, h = n["size"]
+    (left, top, right, bottom), (x0, y0, x1, y1) = seen
+    view = {"part": [left, top, right - left, bottom - top], "place": [x0 / w, y0 / h, (x1 - x0) / w, (y1 - y0) / h]}
+    if follow.moves(c):
+        view["tracking"] = {"in": c["in"], **dict(zip(("keys", "native", "window"), render.follow_plan(c, (w, h))))}
+    around = "blur" if c["fit"] == "blur" else c.get("background") or "#000000"
+    if min(view["place"][2:]) > .998 or around != "blur" and not around.startswith("#"):  # nothing is left, or a picture file
+        around = "#000000"
+    elif c.get("auto_window") or c.get("auto_surround"):
+        around = "edges" if c.get("auto_window") else "field"
+    return {**view, "around": around}
 
 
 def with_draft(rec: dict, *, listed: bool = False) -> dict:
@@ -874,8 +934,7 @@ def with_draft(rec: dict, *, listed: bool = False) -> dict:
     if not (save := kept.get("save")):
         raise ValueError(f"framx has no unsaved changes to {Path(rec['output']).name} to build on.")
     tl = _edited_timeline(rec, save, cache(edit.Index))
-    if not listed:
-        tl = laid_out(rec, tl, save)
+    tl = _placed(tl, save) if listed else laid_out(rec, tl, save)
     return {**rec, "request": tl, "timeline": timeline.normalize(tl), "fixes": save.get("fixes") or [],
             "unsaved": _waiting(rec, kept)}
 
@@ -958,7 +1017,7 @@ def _save(out: str, body: dict) -> dict:
         fixes, warning = [], f"Saved the clip, but could not save word fixes to the source index: {err}"
     mine = record(out)
     if tl is not own:  # what framx laid out for the new shape is no change of the user's
-        n = timeline.normalize(own)
+        n = timeline.normalize(_placed(own, body))
         mine = {**mine, "request": own, "timeline": n,
                 "settings": render.review_settings(own, n, *(mine["settings"][key] for key in ("captions", "music")))}
     sent, had = (body.get("settings") or {}).get("length"), rec["settings"].get("length")

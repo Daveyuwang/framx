@@ -529,11 +529,14 @@ button.asset-poster { display: grid; place-items: center; aspect-ratio: 16/10; w
 .draft-picture, .edit-plane, .safe-guides { position: absolute; inset: 0; }
 .draft-picture { pointer-events: auto; overflow: hidden; cursor: pointer; }
 .draft-source { position: absolute; display: block; max-width: none; }
+.draft-around { position: absolute; inset: 0; width: 100%; height: 100%; }
 .draft-cover { position: absolute; z-index: 1; -webkit-backdrop-filter: blur(var(--reach)); backdrop-filter: blur(var(--reach)); }
 .edit-plane { z-index: 1; }
 .stage-layer { position: absolute; user-select: none; -webkit-user-select: none; touch-action: none; white-space: pre;
   cursor: move; font-family: Arial, sans-serif; width: max-content; line-height: 1.1; text-align: center;
   text-shadow: 0 1px .12em var(--stage); }
+.stage-layer[data-kind="title"] { padding: var(--pad); }
+.stage-layer[data-kind="title"].centred { max-width: calc(84% + 2 * var(--pad)); white-space: pre-wrap; text-wrap: balance; }
 .stage-layer[data-kind="subtitle"] { z-index: 1000; font-weight: 800; letter-spacing: .02em; white-space: pre-line; cursor: ns-resize; overflow-wrap: anywhere;
   text-shadow: 0 0 .08em var(--stage), 0 .045em 0 var(--stage); -webkit-text-stroke: .09em var(--stage); paint-order: stroke fill; }
 .stage-layer .layer-content { display: block; pointer-events: none; }

@@ -6,7 +6,7 @@ Use the rendered movie for delivery. Export the timeline if someone needs to kee
 
 Save the edit. Open **Inspector → Export → Video versions**. Select the sizes. **Auto** fills each frame with a crop that follows the shot, and frames B-roll the same way. Titles, logos and name plates keep a readable size and stay clear of the captions. Open **Check framing** to scrub each size and adjust the crop, picture or text position per shot. Apply the changes and click **Create versions**. Return to the active job from **Library**. Cancelling keeps finished movies. Open each one to check graphics, faces and subtitles.
 
-To change the shape of the edit itself, pick one in **Inspector → Format**, then save. **Fill** starts on **Auto**, which lays it out the same way. Titles and pictures you moved since the last save stay where you put them.
+To change the shape of the edit itself, pick one in **Inspector → Format**. **Fill** starts on **Auto**, which lays it out the same way, and the player shows the new layout, usually within a second. Move any title or picture you want elsewhere, then save. It stays where you put it.
 
 A finished video that framx did not make works too. Ask your agent for the sizes. framx frames each shot on its own, removes black bars and keeps the text in the picture whole. A logo without words can be cut off, so check it.
 

@@ -2,7 +2,7 @@ import { tx } from "./i18n.js";
 import { api, clock, h, icon, mins, plural, secs, shape, toast, when } from "./api.js";
 import { editList } from "./edit-list.js";
 import { captionStyle, clearPlaces, shapeOf, titlePoint } from "./stage-geometry.js";
-import { clipChanged, deriveTimeline, followShots, hides, restyle, said, strays, TEXT_POSITIONS } from "./draft.js";
+import { clipChanged, deriveTimeline, followShots, hides, putLayer, restyle, said, strays, TEXT_POSITIONS } from "./draft.js";
 import { HOLD, PLACES, REV_BY, round2, sentenceCase } from "./editor-utils.js";
 
 const TITLE_BOX = "#101620C8"; // the box framx puts behind a label in a corner
@@ -235,16 +235,15 @@ export function createLayers(context, studio) {
       ...draftField(round2(value*100),(n,v)=>apply(n,Number((v/100).toFixed(3))),parse,sync),
     }));
   }
-  function textMetrics(o,i,sync) {
-    const { xy } = titlePoint(o,server.clip.overlays[o.i]);
-    const coord = (key,k) => fraction(key,tx("layers.title")+key,xy[k],0,100,(n,v)=>{
-      const row = n.overlays[i];
-      const point = [...titlePoint(row,server.clip.overlays[row.i]).xy];
-      point[k] = v;
-      row.position = point;
+  const shown = i => studio.layout.layer(i);
+  const put = (n,i,values) => putLayer(server.clip,n,i,values,shown(i));
+  const textPoint = i => titlePoint(shown(i),shown(i).laid || server.clip.overlays[shown(i).i]).xy;
+  function textMetrics(i,sync) {
+    const coord = (key,k) => fraction(key,tx("layers.title")+key,textPoint(i)[k],0,100,(n,v)=>{
+      put(n,i,{position:textPoint(i).with(k,v)});
     },undefined,sync);
     return h("div",{class:"layer-fields"},coord("X",0),coord("Y",1),
-      fraction(tx("ui.size"),tx("layers.titleSize"),o.size ?? .06,1,40,(n,v)=>{ n.overlays[i].size = v; }));
+      fraction(tx("ui.size"),tx("layers.titleSize"),shown(i).size ?? .06,1,40,(n,v)=>put(n,i,{size:v})));
   }
   function textLook(o, i) {
     const colour = o.color || "#FFFFFF"; // The picker has no transparency. A see-through colour keeps its own.
@@ -262,15 +261,15 @@ export function createLayers(context, studio) {
       }),
       toggle(tx("layers.bold"), o.bold !== false, (row, on) => { row.bold = on; }));
   }
-  function pictureMetrics(o,i,sync) {
+  function pictureMetrics(i,sync) {
     const names = ["X","Y",tx("ui.width"),tx("ui.height")];
-    return h("div",{class:"layer-fields"},names.map((key,k)=>fraction(key,tx("layers.picture")+key,o.box[k],
-      k<2 ? 0 : .1,100,(n,v)=>{ n.overlays[i].box[k] = v; },
-      v=>draft().overlays[i].box[(k+2)%4]+v<=1.00001,sync)));
+    return h("div",{class:"layer-fields"},names.map((key,k)=>fraction(key,tx("layers.picture")+key,shown(i).box[k],
+      k<2 ? 0 : .1,100,(n,v)=>put(n,i,{box:shown(i).box.with(k,v)}),
+      v=>shown(i).box[(k+2)%4]+v<=1.00001,sync)));
   }
   function subtitleMetrics() {
     const d = draft(), st = server.clip;
-    const look = captionStyle(st,d,shapeOf(st,d));
+    const look = captionStyle(st,d,shapeOf(st,d),ui.timeline?.caption_look);
     return h("div",{class:"layer-fields"},
       fraction(tx("ui.bottom"),tx("layers.subtitleBottom"),look.bottom,10,100,(n,v)=>restyle(n.set,{position:v}),
         undefined,()=>el.side.querySelector("[data-clear]")?.remove()),
@@ -298,18 +297,15 @@ export function createLayers(context, studio) {
       onchange: () => {
         const preset = presets.find(([key]) => key === place.value);
         if (!preset) return;
-        mutate(n => {
-          if (text) n.overlays[i].position = preset[0];
-          else n.overlays[i].box = [...preset[2]];
-        }, { redrawSide: true });
+        mutate(n => put(n, i, text ? { position: preset[0] } : { box: [...preset[2]] }), { redrawSide: true });
         el.side.querySelector(`[data-overlay="${i}"] .layer-position select`)?.focus({ preventScroll: true });
       },
     }, h("option", { value: "", disabled: true }, tx("ui.custom")),
     presets.map(([key, label]) => h("option", { value: key }, label)));
     // Numeric changes keep focus while the selected preset follows the new coordinates.
     const sync = () => {
-      const row = draft().overlays[i];
-      const match = text ? row.position : PLACES.find(([, , box]) => box.every((v,k) => row.box[k] === v))?.[0];
+      const { position, box } = shown(i);
+      const match = text ? position : PLACES.find(([, , fixed]) => fixed.every((v,k) => box[k] === v))?.[0];
       place.value = typeof match === "string" ? match : "";
     };
     sync();
@@ -328,8 +324,8 @@ export function createLayers(context, studio) {
         el.side.querySelector(`[data-overlay="${i}"] .opt input`)?.focus({ preventScroll: true });
       },
     }), tx("blur.blurFaces"));
-    const metrics = text ? !o.panel_box && textMetrics(o, i, sync)
-      : o.kind === "media" && !o.moving && pictureMetrics(o, i, sync);
+    const metrics = text ? !o.panel_box && textMetrics(i, sync)
+      : o.kind === "media" && !o.moving && pictureMetrics(i, sync);
     return [times, metrics, faces, text && textLook(o, i)];
   }
 

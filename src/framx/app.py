@@ -15,6 +15,7 @@ import time
 import urllib.parse
 import wave
 from collections import deque
+from concurrent.futures import CancelledError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -28,8 +29,8 @@ UI_MODULES = """
     api app carry-draft i18n clip-library compare draft draft-model draft-preview edit-list editor editor-assistant editor-checks
     editor-assets editor-blur editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
     editor-stage stage-geometry stage-layers stage-media
-    editor-timeline editor-utils editor-viewer frame-notes framing handoff kept-draft memory motion-title new-clip problems proposal
-    quick-cut settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
+    editor-timeline editor-utils editor-viewer frame-notes framing handoff kept-draft live-layout memory motion-title new-clip problems
+    proposal quick-cut settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
 """.split()
 ASSETS = {
     **{f"/{name}.js": "text/javascript; charset=utf-8" for name in UI_MODULES},
@@ -400,6 +401,7 @@ class App:
     def __init__(self):
         from .app_jobs import TranscriptJobs, VersionJobs
         self.server, self.key, self.lock = None, secrets.token_urlsafe(16), threading.Lock()
+        self.layouts, self.laying_out = {}, threading.Lock()
         self.version_jobs = VersionJobs()
         self.transcript_jobs = TranscriptJobs()
         self.proposals = {}
@@ -473,6 +475,21 @@ class App:
                 self.proposals.pop(rid, None)
             proposal.close()
             raise
+
+    def layout(self, rid: str, output: str, body: dict) -> dict:
+        """Lay out a draft for its live picture, one at a time. Other shots or another shape end the layout under way. One that moved
+        only a title waits for it, since both look at the same footage."""
+        asks = json.dumps([body.get("clips"), body.get("settings")], sort_keys=True)
+        asked, ended = self.layouts.get(rid) or (asks, threading.Event())
+        if asked != asks:
+            ended.set()
+            ended = threading.Event()
+        self.layouts[rid] = asks, ended
+        with self.laying_out:
+            try:
+                return review.layout(output, body, ended)
+            except CancelledError:
+                raise ValueError("The draft has changed since.") from None
 
     def use_model(self, model: str):
         """Offer a compatible session hint to agents whose model is set to Auto."""
@@ -903,6 +920,8 @@ def handler(app: App):
                                            for s in edit.rank(idx, query.get("q", [""])[0], 8)])
                 if sub == "preview" and post:
                     return self.preview(c["output"], self.body())
+                if sub == "layout" and post:
+                    return self.send_json(app.layout(rid, c["output"], self.body()))
                 if sub == "draft" and post:
                     body, rec = self.body(), review.record(c["output"])
                     if body.get("settle"):  # changes from an earlier version

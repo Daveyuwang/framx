@@ -3,9 +3,9 @@ import test from "node:test";
 import {
   alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, cameraEnlargement, cameraSpeed, cameraWindow, canSmooth,
   clipChanged, clipDuration, clipPreviewFrames, createDraft, createHistory, deriveTimeline, describeCameraMove, describeFrameMove,
-  eased, fieldHistory, findingTargets, followsCrop, followShots, hiddenIn, hides, highlighted, isDirty, isSilent, mutedParts, parseFps,
-  playbackTarget, previewRangeOffset, previewRangeWindow, previewSeekTime, pulledArea, pushHistory, redoHistory, restyle, sameCamera,
-  setHighlight, setShape, setSilent, shownFit, strays, undoHistory, wordSpan,
+  eased, fieldHistory, findingTargets, followsCrop, followShots, hiddenIn, hides, highlighted, isDirty, isSilent, laidOut, mutedParts,
+  parseFps, playbackTarget, previewRangeOffset, previewRangeWindow, previewSeekTime, pulledArea, pushHistory, putLayer, redoHistory,
+  restyle, sameCamera, setHighlight, setShape, setSilent, shownFit, strays, undoHistory, wordSpan,
 } from "../src/framx/ui/draft.js";
 import { carryDraft } from "../src/framx/ui/carry-draft.js";
 import { createKeeper, openHistory, packDraft, unpackDraft } from "../src/framx/ui/kept-draft.js";
@@ -1202,7 +1202,10 @@ test("Split preserves source coverage and only keeps transitions and split sound
   assert.deepEqual([120,65,42,13,6,1].map(tickSpacing),[.5,1,2,5,10,100]);
 });
 
-import { activeWord, byWord, cameraBox, captionStyle, clearPlace, clearPlaces, focusPosition, followBox, frameIn, lineCue, partInFrame, shapeOf, speechCues, titlePoint, transformLayer } from "../src/framx/ui/stage-geometry.js";
+import {
+  activeWord, byWord, cameraBox, captionStyle, clearPlace, clearPlaces, focusPosition, followBox, frameIn, lineCue, partInFrame,
+  shapeOf, speechCues, titlePoint, transformLayer, viewPart, wholePicture,
+} from "../src/framx/ui/stage-geometry.js";
 
 test("stage uses visible pixels, saved camera tracks and the same editable coordinates", () => {
   const st = sampleClip(), draft=createDraft(st);
@@ -1231,6 +1234,7 @@ test("a blurred area lies on the same part of the picture in every crop and betw
   near(partInFrame(area,[.25,0,share,1],picture,frame,true), [.15/share,.5,.1/share,.2]);
   near(partInFrame(area,[0,0,1,1],picture,frame,false), [.4,.5,.1,.2*81/256]);
   near(partInFrame(area,[0,-.5,.5,2],[800,900],[200,900],true), [.8,.5,.2,.1]); // more than the height of the picture shows
+  near(partInFrame(area,[0,0,1,1],picture,frame,true,[0,.1,1,share]), [.4,.1+.5*share,.1,.2*share]); // higher in the frame
   assert.equal(partInFrame([0,0,.01,.01],[0,0,1,1],[960,480],[960,480],true).reach, 10); // never too fine to hide what is there
 });
 
@@ -1443,9 +1447,68 @@ test("In another shape framx fills the frame until the user chooses how", () => 
   assert.equal(sent().fit, "crop");
   assert.equal(shownFit({ ...wide, other_fit: "blur" }, { ...d.set, fit: null }), "blur"); // what the edit asks for everywhere
   // An agent made the square version meanwhile.
-  const square = { ...wide, settings: { ...wide.settings, size: "1080x1080" } };
-  const { draft } = carried(wide, square, ({ set }) => setShape(wide, set, "1080x1080"));
-  assert.equal(isDirty(square, draft), false);
+  const square = { ...wide, settings: { ...wide.settings, size: "1080x1080" } }, squared = ({ set }) => setShape(wide, set, "1080x1080");
+  assert.equal(isDirty(square, carried(wide, square, squared).draft), false);
+  const { draft: { overlays: [title] } } = carried(wide, square, (mine) => {
+    squared(mine);
+    putLayer(wide, mine, 0, { position: [.4, .3] }, { position: "top", size: .07 });
+  });
+  assert.deepEqual([title.position, title.size, title.layout], [[.4, .3], .07, undefined]);
+});
+
+test("A title or picture moved in a new shape keeps its place in the others", () => {
+  const st = sampleClip();
+  st.overlays.push({ i: 1, kind: "media", name: "logo.png", path: "/tmp/logo.png", start: 0, end: 5, box: [.1, .1, .2, .1], fit: "contain" });
+  const d = createDraft(st), places = () => buildSaveBody(st, d).overlays.map((o) => o.layout), shape = (size) => setShape(st, d.set, size);
+  putLayer(st, d, 0, { position: [.5, .3] }, d.overlays[0]);
+  assert.deepEqual([d.overlays[0].position, places()], [[.5, .3], [undefined, undefined]]);
+  d.overlays[0].position = "top";
+  shape("1920x1080");
+  putLayer(st, d, 0, { position: [.3, .2] }, { position: "top", size: .05 }); // as framx had laid it out
+  putLayer(st, d, 1, { box: [.7, .1, .1, .1] }, { box: [.8, .1, .1, .1], region: [0, 0, 1, .5] });
+  const wide = [{ position: [.3, .2], size: .05 }, { box: [.7, .1, .1, .1], region: [0, 0, 1, .5] }];
+  assert.deepEqual([d.overlays[0].position, places()], ["top", wide]);
+  shape("1080x1080");
+  assert.deepEqual(places(), [undefined, undefined]);
+  shape("1920x1080");
+  assert.deepEqual(places(), wide);
+  shape("1080x1920");
+  assert.equal(isDirty(st, d), false);
+});
+
+test("The live timeline shows shots and layers as framx lays them out in a new shape", () => {
+  const st = sampleClip(), asked = createDraft(st), views = [{ part: [0, .2, 1, .56] }, { part: [0, .4, 1, .56] }];
+  setShape(st, asked.set, "1920x1080");
+  const laid = { draft: asked, clips: new Map(asked.clips.map((c, k) => [c, views[k]])), caption_look: { size: 90, bottom: .9 },
+    overlays: new Map([[asked.overlays[0], { text: "In\ntro", position: [.2, .1], size: .05 }]]) };
+  const now = (change = () => {}, answer = laid) => {
+    const d = structuredClone(asked);
+    change(d);
+    const { segs, overlays: [o] } = laidOut(st, d, deriveTimeline(st, d), answer);
+    return [segs.map((seg) => seg.view), o.text, o.position, o.size];
+  };
+  assert.deepEqual(now(), [views, "In\ntro", [.2, .1], .05]);
+  assert.deepEqual(now((d) => { d.clips.reverse()[1].out = 2.4; })[0], [views[1], views[0]]); // each shot keeps its own
+  assert.deepEqual(now((d) => { d.set.fit = "pad"; }), [[undefined, undefined], "In\ntro", [.2, .1], .05]); // framed anew
+  assert.deepEqual(now((d) => { d.overlays[0].text = "Hello"; }).slice(1), ["Hello", [.2, .1], .05]);
+  assert.deepEqual(now((d) => putLayer(st, d, 0, { position: [.5, .5] }, { position: [.2, .1], size: .05 })).slice(2), [[.5, .5], .05]);
+  for (const other of [now((d) => setShape(st, d.set, "1080x1080")), now(undefined, null)]) {
+    assert.deepEqual(other, [[undefined, undefined], "Intro", "top", undefined]); // no answer for it yet
+  }
+  const tl = deriveTimeline(st, createDraft(st));
+  assert.equal(laidOut(st, createDraft(st), tl, laid), tl);
+});
+
+test("In a new shape the stage draws the part of a picture and the captions that framx answered with", () => {
+  const moving = { part: [.2, 0, .3, 1], tracking: { keys: [[0, .25], [1, .75]], native: .3, window: .3 } };
+  assert.deepEqual([viewPart(moving, .5), viewPart({ part: moving.part }, .5)], [[.35, 0, .3, 1], moving.part]);
+  assert.deepEqual(wholePicture({ region: [0, 0, .5, 1], picture: [800, 400], box: [.1, .1, .2, .1] }, [1000, 1000]), [.25, 0, 1, 1]);
+  const st = { size: "1920x1080", settings: { caption_style: { size: .5 } }, caption_look: { size: 43, bottom: .88, left: 192, right: 192 } };
+  const look = { size: 90, bottom: .7, left: 108, right: 108, caption_style: { size: 1 } };
+  const drawn = (caption_style, laid) => captionStyle(st, { set: { caption_style } }, [1080, 1920], laid);
+  const { size, bottom, left } = drawn({ size: 1.2 }, look);
+  assert.deepEqual([size.toFixed(3), bottom, left], ["0.100", .7, .1]);
+  assert.equal(drawn({ size: 1 }).bottom, .73); // framx's usual place until it answers
 });
 
 test("Unsaved changes go on an agent's newer version, and the user's value wins", () => {

@@ -2,6 +2,9 @@
 import io
 import shutil
 import subprocess
+import threading
+import urllib.error
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -311,12 +314,62 @@ class LayersTest(SessionTestCase):
         self.studio(wide, settings={"size": "640x360", "fit": None})
         self.assertEqual(layout(wide), layout(ask("Back.mp4", tall, size="640x360")))
 
-        # What the user chose or placed before saving stays.
-        self.studio(mine, settings={"size": "360x640", "fit": "crop"}, overlays=[
-            {**title, "i": 0, "position": [.5, .3]}, {"i": 1, "start": 0, "end": 2}])
+        # What the user chose, or placed in that shape, stays.
+        placed = {"position": [.5, .3], "size": .05}
+        saved = self.studio(mine, settings={"size": "360x640", "fit": "crop"}, overlays=[
+            {**title, "i": 0, "layout": placed}, {"i": 1, "start": 0, "end": 2}])
         now, chat = layout(mine), layout(cropped)
-        self.assertEqual((now["video"], now["overlays"][0]["position"], now["overlays"][1]["box"][2:]),
-                         (chat["video"], [.5, .3], chat["overlays"][1]["box"][2:]))
+        self.assertEqual((now["video"], now["overlays"][0]["position"], now["overlays"][0]["size"], now["overlays"][1]["box"][2:]),
+                         (chat["video"], *placed.values(), chat["overlays"][1]["box"][2:]))
+        self.assertEqual({row["path"] for row in saved["edits"]}, {"/size", "/overlays/0/position", "/overlays/0/size"})
+
+    def test_the_app_shows_another_format_before_it_is_rendered(self):
+        title = {"text": "Low tide at the old harbour", "position": "bottom-left", "size": .08, "start": 0, "end": 1}
+        logo = {"image": self.plate, "start": 0, "end": 2, "box": [.05, .1, .3125, 60/360]}
+        wide = self.edit("Wide.mp4", timeline={"size": "640x360", "captions": False, "overlays": [title, logo],
+                                               "video": [
+            {"source": self.shot, "out": 1}, {"source": self.shot, "out": 1, "camera": {"from": [.3, .5, 1], "to": [.7, .5, 1.2]}}]})[0]["output"]
+        version = self.page(wide)["version"]
+        moved = [{**title, "i": 0, "position": [.7, .2]}, {"i": 1, "start": 0, "end": 2}]  # before the format was picked
+        body = {"version": version, "note": "", "fixes": [], "clips": [{"i": 0}, {"i": 1}], "overlays": moved,
+                "settings": {"size": "360x640", "fit": None, "focus": "follow", "captions": False}}
+        for change in ({}, {"layout": {"position": [.4, .6], "size": .06}}):  # then the user puts the title elsewhere
+            body = {**body, "overlays": [{**moved[0], **change}, moved[1]]}
+            live = self.page(wide, "/layout", body)
+            movie = shutil.copy(wide, self.root / f"Saved {len(change)}.mp4")
+            self.app.clip_url(movie)
+            now = self.page(movie, "/save", {**body, "version": self.page(movie)["version"]})["state"]
+            for key in ("text", "position", "anchor", "text_size"):
+                self.assertEqual(live["overlays"][0][key], now["overlays"][0][key])
+            self.assertEqual(live["overlays"][1]["box"], now["overlays"][1]["box"])
+            self.assertEqual({**live["caption_look"], "places": []}, now["caption_look"])
+            if change:
+                self.assertEqual((live["overlays"][0]["position"], live["overlays"][0]["size"]), ([.4, .6], .06))
+            rec = review.record(movie)["timeline"]
+            part, place = layers.showing(rec["video"][0], rec, None)
+            view, camera = live["clips"]
+            np.testing.assert_allclose([view["part"][0] + view["part"][2], view["place"][3] * 640], [part[2], place[3] - place[1]], atol=1e-6)
+            self.assertIsNone(camera)  # the page draws that one
+
+    def test_a_newer_draft_ends_the_layout_of_the_one_before(self):
+        wide = self.edit("Wide.mp4", timeline={"size": "640x360", "captions": False, "video": [{"source": self.shot}]})[0]["output"]
+        body = {"version": self.page(wide)["version"], "clips": [{"i": 0}], "settings": {"size": "360x640"}}
+        started, ends = threading.Event(), []
+
+        def lay_out(output, body, ended):
+            ends.append(ended)
+            if len(ends) == 1:
+                started.set()
+                self.assertTrue(ended.wait(10))
+                raise CancelledError
+            return {"clips": [], "overlays": []}
+        with mock.patch("framx.review.layout", lay_out), ThreadPoolExecutor() as pool:
+            first = pool.submit(self.page, wide, "/layout", body)
+            self.assertTrue(started.wait(10))
+            self.assertEqual(self.page(wide, "/layout", {**body, "settings": {"size": "360x360"}})["clips"], [])
+            with self.assertRaises(urllib.error.HTTPError):
+                first.result()
+        self.assertFalse(ends[1].is_set())
 
     def test_of_two_titles_in_one_place_the_second_goes_by_its_own_words(self):
         first, second = ({"text": text, "position": [.3, .2], "size": size} for text, size in (("The storm came in", .12), ("At sea", .05)))

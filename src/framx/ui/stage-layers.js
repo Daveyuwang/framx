@@ -2,8 +2,9 @@
 // so only the transparent hit regions appear until an edit activates the source view.
 import { tx } from "./i18n.js";
 import { h } from "./api.js";
-import { restyle } from "./draft.js";
-import { activeWord, byWord, captionStyle, clearPlace, clearPlaces, focusPosition, lineCue, speechCues, titlePoint, transformLayer } from "./stage-geometry.js";
+import { putLayer, restyle } from "./draft.js";
+import { activeWord, byWord, captionStyle, clearPlace, clearPlaces, clipTo, focusPosition, lineCue, speechCues, titlePoint,
+  transformLayer, wholePicture } from "./stage-geometry.js";
 import { mediaURL, releaseMedia, syncMedia } from "./stage-media.js";
 
 // libass sizes the font's line box. CSS sizes its em. Measure each local face once.
@@ -22,7 +23,7 @@ const rect = (node, [x,y,w,h]) => Object.assign(node.style, {
   left:pc(x), top:pc(y), width:pc(w), height:pc(h), transform:"none",
 });
 
-function applyLayer(d, item, patch) {
+function applyLayer(st, d, item, patch) {
   const { kind, index } = item;
   if (kind === "subtitle") {
     restyle(d.set, patch.size != null ? {size:patch.size} : {position:patch.position});
@@ -33,8 +34,7 @@ function applyLayer(d, item, patch) {
     } else if (item.key) row.camera[item.key] = patch.point;
     else Object.assign(row.camera,{ from:patch.point, to:[...patch.point] });
   } else {
-    const row = d.overlays[index];
-    for (const key of ["size","box","position"]) if (patch[key] != null) row[key] = patch[key];
+    putLayer(st,d,index,Object.fromEntries(["size","box","position"].filter(key=>patch[key] != null).map(key=>[key,patch[key]])),item.row);
   }
 }
 
@@ -42,8 +42,11 @@ function drawTitle(node, item, patch) {
   const { row, original, edge } = item;
   const { xy:[x,y], align } = titlePoint(patch?.position ? patch : row, original);
   const size = patch?.size ?? (row.size === original?.size && original?.text_size || row.size || .06);
+  node.style.setProperty("--pad",row.background ? ".35em" : "0px");
+  node.classList.toggle("centred",align === .5);
   Object.assign(node.style, {
-    left:pc(x), top:pc(y), transform:"translate(-"+pc(align)+",-50%)", fontSize:(size*edge*em("Arial"))+"px", padding:row.background ? ".35em" : "0",
+    left:pc(x), top:pc(y), transform:"translate(-"+pc(align)+",-50%)", fontSize:(size*edge*em("Arial"))+"px",
+    textAlign:align === 0 ? "left" : align === 1 ? "right" : "",
     fontWeight:row.bold === false ? "normal":"bold", color:row.color || "white",
     backgroundColor:row.background || "transparent",
   });
@@ -136,7 +139,7 @@ export function createLayers(root, context, studio, controls) {
   function commit(node, item, patch, keyboard = false) {
     if (!patch || ui.busy) return;
     select(item,false);
-    mutate(d => applyLayer(d,item,patch), { redrawSide:true, redrawScript:item.kind === "crop" });
+    mutate(d => applyLayer(server.clip,d,item,patch), { redrawSide:true, redrawScript:item.kind === "crop" });
     const selector = item.kind === "crop" ? '[data-sec="framing"]' :
       item.kind === "subtitle" ? (item.index != null ? '[data-sec="subtitles"]' : '[data-sec="captions"]') : '[data-sec="overlays"]';
     const section = el.side.querySelector(selector);
@@ -277,7 +280,7 @@ export function createLayers(root, context, studio, controls) {
         const index = o.draftOverlayIndex;
         if (o.kind === "waveform" || o.panel_box || o.moving || o.filtered) continue;
         const text = o.kind === "text";
-        const item = { kind:text ? "title" : "picture",index,row:o,original:st.overlays[o.i],size:o.size ?? .06,box:o.box };
+        const item = { kind:text ? "title" : "picture",index,row:o,original:o.laid || st.overlays[o.i],size:o.size ?? .06,box:o.box };
         const node = put("overlay-"+index,item,text ? tx("stageLayers.moveTitle") + o.text : tx("stageLayers.move") + o.name,ui.selectedOverlay === index);
         // As in the movie: pictures in their order, then subtitles (1000 in app.css), titles and pictures above the captions.
         node.style.zIndex = index + (text ? 2000 : o.above_captions ? 3000 : 1);
@@ -295,8 +298,11 @@ export function createLayers(root, context, studio, controls) {
             node.prepend(picture);
           }
           const backed = o.fit === "pad" || o.fit === "blur"; // like a shot, over black until it is rendered
+          const [left,top,width,height] = o.region ? wholePicture(o,dims) : [];
           Object.assign(node.firstElementChild.style, { objectFit:o.fit === "cover" ? "cover" : "contain",
-            objectPosition:focusPosition(o,dims), background:backed ? o.background || "#000" : "" });
+            objectPosition:focusPosition(o,dims), background:backed ? o.background?.startsWith("#") ? o.background : "#000" : "",
+            ...(o.region ? { position:"absolute",left:pc(left),top:pc(top),width:pc(width),height:pc(height),clipPath:clipTo(o.region) } :
+              { position:"",left:"",top:"",width:"",height:"",clipPath:"" }) });
           node.firstElementChild.style.mixBlendMode = o.blend==="add" ? "plus-lighter" : o.blend || "normal";
         } else if (!live && node.querySelector("img,video")) {
           releaseMedia(node);
@@ -304,7 +310,7 @@ export function createLayers(root, context, studio, controls) {
         }
         node.firstElementChild.style.opacity = o.opacity ?? 1;
       }
-      const usual = captionStyle(st,d,frame), places = clearPlaces(st,d,frame);
+      const usual = captionStyle(st,d,frame,tl.caption_look), places = clearPlaces(st,d,frame);
       const clear = (start,end) => ({...usual,bottom:clearPlace(places,start,end) ?? usual.bottom});
       for (const line of sid) {
         const {index,text} = line, saved = st.subtitles?.[line.i];

@@ -1,7 +1,8 @@
 // Put changes the user made to one version of a cut on the version an agent made from it. Where both changed the same
 // thing the user's value stays, and the agent's is one Undo away.
 import {
-  clipDuration, clipSourceRange, createDraft, deriveTimeline, followShots, hasSourceRange, nameOf, parseFps, round3, said, setShape,
+  clipDuration, clipSourceRange, createDraft, deriveTimeline, followShots, hasSourceRange, nameOf, parseFps, reshapes, round3, said,
+  setShape,
 } from "./draft.js";
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -156,6 +157,11 @@ export function carryDraft(st, { changes, places, gone }) {
       const set = byHand(change), next = overlay(row, { ...change, set });
       return has(set, "start", "end") ? place(next, set, row.end - row.start) : next;
     }, missing(track)).map(({ row, from }) => (from !== undefined && row.i == null ? place(row, changes[track][from].set) : row));
+  }
+  for (const row of draft.overlays) { // placed in a shape that the agent's version has
+    if (!row.layout || reshapes(st, row.layout.shape)) continue;
+    for (const k of ["position", "size", "box"]) if (row.layout[k] != null) row[k] = row.layout[k];
+    delete row.layout;
   }
   if (tracks.some((track) => changes[track].some(({ set }) => set.placed))) followShots(st, draft);
   return { draft, lost: [...lost] };

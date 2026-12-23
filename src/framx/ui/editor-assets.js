@@ -1,7 +1,7 @@
 // The bin contains this edit's sources and this session's imports. Only placed layers enter history.
 import { tx } from "./i18n.js";
 import { api, clock, facts, h, icon, secs, toast } from "./api.js";
-import { hiddenIn } from "./draft.js";
+import { hiddenIn, putLayer } from "./draft.js";
 import { clamp, PLACES, round3 } from "./editor-utils.js";
 import { mediaURL } from "./stage-media.js";
 
@@ -112,6 +112,7 @@ export function createAssets(context,studio) {
             chosen = {kind,index:n.overlays.length};
             n.overlays.push({...base,kind:"media",still:!!f.still,path:f.path,...hiddenIn(n,f.path),
               box:f.still ? [...PLACES[0][2]] : [0,0,1,1],fit:f.still ? "contain":"cover"});
+            putLayer(server.clip,n,chosen.index,{},n.overlays[chosen.index]);
           } else {
             chosen = {kind,index:n.audio.length};
             n.audio.push({...base,source:f.path,role:"music",in:0,gain:n.audio.length ? -6 : 0,

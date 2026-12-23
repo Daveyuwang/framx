@@ -30,12 +30,13 @@ export function titlePoint(o, original) {
 
 const sameFrame = (st, frame) => parseSize(st.size)?.every((v,i) => v === frame[i]);
 
-export function captionStyle(st, d, frame) {
+// `laid` is the look in a new shape, as framx has worked it out for a draft.
+export function captionStyle(st, d, frame, laid) {
   const [w,h] = frame;
   const style = d.set.caption_style || {};
-  const prev = st.caption_look;
-  const same = sameFrame(st,frame);
-  const base = prev && same ? prev.size / Math.min(w,h) / (st.settings.caption_style?.size || 1) : h/w > 1.5 ? .088 : .08;
+  const prev = laid || st.caption_look;
+  const same = laid || sameFrame(st,frame);
+  const base = prev && same ? prev.size / Math.min(w,h) / ((laid || st.settings).caption_style?.size || 1) : h/w > 1.5 ? .088 : .08;
   return {
     size: base * (style.size || 1), bottom: style.position ?? (same ? prev?.bottom : null) ?? (h>w ? .73 : .88),
     left: style.area?.[0] ?? (same && prev ? prev.left / w : .1),
@@ -171,14 +172,19 @@ export function followBox(track, time) {
 }
 
 // Where a part of a picture lies in the frame, in shares of it, and how far a blur over it reaches in pixels. `view` is the
-// part of the picture that fills the frame. A picture that does not `fill` it lies whole inside.
-export function partInFrame([x,y,w,h], view, picture, frame, fill) {
-  const box = frame.map((v,i)=>v/view[i+2]);
+// part of the picture that fills `place` in the frame. A picture that does not `fill` it lies whole inside.
+export function partInFrame([x,y,w,h], view, picture, frame, fill, place = [0,0,1,1]) {
+  const box = frame.map((v,i)=>v*place[i+2]/view[i+2]);
   const scale = Math[fill ? "max" : "min"](...box.map((v,i)=>v/picture[i]));
   const shown = picture.map(v=>v*scale);
-  const [left,top] = [x,y].map((v,i)=>((box[i]-shown[i])/2 - view[i]*box[i] + v*shown[i]) / frame[i]);
+  const [left,top] = [x,y].map((v,i)=>place[i] + ((box[i]-shown[i])/2 - view[i]*box[i] + v*shown[i]) / frame[i]);
   const short = Math.min(...shown);
   return { box:[left,top,w*shown[0]/frame[0],h*shown[1]/frame[1]], reach:clamp(Math.min(w*shown[0],h*shown[1]),short/48,short/6) };
+}
+
+// The part of a shot's picture that framx shows in a new shape. `past` counts seconds of its file, for a crop that moves.
+export function viewPart({ part: [x,y,w,h], tracking }, past) {
+  return [tracking ? followBox(tracking,past)[0] : x,y,w,h];
 }
 
 export function cameraBox(row, frame, elapsed, length, focus, activeKey) {
@@ -195,6 +201,16 @@ export function cameraBox(row, frame, elapsed, length, focus, activeKey) {
   const [x,y,r,b] = cameraWindow(row.picture,frame,point);
   return [x,y,r-x,b-y];
 }
+
+// Where the whole picture of a layer lies, in shares of its box, when only a `region` of it shows there.
+export function wholePicture({ region, picture, box }, frame) {
+  const room = [0,1].map(i=>box[i+2]*frame[i]), part = [0,1].map(i=>region[i+2]*picture[i]);
+  const scale = Math.min(room[0]/part[0],room[1]/part[1]), size = picture.map((v,i)=>v*scale/room[i]);
+  return [...size.map((v,i)=>(1-region[i+2]*v)/2 - region[i]*v),...size];
+}
+
+// A CSS clip that leaves this part of a picture.
+export const clipTo = ([x,y,w,h]) => `inset(${[y,1-x-w,1-y-h,x].map(v=>Math.max(0,100*v)+"%").join(" ")})`;
 
 // The CSS position of a picture that fills its box around a focus point.
 export function focusPosition({ picture, focus, box }, [width,height]) {

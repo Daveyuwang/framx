@@ -33,6 +33,8 @@ flowchart LR
 
 `drafts.py` keeps changes made in Studio before they are saved. `kept-draft.js` sends only what differs from the saved version. Each draft is filed under the timeline it started from, so it opens again with that version, also after someone goes back to it. An agent learns that a draft exists and when it was last edited. When it makes the next version, there or in a new file, `drafts.py` finds the changes that version lacks, `timeline_diff.places` says what each item became, and `carry-draft.js` lays the changes over it in the page.
 
+`live-layout.js` shows a draft in a shape that its saved edit does not have. `review.layout` plans it with the code that a save uses, then answers with the part of each shot in view, the place of each layer and the look of the captions. The page draws from the answer and stores none of it, except where the user moves a layer. A save plans again from the draft. A newer draft ends the planning of the one before.
+
 `origin.py` names the edit behind a file that is used as footage. A new timeline can play a finished movie, or ffmpeg can replace its sound and copy the picture. The packets of a copied picture keep their SHA-256, so the module compares it with the saved movies of the same size and length. It reads the packets without decoding them and stores nothing.
 
 `saved_comparison.py` stores the previous movie’s identity, those timeline differences, playback windows, rule results and coverage with the local record for a new revision. It verifies both movies before returning the comparison. The editor binds its byte-range requests to the checked file identities and reuses the proposal player in read-only mode.

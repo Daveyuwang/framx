@@ -123,7 +123,7 @@ export function createViewer(context, studio) {
     if (tlBody.hidden) {
       studio.tracks.sync();
       tlBody.replaceChildren();
-      ui.timeline = deriveTimeline(server.clip, draft());
+      ui.timeline = studio.layout.apply(deriveTimeline(server.clip, draft()));
       studio.stage.sync();
       drawTime();
       board.draw(server.clip, draft(), ui.timeline, ui.selected);
@@ -187,7 +187,7 @@ export function createViewer(context, studio) {
       onSeek: seekTimeline, canScrub: () => studio.stage.live,
     });
     ui.span = out.span;
-    ui.timeline = out.derived;
+    ui.timeline = studio.layout.apply(out.derived);
     studio.stage.sync();
     drawTime();
     ui.tlDrawn = out.tlDrawn;

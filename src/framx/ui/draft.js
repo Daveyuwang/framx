@@ -1,8 +1,8 @@
 // Preview clocks, source positions and track geometry. Pure functions, no DOM.
 import {
   buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, hasSourceRange, hideChanged, isDirty, joinWords, lead,
-  nameOf, normClipStory, overlayChanged, round3, said, sameCamera, silenceChanged, speechClipsUnchanged, subtitleChanged,
-  subtitleProblem, titleChanged,
+  nameOf, normClipStory, overlayChanged, placedHere, reshapes, round3, said, sameCamera, silenceChanged, speechClipsUnchanged,
+  subtitleChanged, subtitleProblem, titleChanged,
 } from "./draft-model.js";
 export * from "./draft-model.js";
 
@@ -326,6 +326,31 @@ export function deriveTimeline(st, draft) {
     }));
 
   return { segs, overlays, audio, audioSpans, cues, subtitles, total, dirty, timingIntact };
+}
+
+const alike = (a, b, keys) => keys.every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+
+// The timeline of a draft in a shape that the saved edit does not have, with the part of each shot's picture that the frame shows
+// (`view`) and where each layer sits. `laid` is framx's last answer: the draft it was made for, and what it says of each row that
+// was sent. It holds for what has not changed since, until the next one comes.
+export function laidOut(st, draft, timeline, laid) {
+  if (!reshapes(st, draft.set.size)) return timeline;
+  const fits = laid && alike(laid.draft.set, draft.set, ["size"]), framed = fits && alike(laid.draft.set, draft.set, ["fit", "focus"]);
+  const segs = timeline.segs.map((seg) => {
+    const row = draft.clips[seg.draftIndex];
+    if (!framed || !row) return seg;
+    const near = laid.draft.clips.filter((c) => laid.clips.get(c) && alike(c, row, ["i", "kind", "source"]));
+    const was = near.find((c) => alike(c, row, ["in", "out", "first", "last"])) || near[0];
+    return was ? { ...seg, view: laid.clips.get(was) } : seg;
+  });
+  const overlays = timeline.overlays.map((o) => {
+    const was = fits && laid.draft.overlays[o.draftOverlayIndex], own = placedHere(st, draft, o);
+    const to = was && alike(was, o, ["i", "kind", "path"]) && laid.overlays.get(was);
+    if (!to && !own) return o;
+    return { ...o, ...to, text: to && was.text === o.text ? to.text : o.text, ...own, laid: to || null, rough: o.rough || !!own };
+  });
+  const { caption_style } = laid?.draft.set || {};
+  return { ...timeline, segs, overlays, ...(fits ? { caption_look: { ...laid.caption_look, caption_style } } : {}) };
 }
 
 // The muted parts of its file that this clip still plays.

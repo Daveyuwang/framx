@@ -193,7 +193,7 @@ const aspect = (st, size) => {
   const [w, h] = ((size === "source" ? st.source_size : size) || "").split("x");
   return w / h;
 };
-const reshapes = (st, size) => Math.abs(aspect(st, size) / aspect(st, st.settings.size) - 1) >= .02;
+export const reshapes = (st, size) => Math.abs(aspect(st, size) / aspect(st, st.settings.size) - 1) >= .02;
 
 // In another shape framx fills the frame as it would in chat until the user chooses: `fit` is null.
 export function setShape(st, set, size) {
@@ -585,6 +585,17 @@ export function changedLook(orig, o) {
     .filter(k => text(o[k]) !== text(orig?.[k])).map(k => [k, o[k] ?? "none"]));
 }
 
+// Where the user put a title or picture in a shape that the saved edit does not have. In other shapes it stays where it was.
+export const placedHere = (st, d, o) => (o.layout?.shape === d.set.size && reshapes(st, d.set.size) ? o.layout : null);
+
+// Put one somewhere. `shown` is the layer as the frame shows it, so what the user leaves alone stays as it looks.
+export function putLayer(st, d, index, values, shown) {
+  const row = d.overlays[index];
+  if (!reshapes(st, d.set.size)) { Object.assign(row, values); return; }
+  const { position, size, box, region } = shown;
+  row.layout = { shape: d.set.size, ...(row.kind === "text" ? { position, size } : { box, ...(region ? { region } : {}) }), ...values };
+}
+
 export function overlayChanged(st, o) {
   if (o.i === null || o.i === undefined) return true;
   const orig = st.overlays[o.i];
@@ -607,11 +618,21 @@ export function speechClipsUnchanged(st, draft) {
     && (c.take || "original") === (origClips[idx].take || "original"));
 }
 
+// The rows of a draft that a save sends, in its order. A card without a word is left out.
+export const sentClips = (draft) => draft.clips.filter((c) => !c.removed && !c.title?.every((line) => !line.trim()));
+export const sentLayers = (draft) => draft.overlays.filter((o) => !o.removed && (o.kind !== "text" || o.text.trim()));
+
+function sentPlace(place) {
+  if (!place) return {};
+  const { shape: _, ...layout } = place;
+  return { layout };
+}
+
 export function buildSaveBody(st, draft) {
   const set = draft.set;
   const was = (i) => st.clips[i];
   const seenOrig = new Set();
-  const clips = draft.clips.filter((c) => !c.removed).map((c, pos) => {
+  const clips = sentClips(draft).map((c, pos) => {
     const orig = c.i !== null && c.i !== undefined ? was(c.i) : null;
     const firstOfOrig = c.i === null || c.i === undefined || !seenOrig.has(c.i);
     if (c.i !== null && c.i !== undefined) seenOrig.add(c.i);
@@ -688,8 +709,9 @@ export function buildSaveBody(st, draft) {
       line.i !== i || subtitleChanged(st, line)) ? {
       subtitles: lines.map(({ start, end, text }) => ({ start, end, text })),
     } : {}),
-    overlays: draft.overlays.filter((o) => !o.removed && (o.kind !== "text" || o.text.trim())).map((o) => ({
+    overlays: sentLayers(draft).map((o) => ({
       ...(o.i === null || o.i === undefined ? {} : { i: o.i }),
+      ...sentPlace(placedHere(st, draft, o)),
       ...(o.kind === "text" ? { text: o.text.trim(), start: o.start, end: o.end, position: o.position, ...changedLook(st.overlays[o.i], o) }
         : { start: o.start, end: o.end,
           // a box left as it was stays the timeline's own, which may move between two boxes

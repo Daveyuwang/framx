@@ -20,6 +20,7 @@ import { createStage } from "./editor-stage.js";
 import { createTimelineTools } from "./editor-timeline.js";
 import { createViewer } from "./editor-viewer.js";
 import { createKeeper } from "./kept-draft.js";
+import { createLayout } from "./live-layout.js";
 import { createProposal, firstCutReview } from "./proposal.js";
 import { createStoryboard } from "./storyboard.js";
 import { createVersionExport } from "./versions.js";
@@ -447,6 +448,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   studio.framing = createFraming(context, studio);
   studio.blur = createBlur(context, studio);
   studio.layers = createLayers(context, studio);
+  studio.layout = createLayout(context, studio);
   studio.checks = createChecks(context, studio);
 
   // Initial load

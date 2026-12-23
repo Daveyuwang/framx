@@ -105,7 +105,8 @@ export function createStage(context, studio) {
     cropTool.title = cropping ? tx("stage.finishCropEsc") : tx("stage.cropOnCanvas");
     cropTool.replaceChildren(icon(cropping ? "check":"crop"));
     savedChip.hidden = !timeline.dirty && !cropping && !dragging;
-    savedChip.textContent = cropping ? tx("ui.sourceCrop") : live ? tx("stage.liveDraft") : tx("ui.savedVideo");
+    savedChip.textContent = cropping ? tx("ui.sourceCrop") : !live ? tx("ui.savedVideo") :
+      studio.layout.waiting ? tx("stage.arranging") : tx("stage.liveDraft");
     savedChip.title = live ? tx("stage.draftTimingSoundAndTypeAre") :
       tx("ui.thePlayerShowsTheLastRender");
     render();
@@ -123,7 +124,8 @@ export function createStage(context, studio) {
     let crop = null;
     if (cropping && row) {
       const key = cropping.animate && row.camera ? ui.camBox : null;
-      const box = cameraBox(row,frame,t-seg.t,seg.d,row.own_focus || draft().set.focus,key);
+      const [x,y,across,down] = seg.view?.part || [];
+      const box = cameraBox(row,frame,t-seg.t,seg.d,seg.view ? [x+across/2,y+down/2] : row.own_focus || draft().set.focus,key);
       const [, ,w,h] = cameraBox({picture:row.picture},frame,0,seg.d);
       crop = { ...cropping, key, box, limit:[w/4,h/4] };
     }

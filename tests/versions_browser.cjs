@@ -25,16 +25,20 @@ with tempfile.TemporaryDirectory() as root:
                     {"image":root+"/label.png","box":[0,0,1,1],"start":1,"end":3}]})
     asked = Path(root)/"Asked.mp4"
     headless.edit_video(asked, video=out, size="9:16")
+    plain = Path(root)/"Plain.mp4"
+    headless.edit_video(plain, timeline={"video":[{"source":src,"in":.3,"out":2.3,"mute":True},{"source":src,"in":8,"out":10,"mute":True}],
+        "captions":False,"overlays":[{"text":"A radio with one dial","position":"top-left","size":.09,"start":0,"end":4},
+                                     {"image":root+"/label.png","box":[0,0,1,1],"start":0,"end":4}]})
     server = app.App()
     server.clip_url(asked)
-    print(json.dumps([server.url() + "#/clip/" + app.uid(out), app.uid(asked)]))
+    print(json.dumps([server.url() + "#/clip/" + app.uid(out), app.uid(asked), server.url() + "#/clip/" + app.uid(plain)]))
     sys.stdin.read()
     server.server.shutdown()
 `], {stdio:["pipe","pipe","inherit"]});
 
 (async () => {
   const [raw] = await Promise.race([once(app.stdout,"data"),once(app,"exit").then(()=>{throw Error("App exited");})]);
-  const [url, asked] = JSON.parse(raw.toString());
+  const [url, asked, plain] = JSON.parse(raw.toString());
   const browser = await chromium.launch({channel:"chrome"});
   const errors = [];
   try {
@@ -212,6 +216,65 @@ with tempfile.TemporaryDirectory() as root:
     assert.deepEqual(layout(state),layout(chat));
     assert.notDeepEqual(state.overlays[0].position,"bottom");
     await capture("format-saved");
+    // The player shows the new format before it is rendered.
+    await page.goto(plain);
+    await page.locator(".clip.v").first().waitFor();
+    await format.evaluate(node=>{node.open=true;});
+    const plane = page.locator(".stage-plane"), title2 = page.locator('.stage-layer[data-kind="title"]'), mark2 = page.locator('.stage-layer[data-kind="picture"]');
+    const pick = async (size, asks) => {
+      const laid = asks && page.waitForResponse(r=>r.url().endsWith("/layout"));
+      await format.locator("select[aria-label=Shape]").selectOption(size);
+      await laid;
+      await page.waitForFunction(()=>document.querySelector(".saved-chip").textContent !== "Fitting the new shape…");
+      await page.evaluate(()=>document.activeElement.blur());
+    };
+    const placed = async layer => { // its centre and height as shares of the frame
+      const [a,b] = [await plane.boundingBox(),await layer.boundingBox()];
+      return [(b.x+b.width/2-a.x)/a.width,(b.y+b.height/2-a.y)/a.height,b.height/a.height];
+    };
+    const near = (a, b, by = .004) => assert.ok(a.every((v,i)=>Math.abs(v-b[i])<by),a+" / "+b);
+    const picture = async name => { // the frame in 18 x 32 points
+      await page.waitForFunction(()=>[...document.querySelectorAll(".draft-source:not([hidden])")].every(v=>v.readyState>=2 && !v.seeking));
+      await page.waitForTimeout(200);
+      const shot = await page.screenshot({clip:await plane.boundingBox(),...(process.env.FRAMX_TEST_CAPTURE ? {path:process.env.FRAMX_TEST_CAPTURE+"/"+name+".png"} : {})});
+      return page.evaluate(async raw=>{
+        const image = new Image();
+        image.src = "data:image/png;base64,"+raw;
+        await image.decode();
+        const ctx = Object.assign(document.createElement("canvas"),{width:18,height:32}).getContext("2d");
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(image,0,0,18,32);
+        return [...ctx.getImageData(0,0,18,32).data];
+      },shot.toString("base64"));
+    };
+    const old = await placed(title2);
+    await pick("1080x1920",true);
+    await page.keyboard.press("ArrowRight");
+    const live = [await placed(title2),await placed(mark2)], drawn = await picture("format-live");
+    assert.ok(live[0][2]>.03 && live[0][1]<.2 && live[1][0]>.1);
+    const [cx,cy] = await plane.boundingBox().then(b=>[b.width*.1,b.height*.2]);
+    const at = await title2.boundingBox();
+    await page.mouse.move(at.x+at.width/2,at.y+at.height/2);
+    await page.mouse.down();
+    await page.mouse.move(at.x+at.width/2+cx,at.y+at.height/2+cy,{steps:5});
+    await page.mouse.up();
+    const moved = await placed(title2);
+    near(moved,[live[0][0]+.1,live[0][1]+.2,live[0][2]],.02);  // it keeps its size and line
+    near(await placed(mark2),live[1]);
+    await pick("source");
+    near((await placed(title2)).slice(0,2),old);  // the saved format keeps its own place
+    await button("Undo").click();
+    near(await placed(title2),moved);
+    await button("Undo").click();
+    near(await placed(title2),live[0]);
+    const kept = page.waitForResponse(r=>r.url().endsWith("/save"));
+    await button("Save and render").click();
+    assert.equal((await (await kept).json()).state.size,"1080x1920");
+    await page.waitForFunction(()=>document.querySelector(".saved-chip").hidden);
+    await page.keyboard.press("ArrowRight");
+    near(await placed(title2),live[0]);
+    const saved = await picture("format-rendered"), apart = saved.reduce((sum,v,i)=>sum+Math.abs(v-drawn[i]),0)/saved.length;
+    assert.ok(apart<6,"the live picture is "+apart.toFixed(1)+" levels from the movie");
     assert.deepEqual(errors,[]);
     console.log("Version framing, crop drag, cancellation, reattach, playback, audio and editable timeline passed.");
   } finally {await browser.close();}
