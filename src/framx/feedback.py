@@ -1293,7 +1293,8 @@ def _restyled(before: dict, after: dict) -> tuple[dict, dict] | None:
     from .timeline import TITLE_KEYS
     was, now = (dict(zip(st.get("text") or [], st.get("text_looks") or [])) for st in (before, after))
     pairs, old, new = [(was[t], now[t]) for t in was if t in now], {}, {}
-    for k in TITLE_KEYS:
+    same = before.get("size") == after.get("size")
+    for k in (k for k in TITLE_KEYS if same or k != "size"):  # another shape brings sizes of its own
         moved = [(b[k], a[k]) for a, b in pairs if a[k] != b[k] and None not in (a[k], b[k])]
         if moved:
             value = Counter(v for v, _ in moved).most_common(1)[0][0]
@@ -1356,7 +1357,8 @@ def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]
     ops += [{"op": "set", "field": f, "from": before.get(f), "to": after.get(f)}
             for f in (*FIELDS, "music", *(t for t in TASTE if t in before)) if before.get(f) != after.get(f)
             and not (f == "focus" and "reframe" in before and before.get("reframe") != after.get("reframe"))  # one choice, counted once
-            and not (f == "reframe" and before.get("fit") != after.get("fit") and after.get("reframe") is None)
+            and not (f == "reframe" and (before.get("fit") != after.get("fit") and after.get("reframe") is None
+                                         or before.get("size") != after.get("size")))  # framx follows in a narrower shape
             and not (f == "loudness" and before.get("voice_clean") != after.get("voice_clean"))]  # the cleanup sets a level
     if titles := _restyled(before, after):
         ops.append({"op": "set", "field": "title_style", "from": titles[0], "to": titles[1]})

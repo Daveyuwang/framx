@@ -1,5 +1,6 @@
 """Titles, logos, name plates and small pictures in another shape of the same edit."""
 import io
+import shutil
 import subprocess
 from pathlib import Path
 from unittest import mock
@@ -290,6 +291,36 @@ class LayersTest(SessionTestCase):
         made = self.agent("deliver_versions", video=wide["output"], directory=str(self.root / "Cuts"), sizes=["1:1"], sidecars="none")
         self.assertEqual(review.record(self.root / "Cuts" / "Wide 1080x1080.mp4")["request"]["overlays"][0]["box"][0], .05)
         self.assertTrue(made)
+
+    def test_a_format_picked_in_the_app_is_laid_out_as_in_chat(self):
+        slide = self.picture("slide.png", (640, 360), (240, 240, 240, 255), (80, 60, 560, 300))
+        title = {"text": "Low tide at the harbour", "position": "bottom-left", "start": 0, "end": 1}
+        wide = self.edit("Wide.mp4", timeline={"size": "640x360", "captions": False, "overlays": [
+            title, {"image": self.plate, "start": 0, "end": 2, "box": [.05, .1, .3125, 60/360]}], "video": [
+                {"source": self.shot, "out": 1, "zoom": [1.25, 1.25], "focus": [.5, .5]}, {"image": slide, "duration": 1}]})[0]["output"]
+        ask = lambda name, movie, **options: self.edit(name, video=movie, **options)[0]["output"]
+        layout = lambda movie: {k: review.record(movie)["timeline"][k] for k in ("size", "video", "overlays")}
+        tall, cropped = ask("Tall.mp4", wide, size="360x640"), ask("Cropped.mp4", wide, size="360x640", fit="crop")
+        self.assertNotEqual(layout(tall), layout(cropped))
+        mine = shutil.copy(wide, self.root / "Mine.mp4")
+        self.app.clip_url(mine)
+
+        saved = self.studio(wide, settings={"size": "360x640", "fit": None})
+        self.assertEqual(layout(wide), layout(tall))
+        self.assertEqual(saved["edits"], [{"path": "/size", "before": "640x360", "after": "360x640"}])  # all the user did
+        self.studio(wide, settings={"size": "640x360", "fit": None})
+        self.assertEqual(layout(wide), layout(ask("Back.mp4", tall, size="640x360")))
+
+        # What the user chose or placed before saving stays.
+        self.studio(mine, settings={"size": "360x640", "fit": "crop"}, overlays=[
+            {**title, "i": 0, "position": [.5, .3]}, {"i": 1, "start": 0, "end": 2}])
+        now, chat = layout(mine), layout(cropped)
+        self.assertEqual((now["video"], now["overlays"][0]["position"], now["overlays"][1]["box"][2:]),
+                         (chat["video"], [.5, .3], chat["overlays"][1]["box"][2:]))
+
+    def test_of_two_titles_in_one_place_the_second_goes_by_its_own_words(self):
+        first, second = ({"text": text, "position": [.3, .2], "size": size} for text, size in (("The storm came in", .12), ("At sea", .05)))
+        self.assertEqual(self.laid(first, second, change={"overlays": [{**second, "start": 0, "end": 2}]}), self.laid(second))
 
     def test_an_unreadable_picture_keeps_its_box(self):
         self.assertIsNone(layers._visible({"kind": "media", "alpha": True, "fit": "contain", "still": True, "path": "/none.png"}, {}, (640, 360)))

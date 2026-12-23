@@ -23,22 +23,25 @@ with tempfile.TemporaryDirectory() as root:
         "audio":[{"source":src,"role":"music"}],"captions":False,
         "overlays":[{"text":"Mono M01","position":"bottom","start":1,"end":3},
                     {"image":root+"/label.png","box":[0,0,1,1],"start":1,"end":3}]})
+    asked = Path(root)/"Asked.mp4"
+    headless.edit_video(asked, video=out, size="9:16")
     server = app.App()
-    print(server.url() + "#/clip/" + app.uid(out) + "/export")
+    server.clip_url(asked)
+    print(json.dumps([server.url() + "#/clip/" + app.uid(out), app.uid(asked)]))
     sys.stdin.read()
     server.server.shutdown()
 `], {stdio:["pipe","pipe","inherit"]});
 
 (async () => {
   const [raw] = await Promise.race([once(app.stdout,"data"),once(app,"exit").then(()=>{throw Error("App exited");})]);
-  const url = raw.toString().trim();
+  const [url, asked] = JSON.parse(raw.toString());
   const browser = await chromium.launch({channel:"chrome"});
   const errors = [];
   try {
     const page = await browser.newPage({viewport:{width:1440,height:860},reducedMotion:"reduce",colorScheme:"dark"});
     page.setDefaultTimeout(9000);
     page.on("pageerror", e=>errors.push(e.message));
-    await page.goto(url);
+    await page.goto(url+"/export");
     const button = name => page.getByRole("button",{name,exact:true});
     const sizes = page.getByRole("group",{name:"Output versions"});
     const choose = ratio => sizes.getByRole("button",{name:ratio,exact:true});
@@ -183,6 +186,32 @@ with tempfile.TemporaryDirectory() as root:
     assert.equal(mark.box[0],.1);
     assert.ok(mark.region[2] < .2);
     assert.equal(st.duration,3);
+    // A format picked in the Inspector gives the picture that an agent makes when it is asked for one.
+    await page.setViewportSize({width:1440,height:860});
+    await page.goto(url);
+    const format = page.locator('[data-sec="format"]');
+    await page.locator(".clip.v").first().waitFor();
+    await format.evaluate(node=>{node.open=true;});
+    await format.locator("select[aria-label=Shape]").selectOption("1080x1920");
+    const fill = name => format.getByRole("button",{name,exact:true,pressed:true});
+    await fill("Auto").waitFor();
+    await format.getByRole("button",{name:"Crop",exact:true}).click();
+    await fill("Crop").waitFor();
+    assert.ok(await format.getByRole("checkbox").isChecked());  // the crop follows, as it will be rendered
+    await capture("format-crop");
+    await button("Undo").click();
+    await fill("Auto").waitFor();
+    await button("Preview changes").click();
+    await page.waitForFunction(()=>document.querySelector("dialog.draft-preview video").videoHeight === 1920);
+    await page.keyboard.press("Escape");
+    const answer = page.waitForResponse(r=>r.url().endsWith("/save"));
+    await button("Save and render").click();
+    const {state} = await (await answer).json();
+    const chat = await (await page.request.get(new URL("/api/clips/"+asked,url).href)).json();
+    const layout = ({size,clips,overlays}) => [size,clips.map(c=>[c.own_fit,c.own_focus,c.region,c.tracking]),overlays.map(o=>[o.text,o.position,o.box,o.region])];
+    assert.deepEqual(layout(state),layout(chat));
+    assert.notDeepEqual(state.overlays[0].position,"bottom");
+    await capture("format-saved");
     assert.deepEqual(errors,[]);
     console.log("Version framing, crop drag, cancellation, reattach, playback, audio and editable timeline passed.");
   } finally {await browser.close();}

@@ -154,7 +154,8 @@ class Proposal:
                 raise ValueError("The picture is protected. A visual review cannot change it.")
         if not saved and rec.get("outside"):
             raise ValueError("This draft cannot reproduce the external edit. Review the saved movie first.")
-        tl, _ = with_defaults(rec["request"] if saved else review._edited_timeline(rec, body, cache(edit.Index)), {})
+        tl, _ = with_defaults(rec["request"] if saved else review.laid_out(
+            rec, review._edited_timeline(rec, body, cache(edit.Index)), body), {})
         self.timeline = tl
         normalized = timeline.normalize(tl)
         self.base_versions = _versions(_inputs(normalized) | _files(self.output, record_path(self.output)))

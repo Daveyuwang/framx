@@ -189,6 +189,25 @@ export function createDraft(st) {
   };
 }
 
+const aspect = (st, size) => {
+  const [w, h] = ((size === "source" ? st.source_size : size) || "").split("x");
+  return w / h;
+};
+const reshapes = (st, size) => Math.abs(aspect(st, size) / aspect(st, st.settings.size) - 1) >= .02;
+
+// In another shape framx fills the frame as it would in chat until the user chooses: `fit` is null.
+export function setShape(st, set, size) {
+  if (!reshapes(st, size)) set.fit ??= st.settings.fit;
+  else if (!reshapes(st, set.size) && set.fit === st.settings.fit) set.fit = null;
+  set.size = size;
+}
+
+export const shownFit = (st, set) => set.fit ?? st.other_fit;
+
+// A crop to a much narrower shape follows its subject unless the user points at something.
+export const followsCrop = (st, set) => shownFit(st, set) === "crop" && (set.focus === "follow"
+  || !set.focus && reshapes(st, set.size) && aspect(st, set.size) < .8 * aspect(st, "source"));
+
 const HIGHLIGHT = "#FFD60A"; // framx's own highlight colour
 
 // Change part of the caption look, keeping every other key the agent or the user set.

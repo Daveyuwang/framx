@@ -6,6 +6,8 @@ Use the rendered movie for delivery. Export the timeline if someone needs to kee
 
 Save the edit. Open **Inspector → Export → Video versions**. Select the sizes. **Auto** fills each frame with a crop that follows the shot, and frames B-roll the same way. Titles, logos and name plates keep a readable size and stay clear of the captions. Open **Check framing** to scrub each size and adjust the crop, picture or text position per shot. Apply the changes and click **Create versions**. Return to the active job from **Library**. Cancelling keeps finished movies. Open each one to check graphics, faces and subtitles.
 
+To change the shape of the edit itself, pick one in **Inspector → Format**, then save. **Fill** starts on **Auto**, which lays it out the same way. Titles and pictures you moved since the last save stay where you put them.
+
 A finished video that framx did not make works too. Ask your agent for the sizes. framx frames each shot on its own, removes black bars and keeps the text in the picture whole. A logo without words can be cut off, so check it.
 
 From chat, use `deliver_versions` with the saved movie, its version, a new folder and the requested sizes. For a preview, use `dry_run` and up to three `preview_times`. Adjust `layouts` for each size. Omit the preview flags for delivery. Each cut uses the original sources. Check the mix verdict and open `Comparison.jpg` to inspect three frames per size.

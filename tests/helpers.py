@@ -86,8 +86,10 @@ class SessionTestCase(IsolatedTestCase):
         now = self.page(movie)
         settings = {**{k: now["settings"][k] for k in ("fit", "focus", "captions", "length", "caption_style")}, "size": "source",
                     **changes.pop("settings", {})}
+        overlays = [{**{k: o[k] for k in ("i", "start", "end")}, **{k: o[k] for k in ("text", "position") if o["kind"] == "text"}}
+                    for o in now["overlays"]]
         return self.page(movie, "/save", {"version": now["version"], "note": "", "fixes": [], "settings": settings,
-                                          "clips": [{"i": i} for i in range(len(now["clips"]))], **changes})
+                                          "clips": [{"i": i} for i in range(len(now["clips"]))], "overlays": overlays, **changes})
 
 
 def make_video(path: Path, duration: float = 3.0, size: str = "640x360", fps: int = 30,

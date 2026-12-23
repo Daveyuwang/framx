@@ -1,8 +1,8 @@
 import { tx } from "./i18n.js";
 import { clock, h, icon, KIND, languageName, plural, secs, shape, SHAPES } from "./api.js";
 import {
-  clipChanged, clipDuration, deriveTimeline, fieldHistory, hasSourceRange, highlighted, nameOf, restyle,
-  setHighlight,
+  clipChanged, clipDuration, deriveTimeline, fieldHistory, followsCrop, hasSourceRange, highlighted, nameOf, restyle,
+  setHighlight, setShape, shownFit,
 } from "./draft.js";
 import { clamp, hasPicture, OPEN_FIRST, OPEN_FIRST_VISUAL, OPEN_KEY, round3 } from "./editor-utils.js";
 import { subtitleEditor } from "./subtitles.js";
@@ -53,11 +53,11 @@ export function createInspector(context, studio) {
   function sectionValues() {
     const d = draft(), st = server.clip, set = d.set;
     const reshaped = set.size !== "source" && set.size !== st.source_size;
-    const follows = set.fit === "crop" && set.focus === "follow";
+    const follows = followsCrop(st, set);
     const widened = follows && set.size === st.size && d.clips.some(c =>
       !c.removed && !c.camera && !c.own_fit && !c.own_focus && widenedFollow(c.tracking));
     const crop = follows ? tx("ui.follow") + (widened ? ", " + tx("format.bars") : "") : tx("format.cropped");
-    const fill = { crop, pad: tx("format.bars"), blur: tx("format.blurred"), auto: tx("format.automatic") }[set.fit];
+    const fill = { crop, pad: tx("format.bars"), blur: tx("format.blurred"), auto: tx("format.automatic") }[shownFit(st, set)];
     const tracks = d.audio.filter((a) => !a.removed);
     const over = d.overlays.filter((o) => !o.removed);
     const counts = [[over.filter((o) => o.kind === "text").length, tx("inspector.text")],
@@ -189,12 +189,12 @@ export function createInspector(context, studio) {
     if (set.size && !shapeOpts.some(([v]) => v === set.size)) shapeOpts.push([set.size, set.size]);
     const shapeSel = h("select", {
       "aria-label": tx("ui.shape"),
-      onchange: (e) => mutate((n) => { n.set.size = e.target.value; }, { redrawSide: true }),
+      onchange: (e) => mutate((n) => { setShape(st, n.set, e.target.value); }, { redrawSide: true }),
     }, shapeOpts.map(([v, t]) =>
       h("option", { value: v, selected: v === set.size, title: v === "source" ? st.source_size : v }, v === "source" ? tx("inspector.source", st.source_size) : t)));
     const reshaped = set.size !== "source" && set.size !== st.source_size;
     const fit = h("div", { class: "seg", role: "group", "aria-label": tx("inspector.fill") }, [["auto", tx("ui.auto")], ["crop", tx("inspector.crop")], ["pad", tx("inspector.bars")], ["blur", tx("inspector.blur")]].map(([v, t]) =>
-      h("button", { type: "button", "aria-pressed": String(set.fit === v), onclick: () => mutate((n) => { n.set.fit = v; }, { redrawSide: true }) }, t)));
+      h("button", { type: "button", "aria-pressed": String(shownFit(st, set) === v), onclick: () => mutate((n) => { n.set.fit = v; }, { redrawSide: true }) }, t)));
     const at = pictured ? (hasSourceRange(pictured) ? (pictured.in + pictured.out) / 2 : pictured.at || 0) : 0;
 
     // Cache the crop preview <img> element so toggling unrelated settings does not reload it.
@@ -324,11 +324,11 @@ export function createInspector(context, studio) {
       reshaped ? h("div", { class: "row2" }, h("span", {}, tx("inspector.fill")), fit) : null,
       reshaped && split ? h("div", { class: "row2" }, h("span", {}, tx("inspector.crop")), h("p", { class: "hint" },
         tx("inspector.clipShowsTwoCropsOfIts", split.i + 1))) : null,
-      reshaped && set.fit === "crop" && !split ? h("label", { class: "row2" }, h("span", {}, tx("ui.follow")), h("span", { class: "opt" }, h("input", {
-        type: "checkbox", checked: set.focus === "follow",
+      reshaped && shownFit(st, set) === "crop" && !split ? h("label", { class: "row2" }, h("span", {}, tx("ui.follow")), h("span", { class: "opt" }, h("input", {
+        type: "checkbox", checked: followsCrop(st, set),
         onchange: (e) => mutate((n) => { n.set.focus = e.target.checked ? "follow" : [0.5, 0.5]; }, { redrawSide: true }),
       }), tx("inspector.moveTheCropWithThePeople"))) : null,
-      reshaped && set.fit === "crop" && !split && focusControl && set.focus !== "follow" ? h("div", { class: "row2" }, h("span", {}, tx("inspector.keepInFrame")), focusControl) : null,
+      reshaped && shownFit(st, set) === "crop" && !split && focusControl && !followsCrop(st, set) ? h("div", { class: "row2" }, h("span", {}, tx("inspector.keepInFrame")), focusControl) : null,
       camProtectNote ? h("p", { class: "hint" }, camProtectNote) : null,
       st.simple ? h("label", { class: "row2" }, h("span", {}, tx("inspector.length")), h("input", {
         type: "number", min: 1, step: 0.5, placeholder: tx("inspector.keepTheCutsAsTheyAre"),

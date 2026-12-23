@@ -49,7 +49,7 @@ export function createVersionExport() {
     const cancel = node.querySelector(".cancel-versions") === document.activeElement;
     const active = !!pending || working;
     const old = job?.version && job.version !== clip.version;
-    const last = !old && !active && job?.result;
+    const last = old || active ? null : job?.result;
     const heading = h("h3", {}, tx("versions.videoVersions"));
     const note = h("p", { class: "hint" }, blocked || tx("versions.rebuildFromTheOriginalShotsCheck"));
     const warning = message || (job?.status === "failed" ? job.message :
@@ -106,7 +106,7 @@ export function createVersionExport() {
         .map(([key, label]) => h("option", { value: key, selected: fit === key }, label)));
     const children = [heading, note, shapes, mode, limitRow, custom, h("div",{class:"version-actions"}, check, start)];
     if (error) children.push(error);
-    if (last?.versions.length) {
+    if (last?.versions?.length) {
       if (last.status === "partial") {
         const rest = last.pending.map(s => RATIO[s] || s).join(", ");
         children.push(h("p", { class:"hint", role:"status" }, tx("versions.stillToExport") + rest));

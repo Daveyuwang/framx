@@ -310,10 +310,9 @@ def state(out: str) -> dict:
         audio.append(entry)
     first = next((c for c in n["video"] if c.get("source")), None)
     if first and first.get("link") and first["link"]["stage"] == "preview":
-        dimensions = {"width": first["link"]["size"][0], "height": first["link"]["size"][1]}
+        source_size = first["link"]["size"]
     else:
-        info = index(first["source"]) if first and not first.get("sequence") else None
-        dimensions = info.meta if info else (first or {}).get("sequence")
+        source_size = clip_picture({**first, "camera": None}) if first else None
     overlays = []
     req_overlays = req.get("overlays") or []
     look = captioning.caption_look(n)
@@ -369,7 +368,8 @@ def state(out: str) -> dict:
             "outside": rec.get("outside") or [], "changed": bool(changed := render.changed_after(Path(out).expanduser().resolve())),
             "replaced": not changed and Path(out).expanduser().resolve().stat().st_mtime_ns != rec["mtime"],
             "source_name": names[0] if len(names) == 1 else f"{len(names)} files" if names else "titles",
-            "source_size": f"{dimensions['width']}x{dimensions['height']}" if dimensions else None, "size": st["size"],
+            "source_size": "x".join(map(str, source_size)) if source_size else None, "size": st["size"],
+            "other_fit": req.get("fit") or "auto",  # how a frame of another shape is filled unless the user chooses
             "settings": {**{k: st.get(k) for k in ("size", "fit", "focus", "captions", "length", "purpose", "caption_style")},
                          "focus": "follow" if st.get("reframe") == "follow" else st.get("focus"),
                          "caption_style": feedback.kept_look(st.get("caption_style"), st.get("size"), whole=True),
@@ -624,7 +624,8 @@ def _edited_overlay(rec, change):
         base.update(start=change.get("start", 0), end=change.get("end"))
     if change.get("size") is not None:
         base.pop("font_size", None)
-    base.update({k: change[k] for k in ("text", "position", *timeline.TITLE_KEYS, "in", "box", "blend") if change.get(k) is not None})
+    base.update({k: change[k] for k in ("text", "position", *timeline.TITLE_KEYS, "in", "box", "blend") if change.get(k) is not None
+                 and not (k == "position" and i is not None and change[k] == prev.get(k))})  # as the edit says it
     return base
 
 
@@ -855,12 +856,26 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
     return tl
 
 
-def with_draft(rec: dict) -> dict:
-    """The saved edit with the changes the user has not saved in Studio, as **Save and render** would make it."""
+def laid_out(rec: dict, tl: dict, body: dict) -> dict:
+    """The timeline of a draft as it is rendered. In another shape than the saved edit has, its shots, zooms and small layers are laid
+    out as in chat. What the user placed in the draft stays there."""
+    from . import auto_frame, framing
+    size = tl["size"]
+    shape = "x".join(map(str, timeline.normalize(tl)["size"])) if size == "source" else size
+    if not auto_frame.reshapes(shape, rec):
+        return tl
+    return {**framing.adapt(tl, shape, (body.get("settings") or {}).get("fit"), saved=rec), "size": size}
+
+
+def with_draft(rec: dict, *, listed: bool = False) -> dict:
+    """The saved edit with the changes the user has not saved in Studio, as **Save and render** would make it. To list them,
+    `listed` skips the layout for a new shape, which looks at the footage."""
     kept = drafts.of(rec)
     if not (save := kept.get("save")):
         raise ValueError(f"framx has no unsaved changes to {Path(rec['output']).name} to build on.")
     tl = _edited_timeline(rec, save, cache(edit.Index))
+    if not listed:
+        tl = laid_out(rec, tl, save)
     return {**rec, "request": tl, "timeline": timeline.normalize(tl), "fixes": save.get("fixes") or [],
             "unsaved": _waiting(rec, kept)}
 
@@ -874,7 +889,7 @@ def unsaved(rec: dict) -> dict | None:
     if not (kept := drafts.of(rec)):
         return None
     try:
-        draft = with_draft(rec)
+        draft = with_draft(rec, listed=True)
     except (LookupError, OSError, ValueError):
         return _waiting(rec, kept)  # its footage moved
     return {**draft["unsaved"], **timeline_diff.listed(timeline_diff.changes(rec, draft)),
@@ -885,7 +900,7 @@ def preview(out: str, body: dict, destination: Path, lock: threading.Lock) -> di
     with lock:
         rec = _current_render(out, body)
         notes: list[str] = []
-        tl = _edited_timeline(rec, body, cache(edit.Index), notes=notes)
+        tl = laid_out(rec, _edited_timeline(rec, body, cache(edit.Index), notes=notes), body)
         pf = body.get("preview_frames")
         if (pf is not None and isinstance(pf, (tuple, list)) and len(pf) == 2
                 and all(type(x) is int for x in pf) and 0 <= pf[0] < pf[1]):
@@ -932,7 +947,8 @@ def _save(out: str, body: dict) -> dict:
     index = cache(edit.Index)
     _validate_fixes(body, index)
     notes: list[str] = []
-    tl = _edited_timeline(rec, body, index, notes=notes)
+    own = _edited_timeline(rec, body, index, notes=notes)
+    tl = laid_out(rec, own, body)
     r = render_timeline(tl, out, by="user", use_defaults=False, fixes=body.get("fixes") or [])
     drafts.keep(rec, drafts.timeline_id(rec), None)  # saved now
     warning = None
@@ -941,6 +957,10 @@ def _save(out: str, body: dict) -> dict:
     except (OSError, LookupError, ValueError) as err:
         fixes, warning = [], f"Saved the clip, but could not save word fixes to the source index: {err}"
     mine = record(out)
+    if tl is not own:  # what framx laid out for the new shape is no change of the user's
+        n = timeline.normalize(own)
+        mine = {**mine, "request": own, "timeline": n,
+                "settings": render.review_settings(own, n, *(mine["settings"][key] for key in ("captions", "music")))}
     sent, had = (body.get("settings") or {}).get("length"), rec["settings"].get("length")
     if mine["settings"].get("length") is None and had is not None and sent not in (None, "") and float(sent) == float(had):
         # the length yielded to the words the user left out; they did not change it

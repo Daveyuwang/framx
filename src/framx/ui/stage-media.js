@@ -120,7 +120,7 @@ export function createMedia(root, invalidate, failed) {
     if (!next) cover([]);
     else {
       if (next.error) { failed(); return; }
-      const fit = d.set.fit !== st.settings.fit ? d.set.fit : row.own_fit || d.set.fit || "crop";
+      const fit = (d.set.fit !== st.settings.fit && d.set.fit) || row.own_fit || st.settings.fit || "crop";
       const fill = !crop && (row.camera || fit === "crop");
       const at = sourceTime(st,row,local);
       const inherit = JSON.stringify(d.set.focus) === JSON.stringify(st.settings.focus);

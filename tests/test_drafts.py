@@ -2,8 +2,9 @@
 import shutil
 import urllib.error
 from pathlib import Path
+from unittest import mock
 
-from framx import app, render
+from framx import app, render, review
 from tests.helpers import SessionTestCase, make_index, make_video, sample_words
 
 
@@ -118,6 +119,20 @@ class TestDrafts(SessionTestCase):
                              ({"video": self.trip, "selection": {"transcript": "a", "sentences": [1, 1]}}, "Sentence numbers.*use quotes")):
             with self.assertRaisesRegex(AssertionError, why):
                 self.edit("No.mp4", **refused, unsaved=True)
+
+    def test_an_agent_gets_an_unsaved_format_laid_out(self):
+        now = self.page(self.trip)
+        settings = {**{k: now["settings"][k] for k in ("focus", "captions", "length", "caption_style")}, "size": "180x320", "fit": None}
+        self.keep(now, self.changes, save={"clips": [{"i": 0}, {"i": 1}], "audio": [], "settings": settings, "fixes": [], "note": "",
+                                           "overlays": [{"i": 0, "text": "Day one", "start": 0, "end": 2, "position": "center"}]})
+        with mock.patch("framx.follow.subjects", side_effect=AssertionError("reading a draft looks at no footage")):
+            seen, text = self.agent("prepare_edit", video=self.trip, pictures=False)
+        self.assertIn("size 320x180 → 180x320", text)
+        self.assertEqual(seen["unsaved"]["total_edits"], 1)
+        layout = lambda movie: {k: review.record(movie)["timeline"][k] for k in ("size", "video", "overlays")}
+        mine, asked = (self.edit(name, video=self.trip, **options)[0]["output"] for name, options in (
+            ("Mine.mp4", {"unsaved": True}), ("Asked.mp4", {"size": "180x320"})))
+        self.assertEqual(layout(mine), layout(asked))
 
     def test_words_corrected_there_reach_the_captions_an_agent_exports(self):
         talk = make_video(self.media_dir / "talk.mp4", duration=6, size="320x180")

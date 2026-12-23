@@ -37,7 +37,8 @@ def _unchanged(request, saved, keep):
     """The overlays of a request that its `saved` edit has as well, as (index, index there), without those in `keep`."""
     given, pairs = list(enumerate(saved["request"].get("overlays") or [])), []
     for i, raw in enumerate(request.get("overlays") or []):
-        same = next((row for row in given if all(raw.get(key) == row[1].get(key) for key in GIVEN)), None)
+        same = min((row for row in given if all(raw.get(key) == row[1].get(key) for key in GIVEN)),
+                   key=lambda row: raw.get("text") != row[1].get("text"), default=None)  # of two titles in one place, the same words
         if same and str(i) not in keep:
             given.remove(same)
             pairs.append((i, same[0]))

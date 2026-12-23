@@ -3,9 +3,9 @@ import test from "node:test";
 import {
   alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, cameraEnlargement, cameraSpeed, cameraWindow, canSmooth,
   clipChanged, clipDuration, clipPreviewFrames, createDraft, createHistory, deriveTimeline, describeCameraMove, describeFrameMove,
-  eased, fieldHistory, findingTargets, followShots, hiddenIn, hides, highlighted, isDirty, isSilent, mutedParts, parseFps, playbackTarget,
-  previewRangeOffset, previewRangeWindow, previewSeekTime, pulledArea, pushHistory, redoHistory, restyle, sameCamera, setHighlight, setSilent,
-  strays, undoHistory, wordSpan,
+  eased, fieldHistory, findingTargets, followsCrop, followShots, hiddenIn, hides, highlighted, isDirty, isSilent, mutedParts, parseFps,
+  playbackTarget, previewRangeOffset, previewRangeWindow, previewSeekTime, pulledArea, pushHistory, redoHistory, restyle, sameCamera,
+  setHighlight, setShape, setSilent, shownFit, strays, undoHistory, wordSpan,
 } from "../src/framx/ui/draft.js";
 import { carryDraft } from "../src/framx/ui/carry-draft.js";
 import { createKeeper, openHistory, packDraft, unpackDraft } from "../src/framx/ui/kept-draft.js";
@@ -1425,6 +1425,28 @@ function carried(st, now, edit, places = {}, gone = {}) {
     places: { video: each(st.clips), overlays: each(st.overlays), audio: each(st.audio), subtitles: each(st.subtitles), ...places } });
   return { ...found, mine: JSON.parse(JSON.stringify(d)), cuts: found.draft.clips.filter((c) => !c.removed).map((c) => [c.label || c.source, c.in, c.out]) };
 }
+
+test("In another shape framx fills the frame until the user chooses how", () => {
+  const wide = threeShots(undefined, { other_fit: "auto",
+    settings: { size: "1920x1080", fit: "crop", focus: null, captions: false, length: null, caption_style: null } });
+  const d = createDraft(wide), sent = () => buildSaveBody(wide, d).settings;
+  setShape(wide, d.set, "1080x1920");
+  assert.deepEqual([sent().size, sent().fit, shownFit(wide, d.set), followsCrop(wide, d.set)], ["1080x1920", null, "auto", false]);
+  setShape(wide, d.set, "source");
+  assert.equal(isDirty(wide, d), false);
+  setShape(wide, d.set, "1080x1080");
+  d.set.fit = "crop";
+  assert.equal(followsCrop(wide, d.set), true); // as it is rendered when nothing says where to look
+  d.set.focus = [.5, .5];
+  assert.equal(followsCrop(wide, d.set), false);
+  setShape(wide, d.set, "1080x1920"); // from one new shape to the next, the choice stays
+  assert.equal(sent().fit, "crop");
+  assert.equal(shownFit({ ...wide, other_fit: "blur" }, { ...d.set, fit: null }), "blur"); // what the edit asks for everywhere
+  // An agent made the square version meanwhile.
+  const square = { ...wide, settings: { ...wide.settings, size: "1080x1080" } };
+  const { draft } = carried(wide, square, ({ set }) => setShape(wide, set, "1080x1080"));
+  assert.equal(isDirty(square, draft), false);
+});
 
 test("Unsaved changes go on an agent's newer version, and the user's value wins", () => {
   const st = threeShots();
