@@ -1023,7 +1023,7 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 
 .ruler { position: relative; height: 26px; cursor: ew-resize; touch-action: pan-y; user-select: none; margin: 0 16px 0 52px; font-size: 11px; color: var(--faint); border-bottom: 1px solid var(--line); }
 .ruler span { position: absolute; top: 4px; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ruler span:first-child { transform: none; }
+.ruler .zero { transform: none; }
 .ruler .seek-marker { background: var(--ink); color: var(--bg); padding: 1px 6px; top: 2px; border-radius: 4px; pointer-events: none; font-weight: 600; }
 .editor.focus-view { --cols: minmax(0,1fr) auto minmax(0,1fr); }
 .editor.focus-view :is(.script, .side, .mtabs) { display: none; }
@@ -1884,7 +1884,8 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 /* Use the native picture bounds as the coordinate space. Never include the matte. */
 button.add-note { height: 32px; flex: none; }
 .tl-views:has(.add-note:not([hidden])) { gap: 6px; }
-.timeline:has(.frame-note[open]) > :not(.frame-note) { display: none; }
+/* Named one by one: with :not(.frame-note), each change of the timeline styled the whole page again. */
+.timeline:has(.frame-note[open]) > :is(.tl-bar, .tl-tools, .tl-body, .storyboard) { display: none; }
 .editor .timeline:has(.frame-note[open]) { max-height: none; min-height: 0; }
 .frame-note {
   position: static; margin: 0 auto; width: min(900px,100%); max-width: none; border: none;

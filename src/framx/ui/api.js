@@ -151,13 +151,15 @@ export function toast(text, error = false) {
   toastTimer = setTimeout(() => t.classList.remove("show"), error ? 7000 : 3500);
 }
 
-export function clock(t) {
-  const tenths = Math.round(t * 10);
-  return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`;
-}
 export const mins = (t) =>
   (t >= 3600 ? `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, "0")}` : `${Math.floor(t / 60)}`)
   + `:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+const fine = (digits) => (t) => {
+  const n = Math.round(t * 10 ** digits);
+  return `${mins(n / 10 ** digits)}.${String(n % 10 ** digits).padStart(digits, "0")}`;
+};
+export const clock = fine(1);
+export const stamp = fine(3);
 export const secs = (t) => tx("ui.secondsValue", (+t).toFixed(1));
 export function languageName(tag) {
   if (tag === "und") return tx("ui.subtitles");

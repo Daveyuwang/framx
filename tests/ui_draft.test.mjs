@@ -1226,7 +1226,7 @@ test("Split preserves source coverage and only keeps transitions and split sound
   assert.ok(dragResult(trim,40).end - dragResult(trim,40).start > .033);
   const head = editTarget(st,d,deriveTimeline(st,d),"clips",0,"end",0);
   assert.equal(dragResult(head,.8).patch.in,0);
-  assert.deepEqual([120,65,42,13,6,1].map(tickSpacing),[.5,1,2,5,10,100]);
+  assert.deepEqual([120,65,42,13,6,1,.02,.005].map(tickSpacing),[.5,1,2,5,10,60,3600,10800]);
 });
 
 import {

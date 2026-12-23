@@ -1,8 +1,8 @@
 // Direct timeline editing. Transient feedback belongs to the pointer, edits to the shared history.
 import { tx } from "./i18n.js";
-import { facts, h, icon, toast } from "./api.js";
+import { facts, h, icon, stamp, toast } from "./api.js";
 import { parseFps, said } from "./draft.js";
-import { applyDrag, dragResult, editTarget, splitAt } from "./timeline-edit.js";
+import { applyDrag, countsMinutes, dragResult, editTarget, splitAt } from "./timeline-edit.js";
 
 const TRACKS = {
   clips: [".clip.v", "data-draft", "selected"],
@@ -33,6 +33,8 @@ export function createTimelineTools(context, studio) {
     onclick: () => zoom(1) }, tx("timeline.fit"));
   const slider = h("input", { type: "range", "aria-label": tx("timeline.timelineZoom"), min: 0, max: 6, step: .05, value: 0,
     oninput: () => zoom(2 ** Number(slider.value)) });
+  // At least 64×, and in a long cut far enough to tell single frames apart: 240 px for each second.
+  const most = () => Math.max(6, Math.log2(240 * (ui.span || 0) / Math.max(1, tlBody.clientWidth - 68)));
   const scaleLabel = h("span", { class: "num" }, "1×");
   const tools = h("div", { class: "tl-tools", role: "group", "aria-label": tx("timeline.timelineEditing"), hidden: true },
     split, magnet, hint, h("div", { class:"tl-zoom" }, scaleLabel, slider, fit));
@@ -48,9 +50,9 @@ export function createTimelineTools(context, studio) {
     const anchor = pointerX ?? Math.min(left + width, Math.max(left,
       previous ? previous.left + previous.width * now() / ui.span : left));
     const fraction = previous ? (anchor - previous.left) / previous.width : 0;
-    scale = Math.min(64, Math.max(1,value));
+    scale = Math.min(2 ** most(), Math.max(1,value));
     slider.value = Math.log2(scale);
-    scaleLabel.textContent = +scale.toFixed(1) + "×";
+    scaleLabel.textContent = +scale.toFixed(scale < 10 ? 1 : 0) + "×";
     slider.setAttribute("aria-valuetext", scaleLabel.textContent);
     studio.viewer.drawTimeline();
     const scroller = tlBody.querySelector(".tl-scroll");
@@ -70,6 +72,7 @@ export function createTimelineTools(context, studio) {
     split.disabled = !!ui.busy;
     if (drag && !drag.button.isConnected) cancel();
     if (tools.hidden) return;
+    slider.max = most();
     for (const [kind, [selector, attr]] of Object.entries(TRACKS)) {
       for (const button of tlBody.querySelectorAll(selector)) {
         const index = Number(button.getAttribute(attr));
@@ -189,7 +192,7 @@ export function createTimelineTools(context, studio) {
     d.button.style.left = (100 * start / ui.span) + "%";
     d.button.style.width = "calc(" + (100 * (end - start) / ui.span) + "% - 2px)";
     const word = said(d.target.row) && d.target.edge !== "move";
-    const where = to != null ? tx("timeline.clip") + (to + 1) : d.target.kind !== "clips" ? timeLabel(start) :
+    const where = to != null ? tx("timeline.clip") + (to + 1) : d.target.kind !== "clips" ? (countsMinutes(ui.span) ? stamp : timeLabel)(start) :
       word ? tx("timeline.wordBoundary") : tx("timeline.duration");
     tip.replaceChildren(...facts([where, timeLabel(end - start)]));
     tip.hidden = false;

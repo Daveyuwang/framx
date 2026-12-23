@@ -199,6 +199,27 @@ async function longCut(browser,zh,width,colorScheme) {
   console.log(zh?"zh":"en",width,colorScheme,"72 seconds, wheel, zoom, scrub, split, undo, fit");
   await p.close();
 }
+
+// An hour reads in minutes and seconds, like the transport, and zooms in until single frames can be told apart.
+async function hourCut(browser,zh,width,colorScheme) {
+  const {url}=await request("hour");
+  const p=await browser.newPage({locale:zh?"zh-CN":"en-US",viewport:{width,height:900},colorScheme,reducedMotion:"reduce"});
+  p.setDefaultTimeout(10000);
+  await p.goto(url);
+  await p.locator(".clip.v").first().waitFor();
+  const labels=p.locator(".ruler span:not(.seek-marker)");
+  const whole=await labels.allTextContents();
+  assert.ok(whole[0]==="0:00" && whole.includes("40:00") && whole.includes("1:00:00"),whole.join(" "));
+  await p.getByLabel(zh?"时间轴缩放":"Timeline zoom").press("End");
+  assert.ok((await p.locator(".lane").first().boundingBox()).width/(3660*1.02)>225,"A second is not wide enough to tell frames apart");
+  await p.locator(".tl-scroll").evaluate(n=>{n.scrollLeft=n.scrollWidth/2;});
+  await labels.filter({hasText:/^31:07$/}).click();
+  assert.ok(await labels.count()<120,"Labels far outside the view were drawn");
+  await p.waitForFunction(()=>Math.abs(document.querySelector(".screen video").currentTime-(31*60+7))<.02);
+  await p.locator(".transport .num").first().filter({hasText:/^31:07\.0$/}).waitFor();
+  console.log(zh?"zh":"en",width,colorScheme,"an hour, labels, single frames, seek");
+  await p.close();
+}
 (async () => {
   const browser=await chromium.launch({channel:"chrome",args:["--disable-audio-output"]});
   try {
@@ -207,6 +228,7 @@ async function longCut(browser,zh,width,colorScheme) {
         await workflow(browser,width,theme,zh);
         await longCut(browser,zh,width,theme);
       }
+      await hourCut(browser,zh,zh?390:1440,zh?"light":"dark");
     }
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.stdin.end());

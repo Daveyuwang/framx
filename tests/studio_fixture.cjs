@@ -17,6 +17,7 @@ with tempfile.TemporaryDirectory() as root:
         subtitles=[dict(start=1,end=3,text="Keep the dial in frame.")],
         audio=[{"source":src,"role":"music","start":.5,"end":5.5,"in":1}])
     long = dict(size="320x180",fps=24,captions=False,loudness=False,video=[{"source":src,"in":0,"out":12,"mute":True}]*6)
+    hour = dict(size="160x90",fps=5,captions=False,loudness=False,video=[{"source":src,"at":3,"duration":d} for d in (*[600]*6,60)])
     stage = copy.deepcopy(short)
     stage["overlays"] = [dict(text="Light",start=.1,end=2.5,position="top",size=.09,background="#101010CC"),
         dict(image=str(local_cut.SAMPLE/"wordmark.png"),box=[.1,.43,.29,.16],start=.2,end=2.8),
@@ -54,7 +55,7 @@ with tempfile.TemporaryDirectory() as root:
             if req.startswith("short"):  # as if a title ran across this footage. A crop that follows it leaves bars to keep it whole
                 follow.subjects = lambda video, start, end, **_: [{"text": [.2, .8]}] * round((end - start) * follow.FPS)
             if req not in paths:
-                plan = stage if req.startswith("stage") else long if req=="long" else short
+                plan = stage if req.startswith("stage") else long if req=="long" else hour if req=="hour" else short
                 render.render_timeline(plan, str(out), use_defaults=False)
                 before = base / "before.mp4"
                 if plan is stage:

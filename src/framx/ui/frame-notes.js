@@ -1,14 +1,10 @@
 // Frame notes live in the composer until the user sends or copies the request.
 import { tx } from "./i18n.js";
-import { h, icon, mins } from "./api.js";
+import { h, icon, stamp } from "./api.js";
 
 export const MAX_NOTES = 8;
 const bounded = (x, max = 1) => Math.min(max, Math.max(0, x));
 const outputTime = (frame, fps) => frame / fps;
-function stamp(frame, fps) {
-  const ms = Math.round(outputTime(frame, fps) * 1000);
-  return mins(ms/1000) + "." + String(ms%1000).padStart(3, "0");
-}
 
 export function locations(notes) {
   if (!notes.length) return;
@@ -26,7 +22,7 @@ export function noteList(notes, edit, remove) {
   const list = h("ol", {class:"frame-notes", "aria-label":tx("frameNotes.attachedFrameNotes"), hidden:!notes.length});
   const hint = h("p", {class:"hint frame-warning", role:"alert", hidden:true});
   const rows = notes.map((note, i) => {
-    const at = stamp(note.frame, note.fps);
+    const at = stamp(outputTime(note.frame, note.fps));
     const name = tx("frameNotes.editFrameNote") + (i+1);
     const open = h("button", {class:"quiet small", "aria-label":name, title:note.text, onclick:()=>edit(i)},
       h("time", {}, at), h("span", {}, note.text));
@@ -112,8 +108,8 @@ export function frameNote(clip, video, el, current, note, attach) {
   function move(n) {
     frame = bounded(n,last);
     slider.value = frame;
-    timing.textContent = stamp(frame, fps) + tx("frameNotes.frame") + frame;
-    slider.setAttribute("aria-valuetext", tx("frameNotes.framePrefix") + frame + tx("frameNotes.at") + stamp(frame, fps));
+    timing.textContent = stamp(outputTime(frame, fps)) + tx("frameNotes.frame") + frame;
+    slider.setAttribute("aria-valuetext", tx("frameNotes.framePrefix") + frame + tx("frameNotes.at") + stamp(outputTime(frame, fps)));
     previous.disabled = !frame;
     next.disabled = frame === last;
     // Seek inside the frame, away from the neighbouring cut even at 30000/1001 fps.

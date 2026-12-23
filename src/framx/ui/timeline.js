@@ -2,7 +2,7 @@
 import { tx } from "./i18n.js";
 import { caption, clock, h, mins, plural, secs } from "./api.js";
 import { deriveTimeline, hasSourceRange, lead, said } from "./draft.js";
-import { tickSpacing } from "./timeline-edit.js";
+import { countsMinutes, tickSpacing } from "./timeline-edit.js";
 
 const TRACK_H = 40;
 const SLIM_H = 26;
@@ -304,15 +304,13 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
   const tracks = h("div", { class: "tracks" }, rows, over);
   const step = tickSpacing(pxPerSec);
   const rulerEl = h("div", { class: "ruler", "data-step": step });
-  for (let t = 0; t < span; t += step) rulerEl.append(h("span", { style: { left: pct(t) } }, tx("timeline.s", t)));
+  const cursor = h("span", { class: "seek-marker", hidden: true, "aria-hidden": "true" });
   if (clip) {
-    const cursor = h("span", { class: "seek-marker", hidden: true, "aria-hidden": "true" });
-    rulerEl.append(cursor);
     const position = e => {
       const r = V.el.getBoundingClientRect();
       const t = Math.max(0, Math.min(total, ((e.clientX - r.left) / r.width) * span));
       cursor.style.left = pct(t);
-      cursor.textContent = secs(t);
+      cursor.textContent = countsMinutes(span) ? clock(t) : secs(t);
       cursor.hidden = false;
       return t;
     };
@@ -344,6 +342,22 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
   const oldScroll = [previous?.scrollLeft || 0, previous?.scrollTop || 0];
   container.replaceChildren(scroller);
   scroller.scrollTo(...oldScroll);
+  // Zoomed in, a long cut has thousands of labels. Draw those in view and a screen to each side.
+  let labelled = [0, 0];
+  const drawLabels = () => {
+    const from = scroller.scrollLeft / pxPerSec, room = scroller.clientWidth / pxPerSec;
+    if (from >= labelled[0] && Math.min(span, from + room) <= labelled[1]) return;
+    labelled = [Math.max(0, from - room), Math.min(span, from + 2 * room)];
+    const labels = [];
+    for (let k = Math.ceil(labelled[0] / step); k * step < labelled[1]; k++) {
+      const t = k * step;
+      labels.push(h("span", { class: t ? null : "zero", style: { left: pct(t) } },
+        !countsMinutes(span) ? tx("timeline.s", t) : t % 1 ? clock(t) : mins(t)));
+    }
+    rulerEl.replaceChildren(...labels, cursor);
+  };
+  scroller.addEventListener("scroll", drawLabels, { passive: true });
+  drawLabels();
   if (growing.length) {
     void scroller.offsetWidth;
     for (const [v, style] of growing) Object.assign(v.style, style);

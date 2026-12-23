@@ -146,7 +146,7 @@ Drag a clip edge to trim or the middle to move it. V1 reorders shots. Text, subt
 
 When you remove, trim or reorder shots, the other tracks keep their times. **Inspector** then counts the items that no longer sit on their shots. Choose **Move with the shots** to put titles, pictures, subtitles and effects back in one step. What was on a removed shot leaves with it. Music and narration stay in place.
 
-Zoom with the slider or Cmd/Ctrl + wheel, and use **Fit** to see the entire cut. Focus a clip with Tab to nudge its start with comma or period. Add Shift for its end. Option + Left or Right moves it. One drag makes one Undo step. Escape abandons the drag.
+Zoom with the slider or Cmd/Ctrl + wheel, down to single frames in a cut of any length, and use **Fit** to see the entire cut. Focus a clip with Tab to nudge its start with comma or period. Add Shift for its end. Option + Left or Right moves it. One drag makes one Undo step. Escape abandons the drag.
 
 ### Review the shot order
 

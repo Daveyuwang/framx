@@ -1,6 +1,7 @@
 import { tx } from "./i18n.js";
 import { $, ACTIVE, AGENTS, clock, closePop, h, icon, mins, secs } from "./api.js";
 import { buildSaveBody, clipChanged, deriveTimeline, nextFrame, playbackTarget, said } from "./draft.js";
+import { countsMinutes } from "./timeline-edit.js";
 import { renderTimeline, renderTimelineHead } from "./timeline.js";
 
 export function createViewer(context, studio) {
@@ -212,7 +213,7 @@ export function createViewer(context, studio) {
     const edited = server.clip && ui.timeline?.dirty;
     unsaved.hidden = !edited;
     if (edited) {
-      unsaved.textContent = tx("viewer.unsavedChangesAbout", secs(ui.timeline.total));
+      unsaved.textContent = tx("viewer.unsavedChangesAbout", (countsMinutes(ui.span) ? clock : secs)(ui.timeline.total));
       unsaved.title = unsaved.textContent;
     }
     renderTimelineHead({

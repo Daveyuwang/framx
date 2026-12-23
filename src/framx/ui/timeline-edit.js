@@ -4,11 +4,14 @@ import { clipDuration, clipSourceRange, hasSourceRange, parseFps, said } from ".
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const seconds = v => Math.round(v * 1e6) / 1e6;
 
+// Seconds between two labels of the ruler: round in seconds, then in minutes and hours.
 export function tickSpacing(pxPerSecond) {
   const gap = 52 / Math.max(.0001, pxPerSecond);
-  const order = 10 ** Math.max(0, Math.floor(Math.log10(gap)));
-  return [.5, 1, 2, 5, 10].map(n => n * order).find(t => t >= gap) || 10 * order;
+  return [.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800].find(t => t >= gap) || 3600 * Math.ceil(gap / 3600);
 }
+
+// From about a minute on, a cut counts minutes and seconds, as the transport does.
+export const countsMinutes = span => span > 64;
 
 export function trackItems(timeline, kind) {
   if (kind === "clips") return timeline.segs.map(s => ({ index: s.draftIndex, start: s.t, end: s.t + s.d }));
