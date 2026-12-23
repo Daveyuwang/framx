@@ -25,7 +25,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .media import check_cancel, ffmpeg, rate as exact_rate, sampled_pictures, sdr
+from .media import ENGINE, av1_planes, check_cancel, ffmpeg, rate as exact_rate, sampled_pictures, sdr
 from .storage import write_json
 
 VERSION = 1
@@ -52,13 +52,10 @@ DARK, BRIGHT = 0.2, 0.8  # mean luma, video black 0 to white 1
 BLACK, WHITE = 18, 233   # 8-bit luma at or beyond which a pixel is black or white: video levels 16 and 235, within coding noise
 CLIPPED = 0.05     # share of the picture at black or at white worth a word
 TINT = 0.03        # mean colour offset worth a word, as a share of the colour range
-# AV1 of an even width and height is decoded by the Mac's media engine: a 20-minute 720p AV1 talk measured in 29 s
-# instead of 128 s, to the same values. Its 8-bit and 10-bit frames, made planar, match framx's ffmpeg decoding them in
-# software pixel for pixel. At an odd size the media engine's last column or row differs, so such files stay in
-# software, as do other codecs: hardware was slower for H.264 (18 s against 14 s on 11 minutes of 720p). A hardware run
-# that logs a decoding error, as at a sequence header that changes partway, is measured again in software from the
-# start.
-HARDWARE = ["-hwaccel", "videotoolbox", "-xerror"]
+# AV1 is decoded by the Mac's media engine where that gives the same pictures: a 20-minute 720p AV1 talk measured in 29 s
+# instead of 128 s, to the same values. Other codecs stay in software: hardware was slower for H.264 (18 s against 14 s on
+# 11 minutes of 720p). A hardware run that logs a decoding error is measured again in software from the start.
+HARDWARE = [*ENGINE, "-xerror"]
 
 
 class HardwareFailed(Exception):
@@ -212,11 +209,10 @@ def _decode(src, info: dict, rate: Fraction, size, sharp_size, accel: list[str],
 
 def measure(src, info: dict, shots: list[dict], cancel=None, report=None) -> dict:
     """Measure a video whose shots are known (shots.json): the action curve and its peaks, and for each shot its
-    strongest peak, camera, sharpness, and exposure. report(fraction, message) receives progress. AV1 of an even size
-    is decoded with HARDWARE, and again in software when that fails, as on a Mac without an AV1 decoder (M1 and M2)."""
+    strongest peak, camera, sharpness, and exposure. report(fraction, message) receives progress. AV1 is decoded with
+    HARDWARE where it can be, and again in software when that fails."""
     started = time.time()
-    av1 = (info.get("format") or "").startswith("av1") and info["width"] % 2 == 0 and info["height"] % 2 == 0
-    for accel in ([HARDWARE] if av1 else []) + [[]]:
+    for accel in ([HARDWARE] if av1_planes(src) else []) + [[]]:
         try:
             m = _measure(src, info, shots, accel, cancel, report)
         except HardwareFailed:

@@ -101,7 +101,7 @@ def _slide_edges(path, stamp, start, end):
     # Skip two scan lines at each edge when detecting analogue border noise.
     try:
         result = media.capture([media.ffmpeg(), "-nostdin", "-v", "error", "-xerror", "-ss", str(start),
-                                "-i", str(path), "-map", "0:v:0", "-an", "-vf",
+                                *(media.SOFTWARE if media.av1_planes(path) else []), "-i", str(path), "-map", "0:v:0", "-an", "-vf",
                                 f"trim=duration={end-start:.6f}{media.square(media.probe(path))},crop=iw:ih-4:0:2,bbox=min_val=30,metadata=print:file=-",
                                 "-frames:v", "2401", "-f", "null", "-"], text=True, timeout=6)
     except (subprocess.TimeoutExpired, OSError):

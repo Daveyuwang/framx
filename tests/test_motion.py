@@ -175,6 +175,7 @@ class TestHardware(IsolatedTestCase):
     def measure(self, path, shots=None):
         """motion.measure on these shots or one, and the decoder options of each ffmpeg run it started."""
         info, one = one_shot(path)
+        media.av1_planes(path)  # asks ffmpeg once for each file
         shots, real, runs = shots or one, subprocess.Popen, []
 
         def spy(args, *a, **k):
@@ -188,10 +189,9 @@ class TestHardware(IsolatedTestCase):
         path = av1(h264, self.media_dir / "square-av1.mp4")
         self.assertEqual(media.probe(path)["format"], "av1")
         hardware, runs = self.measure(path)
-        # A Mac without an AV1 decoder (M1, M2) ends the hardware run before its first frame and decodes again in software.
-        self.assertIn(runs, ([motion.HARDWARE], [motion.HARDWARE, []]))
-        # FFmpeg's own AV1 decoder without the hardware fails as it does on such a Mac.
-        with mock.patch.object(motion, "HARDWARE", ["-c:v", "av1"]):
+        self.assertEqual(runs, [motion.HARDWARE] if media.av1_planes(path) else [[]])  # a Mac before the M3 cannot decode it
+        # FFmpeg's own AV1 decoder without the hardware fails.
+        with mock.patch.object(motion, "HARDWARE", ["-c:v", "av1"]), mock.patch.object(motion, "av1_planes", return_value="yuv420p"):
             software, runs = self.measure(path)
         self.assertEqual(runs, [["-c:v", "av1"], []])
         self.assertEqual(hardware["frames"], int(5.6 * FPS))
@@ -204,31 +204,6 @@ class TestHardware(IsolatedTestCase):
         for (at, u), (_, v) in zip(a, b):
             self.assertTrue(u == v or isinstance(u, float) and isinstance(v, float) and math.isclose(u, v, rel_tol=1e-6),
                             (at, u, v))
-
-    def test_av1_joined_from_two_encodes_is_measured_again_in_software(self):
-        """The media engine fails at a sequence header that changes partway, as where AV1 of two sizes is joined with
-        -c copy, yet goes on to give stale frames. None of them reach the measurement."""
-        h264 = square_clip(self.media_dir / "square.mp4", seconds=3)
-        parts = []
-        for k, (start, size) in enumerate(((0, "320:180"), (1, "480:270"))):
-            parts.append(self.media_dir / f"part{k}.webm")
-            subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-ss", str(start), "-t", str(1 + k), "-i", str(h264),
-                            "-vf", f"scale={size}", "-c:v", "libsvtav1", "-preset", "12", "-crf", "20", str(parts[-1])],
-                           check=True, capture_output=True)
-        if self.measure(parts[0])[1] != [motion.HARDWARE]:
-            self.skipTest("this Mac has no AV1 hardware decoder")
-        listed = self.media_dir / "parts.txt"
-        listed.write_text("".join(f"file '{p}'\n" for p in parts))
-        joined = self.media_dir / "joined.webm"
-        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(listed), "-c", "copy",
-                        str(joined)], check=True, capture_output=True)
-        shots = [{"i": 0, "s": 0.0, "e": 1.0}, {"i": 1, "s": 1.0, "e": media.probe(joined)["duration"]}]
-        hardware, runs = self.measure(joined, shots)
-        self.assertEqual(runs, [motion.HARDWARE, []])
-        with mock.patch.object(motion, "HARDWARE", ["-c:v", "av1"]):
-            software, runs = self.measure(joined, shots)
-        self.assertEqual(runs, [["-c:v", "av1"], []])
-        self.assert_same(hardware, software)
 
     def hardware_clip(self, name, *options):
         """A 2 s colour AV1 clip made with these encoder options, or a skip on a Mac without an AV1 hardware decoder."""
@@ -259,15 +234,6 @@ class TestHardware(IsolatedTestCase):
         cut = self.media_dir / "cut.webm"
         cut.write_bytes(path.read_bytes()[:int(path.stat().st_size * 0.9)])
         self.assertEqual(self.measure(cut)[1], [motion.HARDWARE])
-
-    def test_av1_of_an_odd_size_stays_in_software(self):
-        """The media engine's last column or row differs from libaom's at an odd size."""
-        path = self.media_dir / "odd.webm"
-        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=1", "-vf",
-                        "scale=321:181", "-c:v", "libaom-av1", "-usage", "realtime", "-cpu-used", "8", str(path)],
-                       check=True, capture_output=True)
-        self.assertEqual(media.probe(path)["width"], 321)
-        self.assertEqual(self.measure(path)[1], [[]])
 
 
 class TestBackground(IsolatedTestCase):

@@ -22,7 +22,7 @@ import numpy as np
 from . import __version__, caption_presets, edit, feedback, file_size, grade as colour_grade, kinetic, records, sequence, sound, timeline, usage
 from .edit import index_of
 from .storage import cache_dir, locked, record_path, write_json
-from .media import bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, probe, sdr, square, video_input
+from .media import attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, probe, sdr, square, video_input
 from . import captioning, film, follow, footage, hide, smooth, spoken_words, timeline_checks
 
 
@@ -1199,42 +1199,43 @@ def _no_soundtrack(n):
 
 def _encode_default(args, tmp, err_path, dur_us, report, cancel, file_limit):
     report(0.2, "encoding video")
-    delivered = 0
-    last_report = time.monotonic()
-    with err_path.open("w") as err_file, subprocess.Popen(
-        args, stdout=subprocess.PIPE, stderr=err_file, text=True, cwd=tmp
-    ) as proc:
-        try:
-            assert proc.stdout is not None
-            for line in proc.stdout:
-                if cancel and cancel.is_set():
-                    proc.terminate()
-                    try:
-                        proc.wait(timeout=5)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        proc.wait(timeout=2)
-                    raise RuntimeError("render cancelled")
-                if line.startswith("frame="):
-                    delivered = int(line.split("=", 1)[1])
-                if line.startswith("out_time_us="):
-                    raw_us = line.split("=", 1)[1].strip()
-                    if raw_us.lstrip("-").isdigit():
-                        now = time.monotonic()
-                        if now - last_report >= 1.0:
-                            span = .55 if file_limit else .75
-                            frac = min(.2 + span, .2 + span * max(0, int(raw_us)) / dur_us)
-                            report(frac, "encoding video")
-                            last_report = now
-            code = proc.wait()
-        finally:
-            if proc.poll() is None:
-                proc.kill()
-                proc.wait(timeout=2)
-    if code:
-        err_txt = err_path.read_text(errors="replace") if err_path.exists() else ""
-        raise RuntimeError(f"ffmpeg failed: {err_txt[-800:]}")
-    return delivered
+    for command in attempts(args):
+        delivered = 0
+        last_report = time.monotonic()
+        with err_path.open("w") as err_file, subprocess.Popen(
+            command, stdout=subprocess.PIPE, stderr=err_file, text=True, cwd=tmp
+        ) as proc:
+            try:
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    if cancel and cancel.is_set():
+                        proc.terminate()
+                        try:
+                            proc.wait(timeout=5)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            proc.wait(timeout=2)
+                        raise RuntimeError("render cancelled")
+                    if line.startswith("frame="):
+                        delivered = int(line.split("=", 1)[1])
+                    if line.startswith("out_time_us="):
+                        raw_us = line.split("=", 1)[1].strip()
+                        if raw_us.lstrip("-").isdigit():
+                            now = time.monotonic()
+                            if now - last_report >= 1.0:
+                                span = .55 if file_limit else .75
+                                frac = min(.2 + span, .2 + span * max(0, int(raw_us)) / dur_us)
+                                report(frac, "encoding video")
+                                last_report = now
+                code = proc.wait()
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=2)
+        if not code:
+            return delivered
+    err_txt = err_path.read_text(errors="replace") if err_path.exists() else ""
+    raise RuntimeError(f"ffmpeg failed: {err_txt[-800:]}")
 
 
 def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, report=lambda frac, msg: None,

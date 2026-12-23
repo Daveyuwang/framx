@@ -57,10 +57,32 @@ def check_cancel(cancel):
         raise CancelledError("operation cancelled")
 
 
+# FFmpeg is slow at AV1. The media engine of a Mac with an M3 or later gives the same pictures several times faster, in a fraction of the
+# memory. A command that reads AV1 asks for software, which works everywhere, and `attempts` lets the engine try first.
+SOFTWARE, ENGINE = ["-hwaccel", "none"], ["-hwaccel", "videotoolbox"]
+
+
+def attempts(args) -> list[list]:
+    """The ways to run an FFmpeg command, from the fastest on. The next one is for when one fails, and the engine stops at any error."""
+    args = list(args)
+    quick = [ENGINE[1] if before == ENGINE[0] else arg for before, arg in zip([None, *args], args)]
+    return [[quick[0], "-xerror", *quick[1:]], args] if quick != args else [args]
+
+
 def capture(args, *, cancel=None, input=None, stdin=None, text=False, env=None, timeout=None, check=False, cwd=None):
     """Capture a media helper's output and reap the helper on cancellation or timeout."""
+    for command in attempts(args):
+        result = _captured(command, cancel, input, stdin, text, env, timeout, cwd)
+        if not result.returncode:
+            break
+    if check:
+        result.check_returncode()
+    return result
+
+
+def _captured(args, cancel, input, stdin, text, env, timeout, cwd):
     if cancel is None:
-        return subprocess.run(args, input=input, stdin=stdin, capture_output=True, text=text, env=env, timeout=timeout, check=check, cwd=cwd)
+        return subprocess.run(args, input=input, stdin=stdin, capture_output=True, text=text, env=env, timeout=timeout, cwd=cwd)
     check_cancel(cancel)
     deadline = time.monotonic() + timeout if timeout is not None else None
     with subprocess.Popen(args, stdin=subprocess.PIPE if input is not None else stdin or subprocess.DEVNULL,
@@ -83,10 +105,7 @@ def capture(args, *, cancel=None, input=None, stdin=None, text=False, env=None, 
                 pass
             raise
         check_cancel(cancel)
-        result = subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
-        if check:
-            result.check_returncode()
-        return result
+        return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
 
 
 class _Helper:
@@ -168,6 +187,14 @@ def ask(args, lines, cancel=None) -> list[str]:
 def piped(*commands, cancel=None, cwd=None) -> tuple[subprocess.CompletedProcess, list[int], str]:
     """Run commands that each read what the one before them writes. The result of the last, the exit codes of the others and what
     they all reported."""
+    for first in attempts(commands[0]):
+        done = _piped([first, *commands[1:]], cancel, cwd)
+        if not (done[0].returncode or any(done[1])):
+            break
+    return done
+
+
+def _piped(commands, cancel, cwd):
     running = []
     with tempfile.TemporaryFile() as log:
         try:
@@ -386,6 +413,25 @@ def video_input(path, info: dict) -> list[str]:
     return [*decoder, "-i", photo(path)]
 
 
+def av1_planes(path) -> str | None:
+    """How the pictures of an AV1 file lie in memory, "yuv420p" or "yuv420p10le", when this Mac's media engine gives the same ones as
+    software. Else None: at an odd size its last column or row differs, and where two files were joined and the way they are coded
+    changes, it goes on with wrong pictures and may not report an error."""
+    return _av1_planes(str(path), _revision(Path(path))) if probe(path)["format"].startswith("av1") else None
+
+
+@functools.lru_cache(maxsize=512)
+def _av1_planes(path, revision):
+    # Decode one picture, and list how each keyframe says that it is coded.
+    r = subprocess.run([ffmpeg(), "-hide_banner", "-nostdin", "-xerror", *ENGINE, "-discard:v", "nokey", "-i", path,
+                        "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-",
+                        "-map", "0:v:0", "-c:v", "copy", "-bsf:v", "filter_units=pass_types=1", "-f", "framecrc", "-"],
+                       capture_output=True, text=True, errors="replace")
+    said = re.search(r"^\s*Stream #0:[^\n]*?: Video: av1\b[^\n]*?, (yuv420p(?:10le)?)\b[^\n]*?, (\d+)x(\d+)", r.stderr, re.M)
+    coded = {row.split(",", 4)[4] for row in r.stdout.splitlines() if not row.startswith("#")}
+    return said[1] if said and not (r.returncode or int(said[2]) % 2 or int(said[3]) % 2 or len(coded) > 1) else None
+
+
 @functools.lru_cache(maxsize=512)
 def _preroll(path, second, revision):
     """Seek before the picture on screen. A keyframe can decode *before* a long hold and display after it."""
@@ -432,9 +478,9 @@ def _picture_clock(path, at, info, near=None):
     path = str(path)
     second = int(near if near is not None else at)
     seek = _preroll(path, second, _revision(Path(path))) if second > 0 else 0
-    args = (["-ss", str(seek), "-noaccurate_seek"] if seek else []) + video_input(path, info or {})
-    said = probe(path)
-    return args, f"PTS-round(({at - seek:.9f})/TB)", named(said) + square(said)
+    said, planes = probe(path), av1_planes(path)
+    args = [*(["-ss", str(seek), "-noaccurate_seek"] if seek else []), *(SOFTWARE if planes else []), *video_input(path, info or {})]
+    return args, f"PTS-round(({at - seek:.9f})/TB)", (f",format={planes}" if planes else "") + named(said) + square(said)
 
 
 def picture_input(path, at, info=None, *, near=None, speed=1, early=False):

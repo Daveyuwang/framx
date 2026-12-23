@@ -45,7 +45,7 @@ def _shots(path, start, end, stamp, cancel):
     args, clock = sampled_pictures(path, start, end - start, rate, info)
     looks = {"small": "32:18", "rows": "32:240:flags=area,scale=1:240", "columns": "320:18:flags=area,scale=320:1"}
     with tempfile.TemporaryDirectory() as folder:
-        r = capture([ffmpeg(), "-v", "error", "-nostdin", *args, "-filter_complex",
+        r = capture([ffmpeg(), "-v", "error", "-nostdin", "-y", *args, "-filter_complex",
                      f"[0:v:0]{clock}{sdr(info['hdr'])},format=gray,split=3[a][b][c];"
                      + ";".join(f"[{pad}]scale={size}:flags=area[{name}]" for pad, (name, size) in zip("abc", looks.items())),
                      *(part for name in looks for part in ("-map", f"[{name}]", "-f", "rawvideo", f"{folder}/{name}"))], cancel=cancel)

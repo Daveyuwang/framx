@@ -26,13 +26,14 @@ LOWEST = .95  # where captions can end when they go below a line of text
 def _looks(path, start, end, folder, cancel) -> tuple[list, list, np.ndarray]:
     """Two pictures of every second of a stretch: their times, their files and the _edges in them. Only its keyframes where they are
     about a second apart, since those take a fraction of the time."""
-    info, keys = media.probe(path, cancel=cancel), media.keyframes(path)
+    info, keys, planes = media.probe(path, cancel=cancel), media.keyframes(path), media.av1_planes(path)
     end = min(end, info["duration"] or end)
     quick = keys is not None and np.diff([start, *keys[(keys > start) & (keys < end)], end]).max() <= 1.2
     w, h = (max(4, round(240 * side / max(info["width"], info["height"])) * 4) for side in (info["width"], info["height"]))
     folder.mkdir()
     r = media.capture([media.ffmpeg(), "-v", "error", "-nostdin", *(["-skip_frame", "nokey"] if quick else []),
-                       "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", *media.video_input(path, info), "-an", "-filter_complex",
+                       "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", *(media.SOFTWARE if planes else []),
+                       *media.video_input(path, info), "-an", "-filter_complex",
                        f"[0:v:0]select='isnan(prev_selected_t)+gte(t-prev_selected_t,.45)',settb=1/1000,scale={w}:{h}{media.sdr(info['hdr'])},"
                        f"split[a][b];[a]format=yuvj420p[read];[b]scale={w // 2}:{h // 2}:flags=area,format=gray[small]",
                        "-map", "[read]", "-fps_mode", "passthrough", "-enc_time_base", "1/1000", "-frame_pts", "1", "-q:v", "4",
