@@ -129,6 +129,9 @@ class TestAutoFrame(IsolatedTestCase):
         self.assertEqual(framed({"source": str(tall)}, size="640x360"), ("auto", None))
         self.assertEqual(framed(shot, finished=True), ("crop", None))  # its shots and its text have tests of their own
         self.assertEqual(framed(shot, shot, layout={"video": {"0": {"focus": [.8, .4]}, "1": {"fit": "pad"}}}), ("auto", "crop", "pad"))
+        with mock.patch.object(media, "frames", wraps=media.frames) as read:
+            self.assertIsNone(auto_frame.window({**shot, "kind": "clip", "in": .1, "out": 1.8}, media.probe(busy), (360, 640)))
+        self.assertEqual([len(call.args[1]) for call in read.call_args_list], [1])  # the first picture of a real shot decides
         with mock.patch("framx.follow.compile_swift", side_effect=RuntimeError("run xcode-select --install")):
             self.assertEqual(framed(shot), ("auto", None))
 

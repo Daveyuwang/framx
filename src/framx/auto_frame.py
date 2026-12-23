@@ -456,7 +456,8 @@ def _bounds_across(path, stamp, start, end, sideways):
     times = np.linspace(start + offset, end - offset, min(9, max(3, round(end-start)+2)))
     left, right, top, bottom = 1., 0., 1., 0.
     extend, colours = True, []
-    for _, data in media.frames(path, times.tolist(), width=320):
+    for at in times.tolist():  # one at a time, as the first often decides
+        [(_, data)] = media.frames(path, [at], width=320)
         with Image.open(io.BytesIO(data)) as image:
             rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
         if sideways:

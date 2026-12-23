@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from .edit import cache_dir
-from .media import added, capture, compile_swift, ffmpeg, probe, sampled_pictures, sdr
+from .media import added, ask, capture, compile_swift, ffmpeg, probe, sampled_pictures, sdr
 from .storage import write_json
 
 FPS = 4          # frames looked at per second
@@ -119,11 +119,7 @@ def subjects(video, start: float, end: float, every: float | None = None, region
         if r.returncode:
             raise RuntimeError(f"ffmpeg could not read frames for subject tracking: {r.stderr[-300:]}")
         paths = sorted(str(f) for f in Path(tmp).glob("f*.jpg"))
-        r2 = capture([tool(cancel), *([] if every else ["--whole"])], input="\n".join(paths), cancel=cancel, text=True)
-        if r2.returncode:
-            detail = (r2.stderr or r2.stdout or "").strip()[-300:] or f"exit {r2.returncode}"
-            raise RuntimeError(f"Apple Vision subject helper failed (exit {r2.returncode}): {detail}")
-        out = r2.stdout.splitlines()
+        out = ask([tool(cancel), *([] if every else ["--whole"])], paths, cancel)
     rows = [json.loads(line) for line in out]
     write_json(cache, rows, compact=True)
     return rows

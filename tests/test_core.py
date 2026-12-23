@@ -6,6 +6,7 @@ import sys
 import threading
 import unittest
 from concurrent.futures import CancelledError
+from unittest import mock
 
 import numpy as np
 
@@ -31,6 +32,34 @@ class TestCorePipeline(IsolatedTestCase):
                 media.capture(sleeper, input=payload, cancel=done, timeout=5)
         finally:
             timer.cancel()
+
+    def test_a_helper_stays_open_for_the_next_series(self):
+        script = """import os, sys, time
+for line in sys.stdin:
+    if line == "\\n":
+        k = 0
+        continue
+    k += 1
+    if line == "stop\\n":
+        sys.exit("no picture")
+    time.sleep(30 if line == "wait\\n" else 0)
+    print(os.getpid(), k, flush=True)
+"""
+        helper = [sys.executable, "-c", script]
+        rows = [row.split() for row in media.ask(helper, ["a", "b"]) + media.ask(helper, ["c"])]
+        self.assertEqual([k for _, k in rows], ["1", "2", "1"])
+        self.assertEqual(len({pid for pid, _ in rows}), 1)
+        with self.assertRaisesRegex(RuntimeError, "helper stopped with exit code 1: no picture"):
+            media.ask(helper, ["stop"])
+        done = threading.Event()
+        threading.Timer(.1, done.set).start()
+        with self.assertRaises(CancelledError):
+            media.ask(helper, ["wait"], done)
+        with mock.patch.object(media._Helper, "STAY", .05):
+            self.assertNotIn(media.ask(helper, ["d"])[0].split()[0], {pid for pid, _ in rows})  # after an error, a new one
+            [last] = [open_ for open_ in media._Helper.idle if open_.args == helper]
+            last.timer.join(5)
+        self.assertIsNotNone(last.process.returncode)
 
     def test_search_takes_a_folder_on_the_command_line(self):
         for name in ("a.mp4", "b.mp4"):
@@ -1379,7 +1408,6 @@ class TestCorePipeline(IsolatedTestCase):
         import math
         import subprocess
         import wave
-        from unittest import mock
         import numpy as np
         from framx import capcheck, cloud, follow, index
 

@@ -1,9 +1,11 @@
 """ffmpeg helpers. framx runs the static ffmpeg that imageio-ffmpeg ships, so nothing else needs
 installing and every machine has the same filters (libass for captions) and encoders."""
+import atexit
 import functools
 import math
 import os
 import re
+import select
 import signal
 import stat
 import subprocess
@@ -80,6 +82,82 @@ def capture(args, *, cancel=None, input=None, stdin=None, text=False, env=None, 
         if check:
             result.check_returncode()
         return result
+
+
+class _Helper:
+    """A program that reads lines and answers each with one. It stays open for a while after its last answer, since Apple Vision takes
+    longer to start than to look at a short shot."""
+    STAY = 30  # s
+    idle, lock = [], threading.Lock()
+
+    def __init__(self, args):
+        self.args, self.log = args, tempfile.TemporaryFile()
+        self.process = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True)
+        self.answered = select.poll()
+        self.answered.register(self.process.stdout, select.POLLIN)
+
+    @classmethod
+    def take(cls, args):
+        with cls.lock:
+            for helper in [helper for helper in cls.idle if helper.args == args]:
+                cls.idle.remove(helper)
+                helper.timer.cancel()
+                if helper.process.poll() is None:
+                    return helper
+                helper.end()
+        return cls(args)
+
+    def rest(self):
+        self.timer = threading.Timer(self.STAY, self.leave)
+        self.timer.daemon = True
+        with self.lock:
+            self.idle.append(self)
+        self.timer.start()
+
+    def leave(self):
+        with self.lock:
+            if self not in self.idle:  # asked again just now
+                return
+            self.idle.remove(self)
+        self.end()
+
+    def end(self):
+        self.process.kill()
+        self.process.communicate()
+        self.log.close()
+
+
+@atexit.register
+def _end_helpers():
+    for helper in list(_Helper.idle):
+        helper.leave()
+
+
+def ask(args, lines, cancel=None) -> list[str]:
+    """The answers of a helper to these lines, one for each. A blank line before them tells it that a new series starts."""
+    check_cancel(cancel)
+    helper, answers = _Helper.take(list(args)), []
+    try:
+        print(file=helper.process.stdin)
+        for line in lines:
+            check_cancel(cancel)
+            print(line, file=helper.process.stdin, flush=True)
+            while not helper.answered.poll(200):  # ms
+                check_cancel(cancel)
+            answers.append(helper.process.stdout.readline())
+            if not answers[-1]:
+                raise BrokenPipeError
+    except BrokenPipeError:
+        code = helper.process.wait()
+        helper.log.seek(0)
+        said = helper.log.read().decode(errors="replace").strip()[-300:]
+        helper.end()
+        raise RuntimeError(f"the {Path(args[0]).name} helper stopped with exit code {code}: {said}") from None
+    except BaseException:
+        helper.end()
+        raise
+    helper.rest()
+    return answers
 
 
 def piped(*commands, cancel=None, cwd=None) -> tuple[subprocess.CompletedProcess, list[int], str]:

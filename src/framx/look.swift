@@ -1,8 +1,8 @@
-// Where the subject is in each image, with Apple Vision. Paths come as arguments or one per line on stdin;
-// prints one JSON line per image: {"people": [[x, y, w, h, confidence]], "faces": [[x, y, w, h]],
-// "salient": [[x, y, w, h]]}, boxes normalized with the origin at the top left. After --whole each line also says what
-// a crop has to leave whole, looked for in every fourth image: "screen", true for a slide, a document or a screen
-// recording, and "text", the left and right edge of the titles and captions in the picture.
+// Where the subject is in each image, with Apple Vision. Reads one path per line on stdin and answers each at once with
+// a JSON line: {"people": [[x, y, w, h, confidence]], "faces": [[x, y, w, h]], "salient": [[x, y, w, h]]}, boxes
+// normalized with the origin at the top left. A blank line starts the images of another clip. After --whole each line
+// also says what a crop has to leave whole, looked for in every fourth image of a clip: "screen", true for a slide, a
+// document or a screen recording, and "text", the left and right edge of the titles and captions in the picture.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -57,17 +57,13 @@ func titles(_ handler: VNImageRequestHandler) throws -> [Double] {
     return half.map { [0.5 - $0, 0.5 + $0] } ?? []
 }
 
-var paths = Array(CommandLine.arguments.dropFirst())
-let whole = paths.first == "--whole"
-if whole { paths.removeFirst() }
-if paths.isEmpty {
-    while let line = readLine() {
-        if !line.isEmpty { paths.append(line) }
-    }
-}
-var screen = false, text: [Double] = []
-for (k, path) in paths.enumerated() {
-    autoreleasepool {
+let whole = CommandLine.arguments.contains("--whole")
+setvbuf(stdout, nil, _IOLBF, 0)
+var k = -1, screen = false, text: [Double] = []
+while let path = readLine() {
+    k += 1
+    if path.isEmpty { (k, screen, text) = (-1, false, []) }
+    else { autoreleasepool {
         let people = VNDetectHumanRectanglesRequest()
         people.upperBodyOnly = false
         let faces = VNDetectFaceRectanglesRequest()
@@ -91,5 +87,5 @@ for (k, path) in paths.enumerated() {
         }
         let data = try! JSONSerialization.data(withJSONObject: out)
         print(String(data: data, encoding: .utf8)!)
-    }
+    } }
 }
