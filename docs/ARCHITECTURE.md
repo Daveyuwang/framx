@@ -120,7 +120,7 @@ The check also looks for captions that outlast a cut, unreadable captions, bad t
 
 ## Learn from review
 
-The review log records which words, clips, captions and settings changed. Preferences are grouped by purpose, usually a platform. Explicit defaults can take effect after one review. An inferred rule needs a second video or user confirmation. A saved reference cut carries the user’s reason for keeping it. Checks also record recurring types of unresolved findings as lessons. [Review workflow](README.md#keep-preferences-for-later-edits) · [Memory evaluation](../eval/README.md#review-memory)
+The review log records which words, clips, captions and settings changed. Preferences are grouped by purpose, usually a platform. Explicit defaults can take effect after one review. An inferred rule needs a second video or user confirmation. A saved reference cut carries the user’s reason for keeping it. If its cuts fall on the beats of its music more often than chance allows, `film.rhythm` adds the tempo and the length of each shot in beats. Checks also record recurring types of unresolved findings as lessons. [Review workflow](README.md#keep-preferences-for-later-edits) · [Memory evaluation](../eval/README.md#review-memory)
 
 ## Runtime and source map
 

@@ -1,4 +1,5 @@
-"""A finished film in one file, laid out in another shape: its shots, the black bars around them and the text that stands in them."""
+"""A finished film in one file: its shots and how they follow the music, and for another shape the black bars around them and the
+text that stands in them."""
 import hashlib
 import math
 from concurrent.futures import ThreadPoolExecutor
@@ -7,11 +8,12 @@ from pathlib import Path
 
 import numpy as np
 
-from . import auto_frame, follow, screen_text, shot_changes, timeline
+from . import auto_frame, follow, screen_text, shot_changes, sound, timeline
 from .media import opening, probe
 from .shot_changes import DARK
 from .storage import cache_dir, read_json, write_json
 
+NEAR = .07  # s between a cut and a beat it is made for: two frames
 NOTES = {"auto": "Each shot is framed on its own, and text in the picture stays whole. A logo without words can be cut off.",
          "crop": 'Each shot is framed on its own, and a crop can cut text in the picture. fit="auto" keeps it whole.'}
 PLAIN = {"source", "in", "out", "speed", "mute", "mute_at", "gain", "look", "background", "region", "hide"}  # of a clip, as true of its parts
@@ -28,6 +30,33 @@ def cuts(path, start, end, cancel=None) -> list[float]:
     """When a new shot begins between two moments of a video. A part of what was searched before needs no other look."""
     kept = next((times for a, b, times in read_json(_store(path), []) if a <= start + .01 and end <= b + .01), None)
     return [t for t in kept or [t for t, _ in shots(path, start, end, cancel)] if start < t < end]
+
+
+def rhythm(path, cuts, duration, cancel=None) -> dict | None:
+    """How a film is cut to its music: the length of each shot in beats, and how many cuts are on a beat and at the start of a bar.
+    None without music, with less than a cut every 12 seconds, and where so many cuts could be on a beat by chance."""
+    music = sound.music(path, cancel=cancel) if len(cuts) >= max(4, duration / 12) else {"tempo": None}
+    if not music["tempo"]:
+        return None
+    beats, gap = np.array(music["beats"]), 60 / music["tempo"]
+    beats = np.r_[beats[0] - gap * np.arange(math.ceil(beats[0] / gap), 0, -1), beats,
+                  beats[-1] + gap * np.arange(1, 1 + max(0, math.ceil((duration - beats[-1]) / gap)))]
+    on_beat, on_bar = (sum(abs(marks - t).min(initial=1) <= NEAR for t in cuts) for marks in (beats, np.array(music["bars"])))
+    n, chance = len(cuts), min(1, 2 * NEAR / gap)
+    if on_beat < .7 * n or sum(math.comb(n, k) * chance ** k * (1 - chance) ** (n - k) for k in range(on_beat, n + 1)) > .01:
+        return None
+    nearest = [int(abs(beats - t).argmin()) for t in (0, *cuts, duration)]
+    return {"tempo": music["tempo"], "bar": music["meter"], "cuts": n, "on_beat": int(on_beat), "on_bar": int(on_bar),
+            "shot_beats": [b - a for a, b in zip(nearest, nearest[1:])]}
+
+
+def rhythm_text(r: dict) -> str:
+    """What an agent needs to cut other footage to other music in the same way."""
+    share = "All" if r["on_beat"] == r["cuts"] else f"{r['on_beat']} of the"
+    # which beat starts a bar is an estimate, and one that puts few cuts there is probably wrong
+    bars = f", {r['on_bar']} at the start of a bar of {r['bar']}" if 2 * r["on_bar"] >= r["cuts"] else ""
+    return (f"Cut to music at {r['tempo']:g} BPM. {share} {r['cuts']} cuts fall on a beat{bars}. "
+            f"Shots last {' '.join(map(str, r['shot_beats'][:60]))}{' …' if len(r['shot_beats']) > 60 else ''} beats.")
 
 
 def _store(path):

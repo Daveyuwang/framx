@@ -1293,6 +1293,7 @@
   "memory.savedExamples": "Saved examples",
   "memory.revision": "Revision",
   "memory.imported": "Imported",
+  "memory.cutToTheBeat": "Cut to the beat at {0} BPM",
   "memory.revisionExample": "Revision example",
   "memory.giveYourAgentAnExample": "Give your agent an example",
   "memory.importAFinishedVideoOrChoose": "Import a finished video or choose Use as reference in the editor. Add a note about its pacing, framing or sound.",

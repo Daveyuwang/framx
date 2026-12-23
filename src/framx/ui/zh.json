@@ -1292,6 +1292,7 @@
   "memory.dismissed": "已忽略",
   "memory.savedExamples": "已保存的示例",
   "memory.revision": "修订",
+  "memory.cutToTheBeat": "跟着节拍剪，{0} BPM",
   "memory.imported": "已导入",
   "memory.revisionExample": "修订示例",
   "memory.giveYourAgentAnExample": "给智能体一个示例",

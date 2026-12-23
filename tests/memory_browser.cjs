@@ -17,6 +17,9 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
             purpose="LinkedIn launch", before={"fit":"crop","cuts":[[0,40]]},
             ops=[{"op":"set","field":"fit","from":"crop","to":"blur"},{"op":"drop","s":0,"text":"Welcome"}],
             seconds={"before":40,"after":26+2*i}, cost={"total":7+i,"words":6+i,"settings":1,"spellings":0}))
+    feedback.keep([dict(kind="examples", example_kind="cut", purpose="Travel reel", output=folder+"/Alps.mp4", source=folder+"/Alps.mp4", name="Alps.mp4",
+        duration=34.1, size="1080x1920", imported=True, pinned=True, note="Slow start, fast end", digest=dict(mode="timeline", summary="9 clips (median 3.7 s)",
+            rhythm=dict(tempo=112.5, bar=4, cuts=8, on_beat=8, on_bar=5, shot_beats=[4,8,6,8,8,6,8,8,8])))])
     # Keep both the 45 s default and the learned 27 s suggestion within the recording.
     src = make_video(Path(folder)/"test.mp4", duration=50, fps=8)
     storage.write_json(app.videos_path(), [{"path":str(src), "size":"640x360", "duration":50, "added":1}])
@@ -135,6 +138,8 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await btn("Forget").first().press("Enter");
     await btn("Cancel").press("Enter");
     await section("References").click();
+    await p.getByRole("article").filter({hasText:"Alps.mp4"}).getByText("Cut to the beat at 112.5 BPM").waitFor();
+    await sizes("references");
     await btn("Add reference clip…").click();
     await btn("Choose a video…").waitFor();
     await sizes("reference");

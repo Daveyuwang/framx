@@ -27,7 +27,7 @@ When visual review is enabled and the user has agreed to send sampled frames to 
   - A spelling fix is `fix_words`.
   - A setting default to keep is `remember` with `settings`, such as `{"title_style":{"color":"yellow","background":"none"}}` for new titles or `{"captions":true,"loudness":-16,"fade_out":1}`. The first version of the next video starts from it, and `applied` in the reply names what it took. Give `edit_video` the `purpose` of a new clip. Leave it out to change one thing in a recording.
   - A target length is `remember` with `seconds` and `purpose`.
-  - An approved reference cut is `remember` with `reference`.
+  - An approved reference cut is `remember` with `reference`. It keeps the film's length, script and rhythm.
   - For an explicit user request to remember a content, tone or pacing rule, use `remember` with `rule` and `confirmed=true`.
   - Removing a preference, or a problem the user accepted, is `forget` with its id from `profile`; it never removes an ask to accept a problem or the user's answer to it.
 

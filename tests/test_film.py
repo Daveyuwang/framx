@@ -7,8 +7,8 @@ from unittest import mock
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from framx import auto_frame, feedback, film, follow, media, render, review, screen_text, shot_changes, timeline
-from tests.helpers import SessionTestCase
+from framx import auto_frame, feedback, film, follow, headless, media, render, review, screen_text, shot_changes, timeline
+from tests.helpers import SessionTestCase, make_music
 
 TALL = "360x640"
 
@@ -28,13 +28,14 @@ def barred(picture, high=24):
 
 class FilmTests(SessionTestCase):
 
-    def film(self, name, *shots, rate=30):
-        """A film of (picture, frames) with a rising tone. Its light flickers a little, so no frame is a copy of the last."""
+    def film(self, name, *shots, rate=30, music=None):
+        """A film of (picture, frames) with music or a rising tone. Its light flickers a little, so no frame is a copy of the last."""
         path = self.media_dir / f"{name}.mp4"
         height, width = shots[0][0].shape[:2]
+        tone = ["-i", str(music)] if music else ["-f", "lavfi", "-i", "aevalsrc='.3*sin(2*PI*(200+30*t)*t)':s=48000"]
         with subprocess.Popen([media.ffmpeg(), "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{width}x{height}", "-r", str(rate),
-                               "-i", "-", "-f", "lavfi", "-i", "aevalsrc='.3*sin(2*PI*(200+30*t)*t)':s=48000", "-shortest", "-preset", "ultrafast",
-                               "-crf", "14", "-pix_fmt", "yuv420p", str(path)], stdin=subprocess.PIPE) as coder:
+                               "-i", "-", *tone, "-shortest", "-preset", "ultrafast", "-crf", "14", "-pix_fmt", "yuv420p", str(path)],
+                              stdin=subprocess.PIPE) as coder:
             for k, picture in enumerate(picture for picture, frames in shots for _ in range(frames)):
                 coder.stdin.write((picture * (1 - k % 4 / 60)).astype(np.uint8).tobytes())
         return path
@@ -76,6 +77,26 @@ class FilmTests(SessionTestCase):
                        "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", "-an", str(hdr)], check=True)
         self.assertTrue(media.probe(hdr)["hdr"])
         np.testing.assert_allclose([row["s"] for row in shot_changes.shots(hdr, media.probe(hdr))], [row["s"] for row in rows], atol=.07)
+
+    def test_how_a_film_is_cut_to_its_music(self):
+        """An agent reads the length of each shot in beats and cuts to a slower song in the same way. A reference keeps the rhythm. Cuts
+        that miss the beats say nothing."""
+        beats = [4, 2, 2, 8, 4, 4]
+        path = self.film("beats", *((view(k), 15 * n) for k, n in enumerate(beats)), music=make_music(self.media_dir / "song.wav", duration=12))
+        page = headless.prepare_edit(path, mode="shots")
+        self.assertEqual(page["rhythm"], {"tempo": 120, "bar": 4, "cuts": 5, "on_beat": 5, "on_bar": 4, "shot_beats": beats})
+        said = "Cut to music at 120 BPM. All 5 cuts fall on a beat, 4 at the start of a bar of 4. Shots last 4 2 2 8 4 4 beats."
+        self.assertIn(said, headless.summary(page))
+        feedback.add_reference(path, purpose="Travel reel", speech=False)
+        self.assertIn(said, feedback.profile_text("Travel reel"))
+        self.assertIsNone(film.rhythm(path, [.9, 2.7, 4.4, 6.8, 9.3], 12))
+        song, out = make_music(self.media_dir / "slower.wav", duration=15, bpm=100), self.root / "Alike.mp4"
+        headless.edit_video(out, check="media", timeline={
+            "size": "160x90", "snap": "beats", "audio": [{"source": str(song), "role": "music"}],
+            "video": [{"source": str(path), "in": k, "out": k + n * 60 / 100, "mute": True} for k, n in enumerate(beats)]})
+        kept = feedback.add_reference(out)["digest"]["rhythm"]
+        self.assertEqual((kept["tempo"], kept["on_beat"], kept["shot_beats"]), (100, 5, beats))
+        self.assertIn("All 5 cuts fall on a beat. Shots last 4 2", film.rhythm_text({**kept, "on_bar": 1}))
 
     def test_a_crop_jumps_with_the_cut(self):
         """In every frame, at any rate, speed and direction, the bar that its shot is about stands in the middle."""

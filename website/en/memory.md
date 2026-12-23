@@ -24,4 +24,4 @@ In **New clip**, enter the purpose and expand the saved rules to see the confirm
 
 ## Keep an example {#reference}
 
-In the editor, open **Settings → Use as reference** on a saved cut. Add a reason such as “Leave one beat after the question”. Find it again in **Memory → References**. **Activity** lists recent reviews and recurring issues.
+In the editor, open **Settings → Use as reference** on a saved cut. Add a reason such as “Leave one beat after the question”. If the film is cut to music, framx also keeps its tempo and the length of each shot in beats, and your agent can cut the next video in the same rhythm. Find it again in **Memory → References**. **Activity** lists recent reviews and recurring issues.

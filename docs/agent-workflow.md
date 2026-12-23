@@ -32,6 +32,7 @@ In chat, `edit_video` returns the movie and a matching SRT when it has subtitles
 | Find the strongest argument | `prepare_edit` with `query` | Timed passages including context, uncertainty and earlier preferences |
 | Remove black bars | `region="active"` or `--region active` | Inspect the selected frame edges. Check the position of any retained credit |
 | Choose shots without speech | `prepare_edit` with `mode="shots"` | Scene labels, visible text and sampled picture |
+| [Follow the rhythm of a film](#follow-the-rhythm-of-a-film) | `prepare_edit` with `mode="shots"` on that film | Its tempo, the cuts on a beat and the length of each shot in beats, in `rhythm` |
 | [Show two cameras](#show-two-cameras-at-once) | `edit_video` with `panels` | Parallel views and one independent sound track |
 | Build a film | `creative_tools`, then `edit_video` with `timeline` | A separate source and purpose for each shot, text and sound on editable tracks |
 | Find a previous export by a line | `app` with `action="inspect"` and `query` | Matching movies, dates, sizes and output times |
@@ -60,6 +61,20 @@ In chat, use `edit_video(video="/work/jump.mp4", output="/work/slow.mp4", speed=
 A cut inside the footage stays a cut, and a picture that stays on screen for a while stays still. Footage that already has enough pictures, such as 60 fps at half speed in a 30 fps movie, plays as recorded. The first shot of each picture size can take ten seconds longer while macOS gets ready. framx keeps the drawn pictures, so a later change to a title does not draw them again.
 
 On a saved edit, `smooth=true` applies to every clip and video overlay that plays slower than it was recorded. `smooth=false` removes it. For one clip, set `"smooth": true` in the timeline or check **Smooth motion** in Studio.
+
+## Follow the rhythm of a film
+
+> Look at how ref.mp4 is cut to its music, then cut my skate clips to song.mp3 in the same way.
+
+Your agent reads the film with `prepare_edit(video="/work/ref.mp4", mode="shots")`. For a film cut to music, the answer has a line like this.
+
+```text
+Cut to music at 112.5 BPM. All 8 cuts fall on a beat, 5 at the start of a bar of 4. Shots last 4 8 6 8 8 6 8 8 8 beats.
+```
+
+The agent starts your song on a bar and gives your clips the same lengths in its beats. `"snap": "beats"` in the timeline then puts each cut exactly on its beat. framx says nothing about the rhythm when the cuts could be on the beats by chance, or when the film has only a few cuts, no beat or more than eight minutes.
+
+To follow the film again another time, ask your agent to keep it as a reference, or choose **Memory → References → Add reference clip…**.
 
 ## Make a silent loop
 

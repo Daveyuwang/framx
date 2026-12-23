@@ -257,7 +257,8 @@ function memoryContent(d, view, isCurrent, refresh) {
       const cut = x.example_kind === "cut";
       const title = cut ? link({ ...x, name: x.name || x.output?.split("/").pop() || tx("ui.clip") }) : x.instruction || tx("memory.revision");
       const detail = cut ? x.note || x.digest?.opening || x.digest?.summary : (x.highlights || []).slice(0, 2).join(", ");
-      const info = cut ? [x.duration && secs(x.duration), x.size && shape(x.size), x.imported && tx("memory.imported")].filter(Boolean).map(value => h("span", {}, value))
+      const info = cut ? [x.duration && secs(x.duration), x.size && shape(x.size), x.imported && tx("memory.imported"),
+        x.digest?.rhythm && tx("memory.cutToTheBeat", x.digest.rhythm.tempo)].filter(Boolean).map(value => h("span", {}, value))
         : x.seconds?.before != null ? secs(x.seconds.before) + " → " + secs(x.seconds.after) : tx("memory.revisionExample");
       return row({ key: x.id, title: [title, detail ? h("p", {}, detail) : null], group: clipsFor(x.group), info,
         image: x.clip_id ? h("img", { src: "/api/clips/" + x.clip_id + "/thumb", alt: "", loading: "lazy" }) : null,

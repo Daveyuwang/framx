@@ -271,7 +271,7 @@ Only the user accepts a problem, in the app's **Checks** tab. `check_video` list
 | `feedback` | `feedback` | Read every change, proposal instructions and edit cost for one clip or recent reviews, with any choice repeated in two videos. |
 | `learn_rules` | `learn-rules` | Inspect past reviews for one purpose. Save detected or agent-inferred editing rules with supporting review IDs. |
 | `profile` | `profile` | Read saved settings, rules, spellings, references and accepted problems for the clip’s purpose. |
-| `remember`, `forget` | `remember`, `forget`, `reference` | Keep or remove preferences. `forget` also removes a problem the user accepted, but not an ask to accept one or the user's answer to it. The CLI’s `reference` command pins a finished cut. |
+| `remember`, `forget` | `remember`, `forget`, `reference` | Keep or remove preferences. `forget` also removes a problem the user accepted, but not an ask to accept one or the user's answer to it. The CLI’s `reference` command pins a finished cut, with the rhythm of its cuts to music. |
 
 ```bash
 framx feedback clip.mp4

@@ -905,7 +905,7 @@ def reference_for(output) -> dict | None:
 def add_reference(video, purpose: str | None = None, note: str = "", pinned: bool = True,
                   report=None, speech: bool | None = None) -> dict:
     """Store a finished clip (rendered by framx or imported from disk) as a reference cut in profile.json."""
-    from . import index as idx_mod, media, render as render_mod
+    from . import film, index as idx_mod, media, render as render_mod, timeline
     v = Path(video).expanduser().resolve()
     if not v.is_file():
         raise FileNotFoundError(f"{video}: no such file")
@@ -923,7 +923,8 @@ def add_reference(video, purpose: str | None = None, note: str = "", pinned: boo
         st = rec["settings"]
         use_purpose = " ".join(str(purpose or st.get("purpose") or "").split()) or None
         idx = render_mod.index_of(rec["source"]) if rec.get("source") else None
-        dig = cut_digest(idx, rec)
+        dig, n = cut_digest(idx, rec), rec["timeline"]
+        starts, duration = [c["start"] / float(timeline.rate(n)) for c in n["video"][1:]], n["duration"]
         item = {"kind": "examples", "example_kind": "cut", "purpose": use_purpose,
                 "source": rec.get("source") or str(v), "output": str(v), "name": v.name,
                 "duration": round(rec["timeline"]["duration"], 1), "size": st.get("size"),
@@ -939,11 +940,14 @@ def add_reference(video, purpose: str | None = None, note: str = "", pinned: boo
         idx = edit.Index(v)
         dig = cut_digest(idx, {"imported": True, "duration": info["duration"],
                                "size": f"{info['width']}x{info['height']}", "shots": idx.shots})
+        starts, duration = [s["s"] for s in idx.shots[1:]], info["duration"]
         item = {"kind": "examples", "example_kind": "cut", "purpose": use_purpose,
                 "source": str(v), "output": str(v), "name": v.name,
                 "duration": round(info["duration"], 1), "size": f"{info['width']}x{info['height']}",
                 "captions": None, "end_card": [], "pinned": pinned, "imported": True,
                 "note": clean_note, "digest": dig}
+    if media.probe(v)["audio"] and (beats := film.rhythm(v, starts, duration)):
+        dig["rhythm"] = beats
     return keep([item])[0]
 
 
@@ -1124,6 +1128,9 @@ def _format_example(x: dict) -> str:
             body = f'"{dig.get("script") or dig.get("opening") or ""}"' + (f" [{extra}]" if extra else "")
         else:
             body = dig.get("summary") or "visual edit"
+        if dig.get("rhythm"):
+            from . import film
+            body += f". {film.rhythm_text(dig['rhythm'])}"
         note = f' [user note: "{x["note"]}"]' if x.get("note") else ""
         return f"- [{x['id']}] {', '.join(bits)}: {body}{note}"
     sec = x.get("seconds") or {}

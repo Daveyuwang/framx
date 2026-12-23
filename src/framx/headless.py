@@ -13,8 +13,8 @@ import re
 import unicodedata
 import wave
 
-from . import (checks, delivery, drafts, edit, feedback, fillers, frame_notes, hand_edits, index, media, origin, passages, phrasing, render,
-               review, saved_comparison, spoken_words, timeline, timeline_diff)
+from . import (checks, delivery, drafts, edit, feedback, fillers, film, frame_notes, hand_edits, index, media, origin, passages, phrasing,
+               render, review, saved_comparison, spoken_words, timeline, timeline_diff)
 from . import hide as hiding, smooth as slow_motion, subtitle_tracks as subs  # edit_video takes arguments of these names
 
 SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1080x1080", "4:5": "1080x1350"}
@@ -489,6 +489,9 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
                 rows = edit.rank_shots(idx, query, top=len(idx.shots))
             else:
                 rows = shot_sheet.shots(path, meta, cancel)
+                if not offset and meta["audio"] and not meta.get("silent_track") and meta["duration"] <= 480 and (
+                        beats := film.rhythm(path, [s["s"] for s in rows[1:]], meta["duration"], cancel)):
+                    result["rhythm"] = beats
             rows, page = _page(rows, offset, limit)
             shots = [{"cut": [s["s"], s["e"]], "seen": edit.seen(s),
                       **({"approximate":True} if s.get("approximate") else {})} for s in rows]
@@ -1255,7 +1258,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         style = caption_position({**(request.get("caption_style") or {}), **caption_style})
         request = caption_presets.import_words({**request, "caption_style": style}, out)
         bottom = (validate_style(request["caption_style"]) or {}).get("position")
-    from . import auto_frame, film, framing
+    from . import auto_frame, framing
     if (raw and (request.get("captions") or subtitles) and not music_bed
             and (bottom is None or bottom >= .8)
             and not layout and (fit or kept.get("fit")) not in ("crop", "pad") and speed in (None, 1) and retime_to is None):
@@ -1558,6 +1561,8 @@ def summary(result, *, mcp=False):
             lines.append("Samples across this recording. Use offset without a query to read each section.")
             for sample in result["outline"]:
                 lines.append(f'  Offset {sample["offset"]} at {sample["start"]:g} s, #{sample["sample"]} {sample["text"]}')
+        if beats := result.get("rhythm"):
+            lines.append(film.rhythm_text(beats))
         if any(row.get("approximate") for row in result.get("shots", [])):
             lines.append("~ marks a shot that starts or ends in a dissolve or a fade. Leave a margin there or inspect nearby frames.")
         for row in result.get("passages", []) + result.get("shots", []):

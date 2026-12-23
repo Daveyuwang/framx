@@ -24,4 +24,4 @@
 
 ## 留一条样片 {#reference}
 
-打开已保存的成片，在编辑器中点 **Settings → Use as reference**。最好补一句具体原因，比如“主持人问完话，停一拍再切嘉宾”。样片收在 **Memory → References**。想回看最近改过什么、哪些问题总出现，可以打开 **Activity**。
+打开已保存的成片，在编辑器中点 **Settings → Use as reference**。最好补一句具体原因，比如“主持人问完话，停一拍再切嘉宾”。如果样片是跟着音乐剪的，framx 还会记下它的速度和每个镜头占几拍，智能体下次就能照这个节奏剪。样片收在 **Memory → References**。想回看最近改过什么、哪些问题总出现，可以打开 **Activity**。

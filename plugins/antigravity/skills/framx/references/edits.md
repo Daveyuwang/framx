@@ -13,6 +13,7 @@ Pass it as `video`. A saved file reopens its tracks, including what the user has
 | Trim a source | `cuts=[[2,5],[8,10]]` keeps these ranges. `remove=[[5,8]]` drops an interval. |
 | Cut every um and uh | `remove="fillers"` finds those the transcript leaves out too and listens to each cut. Add `max_pause=0.5` for the dead air, or ranges as in `remove=["fillers",[5,8]]`. `dry_run=true` lists the cuts for the user first. English only. “Like” and “you know” stay. |
 | Find words or pictures | Call `prepare_edit(video,query="…")` or `prepare_edit(video,mode="shots")` first. |
+| Cut like another film | Read that film with `prepare_edit(film,mode="shots")`, then follow [its rhythm](directing.md#follow-a-film-the-user-likes). |
 | One continuous speech excerpt | `quotes={from:"first words",through:"last words"}`. Omit either key to keep that end. A list selects separate quotes. |
 | Captions | `captions=true` or `subtitles=[{start:0,end:2,text:"Hi"}]` in output time. They keep clear of text in the footage. `caption_style.position` turns that off and fixes every line, at 0.73 or less for phones. |
 | Move a title with a shot | `add_text={text:"Now",position:"top-right",shot:"last"}`. Or use start and end. `order=[1,0]` swaps two shots. |
