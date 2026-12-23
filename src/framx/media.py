@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .storage import cache_dir, prune
+from .storage import cache_dir, made
 
 SR = 16000  # sample rate the speech models take
 APPLE = (".heic", ".heif", ".avif")  # FFmpeg reads these as tiles or as a video
@@ -286,20 +286,18 @@ def photo(path, *, cancel=None) -> str:
         return str(path)
     form, end = ("jpeg", ".jpg") if kind in (".jpg", ".jpeg", ".heic", ".heif") else ("png", ".png")
     copy = cache_dir() / "photos" / (hashlib.sha1(repr((str(p), revision)).encode()).hexdigest()[:16] + end)
-    if not copy.exists():
-        copy.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=copy.parent) as folder:
-            made = Path(folder) / copy.name
-            capture(["sips", "-s", "format", form, "-s", "formatOptions", "95", "--matchTo", "/System/Library/ColorSync/Profiles/sRGB Profile.icc",
-                     str(p), "--out", str(made)], cancel=cancel)
-            if not made.exists():
-                if kind in APPLE:
-                    raise ValueError(f"{path}: macOS cannot read it as a picture")
-                return str(path)
-            made.replace(copy)
-        prune(copy.parent.glob("*.*"), 2e9)
-    os.utime(copy)
-    return str(copy)
+
+    def convert(to):
+        capture(["sips", "-s", "format", form, "-s", "formatOptions", "95", "--matchTo", "/System/Library/ColorSync/Profiles/sRGB Profile.icc",
+                 str(p), "--out", str(to)], cancel=cancel)
+        if not to.exists():
+            raise ValueError(f"{path}: macOS cannot read it as a picture")
+    try:
+        return str(made(copy, convert, 2e9))
+    except ValueError:
+        if kind in APPLE:
+            raise
+        return str(path)
 
 
 def probe(path, *, cancel=None) -> dict:

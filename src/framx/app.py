@@ -19,7 +19,7 @@ from concurrent.futures import CancelledError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, app_media, checks, cloud, drafts, edit, feedback, lessons, library_search, local_cut, proposals, review, runs, saved_comparison, storage
+from . import __version__, app_media, checks, cloud, drafts, edit, feedback, lessons, library_search, local_cut, proposals, review, runs, saved_comparison, sequence, storage
 from .runs import uid
 from .agent_settings import settings, settings_path as settings_path, update_settings, resolve
 
@@ -677,13 +677,13 @@ def handler(app: App):
                     return self.send_json({"settings": prefs, "models": models(app.models, prefs)})
                 return self.send_json(prefs)
             if what == "source" and rid and not post:
-                path, proof = app.sources.lookup(rid)
+                path, proof, *frames = app.sources.lookup(rid)
                 if sub == "thumb":
                     if proof != saved_comparison.stamp(path.stat()):
                         raise ValueError("The source changed. Reopen this clip.")
                     return self.reply(200, thumb(str(path), 0), "image/jpeg")
                 from .media import photo
-                shown = Path(photo(path))  # as the movie has it
+                shown = sequence.movie(json.loads(*frames)) if frames else Path(photo(path))  # as the movie has it
                 return self.file(str(shown), proof=proof if shown == path else None, ctype=app_media.TYPES[shown.suffix.lower()])
             if what == "import" and post:
                 if self.headers.get("X-Framx-Import") != "local" or self.headers.get("Origin") != "http://" + self.headers["Host"]:

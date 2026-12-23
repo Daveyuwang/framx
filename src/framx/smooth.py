@@ -5,7 +5,6 @@ or more. framx draws the missing ones between two recorded pictures: with Apple'
 with FFmpeg elsewhere. What it draws for a shot is kept as a movie with one picture for each of the shot's frames."""
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import tempfile
@@ -14,7 +13,7 @@ import numpy as np
 
 from . import footage
 from .media import capture, compile_swift, ffmpeg, picture_input, piped, probe
-from .storage import cache_dir, prune, read_json, write_json
+from .storage import cache_dir, made, read_json, write_json
 
 ENOUGH = .95       # new pictures for a frame. With this many, hardly one shows twice
 STEPS = 20         # new pictures in a second. With fewer, a movement looks like steps
@@ -173,15 +172,7 @@ def _kept(c, fps) -> Path:
 def movie(c, fps, cancel=None) -> Path:
     """The pictures drawn for a shot or an overlay, one for each of its frames. They stay for the next render."""
     target = _kept(c, fps)
-    if not target.exists():
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
-            made = Path(tmp) / target.name
-            write_json(target.with_suffix(".json"), _draw(*_part(c, fps), fps, made, cancel), compact=True)
-            made.replace(target)
-        prune(target.parent.glob("*.mp4"), ROOM)
-    os.utime(target)
-    return target
+    return made(target, lambda path: write_json(target.with_suffix(".json"), _draw(*_part(c, fps), fps, path, cancel), compact=True), ROOM)
 
 
 def moments(c, fps, count, cancel=None) -> np.ndarray:

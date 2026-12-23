@@ -17,7 +17,7 @@ const defaultAction = f => !f.video && !f.still ? "music" : f.still ? "overlay" 
 
 function sourceItem(row) {
   const path = row.source || row.path;
-  if (!path || !row.media_id) return null;
+  if (!path || !row.media_id || row.sequence) return null;
   const still = row.kind==="image" || !!row.still;
   return {path,name:row.name || path.split("/").pop(),media_id:row.media_id,
     still,video:!!row.kind && !still,audio:!row.kind || row.has_audio, picture:row.picture,

@@ -2,6 +2,7 @@
 import fcntl
 import json
 import os
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
@@ -59,6 +60,19 @@ def write_json(path: Path, obj, *, compact=False):
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def made(target: Path, make, room: float) -> Path:
+    """A file of the cache. `make` writes it to the path it is given when it is missing. Its folder keeps about `room` bytes."""
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=target.parent) as folder:
+            part = Path(folder) / target.name
+            make(part)
+            part.replace(target)
+        prune((file for file in target.parent.glob("*.*") if file.suffix != ".json"), room)
+    os.utime(target)
+    return target
 
 
 def prune(files, room: float, spare: float = 3600):

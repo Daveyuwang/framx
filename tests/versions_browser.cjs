@@ -34,16 +34,26 @@ with tempfile.TemporaryDirectory() as root:
     photo = Path(root)/"Photo.mp4"
     Image.new("RGB",(64,36),(110,110,110)).save(root+"/grey.png")
     headless.edit_video(photo, timeline={"size":"640x360","video":[{"image":root+"/grey.png","duration":3}],"captions":False})
+    frames = Path(root)/"Frames.mp4"
+    for k in range(60):
+        still = Image.new("RGBA",(64,36),(110,110,110,255))
+        still.paste((240,240,240,255),(k,0,k+4,36))
+        still.convert("RGB").save(f"{root}/solid-{k:02d}.png")
+        still.putalpha(Image.linear_gradient("L").rotate(90).resize((64,36)))
+        still.save(f"{root}/clear-{k:02d}.png")
+    numbered = lambda name: {"sequence":{"pattern":f"{root}/{name}-%02d.png","count":60,"fps":20}}
+    headless.edit_video(frames, timeline={"size":"640x360","video":[{**numbered("clear"),"background":"#803020"}],"captions":False,
+        "overlays":[{**numbered("solid"),"box":[.1,.1,.4,.4],"start":0,"end":3},{**numbered("clear"),"box":[.1,.6,.8,.3],"start":0,"end":3,"fit":"cover"}]})
     server = app.App()
     server.clip_url(asked)
-    print(json.dumps([server.url() + "#/clip/" + app.uid(out), app.uid(asked), *(server.url() + "#/clip/" + app.uid(path) for path in (plain,photo))]))
+    print(json.dumps([server.url() + "#/clip/" + app.uid(out), app.uid(asked), *(server.url() + "#/clip/" + app.uid(path) for path in (plain,photo,frames))]))
     sys.stdin.read()
     server.server.shutdown()
 `], {stdio:["pipe","pipe","inherit"]});
 
 (async () => {
   const [raw] = await Promise.race([once(app.stdout,"data"),once(app,"exit").then(()=>{throw Error("App exited");})]);
-  const [url, asked, plain, photo] = JSON.parse(raw.toString());
+  const [url, asked, plain, photo, frames] = JSON.parse(raw.toString());
   const browser = await chromium.launch({channel:"chrome"});
   const errors = [];
   try {
@@ -303,6 +313,9 @@ with tempfile.TemporaryDirectory() as root:
     await page.goto(photo);
     await page.locator(".tracks").waitFor();
     await follows("photo");  // as light as in the movie
+    await page.goto(frames);
+    await page.locator(".tracks").waitFor();
+    await follows("frames");  // numbered pictures as a shot and over it, transparent ones too
     assert.deepEqual(errors,[]);
     console.log("Version framing, crop drag, cancellation, reattach, playback, audio and editable timeline passed.");
   } finally {await browser.close();}

@@ -8,6 +8,9 @@ from pathlib import Path
 
 from PIL import Image
 
+from .media import bt709, capture, ffmpeg
+from .storage import cache_dir, made
+
 
 def frame_path(seq, index):
     return Path(seq["pattern"] % (seq["start_number"] + index))
@@ -101,6 +104,25 @@ def inputs(seq, start=0, count=None, speed=1):
     duration = frames / rate
     return ["-f", "image2", "-pattern_type", "sequence", "-framerate", str(rate), "-start_number",
             str(seq["start_number"] + start), "-start_number_range", "1", "-t", f"{float(duration):.9f}", "-i", seq["pattern"]]
+
+
+def movie(seq, cancel=None) -> Path:
+    """A small movie of all frames for a browser, which plays no numbered pictures. A WebM can be transparent."""
+    check_current(seq)
+    clear = seq.get("alpha", True)
+    coding = ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-auto-alt-ref", "0", "-crf", "18", "-b:v", "0"] if clear \
+        else ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "14"]
+    w, h = seq["width"], seq["height"]
+    share = min(1920 / max(w, h), max(1, 360 / h))  # Chrome on a Mac misreads the colours of a lower H.264 movie
+    scale = "scale=" + ":".join(str(2 * math.ceil(side * share / 2)) for side in (w, h))
+
+    def encode(to):
+        r = capture([ffmpeg(), "-v", "error", "-nostdin", *inputs(seq), "-vf", f"{scale},{bt709('yuva420p' if clear else 'yuv420p')}",
+                     *coding, "-g", "12", str(to)], cancel=cancel)
+        if r.returncode:
+            raise RuntimeError(f"framx could not play the frames {seq['pattern']}. {r.stderr.decode(errors='replace')[-300:]}")
+    name = hashlib.sha1(f"{seq['identity']} {seq['fps']}".encode()).hexdigest()[:16] + (".webm" if clear else ".mp4")
+    return made(cache_dir() / "sequences" / name, encode, 2e9)
 
 
 def check_current(seq):

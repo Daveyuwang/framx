@@ -221,6 +221,8 @@ def state(out: str) -> dict:
                     made=clip["source"] and made_note(clip["source"]))  # where the file came from, from its .made.json
         if c["kind"] == "color":
             clip["color"] = c["color"]
+        if c["kind"] == "sequence":
+            clip.update(sequence=c["sequence"], alpha=c["sequence"].get("alpha", True))
         if path := c.get("crop_path") or rec.get("crop_paths", {}).get(str(k)):  # framx 0.9.3 kept it beside the edit
             clip["tracking"] = {key: path[key] for key in ("in", "keys", "native", "window")}
         if c.get("background") and str(c["background"]).startswith("#"):
@@ -323,12 +325,12 @@ def state(out: str) -> dict:
     for k, o in enumerate(n["overlays"]):
         ov = {"i": k, **{key: o[key] for key in (
             "kind", "start", "end", "in", "speed", "loop", "fit", "opacity", "fade", "size", "color",
-            "background", "bold", "panel_box", "above_captions", "end_offset") if key in o}}
+            "background", "bold", "panel_box", "above_captions", "end_offset", "alpha") if key in o}}
         raw_o = req_overlays[k] if k < len(req_overlays) else {}
-        if o.get("sequence") or o.get("filters") and (raw_o.get("filters") or not raw_o.get("region")):
+        if o.get("filters") and (raw_o.get("filters") or not raw_o.get("region")):
             ov["filtered"] = True
-        if o.get("sequence"):
-            ov["sequence"] = True
+        if seq := o.get("sequence"):
+            ov.update(sequence=seq, source_duration=round(float(seq["count"] / Fraction(seq["fps"])), 6))
         if o.get("hide"):
             ov["hide"] = o["hide"]
         if o.get("move"):
@@ -949,7 +951,8 @@ def _view(c: dict, n: dict, block: list | None, cancel) -> dict | None:
         view["tracking"] = {"in": c["in"], **dict(zip(("keys", "native", "window"), render.follow_plan(c, (w, h))))}
     around = "blur" if c["fit"] == "blur" else c.get("background") or "#000000"
     lifted = c.get("caption_safe") and block and block[0] > .32  # a slide above the captions, always on black
-    if lifted or min(view["place"][2:]) > .998 or around != "blur" and not around.startswith("#"):  # nothing is left, or a picture file
+    full = min(view["place"][2:]) > .998 and not c.get("sequence", {}).get("alpha")  # nothing is left, nothing shows through
+    if lifted or full or around != "blur" and not around.startswith("#"):  # or it is a picture file
         around = "#000000"
     elif c.get("auto_window") or c.get("auto_surround"):
         around = "edges" if c.get("auto_window") else "field"

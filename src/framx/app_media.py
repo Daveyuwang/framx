@@ -1,6 +1,7 @@
 """Session-scoped preview handles for the local editor's own sources and picked media."""
 from collections import OrderedDict
 from pathlib import Path
+import json
 import secrets
 import shutil
 import tempfile
@@ -37,6 +38,9 @@ class Sources:
             identity = (path, saved_comparison.stamp(path.stat()))
         except (OSError, RuntimeError):
             return None
+        return self._handle(identity)
+
+    def _handle(self, identity):
         with self._lock:
             if identity in self._keys:
                 key = self._keys[identity]
@@ -51,6 +55,7 @@ class Sources:
             return key
 
     def lookup(self, key):
+        """A file and its stamp when the handle was given out, or the pattern of a frame sequence, None and the sequence as JSON."""
         with self._lock:
             if key not in self._files:
                 raise LookupError("Reopen the clip to load its source.")
@@ -62,7 +67,8 @@ class Sources:
         for row in added:
             del row["media_id"]  # from the page that stored these changes
         for row in (*state["clips"], *state["overlays"], *state["audio"], *added):
-            if key := self.register(row.get("source") or row.get("path")):
+            path, frames = row.get("source") or row.get("path"), row.get("sequence")
+            if key := self._handle((Path(path), None, json.dumps(frames))) if frames else self.register(path):
                 row["media_id"] = key
         return state
 

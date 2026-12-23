@@ -311,7 +311,7 @@ export function createLayers(root, context, studio, controls) {
             releaseMedia(node);
             const picture = o.still ? h("img", {alt:"",draggable:false}) :
               h("video", {playsinline:true,muted:true,preload:"auto"});
-            picture.className = "layer-content";
+            picture.className = o.alpha ? "layer-content alpha" : "layer-content";
             picture.addEventListener("error",controls.failed);
             picture.src = url;
             node.querySelector("span")?.remove();
