@@ -22,7 +22,8 @@ In chat, `edit_video` returns the movie and a matching SRT when it has subtitles
 | Shorten both ends | `trim=[1.5,0.5]` or `--trim 1.5 0.5` | Seconds removed from the start and end of this movie, before speed changes |
 | Play backward or make a loop | `direction="reverse"` or `direction="pingpong"` with `video` | Watch the turn and the seam. `mute=true` removes the entire audio stream. |
 | [Slow a shot down](#slow-a-shot-down) | `speed=0.5` and `smooth=true` with `video` | Fast movement in the result |
-| Remove a retake or filler word | `prepare_edit` with `words=true`, then `edit_video` with `remove` | The exact occurrence, both sides of each join |
+| Remove a retake or a word | `prepare_edit` with `words=true`, then `edit_video` with `remove` | The exact occurrence, both sides of each join |
+| [Cut every um and uh](#cut-every-um-and-uh) | `remove="fillers"` with `video` | The times and words in `fillers`, and what stayed in |
 | [Add subtitles from files](#add-subtitles-from-files) | `subtitle_tracks=[{"source":"/work/en.srt","language":"en"}]` with `video` | The languages and line counts in `subtitle_tracks` |
 | [Mute a word or a moment](#mute-a-word-or-a-moment) | `mute=["big shot",[12.3,12.8]]` with `video` | The times and words in `muted_parts`, and the captions |
 | [Blur faces](#blur-faces-or-part-of-the-screen) | `hide="faces"` with `video` | The shots without a face in `notes`, and moments where one still shows in `check` |
@@ -171,6 +172,20 @@ framx edit-video shorter.mp4 --video talk.mp4 --version "$VERSION" \
 ```
 
 Drop either list if you only need one. Captions default off for removals. Each `removed` entry includes the omitted source range and `at` in output seconds. Listen across those joins. If a word overlaps another, listen to the original and supply explicit times. Use one of `--remove`, `--selection`, `--cuts` or `--quote` at a time.
+
+## Cut every um and uh
+
+> 把 um、uh 这些口头禅都剪掉，先告诉我剪哪几处，再导出。
+
+```sh
+framx edit-video clean.mp4 --video interview.mp4 --remove fillers --dry-run
+```
+
+In MCP use `remove="fillers"`. A transcript leaves most of these sounds out, so framx listens to the recording again for them. It cuts each one together with the pauses beside it, so that one natural pause is left. Then it listens to every cut. If a word beside the cut has changed, the cut moves away from it. If the word still changes, the sound stays in. The plan and the result list every sound in `fillers`, with its time and the words around it. One that stays in has no `cut`. Drop `--dry-run` to render.
+
+Add `--max-pause 0.5` to shorten the other pauses as well, or `--trim-silence` to cut them by sound level. To drop other parts in the same edit, add their seconds to the list: `--remove '["fillers",[4,6.5]]'`. A saved edit keeps its titles, music and captions.
+
+This works for English so far. “Like” and “you know” stay, because they often belong to the sentence. Remove those by word number, as above. Each cut is a jump in the picture, so lay B-roll over the ones that show. framx can miss one now and then, so listen to the result. On an M5 Mac it took 20 seconds to find 48 of these sounds in a 7-minute talk. It keeps the list, so the next edit of that recording starts at once.
 
 ## Mute a word or a moment
 

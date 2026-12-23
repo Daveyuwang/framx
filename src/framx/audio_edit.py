@@ -23,14 +23,17 @@ def silence_settings(value):
                                        ("padding", .12, 0, 10))}
 
 
-def trim(path, info, settings, *, audio_only=False, cancel=None):
-    """Scan every channel in a single streaming pass. Never add opposite channels to assess silence."""
+def trim(path, info, settings, *, audio_only=False, without=(), cancel=None):
+    """Scan every channel in a single streaming pass. Never add opposite channels to assess silence. The ranges in
+    `without` count as silent, so that a filler goes together with the pauses beside it."""
     if not info["audio"] or not info["duration"]:
         raise ValueError("Silence removal needs a recording with an audio stream and a duration.")
     duration, padding = info["duration"], settings["padding"]
     db, minimum = settings["threshold_db"], settings["min_silence"]
+    # The filter switches on whole blocks of samples, so start one block early.
+    muted = f"volume=0:enable='{media.added([f'between(t,{a - .03:.3f},{b})' for a, b in without])}'," if without else ""
     command = [media.ffmpeg(), "-nostdin", "-nostats", "-xerror", "-hide_banner", "-i", str(path),
-               "-map", "0:a:0", "-af", f"silencedetect=noise={db:g}dB:duration={minimum:g}",
+               "-map", "0:a:0", "-af", f"{muted}silencedetect=noise={db:g}dB:duration={minimum:g}",
                "-map_metadata", "-1", "-f", "null", "-"]
     result = media.capture(command, cancel=cancel, text=True)
     if result.returncode:

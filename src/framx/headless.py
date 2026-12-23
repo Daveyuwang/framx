@@ -13,7 +13,7 @@ import re
 import unicodedata
 import wave
 
-from . import (checks, delivery, drafts, edit, feedback, frame_notes, hand_edits, index, media, origin, passages, phrasing, render,
+from . import (checks, delivery, drafts, edit, feedback, fillers, frame_notes, hand_edits, index, media, origin, passages, phrasing, render,
                review, saved_comparison, spoken_words, timeline, timeline_diff)
 from . import hide as hiding, smooth as slow_motion, subtitle_tracks as subs  # edit_video takes arguments of these names
 
@@ -200,7 +200,8 @@ def _saved_speech(record, quotes, report, cancel):
                 a, b = passages.span(idx, k, k)
                 if at(b) > at(a):
                     spans.append((word["w"], at(a), at(b)))
-            words.append({"section": section, **{field: at(word[field]) for field in ("s", "e", "on", "off")}})
+            words.append({"section": section, **{field: at(word[field]) for field in ("s", "e", "on", "off")},
+                          "ums": [[at(x), at(y)] for x, y in word.get("ums", ())]})
     return _quote_cuts(spans, quotes, n["duration"]) if quotes else None, words
 
 
@@ -219,6 +220,45 @@ def _speech_playback(playback, record, src, quotes, selection, max_pause, report
             playback["cuts"] = selected
     if max_pause is not None:
         playback.update(words=words, max_pause=max_pause)
+
+
+def _fillers(path, version, flat, report, cancel, max_pause=None):
+    """The um and uh sounds of a recording, or of the recordings a saved movie plays, at their times in the given video."""
+    def told(row, at=lambda t: t):
+        cut = {"cut": [at(t) for t in fillers.shortened(row, max_pause)]} if "cut" in row else {}
+        return {**{key: row[key] for key in ("text", "before", "after")}, "start": at(row["start"]), "end": at(row["end"]), **cut}
+    record = None
+    if not flat and render.has_edit(path):
+        try:
+            record = _saved(path, version)
+        except (OSError, LookupError, ValueError):
+            pass  # it is cut as footage then
+    if record is None:
+        _indexed(path, True, report, cancel)
+        return [told(row) for row in fillers.find(path, report, cancel)]
+    _index_dialogue(record["request"], report, cancel)
+    rows = []
+    for _, idx, first, last, start, speed in spoken_words.speech_of(record["timeline"]):
+        at = lambda t: round(start + (min(max(t, first), last) - first) / speed, 3)
+        rows += [told(row, at) for row in fillers.find(idx.source, report, cancel)
+                 if min(row["end"], last) - max(row["start"], first) > .04]
+    return rows
+
+
+def _fillers_lines(rows, status=None):
+    """The fillers that were or can be taken out and those that stay, each with the words around it, in seconds of the given video."""
+    def told(rows):
+        said = [f"{r['text']} {r['start']:.2f} ({r['before'] or 'start'} | {r['after'] or 'end'})" for r in rows[:60]]
+        return ", ".join(said) + (f" and {len(rows) - 60} more" if len(rows) > 60 else "")
+    cut, left = [r for r in rows if "cut" in r], [r for r in rows if "cut" not in r]
+    if not rows:
+        return ["No um or uh found."]
+    seconds = f"{math.fsum(r['cut'][1] - r['cut'][0] for r in cut):.1f} s"
+    takes = {None: f'{len(cut)} um and uh sounds, most of them missing from the transcript. edit_video with remove="fillers" takes them out '
+                   f"with the pauses beside them, {seconds} in all.",
+             "planned": f"Takes out {len(cut)} um and uh sounds with the pauses beside them, {seconds} in all."}
+    return ([f"{takes.get(status, takes['planned'].replace('Takes', 'Took'))} {told(cut)}."] if cut else []) + (
+        [f"Not taken out {told(left)}. Every cut tried there changed a word beside it."] if left else [])
 
 
 def _mute_parts(request, parts, report, cancel, n=None):
@@ -426,6 +466,10 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
         if mode == "speech":
             idx = _indexed(path, True, report, cancel)
             result.update(_passages(idx, query.strip(), offset, limit, words))
+            if fillers.named(query) and idx.words and fillers.hears(idx):
+                result["fillers"] = _fillers(path, version, False, report, cancel)
+                if result["fillers"]:
+                    result.pop("hint", None)
             if meta["width"]:
                 from . import auto_frame
                 spans = [[a, b] for a, b in auto_frame.graphic_spans(idx.shots) if any(
@@ -854,6 +898,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         (audio, replacing_mix), mute = _new_sound(audio, mute), False
     silence = (audio_edit.silence_settings(remove_silence)
                if remove_silence is not None and remove_silence is not False else None)
+    without_fillers, remove = fillers.asked(remove)
     if stabilize is not None and type(stabilize) is not bool:
         raise ValueError("Use stabilize=true on a moving video.")
     if smooth is not None and type(smooth) is not bool:
@@ -869,16 +914,19 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         raise ValueError("Choose voice_clean or mute. A muted video has no voice to treat.")
     if silence and (not video or base or timeline or panels or mute or any(x is not None for x in (
             cuts, quotes, trim, selection, remove, order, max_pause, music_bed, direction))):
-        raise ValueError("Use remove_silence with video as the only selection. "
+        raise ValueError('Use remove_silence with video as the only selection, or beside remove="fillers". '
                          "Use max_pause instead to trim indexed speech by word.")
+    if without_fillers and (not (video or base) or timeline or panels or mute or any(x is not None for x in (
+            cuts, quotes, trim, selection, order, music_bed, direction))):
+        raise ValueError('Use remove="fillers" with video as the only selection. Ranges in the same list, remove_silence and max_pause go with it.')
     delivery.check_sidecars(sidecars)
-    audio_only = (silence is not None or voice_clean) and Path(output).suffix.lower() in audio_edit.FORMATS
+    audio_only = (silence is not None or voice_clean or without_fillers) and Path(output).suffix.lower() in audio_edit.FORMATS
     out = delivery.movie_path(output) if audio_only else delivery.destination(output)
     if audio_only and (not video or mute or parts or flatten or captions or check == "full" or any(x is not None for x in (
             base, replace, replace_text, layout, timeline, panels, cuts, trim, region, order, quotes, selection, remove,
             add_text, overlays, audio, music_bed, rules, max_pause, subtitles, subtitle_tracks, caption_style, size, fit, purpose,
             direction, codec, max_duration, max_bytes, speed, retime_to, fps, preview_times, stabilize, look, hide, smooth))):
-        raise ValueError("For an audio file give video, remove_silence, voice_clean and optional loudness. "
+        raise ValueError('For an audio file give video, remove_silence, remove="fillers", voice_clean and optional loudness. '
                          "Use a movie output for other edits.")
     areas, hide = hiding.on_screen(hide)
     if areas and timeline is not None:
@@ -1010,16 +1058,22 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     verified_guard = None
     removed, factor = [], None
     info = media.probe(src, cancel=cancel) if src else None
-    gaps = []
+    gaps, ums, spoken = [], [], []
+    if without_fillers:
+        if remove is not None:
+            edit.validate_ranges(remove, info["duration"])
+        ums = _fillers(src, version, flatten, report, cancel, max_pause)
+        spoken = [row["cut"] for row in ums if "cut" in row]
     if silence:
         report(.02, "measuring quiet passages")
-        gaps = audio_edit.trim(src, info, silence, audio_only=audio_only, cancel=cancel)
-        if gaps:
-            remove = gaps
-            recutting = True
+        gaps = audio_edit.trim(src, info, silence, audio_only=audio_only, without=spoken, cancel=cancel)
+    if gaps or spoken:
+        gaps = remove = edit.union([*(remove or []), *gaps, *spoken], gap=.05 if spoken else 0)
+        recutting = True
     if audio_only:
         target = -16. if voice_clean and loudness is None else loudness or None
-        return audio_edit.deliver(src, out, info, version, gaps, silence, voice_clean, target, dry_run, cancel)
+        result = audio_edit.deliver(src, out, info, version, gaps, silence, voice_clean, target, dry_run, cancel)
+        return {**result, "fillers": ums} if without_fillers else result
     if info and not info["width"] and (voice_clean or silence):
         raise ValueError("Use an audio output (.wav, .flac, .m4a or .mp3) with an audio-only source.")
     # retime_to always refers to the final movie, including the return trip.
@@ -1333,9 +1387,12 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if info:
         result["input_media"] = {k: info[k] for k in ("duration", "width", "height", "fps", "format", "audio")}
     if silence:
-        result["remove_silence"] = {**silence, "removed_seconds": round(math.fsum(b-a for a, b in gaps), 6)}
-        if not gaps:
+        silent = round(math.fsum(b-a for a, b in gaps) - math.fsum(b-a for a, b in spoken), 6)
+        result["remove_silence"] = {**silence, "removed_seconds": silent}
+        if silent <= 0:
             result["notes"].append("No silence met the specified threshold, length and padding. All audio was kept.")
+    if without_fillers:
+        result["fillers"] = ums
     if request.get("voice_clean"):
         result["voice_clean"] = True
     mix = result.get("audio", {})
@@ -1463,9 +1520,12 @@ def summary(result, *, mcp=False):
     """Readable in the shell and by clients that ignore structured MCP content."""
     if result.get("audio_only"):
         output = delivery.chat_link(result["output"]) if mcp and result.get("version") else result["output"]
-        return (f"{result['status']} {output} ({result['duration']:.3f} s)\n"
-                f"Removed {len(result['removed'])} silent intervals. Voice cleanup "
-                + ("on." if result["voice_clean"] else "off."))
+        ums = result.get("fillers")
+        silent = [r for r in result["removed"] if r not in [row.get("cut") for row in ums or []]]
+        return "\n".join([f"{result['status']} {output} ({result['duration']:.3f} s)",
+                          *(_fillers_lines(ums, result["status"]) if ums is not None else []),
+                          (f"Removed {len(silent)} silent intervals. " if ums is None or silent else "")
+                          + f"Voice cleanup {'on' if result['voice_clean'] else 'off'}."])
     if "mode" in result:
         # A transcript line can be used as a quote verbatim. Show surrounding lines with a distinct prefix.
         info = result["media"]
@@ -1489,6 +1549,8 @@ def summary(result, *, mcp=False):
                 intervals = ", ".join(f"{a:g}–{b:g}" for a, b in result["graphics"])
                 lines.append(f"Possible slides, charts or on-screen text at {intervals} s. For a straight cut use the original video "
                              "with cuts and captions or subtitles. Default framing leaves room for captions around the graphics.")
+        if found := result.get("fillers"):
+            lines += _fillers_lines(found)
         if result.get("best_match"):
             lines.append(f"Best match #{result['best_match']} ({result['match_type']}). * marks matching lines.")
         if result.get("outline"):
@@ -1542,6 +1604,8 @@ def summary(result, *, mcp=False):
         if quiet := result.get("remove_silence"):
             lines.append(f"Removed {quiet['removed_seconds']:g} s below {quiet['threshold_db']:g} dB, "
                          f"leaving {quiet['padding']:g} s around audible passages.")
+        if "fillers" in result:
+            lines += _fillers_lines(result["fillers"], result["status"])
         if result.get("voice_clean"):
             lines.append("Cleaned clip sound and narration before adding music.")
         if editable := result.get("editable"):
@@ -1583,7 +1647,7 @@ def summary(result, *, mcp=False):
             lines.append(f"cuts {result['cuts']}")
             if len(result["spans"]) > 1:
                 lines.append(f"Output spans {result['spans']}.")
-        for omission in result.get("removed", [])[:12]:
+        for omission in [] if result.get("fillers") else result.get("removed", [])[:12]:
             lines.append(f'Removed {omission["source"]} in the source. Check {omission["at"]:g} s in the result.')
         if budget := result.get("file_limit"):
             measured = f"{result['media']['bytes']:,} bytes. " if result.get("media") else ""

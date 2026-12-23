@@ -32,6 +32,8 @@ When a take repeats, use the 1-based sentence numbers from `prepare_edit`. Pass 
 
 To remove a single take or word, read `framx prepare-edit INPUT --words --json`. Pass the original video and version with `--remove '{"transcript":"<ID>","sentences":[2],"words":[32]}'` using the numbers you found. With known times, use `--remove '[[2,4]]'`. Listen around each `at` time in `removed`. Add `--captions` if requested.
 
+To cut every “um” and “uh”, use `--remove fillers`. framx also finds those the transcript leaves out, and listens to each cut so that the words around it stay whole. Add `--dry-run` to see the list first, and `--max-pause 0.5` to shorten long pauses as well. This works for English so far.
+
 To silence words and keep the picture and timing, use `--mute-parts '["big shot",[12.3,12.8]]'`. It mutes the words each time they are said, and those seconds of the video.
 
 To blur every face, use `--hide-faces`. The faces stay blurred when you cut, zoom or resize later. `--no-hide-faces` shows them again. For one clip, use [**Inspector → Blur**](../cut/#blur). Tiny, blurred or turned faces can be missed, so watch the video before you share it.

@@ -76,10 +76,12 @@ def tighten(words, cuts, max_pause):
                 left, right = words[i], words[i+1]
                 if left.get("section") != right.get("section"):
                     continue  # Never erase a silent cutaway between two lines of speech.
-                a, b = left["off"], right["on"]
-                if b - a > max_pause and start < a < b < end:
-                    result.append([start, round(a + max_pause/2, 3)])
-                    start = round(b - max_pause/2, 3)
+                a = left["off"]
+                for b, after in [*(um for um in right.get("ums", ()) if a < um[0]), (right["on"], None)]:
+                    if b - a > max_pause and start < a < b < end:
+                        result.append([start, round(a + max_pause/2, 3)])
+                        start = round(b - max_pause/2, 3)
+                    a = after
         result.append([start, end])
     return result
 

@@ -267,7 +267,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      region: Annotated[list[float] | Literal["active"] | None, Field(description='Source crop [x,y,w,h] in fractions, or "active" to remove black bars and retain a detected corner mark.')] = None,
                      quotes: Annotated[list[str] | dict[str, str] | None, Field(description='One inclusive speech range {"from":"opening words","through":"closing words"}. Omit either to keep that end of the movie. A list selects separate exact passages.')] = None,
                      selection: dict | None = None, max_pause: float | None = None,
-                     remove: list[list[float]] | dict | None = None,
+                     remove: Annotated[str | list[list[float] | str] | dict | None, Field(description='Seconds to drop, e.g. [[4,6.5]]. "fillers" drops every um and uh, and hears each cut to spare the words beside it.')] = None,
                      remove_silence: Annotated[StrictBool | dict | None, Field(description='No transcript. true or {"threshold_db":-38,"min_silence":0.6,"padding":0.12}.')] = None,
                      stabilize: Annotated[StrictBool | None, Field(description="Reduce handheld shake on moving clips.")] = None,
                      look: Annotated[dict | None, Field(description='{"brightness":0,"contrast":1,"saturation":1,"gamma":1,"lut":"/film.cube"}. Give only changes.')] = None,

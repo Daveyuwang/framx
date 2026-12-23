@@ -117,7 +117,7 @@ def _edit_commands(sub):
     spoken.add_argument("--quote-range", nargs=2, metavar=("FIRST", "LAST"),
                         help="keep from the opening through the closing words. Use an empty string for either movie edge")
     edit_group.add_argument("--selection", metavar="JSON", help='{"transcript":"ID","sentences":[5,6,3]}')
-    edit_group.add_argument("--remove", metavar="JSON", help="ranges or transcript ID with words or sentences")
+    edit_group.add_argument("--remove", metavar="JSON", help="ranges, a transcript ID with words or sentences, or fillers for every um and uh")
     edit_group.add_argument("--order", metavar="JSON", help="reorder all saved shots, e.g. [2,0,1]")
     edit_group.add_argument("--max-pause", metavar="SEC", type=float, help="cap pauses between words")
     edit_group.add_argument("--trim-silence", "--remove-silence", action="store_true", help=argparse.SUPPRESS)
@@ -230,7 +230,7 @@ def _edit_command(a):
         result = headless.edit_video(a.output, video=a.video, cuts=_argument(a.cuts, "cuts"), trim=a.trim,
                                      region="active" if a.region == "active" else _argument(a.region, "region"),
                                      order=_argument(a.order, "order"), quotes=quotes, selection=_argument(a.selection, "selection"),
-                                     remove=_argument(a.remove, "remove"), music_bed=a.music_bed, layout=_argument(a.layout, "layout"),
+                                     remove="fillers" if a.remove == "fillers" else _argument(a.remove, "remove"), music_bed=a.music_bed, layout=_argument(a.layout, "layout"),
                                      overlays=_argument(a.overlays, "overlays"), audio=_argument(a.audio, "audio"),
                                      remove_silence=settings if a.trim_silence else None, voice_clean=a.voice_clean,
                                      max_pause=a.max_pause, captions=a.captions, subtitles=_subtitles(a.subtitles),

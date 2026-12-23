@@ -40,7 +40,8 @@ def argument_error(name, unknown, fields):
         "duration": "Set retime_to for a new playing time or cuts for an excerpt.",
         "text": 'Add a label with add_text={"text":"Title","end":2}.',
         "path": "Use video for the source and output for the new file.",
-    }.get(key) if name == "edit_video" else None
+        "fillers": 'Drop each um and uh with remove="fillers".',
+    }.get("fillers" if "filler" in key else key) if name == "edit_video" else None
     if not advice and "timeline" in fields:
         from .timeline import EDIT_FIELDS
         if key in EDIT_FIELDS:

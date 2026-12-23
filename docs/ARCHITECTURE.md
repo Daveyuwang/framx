@@ -41,6 +41,8 @@ flowchart LR
 
 `phrasing.py` uses the local audio level to subdivide long passages where the recognizer missed punctuation. It accepts a pause only between adjacent word midpoints, preserves word timestamps and correction keys, and adjusts the sound edges used for cutting. The caption builder respects these boundaries unless they split a word or keyword. Opening older long transcripts for editing can run this pass once under the index lock, without another transcription. An updated transcript ID invalidates stale selections.
 
+`fillers.py` finds “um” and “uh”. Whisper leaves most of them out and stretches the words beside them over the gap, but it writes them down when its prompt holds a few. The module listens again with such a prompt, and once more to words that last too long to be one word. It aligns this text with the transcript and measures each sound outward from its steadiest vowel. It then plays every cut to Whisper and compares the words on both sides. The list is kept with the index, where it also corrects the edges of the words beside each sound for cuts, captions and checks. Text, numbering and word times stay as they are, so corrections and transcript IDs remain valid.
+
 `kinetic.py` draws motion titles on the timeline clock. The editor preview and partial renders carry the same local frame offset. A wave with `sync="mix"` reads the stereo mix on the global output clock. Analysis uses a finite history before each frame. A seek can therefore recover the same frequency levels without drawing earlier pictures. The app accepts a fresh soundtrack through a picker handle that expires when the file changes or the app closes. Export writes ProRes media for the moving picture, title markers and the design metadata in OTIO.
 
 `framing.py` applies per-size framing to a copy of the saved request. `auto_frame.py` decides where a crop can fill the frame, for shots and for B-roll over them. `layers.py` finds a place in the new frame for titles, logos and small pictures. An optional proof sheet renders individual frames on the original clock. `versions.py` preflights all sizes against the saved frame count, renders each from the same request, compares the mix and reports partial results. The app tracks one export per master and local transcript jobs in `app_jobs.py`. A tab can rejoin while the local server runs. Completed movies survive a restart, in-flight progress does not.
@@ -120,7 +122,7 @@ The local browser app, CLI and MCP server call the same editing code. MCP suppor
 
 | Area | Source |
 | --- | --- |
-| Indexing, shots and speech cuts | [index.py](../src/framx/index.py), [motion.py](../src/framx/motion.py), [visual.py](../src/framx/visual.py), [edit.py](../src/framx/edit.py) |
+| Indexing, shots and speech cuts | [index.py](../src/framx/index.py), [motion.py](../src/framx/motion.py), [visual.py](../src/framx/visual.py), [edit.py](../src/framx/edit.py), [fillers.py](../src/framx/fillers.py) |
 | Ranges worth cutting, for search | [moments.py](../src/framx/moments.py) |
 | Timeline, compositing and sound | [timeline.py](../src/framx/timeline.py), [sequence.py](../src/framx/sequence.py), [render.py](../src/framx/render.py), [partial.py](../src/framx/partial.py), [sound.py](../src/framx/sound.py) |
 | Captions and titles | [spoken_words.py](../src/framx/spoken_words.py), [captioning.py](../src/framx/captioning.py), [caption_presets.py](../src/framx/caption_presets.py), [screen_text.py](../src/framx/screen_text.py) |

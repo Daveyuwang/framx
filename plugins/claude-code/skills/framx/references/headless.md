@@ -38,6 +38,8 @@ Use `edit_video(output=…,panels={"clips":[{"source":"/a.mov","in":2,"out":6},{
 
 Use `max_pause=0.5` to cap the gaps between spoken words. To choose the spans yourself, read `prepare_edit(video,words=true)` and pass them as `remove`. Check `removed` and listen near the joins.
 
+For the ums and uhs use `remove="fillers"`, alone or with `max_pause`. Do not look for them in the transcript, which leaves most of them out. `fillers` in the reply gives each time with the words around it. One without `cut` stayed in, because every cut tried there changed a word.
+
 ## “Keep seconds 3 to 8. No sign-in or browser.”
 
 ```sh

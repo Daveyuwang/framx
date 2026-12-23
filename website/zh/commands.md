@@ -32,6 +32,8 @@ framx edit-video revised.mp4 --video titled.mp4 \
 
 只删某一次口误时，先用 `framx prepare-edit INPUT --words --json` 找到原片里那一句或那个词的编号。把原片和版本号传给 `edit-video`，加上 `--remove '{"transcript":"<ID>","sentences":[2],"words":[32]}'`，把示例里的 ID 和编号换成刚才查到的值。已知时间段也可直接用 `--remove '[[2,4]]'`。按 `removed` 里的 `at` 在成片里试听剪口。需要字幕时加 `--captions`。
 
+想把英文里的 um、uh 都剪掉，用 `--remove fillers`。转写里没写出来的也能找到，剪完每一处都会再听一遍，确认前后的词还完整。想先看清单，加 `--dry-run`。想顺便缩短长停顿，加 `--max-pause 0.5`。目前只支持英文。
+
 只想消音、不动画面和时长，用 `--mute-parts '["big shot",[12.3,12.8]]'`。每次说到这几个词都会消音，12.3 到 12.8 秒也会消音。
 
 想把人脸都模糊掉，用 `--hide-faces`。之后再剪、放大或换画幅，人脸也一直是模糊的。`--no-hide-faces` 可以恢复。只想模糊某个片段，用编辑器里的 [**Inspector → Blur**](../cut/#blur)。很小、很糊或侧过去的脸可能会漏掉，发布前请先看一遍成片。

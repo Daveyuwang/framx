@@ -79,6 +79,9 @@ class Index:
             self.shots = [dict(sh, e=min(sh["e"], duration)) for sh in self.shots if sh["s"] < duration]
         self.source = self.meta["source"]
         self._keys = _word_keys(self.words)
+        if (self.dir / "fillers.json").exists():
+            from . import fillers
+            fillers.tighten(self.words, fillers.kept(self.dir) or [])
         fixes = self.fixes()
         if fixes:
             at = {key: k for k, key in enumerate(self._keys)}
@@ -337,8 +340,9 @@ def snap(idx: Index, start: float, end: float, sentences=True) -> dict | None:
 def span(words: list[dict], first: int, last: int, air: float = 0.15) -> list[float]:
     """The cut that plays words first to last: `air` seconds outside their sound, never past the quiet
     point between two words."""
-    before = words[first - 1]["cut_after"] if first > 0 else 0.0
-    return [round(max(before, words[first]["on"] - air), 2), round(min(words[last]["cut_after"], words[last]["off"] + air), 2)]
+    before = words[first].get("clear_from", words[first - 1]["cut_after"] if first > 0 else 0.0)  # an um is over by then
+    after = words[last].get("clear_to", words[last]["cut_after"])
+    return [round(max(before, words[first]["on"] - air), 2), round(min(after, words[last]["off"] + air), 2)]
 
 
 def validate_ranges(ranges: list, duration: float):

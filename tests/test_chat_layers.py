@@ -291,7 +291,7 @@ class TestChatLayers(IsolatedTestCase):
     def test_corrections_in_mcp_and_cli(self):
         async def main():
             async with Client(server.mcp) as client:
-                for bad, hint in [({"fit": "covr"}, "Did you mean cover?"), ({"captons": True}, "Did you mean captions?"),
+                for bad, hint in [({"fit": "covr"}, "Did you mean cover?"), ({"captons": True}, "Did you mean captions?"), ({"remove_fillers": True}, 'remove="fillers"'),
                                   ({"overwrite": True}, "fresh output"), ({"caption_file": "/a.ass"}, "inside timeline"), ({"video": "undefined/foo"}, "absolute path for video")]:
                     r = await client.call_tool("edit_video", {"output": str(self.out), **bad})
                     self.assertTrue(r.is_error)
