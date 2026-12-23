@@ -252,8 +252,8 @@ export function createShell(context, studio) {
     const primary = waiting && !isDirtyNow && !ui.busy
       ? h("button", { class: "primary", onclick: finishReview }, tx("shell.doneReviewing"))
       : h("button", { class: "primary", "aria-label": ui.busy || tx("shell.saveAndRender"),
-        title: waiting && !ui.busy ? tx("shell.rendersTheClipAndTellsYour") : null,
-        disabled: !isDirtyNow || !!ui.busy, onclick: () => studio.project.saveEdit() },
+        title: ui.busy ? null : waiting ? tx("shell.rendersTheClipAndTellsYour") : tx("shell.saveAndRenderCmdS"),
+        "aria-keyshortcuts": "Meta+S", disabled: !isDirtyNow || !!ui.busy, onclick: () => studio.project.saveEdit() },
       ui.busy ? [h("span", { class: "spin" }), h("span", { class: "save-detail" }, ui.busy)]
         : h("span", {}, tx("shell.save"), h("span", { class: "save-detail" }, tx("shell.andRender"))));
     topbar({

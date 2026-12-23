@@ -109,6 +109,21 @@ async function workflow(browser,width,colorScheme,zh) {
       assert.ok(await save.isEnabled(),track);
       await act(undo);
     }
+    for(const track of [".clip.v",".clip.t",".clip.subtitle",".clip.m"]){
+      const items=page.locator(track), count=await items.count();
+      await items.first().focus();
+      await page.keyboard.press("Delete");
+      assert.equal(await items.count(),count-1,track);
+      if(count>1) assert.ok(await items.first().evaluate(el=>el===document.activeElement),"The item in its place has the focus");
+      await act(undo);
+      assert.equal(await items.count(),count,track);
+    }
+    // A clicked item goes too, also after a jump to the next cut. The next press leaves the rest alone.
+    await video.nth(1).click();
+    await page.locator(".transport button").last().click();
+    for(const key of ["Backspace","Backspace"]) await page.keyboard.press(key);
+    assert.equal(await video.count(),1);
+    await act(undo);
     const before=await video.first().getAttribute("aria-label");
     await drag(page,video.first(),px*3,false);
     assert.notEqual(await video.first().getAttribute("aria-label"),before);
@@ -152,7 +167,7 @@ async function workflow(browser,width,colorScheme,zh) {
     await smooth.check();
     await capture("smooth");
     const slowed=page.waitForResponse(r=>r.url().endsWith("/save"));
-    await act(save);
+    await page.keyboard.press("Meta+s");
     assert.deepEqual((await (await slowed).json()).state.clips.map(c=>c.smooth),[undefined,true]);
     assert.equal((await request("read")).frames,204);
   }

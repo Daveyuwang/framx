@@ -1030,6 +1030,7 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .editor.focus-view .stage { color: var(--on-stage); grid-column: 1 / -1; }
 .editor.focus-view .focus-toggle { color: var(--accent-text); background: var(--accent-soft); }
 .tl-scroll { flex: 1; overflow: auto; min-height: 0; }
+.tl-scroll:focus { outline: none; }
 .tl-inner { display: flex; flex-direction: column; height: 100%; }
 .tracks { position: relative; display: grid; gap: 6px; padding: 8px 16px 10px 0; flex: none; cursor: pointer; }
 .track { display: grid; grid-template-columns: 52px 1fr; align-items: stretch; height: 40px; }

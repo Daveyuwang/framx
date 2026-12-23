@@ -343,7 +343,7 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
     onSeek(Math.max(0, Math.min(total, ((e.clientX - r.left) / r.width) * span)));
   };
 
-  const scroller = h("div", { class: "tl-scroll" }, h("div", { class: "tl-inner", style: { minWidth: `${width + 68}px` } }, rulerEl, tracks));
+  const scroller = h("div", { class: "tl-scroll", tabindex: -1 }, h("div", { class: "tl-inner", style: { minWidth: `${width + 68}px` } }, rulerEl, tracks));
   const previous = container.querySelector(".tl-scroll");
   const oldScroll = [previous?.scrollLeft || 0, previous?.scrollTop || 0];
   container.replaceChildren(scroller);

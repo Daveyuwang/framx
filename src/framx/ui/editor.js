@@ -346,6 +346,11 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       studio.script.stopListening();
       return;
     }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && !e.shiftKey && !e.altKey && server.clip) {
+      e.preventDefault(); // the browser would save the page
+      if (!e.repeat) studio.project.saveEdit();
+      return;
+    }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !inTextField && server.clip) {
       e.preventDefault();
       stepHistory(e.shiftKey);

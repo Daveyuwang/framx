@@ -83,6 +83,9 @@ with tempfile.TemporaryDirectory() as root:
     assert.deepEqual(await labels(page),moved);
     await button("Remove shot 3").click();
     await button("Restore shot 3").click();
+    await page.keyboard.press("Delete");
+    await button("Restore shot 3").waitFor();
+    await button("Undo").click();
     assert.deepEqual(await labels(page),moved);
     await button("Play from shot 3").click();
     await page.waitForFunction(() => {

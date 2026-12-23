@@ -111,7 +111,7 @@ In [the screen recording](examples/studio.mp4), dragging the title moves it acro
 
 [Compare revisions](#review-a-proposed-edit) | [View the editor in light mode](editor-light.png)
 
-Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to focus on the picture and timeline, then Escape to bring the panels back. For cuts without speech, select a video clip to open **Inspector**. Adjust **Timing** or **Framing**, or use the **…** menu beside the filename to move or remove it. **Whole video** groups settings such as format and sound.
+Drag the ruler to seek or press `[` and `]` to jump between cuts. Press F to focus on the picture and timeline, then Escape to bring the panels back. Press Delete to remove the shot, title, picture or sound you selected, and Cmd+S to save and render. For cuts without speech, select a video clip to open **Inspector**. Adjust **Timing** or **Framing**, or use the **…** menu beside the filename to move or remove it. **Whole video** groups settings such as format and sound.
 
 | To change | In the editor |
 | --- | --- |
@@ -150,7 +150,7 @@ Zoom with the slider or Cmd/Ctrl + wheel, down to single frames in a cut of any 
 
 ### Review the shot order
 
-Switch **Timeline** to **Shots**. The tiles use frames from the saved movie. Click one to inspect it or play the shot. Drag it, use its arrow buttons or press Option with Left or Right to move it. Remove a shot and **Restore** it to compare orders. **Preview changes** renders the current draft with its graphics and audio.
+Switch **Timeline** to **Shots**. The tiles use frames from the saved movie. Click one to inspect it or play the shot. Drag it, use its arrow buttons or press Option with Left or Right to move it. Remove a shot with Delete or its button and **Restore** it to compare orders. **Preview changes** renders the current draft with its graphics and audio.
 
 Choose **Ask** on a shot to give **Assistant** its position and timing. You can send the request to a connected agent or save the edit and use **Copy for agent** to continue in chat. If you split or remove that shot, check the selection again.
 

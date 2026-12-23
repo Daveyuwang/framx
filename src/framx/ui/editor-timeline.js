@@ -129,6 +129,36 @@ export function createTimelineTools(context, studio) {
     btn?.scrollIntoView({ block:"nearest", inline:"nearest" });
   }
 
+  // Delete does what Remove does in an item's settings: to the item with the focus, or to the selected one while its
+  // settings, the timeline with its buttons or nothing at all have the focus. Nothing on it is selected afterwards.
+  function remove(e) {
+    let item = e.target.closest?.(".clip");
+    if (!item && (e.target.matches?.("body, .passage, .clip-item, .sound") || el.timeline.contains(e.target))) {
+      const [selector, attr, key] = Object.values(TRACKS).findLast(([,, selected]) => ui[selected] != null) || TRACKS.clips;
+      item = tlBody.querySelector(`${selector}[${attr}="${ui[key]}"]`);
+    }
+    const kind = item && Object.keys(TRACKS).find(track => item.matches(TRACKS[track][0]));
+    if (!kind) return;
+    const [selector, attr] = TRACKS[kind], index = Number(item.getAttribute(attr));
+    if (!draft()[kind][index]) return; // the end card
+    e.preventDefault();
+    if (e.repeat) return;
+    pause();
+    const place = [...tlBody.querySelectorAll(selector)].indexOf(item);
+    ui.selectedAudio = ui.selectedOverlay = ui.selectedSubtitle = null;
+    ui.selected = kind === "clips" ? index : null; // the settings of a removed shot can restore it
+    mutate(d => {
+      if (kind === "subtitles" || (kind === "overlays" && d.overlays[index].i === null)) d[kind].splice(index, 1);
+      else d[kind][index].removed = true;
+    }, {
+      redrawScript: studio.shell.hasScriptPane() && (kind === "clips" || kind === "audio"),
+      redrawSide: ui.sideTab !== "assistant",
+    });
+    const rest = tlBody.querySelectorAll(selector);
+    const next = item === e.target && (rest[place] || rest[place - 1]);
+    (next || tlBody.querySelector(".tl-scroll")).focus({ preventScroll: true });
+  }
+
   function cancel() {
     const prev = drag;
     drag = null;
@@ -148,6 +178,7 @@ export function createTimelineTools(context, studio) {
       if (!e.repeat) razor();
       return;
     }
+    if (["Delete","Backspace"].includes(e.key) && !e.altKey && !e.shiftKey) { remove(e); return; }
     const button = e.target.closest?.("[data-edit-track]");
     if (!button) return;
     const move = e.altKey && ["ArrowLeft","ArrowRight"].includes(e.key);
