@@ -430,8 +430,8 @@ def clips(w: dict, t: float) -> bool:
     return w["on"] + 0.02 < t < w["off"] - 0.02
 
 
-def clipped_edges(idx: Index, s: float, e: float) -> list[tuple[float, str, str]]:
-    """The edges of one cut that fall inside a word's sound, which would clip the word."""
+def clipped_edges(idx: Index, s: float, e: float) -> list[tuple[float, dict, str]]:
+    """The edges of one cut that fall inside a word's sound by its estimated times, which would clip the word."""
     if e <= s:
         return []
     k = edges(idx.words, s, e)
@@ -442,7 +442,7 @@ def clipped_edges(idx: Index, s: float, e: float) -> list[tuple[float, str, str]
         if w:
             detail = (f"the edge at {fmt(t)} cuts into {w['w']!r} by the estimated word times "
                       f"({fmt(w['on'])} to {fmt(w['off'])}). Listen to the join before moving it.")
-            out.append((t, w["w"], detail))
+            out.append((t, w, detail))
     return out
 
 

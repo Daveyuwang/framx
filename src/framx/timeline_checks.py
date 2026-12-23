@@ -8,9 +8,9 @@ from pathlib import Path
 
 import numpy as np
 
-from . import captioning, edit, spoken_words, timeline
+from . import captioning, edit, index, sound, spoken_words, timeline
 from .checks import finding
-from .media import ffmpeg
+from .media import SR, ffmpeg
 
 
 def lost_cues(n: dict) -> list[dict]:
@@ -39,15 +39,56 @@ def timeline_findings(n: dict, speech: list | None = None, captioned: tuple | No
     def silent(name, t):
         kind, i = spoken_words.played_by(name)
         return any(x <= t <= y for x, y in n[kind][i].get("mute_at", ()))
-    edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, kind="clipped_word", track=name, word=word)
-             for first, last, idx, a, b, at, speed in spoken_words.played_through(speech, n)
-             for t, word, detail in edit.clipped_edges(idx, a, b) if not silent(name := first if t == a else last, t)]
+    edges = [finding(f'Cut interrupts “{word["w"]}”', detail, at + (t - a) / speed, kind="clipped_word", track=name, word=word["w"])
+             for (first, last, _, a, _, at, speed), t, word, detail in _clipped(spoken_words.played_through(speech, n), 1 / timeline.rate(n))
+             if not silent(name := first if t == a else last, t)]
     own = n.get("caption_file") or {}
     found = edges + flashes(n) + unsubtitled(speech, n["subtitles"] + (own.get("captions") or []) + (own.get("other") or [])) \
         + unspoken(n, speech) + off_the_bar(n) + lost_cues(n)
     if placed:
         found += caption_place(n, *(captioned or captioning.caption_cues(n, speech)))
     return found
+
+
+FAINT, SILENT = 20, -50  # dB: nobody misses a piece of a word this far under the speech around it, or as quiet as this
+
+
+def _clipped(runs: list, frame: float) -> list[tuple]:
+    """The edges of the runs of speech that take away an audible piece of a word, as (run, time, word, detail). Whisper
+    often starts a word in the pause before it, and about half of the cuts in the pauses of real talks fell inside such
+    a word. So the piece is measured, up to where the next run goes on in the same recording."""
+    def joined(p, q):
+        return p[2].source == q[2].source and p[4] <= q[3] and abs(p[5] + (p[4] - p[3]) / p[6] - q[5]) <= frame
+    edges, pieces = [], {}
+    for k, run in enumerate(runs):
+        idx, a, b = run[2:5]
+        for t, word, detail in edit.clipped_edges(idx, a, b):
+            lo, hi = (word["on"], a) if t == a else (b, word["off"])
+            if t == a and k and joined(runs[k - 1], run):
+                lo = max(lo, runs[k - 1][4])
+            elif t == b and k + 1 < len(runs) and joined(run, runs[k + 1]):
+                hi = min(hi, runs[k + 1][3])
+            if hi - lo > .02:
+                edges.append(((run, t, word, detail), idx.source, (lo, hi)))
+                pieces.setdefault(idx.source, []).append((lo, hi))
+    heard = {source: _heard(source, cut) for source, cut in pieces.items()}
+    return [edge for edge, source, piece in edges if piece in heard[source]]
+
+
+def _heard(source: str, pieces: list) -> set:
+    """Which of these (start, end) pieces of a file sound. All of them, when its sound cannot be read."""
+    out = set()
+    for first, last in edit.union([[max(0, a - 10), b + 10] for a, b in pieces], gap=30):
+        try:
+            db = index.energy_db(sound.decode(source, first, last - first, rate=SR, channels=1)[:, 0])
+        except RuntimeError:
+            return set(pieces)
+        at = lambda t: max(0, round((t - first) / index.HOP))
+        for a, b in pieces:
+            level = db[at(a):max(at(a) + 1, at(b) - 1)]
+            if first <= a <= last and len(level) and level.max() > max(np.percentile(db[at(a - 10):at(b + 10)], 85) - FAINT, SILENT):
+                out.add((a, b))
+    return out
 
 
 FLASH = 0.2  # seconds: a piece of another shot shorter than this flashes by; a longer one reads as a quick cut
