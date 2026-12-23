@@ -2,7 +2,7 @@
 // so only the transparent hit regions appear until an edit activates the source view.
 import { tx } from "./i18n.js";
 import { h } from "./api.js";
-import { putLayer, restyle, TIGHT } from "./draft.js";
+import { frameAt, putLayer, restyle, TIGHT } from "./draft.js";
 import { activeWord, byWord, captionStyle, clearPlace, clearPlaces, clipTo, focusPosition, lineCue, speechCues, titlePoint,
   transformLayer, wholePicture } from "./stage-geometry.js";
 import { mediaURL, releaseMedia, shown, syncMedia } from "./stage-media.js";
@@ -120,11 +120,11 @@ function shape(root, node, item, corner) {
   return { ...item, corner, box, frame };
 }
 
-function syncPicture(node, row, time, playing) {
+function syncPicture(node, row, time, playing, fps) {
   const media = node.firstElementChild;
   if (media?.tagName !== "VIDEO") return;
-  const speed = row.speed || 1;
-  const elapsed = (time-row.start)*speed;
+  const speed = row.speed || 1, past = time-row.start;
+  const elapsed = (playing ? past : (frameAt(past,fps)+.5)/fps-.0002)*speed; // as in stage-media.js
   const start = row.in || 0;
   const span = row.source_duration - start;
   syncMedia(media,start + (row.loop && span>0 ? elapsed%span : elapsed),speed,playing,0);
@@ -270,16 +270,16 @@ export function createLayers(root, context, studio, controls) {
   function draw(t, frame, dims, playing, live, crop, margins, enabled) {
     const d = draft(), st = server.clip, tl = ui.timeline;
     const edge = Math.min(...dims);
-    const here = x => t>=x.start && t<x.end;
+    const now = t+.0006, here = x => now>=x.start && now<x.end; // the times may be rounded to milliseconds
     const tid = crop ? [] : tl.overlays.filter(here);
     const lined = byWord(d.set); // shows one line at a time
     const sid = crop ? [] : tl.subtitles.filter(here).slice(lined ? -1 : 0);
     if (last?.tl !== tl) cues = lined ? tl.subtitles.map(line=>lineCue(st,line)) : speechCues(st,d,tl);
     const preset = d.set.caption_style?.preset;
     const stacked = preset === "bilingual-stack";
-    const cue = !crop && live && (lined || d.set.captions && (stacked || !sid.length)) && cues.findLast(([s,e])=>t>=s && t<e);
+    const cue = !crop && live && (lined || d.set.captions && (stacked || !sid.length)) && cues.findLast(([s,e])=>now>=s && now<e);
     const speech = !lined && cue;
-    const word = activeWord(cue,t,preset);
+    const word = activeWord(cue,now,preset);
     const key = [tid.map(x=>x.draftOverlayIndex),sid.map(x=>x.index),speech?.[0],word?.i,crop?.index,crop?.key,
       ui.selectedOverlay,ui.selectedSubtitle,edge,live,enabled,playing,margins.join(",")].join("|");
     const unchanged = last?.key === key && last.tl === tl; // undo draws once before the new timeline is derived
@@ -370,7 +370,7 @@ export function createLayers(root, context, studio, controls) {
     for (const o of tid) {
       const node = nodes.get("overlay-"+o.draftOverlayIndex);
       if (!node) continue;
-      if (o.kind === "media" && !o.still) syncPicture(node,o,t,playing);
+      if (o.kind === "media" && !o.still) syncPicture(node,o,t,playing,st.fps);
       if (o.fade) {
         const [a,b] = Array.isArray(o.fade) ? o.fade : [o.fade,o.fade];
         node.firstElementChild.style.opacity = (o.opacity ?? 1)*Math.min(1,a ? (t-o.start)/a : 1,b ? (o.end-t)/b : 1);

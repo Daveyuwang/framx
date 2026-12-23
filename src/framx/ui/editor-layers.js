@@ -2,8 +2,8 @@ import { tx } from "./i18n.js";
 import { api, clock, h, icon, mins, plural, secs, shape, toast, when } from "./api.js";
 import { editList } from "./edit-list.js";
 import { captionStyle, clearPlaces, shapeOf, titlePoint } from "./stage-geometry.js";
-import { clipChanged, deriveTimeline, followShots, hides, putLayer, restyle, said, strays, TEXT_POSITIONS } from "./draft.js";
-import { HOLD, PLACES, REV_BY, round2, sentenceCase } from "./editor-utils.js";
+import { clipChanged, deriveTimeline, followShots, hides, nextFrame, putLayer, restyle, said, strays, TEXT_POSITIONS } from "./draft.js";
+import { HOLD, PLACES, REV_BY, round2, round3, sentenceCase } from "./editor-utils.js";
 
 const TITLE_BOX = "#101620C8"; // the box framx puts behind a label in a corner
 
@@ -136,7 +136,7 @@ export function createLayers(context, studio) {
     if (!line || ui.busy) return;
     const fps = server.clip.fps || 30;
     const first = line.start === server.clip.subtitles?.[line.i]?.start ? line.frame : null;
-    const t = ((first ?? Math.ceil(line.start * fps - 1e-6)) + .1) / fps;
+    const t = first != null ? first / fps : nextFrame(line.start, fps);
     if (shell.classList.contains("focus-view")) { studio.viewer.seekTimeline(t); return; }
     studio.stage.pause();
     if (studio.stage.live || (ui.timeline?.timingIntact && t < server.clip.duration)) seek(t);
@@ -351,8 +351,7 @@ export function createLayers(context, studio) {
       type: "button",
       onclick: () => {
         const dur = ui.timeline?.total || server.clip.duration || 0;
-        const end = Math.round(Math.min(dur, Math.max(0.1, studio.stage.time() + 3)) * 10) / 10;
-        const t = Math.round(Math.max(0, Math.min(studio.stage.time(), end - 0.1)) * 10) / 10;
+        const t = Math.max(0, Math.min(studio.stage.time(), dur - 0.1)), end = round3(Math.min(dur, t + 3));
         mutate((n) => {
           n.overlays.push({ i: null, kind: "text", text: "", start: t, end: Math.max(t + 0.1, end), position: "top",
             ...server.clip.title_style, removed: false });
@@ -384,8 +383,10 @@ export function createLayers(context, studio) {
     if (saved.kind === "sequence") { toast(tx("layers.toHoldASequenceFrameAdd"), true); return; }
     if (saved.kind !== "clip") { toast(tx("layers.thatClipIsAStillAlready"), true); return; }
     if (!intact) { toast(tx("layers.saveTheChangesToThisClip"), true); return; }
-    const speed = saved.speed || 1;
-    const at = round2(saved.reverse ? saved.out - (t - saved.t) * speed : saved.in + (t - saved.t) * speed);
+    const { fps } = server.clip, passed = Math.round((t - saved.t) * fps), played = (frames) => frames / fps * (saved.speed || 1);
+    const cut = round3(saved.in + played(passed)), middle = played(passed + .5);
+    // The picture on screen: a frame of the movie shows the last one that is due before its middle.
+    const at = round3((saved.reverse ? saved.out - middle : saved.in + middle) - .001);
     const name = saved.source.split("/").pop();
     mutate((n) => {
       const row = n.clips[r];
@@ -399,10 +400,10 @@ export function createLayers(context, studio) {
           delete first.l_cut;
           parts = [first, studio.clips.makeContinuation(row, { first: k + 1 })];
         }
-      } else if (!saved.reverse && at - row.in >= 0.1 && row.out - at >= 0.1) {
-        const first = { ...row, out: at };
+      } else if (!saved.reverse && cut - row.in >= 0.1 && row.out - cut >= 0.1) {
+        const first = { ...row, out: cut };
         delete first.l_cut;
-        parts = [first, studio.clips.makeContinuation(row, { in: at })];
+        parts = [first, studio.clips.makeContinuation(row, { in: cut })];
       }
       if (parts) n.clips.splice(r, 1, parts[0], hold, parts[1]);
       else n.clips.splice(r + 1, 0, hold);

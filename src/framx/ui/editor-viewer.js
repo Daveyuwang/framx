@@ -1,6 +1,6 @@
 import { tx } from "./i18n.js";
 import { $, ACTIVE, AGENTS, clock, closePop, h, icon, mins, secs } from "./api.js";
-import { buildSaveBody, clipChanged, deriveTimeline, playbackTarget, said } from "./draft.js";
+import { buildSaveBody, clipChanged, deriveTimeline, nextFrame, playbackTarget, said } from "./draft.js";
 import { renderTimeline, renderTimelineHead } from "./timeline.js";
 
 export function createViewer(context, studio) {
@@ -173,12 +173,13 @@ export function createViewer(context, studio) {
         showSetting(`[data-audio="${a.draftAudioIndex}"]`);
       },
       onSelectOverlay: (o) => {
+        const t = nextFrame(o.start, server.clip.fps);
         if (shell.classList.contains("focus-view")) {
-          seekTimeline(o.start);
+          seekTimeline(t);
           return;
         }
-        if (studio.stage.live || !ui.timeline?.dirty) seek(o.start);
-        studio.stage.prime(o.start);
+        if (studio.stage.live || !ui.timeline?.dirty) seek(t);
+        studio.stage.prime(t);
         ui.selectedOverlay = o.draftOverlayIndex;
         ui.selectedAudio = null;
         drawTime();

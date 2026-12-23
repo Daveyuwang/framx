@@ -2025,12 +2025,12 @@ def _fade(o, what):
 
 
 def overlay_frames(o: dict, fps: Fraction) -> tuple[int, int]:
-    """The output frames whose timestamps fall in the overlay's half-open interval."""
+    """The output frames whose timestamps fall in the overlay's half-open interval. A frame's time rounded to milliseconds,
+    as Studio and framx's answers give it, still names that frame."""
     def boundary(seconds):
         ticks = Fraction(str(seconds)) * fps
         nearest = round(ticks)
-        # Frame times and computed sequence ends can round-trip through float seconds.
-        return nearest if abs(ticks - nearest) <= 2 * math.ulp(ticks) else math.ceil(ticks)
+        return nearest if abs(ticks - nearest) < fps * Fraction(6, 10000) else math.ceil(ticks)
     return boundary(o["start"]), boundary(o["end"])
 
 

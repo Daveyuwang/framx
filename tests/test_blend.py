@@ -4,6 +4,7 @@ import re
 import subprocess
 import threading
 import xml.etree.ElementTree as ET
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -115,6 +116,14 @@ class TestBlend(IsolatedTestCase):
         children = json.loads(Path(project["otio"]).read_text())["tracks"]["children"]
         durations = [t["children"][-1]["source_range"]["duration"] for t in children[1:3]]
         self.assertEqual([d["value"] / d["rate"] for d in durations], [1, 1])
+
+    def test_a_layer_at_a_frame_time_rounded_to_milliseconds_keeps_that_frame(self):
+        for rate in ("24", "25", "30000/1001", "30", "60"):
+            fps = Fraction(rate)
+            for k in range(1, 200):
+                layer = {"start": round(float(k / fps), 3), "end": round(float((k + 9) / fps), 3)}
+                self.assertEqual(timeline.overlay_frames(layer, fps), (k, k + 9), layer)
+        self.assertEqual(timeline.overlay_frames({"start": 1.25, "end": 1.29}, Fraction(30)), (38, 39))  # else the next one
 
     def test_add_clips_per_channel_before_opacity_and_stops_at_the_handoff(self):
         self.tl["video"] = [{"color": "#d02210", "duration": 2}]

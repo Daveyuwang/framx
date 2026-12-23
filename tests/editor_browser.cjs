@@ -182,7 +182,7 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await sizes();
     await card.getByRole("slider").press("End");
     await card.getByRole("button", { name: "Open in editor" }).press("Enter");
-    const time = () => document.querySelector(".screen video")?.currentTime;
+    const time = () => +document.querySelector(".screen video")?.currentTime.toFixed(3);
     await page.waitForFunction(() => document.querySelector(".screen video")?.currentTime > 5);
     await sizes();
     await page.setViewportSize({ width: 1440, height: 850 });

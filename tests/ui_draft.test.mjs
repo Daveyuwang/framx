@@ -3,8 +3,8 @@ import test from "node:test";
 import {
   alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, cameraEnlargement, cameraSpeed, cameraWindow, canSmooth,
   clipChanged, clipDuration, clipPreviewFrames, createDraft, createHistory, deriveTimeline, describeCameraMove, describeFrameMove,
-  eased, fieldHistory, findingTargets, followsCrop, followShots, hiddenIn, hides, highlighted, isDirty, isSilent, laidOut, mutedParts,
-  parseFps, playbackTarget, previewRangeOffset, previewRangeWindow, previewSeekTime, pulledArea, pushHistory, putLayer, redoHistory,
+  eased, fieldHistory, findingTargets, followsCrop, followShots, frameAt, hiddenIn, hides, highlighted, inFrame, isDirty, isSilent, laidOut,
+  mutedParts, nextFrame, parseFps, playbackTarget, previewRangeOffset, previewRangeWindow, previewSeekTime, pulledArea, pushHistory, putLayer, redoHistory,
   restyle, sameCamera, setHighlight, setShape, setSilent, shownFit, strays, undoHistory, unframed, wordSpan,
 } from "../src/framx/ui/draft.js";
 import { carryDraft } from "../src/framx/ui/carry-draft.js";
@@ -43,6 +43,29 @@ function sampleClip() {
     wave: [10, 40, 20],
   };
 }
+
+test("The shots of a changed draft stand on the frames that the movie will have", () => {
+  const shot = (i, t, d) => ({ i, kind: "clip", source: "/tmp/a.mp4", in: 1, out: 1.512, speed: 1, t, d, end: t + d, words: [], first: null, last: null, transition: null });
+  const st = { ...sampleClip(), fps: 30, duration: 2.033, overlays: [], audio: [], cues: [], // 0.512 s is 15.36 frames
+    clips: [shot(0, 0, .5), shot(1, .5, .533), shot(2, 1.033, .5), shot(3, 1.533, .5)] };
+  const d = createDraft(st), frames = () => deriveTimeline(st, d).segs.map((s) => [s.t, s.t + s.d].map((x) => +(x * 30).toFixed(1)));
+  assert.deepEqual(frames(), [[0, 15], [15, 31], [31, 46], [46, 61]]);
+  d.clips[1].out -= .1; // they end at 15.36, 27.72, 43.08 and 58.44
+  assert.deepEqual(frames(), [[0, 15], [15, 28], [28, 43], [43, 58]]);
+  assert.equal(deriveTimeline(st, d).total, 1.933);
+  d.clips[2].transition = { type: "dissolve", d: .1 };
+  assert.deepEqual(frames(), [[0, 15], [15, 28], [25, 40], [40, 55]]);
+});
+
+test("A time rounded to milliseconds still means the frame that starts there", () => {
+  for (const fps of [24000 / 1001, 24, 25, 30000 / 1001, 30, 50, 60]) for (let k = 0; k < 600; k++) {
+    const t = Math.round(k / fps * 1000) / 1000;
+    assert.equal(frameAt(t, fps), k);
+    assert.ok(Math.abs(nextFrame(t, fps) - k / fps) < 1e-9);
+    assert.ok(k === 0 || inFrame(t, fps) > k / fps && inFrame(t, fps) < (k + .1) / fps);
+  }
+  assert.equal(nextFrame(1.25, 30), 38 / 30);
+});
 
 test("Edit here uses the audible word on the rendered cut, including speed, fades and removed rows", () => {
   const d = createDraft(sampleClip());

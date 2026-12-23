@@ -3,7 +3,7 @@ import { tx } from "./i18n.js";
 import { $, ACTIVE, api, closePop, h, icon, toast } from "./api.js";
 import { createDraftPreview } from "./draft-preview.js";
 import {
-  cloneDraft, createDraft, createHistory, fieldHistory, isDirty, pushHistory, redoHistory, undoHistory,
+  cloneDraft, createDraft, createHistory, fieldHistory, inFrame, isDirty, pushHistory, redoHistory, undoHistory,
 } from "./draft.js";
 import { createAssets } from "./editor-assets.js";
 import { createAssistant } from "./editor-assistant.js";
@@ -174,7 +174,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     studio.script.stopListening();
     clearPreview();
     if (studio.stage.seek(t)) return;
-    video.currentTime = Math.max(0, Math.min(t, video.duration || server.clip.duration));
+    video.currentTime = Math.max(0, Math.min(inFrame(t, server.clip.fps), video.duration || server.clip.duration));
   }
   function jumpCut(forward) {
     if (!server.clip) return;

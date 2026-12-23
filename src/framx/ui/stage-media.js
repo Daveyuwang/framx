@@ -121,9 +121,12 @@ export function createMedia(root, invalidate, failed) {
     return offsets.get(row) + local * (row.speed || 1);
   }
 
+  // Where a video stops for a frame of the movie, which shows the last picture that is due before its middle.
+  const stopAt = (st, row, local) => sourceTime(st,row,local) + (hasSourceRange(row) ? .5/st.fps * (row.speed || 1) - .0002 : 0);
+
   function prime(st, row, local) {
     const node = source(row);
-    if (node?.tagName === "VIDEO") syncMedia(node, sourceTime(st,row,local), 1, false, 0);
+    if (node?.tagName === "VIDEO") syncMedia(node, stopAt(st,row,local), 1, false, 0);
   }
 
   // What a picture leaves of the frame: its own edges drawn out, or its colours. A plain colour needs no canvas.
@@ -188,7 +191,7 @@ export function createMedia(root, invalidate, failed) {
     const next = source(row);
     if (requested !== next) requested?.pause?.();
     requested = next;
-    const local = Math.max(0,t - seg.t), share = local/Math.max(.001,seg.d-1/st.fps);
+    const local = Math.max(0,playing ? t-seg.t : Math.round((t-seg.t)*st.fps)/st.fps), share = local/Math.max(.001,seg.d-1/st.fps);
     const view = !crop && !row.camera && seg.view; // as framx lays the shot out
     root.style.background = shown(row.kind === "color" ? row.color : view ? view.around.startsWith("#") && view.around || "#000" : row.background || "#000");
     if (!next) cover([]);
@@ -211,7 +214,7 @@ export function createMedia(root, invalidate, failed) {
       cover(hides(st,row).areas,at,next,[x,y,w,h],fill || view,place);
       if (next.tagName === "VIDEO") {
         const speed = row.speed || 1;
-        syncMedia(next,at,speed,playing && hasSourceRange(row),row.mute || crop || isSilent(row,at) ? 0 : volume(row,local,seg.d));
+        syncMedia(next,playing ? at : stopAt(st,row,local),speed,playing && hasSourceRange(row),row.mute || crop || isSilent(row,at) ? 0 : volume(row,local,seg.d));
       }
     }
     // Keep the last decoded frame on screen while a newly inserted source starts.
@@ -227,7 +230,7 @@ export function createMedia(root, invalidate, failed) {
       const item = d.clips[after.draftIndex];
       const queued = source(item);
       if (queued && queued !== next && queued.tagName === "VIDEO") {
-        syncMedia(queued,sourceTime(st,item,0),item.speed,false,0);
+        syncMedia(queued,stopAt(st,item,0),item.speed,false,0);
       }
     }
     const used = new Set();

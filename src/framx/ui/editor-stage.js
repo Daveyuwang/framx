@@ -1,8 +1,8 @@
 // Keep a single playhead across the saved player, the editable picture and the tracks.
 import { tx } from "./i18n.js";
 import { h, icon, toast } from "./api.js";
-import { clipSourceRange, reshapes } from "./draft.js";
-import { clamp, parseSize } from "./editor-utils.js";
+import { clipSourceRange, frameAt, inFrame, reshapes } from "./draft.js";
+import { clamp, parseSize, round3 } from "./editor-utils.js";
 import { GUIDES, cameraBox, frameIn, shapeOf, viewPoint } from "./stage-geometry.js";
 import { createLayers } from "./stage-layers.js";
 import { canCompose, createMedia } from "./stage-media.js";
@@ -28,7 +28,10 @@ export function createStage(context, studio) {
 
   const time = () => live ? at : video.currentTime || 0;
   const paused = () => live ? !playing : video.paused;
-  const span = () => timeline.segs.findLast(s=>s.t <= time()) || timeline.segs[0];
+  // A playhead that stands still is where the movie's frame under it starts.
+  const now = () => paused() && owner ? round3(frameAt(time(),owner.fps)/owner.fps) : time();
+  const moment = () => clamp(now(),0,Math.max(0,timeline.total-1/owner.fps));
+  const span = () => timeline.segs.findLast(s=>s.t <= moment()+.0006) || timeline.segs[0];
 
   function mount(parent) {
     if (parent === screen) return;
@@ -62,7 +65,7 @@ export function createStage(context, studio) {
       } else {
         stop();
         media.clear();
-        if (Math.abs(video.currentTime-at) > .001) video.currentTime = Math.min(at,owner.duration);
+        if (Math.abs(video.currentTime-at) > .001) video.currentTime = Math.min(inFrame(at,owner.fps),owner.duration);
       }
       live = shouldPlayDraft;
     }
@@ -118,7 +121,7 @@ export function createStage(context, studio) {
     const seg = span();
     const row = seg && draft().clips[seg.draftIndex];
     cropTool.hidden = !available || !row?.picture || row.filtered || !paused() || !!ui.busy;
-    const t = Math.min(time(),Math.max(0,timeline.total-.0001));
+    const t = moment();
     const ready = live && media.draw(owner,draft(),timeline,seg,t,frame,playing,cropping);
     picture.hidden = !ready;
     screen.classList.toggle("live",!!ready);
@@ -153,7 +156,7 @@ export function createStage(context, studio) {
   // Keep playing the saved movie until an edit actually starts.
   function prime(t) {
     if (live || !available || !timeline || owner !== server.clip) return;
-    const seg = timeline.segs.findLast(s=>s.t <= t);
+    const seg = timeline.segs.findLast(s=>s.t <= t+.0006);
     if (seg) media.prime(owner,draft().clips[seg.draftIndex],t-seg.t);
   }
   function invalidate() {
@@ -221,5 +224,5 @@ export function createStage(context, studio) {
     layers.clear();
     media.clear();
   }
-  return { mount, sync, render, time, paused, pause, toggle, seek, prime, cancel, dispose, get live() { return live; } };
+  return { mount, sync, render, time:now, paused, pause, toggle, seek, prime, cancel, dispose, get live() { return live; } };
 }

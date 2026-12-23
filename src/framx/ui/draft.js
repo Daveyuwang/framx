@@ -21,6 +21,13 @@ export function parseFps(fps) {
   return 30;
 }
 
+// The movie's frame at a time. A time rounded to milliseconds still means its frame.
+export const frameAt = (t, fps) => Math.floor((t + .0006) * fps);
+// The first frame from a time on, where a layer that starts then begins to show.
+export const nextFrame = (t, fps) => Math.ceil((t - .0006) * fps) / fps;
+// Where a player has to stop to show the frame at a time. At the exact start of a frame it can still show the one before.
+export const inFrame = (t, fps) => Math.max(t, frameAt(t, fps) && frameAt(t, fps) / fps + .0002);
+
 export function previewRangeOffset(previewFrames, fps) {
   if (!Array.isArray(previewFrames) || previewFrames.length !== 2) return 0;
   const start = Number(previewFrames[0]);
@@ -110,7 +117,9 @@ export function deriveTimeline(st, draft) {
   const segs = [];
   const clipAudioRough = new Map();
   const clipPlacements = [];
-  let t = 0;
+  // As in the movie: the lengths add up exactly, and each shot ends on the frame nearest its end.
+  const fps = parseFps(st.fps), frame = (x) => Math.round(x * fps);
+  let t = 0, ended = 0;
   let intactPrefix = true;
 
   const seenOrig = new Set();
@@ -125,8 +134,11 @@ export function deriveTimeline(st, draft) {
     const moved = !orig || orig.i !== idx;
     if (timingChanged || moved) intactPrefix = false;
     const fade = idx > 0 && c.transition ? c.transition.d : 0;
-    const d = orig && !timingChanged ? orig.d : clipDuration(c, orig);
-    const start = intactPrefix && orig ? orig.t : Math.max(0, t - fade);
+    const from = intactPrefix ? frame(orig.t) : Math.max(0, ended - frame(fade));
+    t += (orig && !timingChanged && !hasSourceRange(c) ? orig.d : clipDuration(c, orig)) - frame(fade) / fps;
+    ended = intactPrefix ? frame(orig.t + orig.d) : Math.max(from + 1, frame(t));
+    if (frame(t) !== ended) t = ended / fps;
+    const start = from / fps, d = (ended - from) / fps;
     const words = said(c)
       ? lead(joinWords((c.words || []).filter((w) => w.k >= c.first && w.k <= c.last).slice(0, 12).map((w) => w.w)) || c.text || "")
       : "";
@@ -166,26 +178,24 @@ export function deriveTimeline(st, draft) {
         reverse: Boolean(c.reverse),
       });
     }
-    t = start + d;
   });
 
   const cardLines = draft.card.map((x) => x.trim()).filter(Boolean);
   if (cardLines.length) {
     const origCard = draft.cardI !== null ? st.clips[draft.cardI] : null;
     const sameCard = origCard && JSON.stringify(origCard.title) === JSON.stringify(cardLines);
-    const d = origCard ? origCard.d : 2.0;
-    const start = intactPrefix && activeClips.length === draft.cardI ? origCard.t : t;
+    const from = ended;
+    ended = Math.max(from + 1, frame(t + (origCard ? origCard.d : 2)));
     segs.push({
       k: draft.cardI,
       draftIndex: -1,
-      t: round3(start),
-      d: round3(d),
+      t: round3(from / fps),
+      d: round3((ended - from) / fps),
       card: true,
       fade: 0,
       rough: !sameCard || !intactPrefix,
       label: cardLines.join(" / "),
     });
-    t = start + d;
   }
 
   const origCard = draft.cardI !== null ? st.clips[draft.cardI] : null;
@@ -202,7 +212,7 @@ export function deriveTimeline(st, draft) {
 
   const total = !dirty || timingIntact
     ? st.duration
-    : (speechFitChanged && draft.set.length > 0 ? round3(draft.set.length) : round3(Math.max(0, t)));
+    : (speechFitChanged && draft.set.length > 0 ? round3(draft.set.length) : round3(ended / fps));
   const overlays = draft.overlays
     .map((o, draftOverlayIndex) => ({ o, draftOverlayIndex }))
     .filter(({ o }) => !o.removed && (o.kind !== "text" || o.text.trim()))
