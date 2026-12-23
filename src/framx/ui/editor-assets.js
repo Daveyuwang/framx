@@ -21,10 +21,10 @@ function sourceItem(row) {
   const still = row.kind==="image" || !!row.still;
   return {path,name:row.name || path.split("/").pop(),media_id:row.media_id,
     still,video:!!row.kind && !still,audio:!row.kind || row.has_audio, picture:row.picture,
-    duration:row.source_duration, source_fps:row.source_fps};
+    duration:row.source_duration, source_fps:row.source_fps, alpha:row.alpha};
 }
 function videoRow(f) {
-  const base = { i:null, source:f.path, media_id:f.media_id, label:f.name, picture:f.picture,
+  const base = { i:null, source:f.path, media_id:f.media_id, label:f.name, picture:f.picture, alpha:f.alpha,
     words:[], first:null, last:null, transition:null, removed:false };
   return f.still ? {...base,kind:"image",d:3,newD:3} :
     {...base,kind:"clip",in:0,out:round3(Math.min(f.duration || 5,5)),source_duration:f.duration,source_fps:f.source_fps,speed:1};
@@ -110,7 +110,7 @@ export function createAssets(context,studio) {
           const base = {i:null,media_id:f.media_id,name:f.name,start,end,source_duration:f.duration,removed:false};
           if (kind==="overlay") {
             chosen = {kind,index:n.overlays.length};
-            n.overlays.push({...base,kind:"media",still:!!f.still,path:f.path,...hiddenIn(n,f.path),
+            n.overlays.push({...base,kind:"media",still:!!f.still,alpha:f.alpha,path:f.path,...hiddenIn(n,f.path),
               box:f.still ? [...PLACES[0][2]] : [0,0,1,1],fit:f.still ? "contain":"cover"});
             putLayer(server.clip,n,chosen.index,{},n.overlays[chosen.index]);
           } else {

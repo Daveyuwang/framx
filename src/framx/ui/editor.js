@@ -221,11 +221,11 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   video.addEventListener("ended", () => { if (video.ended) clearPreview(); });
   video.addEventListener("timeupdate", tick);
   video.addEventListener("seeked", tick);
-  video.addEventListener("loadedmetadata", tick);
-  video.addEventListener("loadeddata", () => {
-    // Swap the 480px poster for the decoded first frame, even before the first Play.
-    // A time selected in the review card or in Checks takes precedence.
-    if (video.paused && !video.seeking && video.currentTime === 0 && video.readyState >= 2) video.currentTime = 0;
+  video.addEventListener("loadedmetadata", () => {
+    tick();
+    // Swap the 480px poster for the first frame, which Safari decodes only when asked to. A time selected in the review card or in
+    // Checks takes precedence.
+    if (video.paused && !video.seeking && video.currentTime === 0) video.currentTime = 0;
   });
 
   // Mutate draft through one funnel so Undo/Redo, topbar buttons, and the live timeline stay in sync.

@@ -550,7 +550,7 @@ img.draft-source, .stage-layer img, video.alpha { filter: url(#shown); } /* as l
   filter: drop-shadow(calc(1em * var(--drop) / var(--em)) calc(1em * var(--drop) / var(--em)) rgb(0 0 0 / var(--dark))); }
 .stage-layer[data-kind="subtitle"] .layer-content { letter-spacing: calc(.02em / var(--em)); }
 .stage-layer.boxed .layer-content { filter: none; }
-.stage-layer[data-kind="title"].boxed .layer-content { display: inline; padding: calc(1em * var(--pad) / var(--em)); margin: 0 calc(-1em * var(--pad) / var(--em)); box-decoration-break: clone; }
+.stage-layer[data-kind="title"].boxed .layer-content { display: inline; padding: calc(1em * var(--pad) / var(--em)); margin: 0 calc(-1em * var(--pad) / var(--em)); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .stage-layer[data-kind="title"].boxed.centred { white-space: pre-line; } /* no box around the space at which a row ends */
 .stage-layer.boxed .layer-content span { position: relative; } /* above the box of the next row */
 .stage-layer[data-kind="picture"] .layer-content { width: 100%; height: 100%; }

@@ -348,7 +348,7 @@ def picked(path: str) -> dict:
     except ValueError:
         return {}
     return {"still": path.lower().endswith(IMAGES), "duration": info["duration"], "video": bool(info["width"]),
-            "audio": bool(info["audio"]), "picture": [info["width"], info["height"]] if info["width"] else None,
+            "audio": bool(info["audio"]), "picture": [info["width"], info["height"]] if info["width"] else None, "alpha": info["alpha"],
             "source_fps": None if info["alpha"] else info["fps"]}
 
 
@@ -683,7 +683,7 @@ def handler(app: App):
                         raise ValueError("The source changed. Reopen this clip.")
                     return self.reply(200, thumb(str(path), 0), "image/jpeg")
                 from .media import photo
-                shown = sequence.movie(json.loads(*frames)) if frames else Path(photo(path))  # as the movie has it
+                shown = sequence.movie(json.loads(*frames), hevc="hevc" in query) if frames else Path(photo(path))  # as the movie has it
                 return self.file(str(shown), proof=proof if shown == path else None, ctype=app_media.TYPES[shown.suffix.lower()])
             if what == "import" and post:
                 if self.headers.get("X-Framx-Import") != "local" or self.headers.get("Origin") != "http://" + self.headers["Host"]:

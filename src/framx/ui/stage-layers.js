@@ -5,7 +5,7 @@ import { h } from "./api.js";
 import { frameAt, putLayer, restyle, TIGHT } from "./draft.js";
 import { activeWord, byWord, captionStyle, clearPlace, clearPlaces, clipTo, focusPosition, lineCue, speechCues, titlePoint,
   transformLayer, wholePicture } from "./stage-geometry.js";
-import { mediaURL, releaseMedia, shown, syncMedia } from "./stage-media.js";
+import { mediaURL, releaseMedia, shown, syncMedia, unlit } from "./stage-media.js";
 
 // libass sizes the font's line box. CSS sizes its em. Measure each local face once. This one names two heights for its lines, and
 // browsers take the other.
@@ -313,7 +313,7 @@ export function createLayers(root, context, studio, controls) {
             releaseMedia(node);
             const picture = o.still ? h("img", {alt:"",draggable:false}) :
               h("video", {playsinline:true,muted:true,preload:"auto"});
-            picture.className = o.alpha ? "layer-content alpha" : "layer-content";
+            picture.className = unlit(o) ? "layer-content alpha" : "layer-content";
             picture.addEventListener("error",controls.failed);
             picture.src = url;
             node.querySelector("span")?.remove();
@@ -324,6 +324,7 @@ export function createLayers(root, context, studio, controls) {
           Object.assign(node.firstElementChild.style, { objectFit:o.fit === "cover" ? "cover" : "contain",
             objectPosition:focusPosition(o,dims), background:backed ? o.background?.startsWith("#") ? shown(o.background) : "#000" : "",
             mixBlendMode:o.blend === "add" ? "plus-lighter" : o.blend || "", zIndex:blended ? place : "",
+            transform:blended ? "translateZ(0)" : "", // or Safari mixes it with no video
             ...(o.region ? { position:"absolute",left:pc(left),top:pc(top),width:pc(width),height:pc(height),clipPath:clipTo(part) } :
               { position:blended ? "relative" : "",left:"",top:"",width:"",height:"",clipPath:"" }) });
         } else if (!text && !live && node.querySelector("img,video")) {

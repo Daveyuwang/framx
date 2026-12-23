@@ -401,7 +401,7 @@ class TestSequencesInStudio(SessionTestCase):
     sequence = TestSequences.sequence
 
     def test_the_page_gets_a_movie_of_the_frames(self):
-        """A browser plays no numbered pictures. Transparent ones stay transparent."""
+        """A browser plays no numbered pictures. Transparent ones stay transparent, in a WebM or in the HEVC that Safari needs."""
         solid = {"pattern": str(self.media_dir / "solid-%02d.png"), "count": 12, "fps": 12}
         for k in range(12):
             Image.new("RGB", (64, 48), (20 * k, 90, 200)).save(solid["pattern"] % k)
@@ -412,8 +412,8 @@ class TestSequencesInStudio(SessionTestCase):
         shot, layer = page["clips"][0], page["overlays"][0]
         self.assertEqual([bool(shot.get("alpha")), layer["alpha"], shot["view"]["part"], layer["source_duration"]], [False, True, [0, 0, 1, 1], 1])
 
-        def played(row, kind):
-            request = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/source/{row['media_id']}", headers={"X-Framx-Key": self.app.key})
+        def played(row, kind, query=""):
+            request = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/source/{row['media_id']}{query}", headers={"X-Framx-Key": self.app.key})
             with urllib.request.urlopen(request, timeout=20) as reply:
                 self.assertEqual(reply.headers["Content-Type"], kind)
                 (self.root / "played").write_bytes(reply.read())
@@ -426,11 +426,13 @@ class TestSequencesInStudio(SessionTestCase):
         self.assertEqual(len(frames), 12)
         for k, frame in enumerate(frames):
             self.assertLess(abs(frame[24, 32] - (20 * k, 90, 200, 255)).max(), 5, k)
-        frames = played(layer, "video/webm")
-        self.assertEqual(len(frames), 24)
-        for k, frame in enumerate(frames):
-            self.assertLess(abs(frame[24, [8, 30], 3] - (0, 128)).max(), 5, k)
-            self.assertLess(abs(frame[24, 52] - (10 + 3 * k, 220, 30, 255)).max(), 6, k)
+        for kind, query in ("video/webm", ""), ("video/mp4", "?hevc=1"):
+            frames = played(layer, kind, query)
+            self.assertEqual(len(frames), 24)
+            for k, frame in enumerate(frames):
+                self.assertLess(abs(frame[24, [8, 30], 3] - (0, 128)).max(), 5, (kind, k))
+                self.assertLess(abs(frame[24, 52] - (10 + 3 * k, 220, 30, 255)).max(), 6, (kind, k))
+        self.assertEqual([self.app.media_entry(pictures["pattern"] % 11)["alpha"] for pictures in (clear, solid)], [True, False])
         Image.new("RGB", (64, 48), "red").save(solid["pattern"] % 5)
         with self.assertRaises(urllib.error.HTTPError) as refused:  # the page keeps the saved movie then
             played(shot, "video/mp4")

@@ -5,8 +5,11 @@ import { cameraBox, clipTo, drawsLook, drawsTransition, followBox, partInFrame, 
 import { clamp } from "./editor-utils.js";
 
 const SIDES = ["left","top","width","height"];
+const SAFARI = navigator.vendor.startsWith("Apple");
 
-export const mediaURL = row => row.media_id ? "/api/source/" + encodeURIComponent(row.media_id) : null;
+// Safari shows a transparent WebM on black. A sequence comes as another file instead.
+const blackens = row => SAFARI && row.alpha && /\.webm$/i.test(row.path || row.source);
+export const mediaURL = row => row.media_id ? "/api/source/" + encodeURIComponent(row.media_id) + (SAFARI && row.sequence?.alpha ? "?hevc=1" : "") : null;
 
 // Whether the page can draw a draft: every shot and layer plays as it is in its file, whole or cut as framx says.
 export function canCompose(st, d, tl) {
@@ -16,10 +19,10 @@ export function canCompose(st, d, tl) {
     const row = d.clips[s.draftIndex];
     return !row || s.fade && !drawsTransition(row.transition.type) || row.reverse || row.split || row.take === "alternative" ||
       row.stabilize || hides(st,row).faces || row.look && !drawsLook(row) || !["clip","sequence","image","freeze","color"].includes(row.kind) ||
-      (row.kind !== "color" && !row.media_id) || (row.camera ? row.filtered : (row.filtered || row.zoom) && !s.view);
+      (row.kind !== "color" && !row.media_id) || blackens(row) || (row.camera ? row.filtered : (row.filtered || row.zoom) && !s.view);
   })) return false;
   return !tl.overlays.some(o => o.kind === "waveform" || o.filtered || o.moving || o.panel_box || o.region && (o.fit === "pad" || o.fit === "blur") ||
-    (o.kind === "media" && (!o.media_id || hidesAny(st,o))));
+    (o.kind === "media" && (!o.media_id || blackens(o) || hidesAny(st,o))));
 }
 
 function stop(node) {
@@ -70,12 +73,15 @@ function volume(row, elapsed, duration) {
 // The soft surround of a picture, calculated as the movie does it: a few points, each the average of a block of the picture, averaged
 // twice with those around it and dimmed. "field" keeps the colours of a whole picture, "blur" a copy of it that fills the frame.
 const BLOCK = 8;
-// On a Mac Chrome shows videos with Apple's gamma, a little lighter than the same values in a canvas, a photo or a plain colour.
+// On a Mac, Chrome and Safari show videos with Apple's gamma, a little lighter than the same values in a canvas, a photo or a plain colour.
 const tone = v => {
   const light = v**1.961;
-  return !navigator.userAgentData ? v : light<.0031308 ? 12.92*light : 1.055*light**(1/2.4)-.055;
+  return !SAFARI && !navigator.userAgentData ? v : light<.0031308 ? 12.92*light : 1.055*light**(1/2.4)-.055;
 };
 const SHOWN = Uint8ClampedArray.from({length:256},(_,v)=>255*tone(v/255));
+const FILED = Uint8ClampedArray.from({length:256},(_,v)=>255*(v<11 ? v/255/12.92 : ((v/255+.055)/1.055)**2.4)**(1/1.961)); // and back
+// Chrome leaves out a video with transparency.
+export const unlit = row => row.alpha && !SAFARI;
 export const shown = color => color?.replace(/^#[0-9a-f]{6}/i,rgb=>"#"+rgb.match(/\w\w/g).map(v=>SHOWN[parseInt(v,16)].toString(16).padStart(2,"0")).join(""));
 // The look of a shot as filters that every browser can put on a video. framx moves the light along a line and scales the colours. On
 // screen that line is nearly straight too, so take the one that fits best, in the order that cuts nothing off on the way.
@@ -90,10 +96,10 @@ function graded({ brightness = 0, contrast = 1, saturation = 1 }) {
   const light = base>0 ? `contrast(${slope/(slope+2*base)}) brightness(${slope+2*base})` : `brightness(${slope/(1-2*base)}) contrast(${1-2*base})`;
   return `${light} saturate(${clamp(saturation,0,3)/slope})`;
 }
-function soften(from, to, kind) {
+function soften(from, to, kind, lit) {
   const {width:w,height:h} = to.canvas, {data} = from.getImageData(0,0,w*BLOCK,h*BLOCK), image = to.createImageData(w,h), px = new Float32Array(w*h*3);
   for (let y=0,k=0; y<h*BLOCK; y++) for (let x=0; x<w*BLOCK; x++,k+=4) for (let c=0; c<3; c++) {
-    px[(Math.floor(y/BLOCK)*w+Math.floor(x/BLOCK))*3+c] += data[k+c]/BLOCK**2;
+    px[(Math.floor(y/BLOCK)*w+Math.floor(x/BLOCK))*3+c] += (lit ? FILED[data[k+c]] : data[k+c])/BLOCK**2;
   }
   const passes = [[w,3,h,3*w],[h,3*w,w,3]];
   for (const [n,step,lines,next] of [...passes,...passes]) for (let line=0; line<lines; line++) for (let c=0; c<3; c++) {
@@ -164,7 +170,7 @@ export function createMedia(root, invalidate, failed) {
     Object.assign(deck,{ url, node });
     if (!node) return deck;
     if (node !== deck.video) listen(node,deck);
-    node.className = row.alpha ? "draft-source alpha" : "draft-source";
+    node.className = unlit(row) ? "draft-source alpha" : "draft-source";
     node.src = url;
     deck.plane.append(node);
     return deck;
@@ -213,6 +219,7 @@ export function createMedia(root, invalidate, failed) {
     const whole = [node.videoWidth || node.naturalWidth,node.videoHeight || node.naturalHeight];
     const [ox,oy,...picture] = (view.within || [0,0,1,1]).map((v,i)=>v*whole[i%2]);
     const fill = kind === "blur" ? Math.min(...picture.map((v,i)=>v/frame[i])) : 0;
+    const lit = SAFARI && node.tagName === "VIDEO"; // it copies a video as light as it shows it
     const points = kind === "edges" ? [256,256] : frame.map(v=>fill ? Math.round(12*v/Math.min(...frame)) : 12);
     [around.width,around.height] = points;
     const ctx = around.getContext("2d",{willReadFrequently:true});
@@ -235,8 +242,9 @@ export function createMedia(root, invalidate, failed) {
         copy.globalAlpha = far ? .35 : 1;
       }
       copy.drawImage(node,ox+(pw-w)/2,oy+(ph-h)/2,w,h,0,0,across,down);
-      soften(copy,ctx,kind);
+      soften(copy,ctx,kind,lit);
     }
+    if (kind === "edges" && lit) return;
     const image = ctx.getImageData(0,0,...points);
     image.data.forEach((v,k,data)=>{ if (k%4<3) data[k] = SHOWN[v]; });
     ctx.putImageData(image,0,0);
