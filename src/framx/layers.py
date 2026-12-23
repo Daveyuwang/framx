@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 from . import auto_frame, captioning, follow, media, render, review_frames, sequence, timeline
 from .edit import TIGHT, width, written_lines
-from .media import capture, ffmpeg, probe, sampled_pictures
+from .media import capture, ffmpeg, photo, probe, sampled_pictures
 
 SMALL = .25  # pictures that cover more of the frame than this at one time are a split screen
 GAP = .02  # of the frame's height, between a layer and the captions, a padded picture's edge or another layer
@@ -172,8 +172,9 @@ def _look(image):
 
 @functools.lru_cache(maxsize=256)
 def _still(path, mtime):
-    with Image.open(path) as image:
-        return image.size, [_look(image.convert("RGBA"))]
+    with Image.open(photo(path)) as image:
+        image = ImageOps.exif_transpose(image).convert("RGBA")
+    return image.size, [_look(image)]
 
 
 @functools.lru_cache(maxsize=64)

@@ -3,6 +3,7 @@ import fcntl
 import json
 import os
 import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -58,3 +59,13 @@ def write_json(path: Path, obj, *, compact=False):
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def prune(files, room: float, spare: float = 3600):
+    """Remove those of a cache's files that were not used for the longest time once they take more than `room` bytes, each with the notes
+    beside it. A file used in the last `spare` seconds stays."""
+    for file in sorted(files, key=lambda file: file.stat().st_mtime, reverse=True):
+        room -= file.stat().st_size
+        if room < 0 and time.time() - file.stat().st_mtime > spare:
+            for part in (file, file.with_suffix(".json")):
+                part.unlink(missing_ok=True)

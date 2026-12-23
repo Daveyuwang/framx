@@ -12,7 +12,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image, ImageFilter
 
-from framx import export, headless, hide, media, render, review, smooth, timeline
+from framx import export, headless, hide, media, render, review, smooth, storage, timeline
 from tests.helpers import IsolatedTestCase, SessionTestCase
 
 W, H, PACE = 320, 180, 120  # pixels, and pixels a second
@@ -191,8 +191,7 @@ class TestEdits(SmoothCase):
         kept = sorted((self.cache_dir / "smooth").glob("*"))
         self.assertEqual([file.suffix for file in kept], [".json", ".mp4"] * 2)
         os.utime(kept[1], (time.time() - 9999,) * 2)
-        with mock.patch.object(smooth, "KEEP", (0, 3600)):
-            smooth._prune(kept[1].parent)
+        storage.prune(kept[1].parent.glob("*.mp4"), room=0)
         self.assertEqual(sorted(kept[1].parent.glob("*")), kept[2:])  # what a render may still use stays
 
     def test_a_look_at_single_frames_does_not_wait_for_the_others(self):

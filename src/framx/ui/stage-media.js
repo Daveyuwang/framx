@@ -55,7 +55,7 @@ function volume(row, elapsed, duration) {
 // The soft surround of a picture, calculated as the movie does it: a few points, each the average of a block of the picture, averaged
 // twice with those around it and dimmed. "field" keeps the colours of a whole picture, "blur" a copy of it that fills the frame.
 const BLOCK = 8;
-// Chrome draws a video on a canvas with its values as they are. On a Mac it shows them with Apple's gamma, a little lighter.
+// On a Mac Chrome shows videos with Apple's gamma, a little lighter than the same values in a canvas, a photo or a plain colour.
 const SHOWN = Uint8ClampedArray.from({length:256},(_,v)=>{
   const light = (v/255)**1.961;
   return navigator.userAgentData ? 255*(light<.0031308 ? 12.92*light : 1.055*light**(1/2.4)-.055) : v;
@@ -85,6 +85,9 @@ export function createMedia(root, invalidate, failed) {
   const audio = new Map();
   const covers = [];
   const around = h("canvas", { class:"draft-around", hidden:true }), small = h("canvas");
+  const curve = Array.from(SHOWN,v=>v/255).join(" ");
+  root.insertAdjacentHTML("beforebegin",`<svg class="sr-only" aria-hidden="true"><filter id="shown" color-interpolation-filters="sRGB">
+    <feComponentTransfer>${["R","G","B"].map(c=>`<feFunc${c} type="table" tableValues="${curve}"/>`).join("")}</feComponentTransfer></filter></svg>`);
   let requested = null;
   let visible = null;
   function source(row) {
@@ -156,7 +159,6 @@ export function createMedia(root, invalidate, failed) {
       copy.drawImage(node,ox+(pw-w)/2,oy+(ph-h)/2,w,h,0,0,across,down);
       soften(copy,ctx,kind);
     }
-    if (node.tagName !== "VIDEO") return;
     const image = ctx.getImageData(0,0,...points);
     image.data.forEach((v,k,data)=>{ if (k%4<3) data[k] = SHOWN[v]; });
     ctx.putImageData(image,0,0);

@@ -39,7 +39,7 @@ import numpy as np
 from . import checks, cloud, edit, hide, index, recognition, records, sequence, timeline
 from .checks import finding
 from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT
-from .media import SR, added, capture, check_cancel, compile_swift, ffmpeg, filtered_size, held_frame, load_audio, probe, sampled_pictures
+from .media import SR, added, capture, check_cancel, compile_swift, ffmpeg, filtered_size, held_frame, load_audio, probe, sampled_pictures, video_input
 from .partial import leave_out
 from .captioning import caption_bottom, caption_box, caption_look, spoken_cjk
 from .render import crop_window, placed_region, record_path
@@ -2529,7 +2529,7 @@ def first_picture(o: dict, cancel=None) -> np.ndarray | None:
         return None
     w = min(320, p["width"]) // 2 * 2
     h = max(2, round(p["height"] * w / p["width"] / 2) * 2)
-    args, frame = (["-i", path], "null") if o["still"] or seq else held_frame(path, o["in"], p)
+    args, frame = (video_input(path, p), "null") if o["still"] or seq else held_frame(path, o["in"], p)
     r = capture([ffmpeg(), "-v", "error", *args, "-frames:v", "1",
                  "-vf", f"{frame},scale={w}:{h}:flags=area,format=rgb24", "-f", "rawvideo", "-"], cancel=cancel)
     return np.frombuffer(r.stdout, np.uint8).reshape(h, w, 3) if not r.returncode and len(r.stdout) == w * h * 3 else None

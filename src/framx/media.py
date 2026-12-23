@@ -2,6 +2,8 @@
 installing and every machine has the same filters (libass for captions) and encoders."""
 import atexit
 import functools
+import hashlib
+import io
 import math
 import os
 import re
@@ -18,9 +20,11 @@ from pathlib import Path
 
 import numpy as np
 
-from .storage import cache_dir
+from .storage import cache_dir, prune
 
 SR = 16000  # sample rate the speech models take
+APPLE = (".heic", ".heif", ".avif")  # FFmpeg reads these as tiles or as a video
+IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif", *APPLE)
 FONT = "/System/Library/Fonts/Supplemental/Arial.ttf"
 # HDR to SDR BT.709 in linear light: the nits that become 1.0, and the curve that brings the highlights down.
 # Fitted to Apple's own conversion (avconvert to H.264) of grey ramps. HLG, as iPhones film by default: 4 of 255
@@ -237,7 +241,7 @@ def font(name: str) -> tuple[float, float] | None:
 _SELF_CONTAINED = frozenset("""
     .mp4 .m4v .mov .mkv .webm .avi .mxf .mts .m2ts .flv .wmv .mpg .mpeg
     .wav .mp3 .flac .aac .m4a .aif .aiff .opus .ogg .caf
-    .png .jpeg .jpg .webp .gif .bmp .tiff .tif .avif .heic
+    .png .jpeg .jpg .webp .gif .bmp .tiff .tif .avif .heic .heif
 """.split())
 _PROBES = OrderedDict()
 _PROBE_LOCK = threading.Lock()
@@ -247,6 +251,55 @@ def _revision(path):
     s = path.stat()
     if stat.S_ISREG(s.st_mode):
         return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
+
+
+@functools.lru_cache(maxsize=1024)
+def _noted(path, revision) -> tuple[bool, bool]:
+    """Whether a still picture needs a copy to show as it is meant, and whether it lies on its side in its file. FFmpeg turns it
+    upright without a word, but takes its colours for those of video, and the photos and screenshots of Apple's devices have wider
+    ones (Display P3). Only macOS reads HEIC like any other picture."""
+    from PIL import Image, ImageCms
+    if path.suffix.lower() in APPLE:
+        return True, False
+    primaries = lambda profile: np.array([getattr(profile, f"{name}_primary")[1][:2] for name in ("red", "green", "blue")])
+    side = False
+    try:
+        with Image.open(path) as picture:
+            said, side = picture.info.get("icc_profile"), picture.getexif().get(274) in (5, 6, 7, 8)
+        return bool(said) and bool(np.abs(primaries(ImageCms.ImageCmsProfile(io.BytesIO(said)).profile)
+                                          - primaries(ImageCms.createProfile("sRGB"))).max() > .01), side
+    except TypeError:  # a profile of inks or greys has no primaries
+        return True, side
+    except (OSError, Image.DecompressionBombError):
+        return False, side
+
+
+def photo(path, *, cancel=None) -> str:
+    """The file to read for a still picture: its own, or a copy in the cache with the colours of video that FFmpeg and browsers can read."""
+    p = Path(path).expanduser()
+    kind = p.suffix.lower()
+    if kind not in IMAGES or not p.is_file():
+        return str(path)
+    p = p.resolve()
+    revision = _revision(p)
+    if not _noted(p, revision)[0]:
+        return str(path)
+    form, end = ("jpeg", ".jpg") if kind in (".jpg", ".jpeg", ".heic", ".heif") else ("png", ".png")
+    copy = cache_dir() / "photos" / (hashlib.sha1(repr((str(p), revision)).encode()).hexdigest()[:16] + end)
+    if not copy.exists():
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=copy.parent) as folder:
+            made = Path(folder) / copy.name
+            capture(["sips", "-s", "format", form, "-s", "formatOptions", "95", "--matchTo", "/System/Library/ColorSync/Profiles/sRGB Profile.icc",
+                     str(p), "--out", str(made)], cancel=cancel)
+            if not made.exists():
+                if kind in APPLE:
+                    raise ValueError(f"{path}: macOS cannot read it as a picture")
+                return str(path)
+            made.replace(copy)
+        prune(copy.parent.glob("*.*"), 2e9)
+    os.utime(copy)
+    return str(copy)
 
 
 def probe(path, *, cancel=None) -> dict:
@@ -280,22 +333,26 @@ def probe(path, *, cancel=None) -> dict:
 
 
 def _inspect(path, exe, cancel):
-    err = capture([exe, "-hide_banner", "-i", str(path)], cancel=cancel).stderr.decode("utf-8", errors="replace")
+    kind, file = path.suffix.lower(), path
+    if kind in (".webp", ".avif"):  # a copy as PNG is coded in another way. Those of other pictures only differ in their colours
+        file = Path(photo(path, cancel=cancel))
+    copied, side = _noted(file, _revision(file)) if kind in IMAGES and file.is_file() else (False, False)
+    err = capture([exe, "-hide_banner", "-i", str(file)], cancel=cancel).stderr.decode("utf-8", errors="replace")
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
     if not m and "Duration: N/A" not in err:
         raise ValueError(f"{path}: ffmpeg cannot read it as a video, a picture or a sound")
     info = {"duration": round(int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]), 3) if m else 0.0,  # a still has none
             "audio": bool(re.search(r"^\s*Stream #[^\n]*?: Audio: ", err, re.M)), "width": None, "height": None, "fps": None,
             "alpha": False}
-    v = re.search(r"^\s*Stream #[^\n]*?: Video: (?!.*attached pic).*?(\d{2,5})x(\d{2,5})(?:.*?([\d.]+) fps)?", err, re.M)
+    v = re.search(r"^\s*Stream (?:group )?#[^\n]*?: (?:Video|Tile Grid): (?!.*attached pic).*?(\d{2,5})x(\d{2,5})(?:.*?([\d.]+) fps)?", err, re.M)
     if v:
         w, h = int(v[1]), int(v[2])
-        if re.search(r"rotation of -?(90|270)\.00 degrees|rotate\s*:\s*-?(90|270)\b", err):
+        if side or re.search(r"rotation of -?(90|270)\.00 degrees|rotate\s*:\s*-?(90|270)\b", err):
             w, h = h, w
         info.update(width=w, height=h, fps=float(v[3]) if v[3] else None)
     if texts := sum(name in TEXT for name in re.findall(r"^\s*Stream #[^\n]*?: Subtitle: (\w+)", err, re.M)):
         info["subtitle_tracks"] = texts
-    codec = re.search(r"^\s*Stream #[^\n]*?: Video: (?!.*attached pic)(\w+)[^\n]*", err, re.M)
+    codec = re.search(r"^\s*Stream (?:group )?#[^\n]*?: (?:Video|Tile Grid): (?!.*attached pic)(\w+)[^\n]*", err, re.M)
     if codec and codec[1] in ("vp8", "vp9"):
         metadata = err[codec.end():].split("\n  Stream #", 1)[0]
         if re.search(r"^\s*alpha_mode\s*:\s*1\s*$", metadata, re.I | re.M):
@@ -305,12 +362,12 @@ def _inspect(path, exe, cancel):
         # transparency, and WebM signals its separate alpha plane in stream metadata.
         info["alpha"] = bool(info.get("alpha_decoder") or re.search(
             r", (?:rgba|bgra|argb|abgr|yuva|gbrap|ya|ayuv|vuya|uyva|pal8)\w*\b", codec[0]))
-    hdr = re.search(r"\((?:(?:tv|pc), )?([\w-]+)/([\w-]+)/(arib-std-b67|smpte2084)\b", codec[0]) if codec else None
+    hdr = re.search(r"\((?:(?:tv|pc), )?([\w-]+)/([\w-]+)/(arib-std-b67|smpte2084)\b", codec[0]) if codec and not copied else None
     info["hdr"] = f"{hdr[1].replace('unknown', 'bt2020nc')}/{hdr[2].replace('unknown', 'bt2020')}/{hdr[3]}" if hdr else None
     if v and (yuv := re.search(r", (?:yuv|nv\d|p\d{3}|uyvy|yuyv)\w*(?:\(([^)]*))?", codec[0])):
         said = re.search(r"(?:^|, )((?:bt|smpte|fcc|ycgco|chroma|ictcp)[\w-]*)", yuv[1] or "")
-        info["matrix"] = (said[1] if said else "bt2020nc" if hdr else
-                          "bt709" if int(v[1]) >= 1280 or int(v[2]) > 576 else "smpte170m")
+        large = int(v[1]) > (704 if codec[1] in ("h264", "hevc") else 1279) or int(v[2]) > 576  # for Apple's players and Chrome
+        info["matrix"] = said[1] if said else "bt2020nc" if hdr else "bt709" if large else "smpte170m"
     sound = re.search(r"^\s*Stream #[^\n]*?: Audio: (\w+)[^,\n]*, (\d+) Hz, ([\w.() ]+?)(?:,|\n)", err, re.M)
     picture = [codec[1] + (f" HDR ({'HLG' if hdr[3] == 'arib-std-b67' else 'PQ'})" if hdr else "")] if codec and v else []
     info["format"] = ", ".join(picture + ([f"{sound[1]} {sound[3].strip()} {int(sound[2]) / 1000:g} kHz"] if sound else []))
@@ -320,7 +377,7 @@ def _inspect(path, exe, cancel):
 def video_input(path, info: dict) -> list[str]:
     """Input arguments for a picture stream. FFmpeg's native VP8/VP9 decoders discard WebM alpha."""
     decoder = ["-c:v:0", info["alpha_decoder"]] if info.get("alpha_decoder") else []
-    return [*decoder, "-i", str(path)]
+    return [*decoder, "-i", photo(path)]
 
 
 @functools.lru_cache(maxsize=512)

@@ -22,7 +22,7 @@ import numpy as np
 from . import __version__, caption_presets, edit, feedback, file_size, grade as colour_grade, kinetic, records, sequence, sound, timeline, usage
 from .edit import index_of
 from .storage import cache_dir, locked, write_json
-from .media import bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, picture_input, probe, sdr, video_input
+from .media import bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, probe, sdr, video_input
 from . import captioning, film, follow, footage, hide, smooth, spoken_words, timeline_checks
 
 
@@ -566,7 +566,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             if c["image"].lower().endswith(".gif"):
                 ins.extend(["-stream_loop", "-1", "-t", sec(c["frames"] + 2), "-i", c["image"]])
             else:
-                ins.extend(["-loop", "1", "-framerate", rate, "-t", sec(c["frames"] + 2), "-i", c["image"]])
+                ins.extend(["-loop", "1", "-framerate", rate, "-t", sec(c["frames"] + 2), "-i", photo(c["image"], cancel=cancel)])
         else:
             # one frame, converted from RGB for its exact colour, then repeated
             ins.extend(["-f", "lavfi", "-t", sec(c["frames"] + 2), "-i",
@@ -872,7 +872,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         elif o["still"] and o["path"].lower().endswith(".gif"):
             ins.extend(["-stream_loop", "-1", "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
         elif o["still"]:
-            ins.extend(["-loop", "1", "-framerate", rate, "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
+            ins.extend(["-loop", "1", "-framerate", rate, "-t", f"{dur + 0.5:.3f}", "-i", photo(o["path"], cancel=cancel)])
         elif loop and not o["in"]:  # ffmpeg reads the file again from its start each time it ends
             ins.extend(["-stream_loop", "-1", "-t", f"{played + 0.5:.3f}", *video_input(o["path"], o)])
             relative = "null" + named(probe(o["path"], cancel=cancel))

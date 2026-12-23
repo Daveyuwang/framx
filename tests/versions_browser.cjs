@@ -31,16 +31,19 @@ with tempfile.TemporaryDirectory() as root:
         "captions":False,"overlays":[{"text":"A radio with one dial","position":"top-left","size":.09,"start":0,"end":4},
                                      {"image":root+"/label.png","box":[0,0,1,1],"start":0,"end":4}],
         "subtitles":[{"text":"把旋钮慢慢转到最右边，再听一遍","start":0,"end":4}],"caption_style":{"preset":"bold-box"}})
+    photo = Path(root)/"Photo.mp4"
+    Image.new("RGB",(64,36),(110,110,110)).save(root+"/grey.png")
+    headless.edit_video(photo, timeline={"size":"640x360","video":[{"image":root+"/grey.png","duration":3}],"captions":False})
     server = app.App()
     server.clip_url(asked)
-    print(json.dumps([server.url() + "#/clip/" + app.uid(out), app.uid(asked), server.url() + "#/clip/" + app.uid(plain)]))
+    print(json.dumps([server.url() + "#/clip/" + app.uid(out), app.uid(asked), *(server.url() + "#/clip/" + app.uid(path) for path in (plain,photo))]))
     sys.stdin.read()
     server.server.shutdown()
 `], {stdio:["pipe","pipe","inherit"]});
 
 (async () => {
   const [raw] = await Promise.race([once(app.stdout,"data"),once(app,"exit").then(()=>{throw Error("App exited");})]);
-  const [url, asked, plain] = JSON.parse(raw.toString());
+  const [url, asked, plain, photo] = JSON.parse(raw.toString());
   const browser = await chromium.launch({channel:"chrome"});
   const errors = [];
   try {
@@ -236,7 +239,7 @@ with tempfile.TemporaryDirectory() as root:
     };
     const near = (a, b, by = .004) => assert.ok(a.every((v,i)=>Math.abs(v-b[i])<by),a+" / "+b);
     const picture = async name => { // the frame in 180 x 320 points
-      await page.waitForFunction(()=>[...document.querySelectorAll(".draft-source:not([hidden])")].every(v=>v.readyState>=2 && !v.seeking));
+      await page.waitForFunction(()=>[...document.querySelectorAll(".draft-source:not([hidden])")].every(v=>v.complete || v.readyState>=2 && !v.seeking));
       await page.waitForTimeout(200);
       const shot = await page.screenshot({clip:await plane.boundingBox(),...(process.env.FRAMX_TEST_CAPTURE ? {path:process.env.FRAMX_TEST_CAPTURE+"/"+name+".png"} : {})});
       return page.evaluate(async raw=>{
@@ -297,6 +300,9 @@ with tempfile.TemporaryDirectory() as root:
     near(await placed(title2),live[0]);
     same(drawn,await picture("format-rendered"));
     await follows("format-tall");
+    await page.goto(photo);
+    await page.locator(".tracks").waitFor();
+    await follows("photo");  // as light as in the movie
     assert.deepEqual(errors,[]);
     console.log("Version framing, crop drag, cancellation, reattach, playback, audio and editable timeline passed.");
   } finally {await browser.close();}

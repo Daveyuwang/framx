@@ -33,13 +33,12 @@ from typing import NamedTuple
 
 from . import caption_presets, grade, hide, kinetic, records, sequence, smooth, subtitle_tracks
 from .edit import union
-from .media import filtered_size, font as measured_font, probe
+from .media import IMAGES, filtered_size, font as measured_font, probe
 
 TRANSITIONS = ("fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",
                "slideleft", "slideright", "slideup", "slidedown", "smoothleft", "smoothright", "circleopen",
                "circleclose", "radial", "zoomin", "pixelize", "grain")
 FITS = ("crop", "pad", "blur", "auto")
-IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif")
 DUCK = {"by": 12.0, "attack": 0.15, "release": 0.6}
 LOUDNESS = -14.0  # LUFS, what YouTube, TikTok and Spotify play back at
 UNDER = 18.0      # dB a music track sits under the voices when the timeline does not say

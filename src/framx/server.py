@@ -35,6 +35,7 @@ from .jobs import CURRENT_JOB, JobManager, current_cancel
 from .mcp_app import APP_ONLY_META, REVIEW_META, make_apps_extension, review_card_payload
 from .mcp_skills import FramxSkillsExtension
 from .mcp_tasks import FramxTasksExtension, disabled_tools
+from .media import IMAGES
 
 INSTRUCTIONS = """Times are in seconds. Always pass absolute paths. Use edit_video directly for known edits, prepare_edit for discovery.
 Start with profile (framx://profile) only for personal preferences. For external changes call adopt.
@@ -495,7 +496,7 @@ def frames(
 
 MEDIA = {".mp4": "video", ".mov": "video", ".m4v": "video", ".mkv": "video", ".webm": "video", ".avi": "video",
          ".mp3": "sound", ".wav": "sound", ".m4a": "sound", ".aac": "sound", ".flac": "sound", ".ogg": "sound", ".aiff": "sound",
-         ".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".webp": "picture", ".gif": "picture", ".heic": "picture"}
+         **dict.fromkeys(IMAGES, "picture")}
 
 
 @tool(annotations=READ)

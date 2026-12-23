@@ -9,19 +9,18 @@ import os
 from pathlib import Path
 import re
 import tempfile
-import time
 
 import numpy as np
 
 from . import footage
 from .media import capture, compile_swift, ffmpeg, picture_input, piped, probe
-from .storage import cache_dir, read_json, write_json
+from .storage import cache_dir, prune, read_json, write_json
 
 ENOUGH = .95       # new pictures for a frame. With this many, hardly one shows twice
 STEPS = 20         # new pictures in a second. With fewer, a movement looks like steps
 NEAR = .05         # of the way to the next picture. This close to a recorded one, that one shows itself
 HELD = 3           # pictures long. One that stays this long was meant to stay
-KEEP = 4e9, 3600   # bytes of drawn pictures kept, and the seconds since its last use before one can go
+ROOM = 4e9         # bytes of drawn pictures kept
 
 
 def _lacking(info, speed, fps) -> bool:
@@ -180,7 +179,7 @@ def movie(c, fps, cancel=None) -> Path:
             made = Path(tmp) / target.name
             write_json(target.with_suffix(".json"), _draw(*_part(c, fps), fps, made, cancel), compact=True)
             made.replace(target)
-        _prune(target.parent)
+        prune(target.parent.glob("*.mp4"), ROOM)
     os.utime(target)
     return target
 
@@ -189,16 +188,6 @@ def moments(c, fps, count, cancel=None) -> np.ndarray:
     """The seconds of its file from which and up to which a shot or an overlay shows something on its first frames."""
     rows = np.array(read_json(movie(c, fps, cancel).with_suffix(".json")))
     return (rows[:, ::-1] if c.get("reverse") else rows)[:, :count]
-
-
-def _prune(folder):
-    """Remove what was not used for the longest time once the drawn pictures take too much room."""
-    room, spare = KEEP
-    for file in sorted(folder.glob("*.mp4"), key=lambda file: file.stat().st_mtime, reverse=True):
-        room -= file.stat().st_size
-        if room < 0 and time.time() - file.stat().st_mtime > spare:
-            for part in (file, file.with_suffix(".json")):
-                part.unlink(missing_ok=True)
 
 
 def reading(c, fps, cancel=None) -> tuple[list[str], str]:

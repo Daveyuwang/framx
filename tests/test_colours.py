@@ -61,15 +61,16 @@ class TestColours(SessionTestCase):
         script = self.root / "red.ass"
         shots = [self.video("hd", "1280x720", "bt709"), self.video("unnamed", "1280x720", "bt709", names=False),
                  self.video("sd", "640x480", "smpte170m"), self.video("old", "640x480", "smpte170m", names=False),
+                 self.video("web", "960x540", "bt709", names=False),
                  {"title": ["End"], "background": HEX, "duration": .5}, {"image": str(self.png), "duration": .5}]
-        self.assertEqual([media.probe(c["source"])["matrix"] for c in shots[:4]], ["bt709", "bt709", "smpte170m", "smpte170m"])
-        logo = {"image": str(self.png), "start": 0, "end": 3, "box": [.02, .05, .2, .3]}
+        self.assertEqual([media.probe(c["source"])["matrix"] for c in shots[:5]], ["bt709", "bt709", "smpte170m", "smpte170m", "bt709"])
+        logo = {"image": str(self.png), "start": 0, "end": 3.5, "box": [.02, .05, .2, .3]}
         for name, text in (("own", ASS), ("named", ASS.replace("PlayResX", "YCbCr Matrix: TV.709\nPlayResX"))):
             script.write_text(text)
             out = self.render(f"{name}.mp4", shots, overlays=[logo], caption_file=str(script))
             line = subprocess.run([media.ffmpeg(), "-hide_banner", "-i", str(out)], capture_output=True, text=True).stderr
             self.assertIn("yuv420p(tv, bt709, progressive)", line)
-            for k in range(6):
+            for k in range(7):
                 for colour in self.shown(out, *((15 * k + 7, x, y) for x, y in ((.5, .95), (.1, .15), (.45, .3)))):
                     with self.subTest(script=name, shot=k):
                         self.assertRed(colour)

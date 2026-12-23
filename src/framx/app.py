@@ -682,7 +682,9 @@ def handler(app: App):
                     if proof != saved_comparison.stamp(path.stat()):
                         raise ValueError("The source changed. Reopen this clip.")
                     return self.reply(200, thumb(str(path), 0), "image/jpeg")
-                return self.file(str(path), proof=proof, ctype=app_media.TYPES[path.suffix.lower()])
+                from .media import photo
+                shown = Path(photo(path))  # as the movie has it
+                return self.file(str(shown), proof=proof if shown == path else None, ctype=app_media.TYPES[shown.suffix.lower()])
             if what == "import" and post:
                 if self.headers.get("X-Framx-Import") != "local" or self.headers.get("Origin") != "http://" + self.headers["Host"]:
                     return self.reply(403, b"Open this project in the local editor.", "text/plain")
