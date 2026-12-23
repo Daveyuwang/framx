@@ -2448,10 +2448,10 @@ def text_contrast(o: dict, n: dict, band, shown: tuple, under: tuple) -> float |
     text: over the worst tenth of the picture around the letters, each point counting the better of the text's colour
     and the black outline framx draws around unboxed text (WCAG counts a narrow border as part of the letter). The
     letters are where the frame differs from that one. None when they cannot be told apart from the picture."""
-    from .captioning import text_y
+    from .captioning import text_y, title_rows
     w, h = n["size"]
     size = min(w, h) * o["size"]
-    reach = size * (0.8 * max(1, len(o["text"].splitlines())) + 0.5)
+    reach = size * (0.8 * len(title_rows(o, n)) + 0.5)
     middle = text_y(o, n, band) * h
     top, bottom = max(0, int(middle - reach)), min(h, int(middle + reach) + 1)
     letters = np.abs(shown[0][top:bottom].astype(np.int16) - under[0][top:bottom]) > 40

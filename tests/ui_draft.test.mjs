@@ -1509,6 +1509,11 @@ test("In a new shape the stage draws the part of a picture and the captions that
   const { size, bottom, left } = drawn({ size: 1.2 }, look);
   assert.deepEqual([size.toFixed(3), bottom, left], ["0.100", .7, .1]);
   assert.equal(drawn({ size: 1 }).bottom, .73); // framx's usual place until it answers
+  // The rows of its lines hold while the text keeps its room, and the speech comes with its words.
+  const rows = (style, laid = { ...look, breaks: { ab: "a\nb" } }) => drawn(style, laid).breaks;
+  assert.deepEqual([rows({ size: 1 }), rows({ size: 1, color: "#FFE680" }), rows({ size: 1.2 }), rows({ size: 1 }, null)], [{ ab: "a\nb" }, { ab: "a\nb" }, {}, {}]);
+  const cues = [[0, 1, "Low\ntide", [{ w: "Low", s: 0, e: .5 }, { w: "tide", s: .5, e: 1 }]]];
+  assert.equal(speechCues({}, { set: { captions: true }, fixes: { "a|0": {} } }, { cues }), cues);
 });
 
 test("Unsaved changes go on an agent's newer version, and the user's value wins", () => {

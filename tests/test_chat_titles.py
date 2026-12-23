@@ -41,6 +41,21 @@ class TestChatTitles(IsolatedTestCase):
         self.assertGreater(float(values["shadow"]), 0)
         self.assertTrue(1 <= float(values["outline"]) < 2)
 
+    def test_a_long_chinese_title_takes_rows_that_fit_the_frame(self):
+        text = "海边散步改到周日早上七点在南门集合出发"
+        headless.edit_video(self.out, check="media", timeline={
+            "size": "360x640", "video": [{"color": "#000000", "duration": 1}, {"title": [text, text + "，下雨就改期到下周日"], "duration": 1}],
+            "overlays": [{"text": text, "position": "top", "size": .08, "start": 0, "end": 1}]})
+        for at, rows in ((.5, 2), (1.6, 4)):
+            ys, xs = lit_pixels(self.out, at, (360, 640))
+            self.assertGreater(xs.min(), .06 * 360)
+            self.assertLess(xs.max(), .94 * 360)
+            lines = np.flatnonzero(np.diff(np.unique(ys)) > 3)
+            self.assertEqual(len(lines) + 1, rows)
+        [title] = review.state(str(self.out))["overlays"]
+        self.assertEqual((title["text"], title["rows"].replace("\n", "")), (text, text))  # the text stays as it was written
+        self.assertEqual(title["rows"].count("\n"), 1)
+
     def test_new_unstyled_corner_labels_get_readable_defaults_on_a_busy_frame(self):
         old = {"text": "Archive", "position": "top-right"}
         title = {"text": "音乐现场 LIVE", "position": "top-left"}

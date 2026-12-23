@@ -207,7 +207,7 @@ def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
         if o["kind"] == "waveform":
             top, bottom = o["box"][1], o["box"][1] + o["box"][3]
         elif o["kind"] == "text":
-            half = unit * o["size"] * 0.6 * len(o["text"].splitlines() or [""]) / h
+            half = unit * o["size"] * 0.6 * len(captioning.title_rows(o, n)) / h
             top, bottom = captioning.text_y(o, n, box) - half, captioning.text_y(o, n, box) + half
         else:
             continue

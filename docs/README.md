@@ -138,7 +138,7 @@ Open **Assets** beside the script. **Import media** links to the original files.
 
 On the picture, drag titles, graphics or subtitles. Drag a corner to resize. Captions keep clear of text in the footage, such as a name plate, until you give them a place of your own. For precise adjustments, use **Inspector** or the arrow keys. **Crop on canvas** shows the source and its framing box. Choose **Safe area** to check approximate title or app boundaries. Guides never appear in your export.
 
-**Live draft** updates locally while you edit. Use **Preview changes** to see final typography, transitions, effects and the rendered audio. When the browser cannot play the source or represent an effect, Studio keeps the last saved video visible and labels it.
+**Live draft** updates locally while you edit. Titles and captions look as they will in the movie. Use **Preview changes** to see transitions and effects and to hear the rendered audio. When the browser cannot play the source or represent an effect, Studio keeps the last saved video visible and labels it.
 
 ### Trim and split on the timeline
 

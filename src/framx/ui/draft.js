@@ -328,7 +328,7 @@ export function deriveTimeline(st, draft) {
   return { segs, overlays, audio, audioSpans, cues, subtitles, total, dirty, timingIntact };
 }
 
-const alike = (a, b, keys) => keys.every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+export const alike = (a, b, keys) => keys.every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]));
 
 // The timeline of a draft in a shape that the saved edit does not have, with the part of each shot's picture that the frame shows
 // (`view`) and where each layer sits. `laid` is framx's last answer: the draft it was made for, and what it says of each row that
@@ -349,8 +349,9 @@ export function laidOut(st, draft, timeline, laid) {
     if (!to && !own) return o;
     return { ...o, ...to, text: to && was.text === o.text ? to.text : o.text, ...own, laid: to || null, rough: o.rough || !!own };
   });
-  const { caption_style } = laid?.draft.set || {};
-  return { ...timeline, segs, overlays, ...(fits ? { caption_look: { ...laid.caption_look, caption_style } } : {}) };
+  if (!fits) return { ...timeline, segs, overlays };
+  const { caption_style } = laid.draft.set, spoken = alike(laid.draft, draft, ["clips", "audio", "fixes"]) && alike(laid.draft.set, draft.set, ["captions"]);
+  return { ...timeline, segs, overlays, caption_look: { ...laid.caption_look, caption_style }, cues: spoken ? laid.cues : timeline.cues };
 }
 
 // The muted parts of its file that this clip still plays.

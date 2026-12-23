@@ -115,7 +115,7 @@ def _break_title(raw, o, was, now, before):
     if size > .95 * captioning.text_pixels(was, before) * min(now["size"]) / min(before["size"]):
         return
     if TIGHT.search(text):
-        lines = written_lines(text, math.ceil(width(text) / 2) + 1)
+        lines = written_lines(text, .7 * width(text))
     else:
         words = text.split(" ")
         lines = min(((" ".join(words[:k]), " ".join(words[k:])) for k in range(1, len(words))),

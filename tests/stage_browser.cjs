@@ -126,10 +126,11 @@ async function workflow(browser,width,colorScheme,zh) {
     await drag(page,title.locator('[data-corner=se]'),w*.035,h*.015,mobile);
     const size=Number(await metric("Title size").inputValue());
     assert.ok(size>9 && size<20,"resize "+size);
-    const look=page.locator('[data-overlay="0"]'), drawn=k=>title.evaluate((n,k)=>getComputedStyle(n)[k],k);
+    const look=page.locator('[data-overlay="0"]'), drawn=k=>title.locator(".layer-content").evaluate((n,k)=>getComputedStyle(n)[k],k);
     const boxed=look.getByLabel(zh?"加底框":"On a box",{exact:true}), bold=look.getByLabel(zh?"加粗":"Bold",{exact:true});
     await look.getByLabel(zh?"颜色":"Colour",{exact:true}).fill("#ffd60a");
-    assert.equal(await drawn("color"),"rgb(255, 214, 10)");
+    assert.equal(await drawn("color"),"rgb(255, 219, 6)");  // as Chrome shows this colour in a movie on a Mac
+    assert.notEqual(await drawn("backgroundColor"),"rgba(0, 0, 0, 0)");
     await boxed.uncheck();
     assert.equal(await drawn("backgroundColor"),"rgba(0, 0, 0, 0)");
     await bold.uncheck();

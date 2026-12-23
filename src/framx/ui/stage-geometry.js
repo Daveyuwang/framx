@@ -1,6 +1,6 @@
 // Normalized coordinates match the saved edit. Only the drawing surface knows the pixel scale.
 import { tx } from "./i18n.js";
-import { cameraWindow, clipSourceRange, eased, joinWords, said, TIGHT } from "./draft.js";
+import { alike, cameraWindow, clipSourceRange, eased, joinWords, said, TIGHT } from "./draft.js";
 import { clamp, parseSize, round3 } from "./editor-utils.js";
 
 export const GUIDES = [
@@ -34,15 +34,16 @@ const sameFrame = (st, frame) => parseSize(st.size)?.every((v,i) => v === frame[
 export function captionStyle(st, d, frame, laid) {
   const [w,h] = frame;
   const style = d.set.caption_style || {};
-  const prev = laid || st.caption_look;
+  const prev = laid || st.caption_look, was = (laid || st.settings).caption_style || {};
   const same = laid || sameFrame(st,frame);
-  const base = prev && same ? prev.size / Math.min(w,h) / ((laid || st.settings).caption_style?.size || 1) : h/w > 1.5 ? .088 : .08;
+  const base = prev && same ? prev.size / Math.min(w,h) / (was.size || 1) : h/w > 1.5 ? .088 : .08;
   return {
     size: base * (style.size || 1), bottom: style.position ?? (same ? prev?.bottom : null) ?? (h>w ? .73 : .88),
     left: style.area?.[0] ?? (same && prev ? prev.left / w : .1),
     right: 1 - (style.area?.[1] ?? (same && prev ? 1-prev.right / w : .9)),
     font: style.font || prev?.face, color: style.color || prev?.colour || "#ffffff",
     background: style.background || (style.preset === "bold-box" ? "#11131cf2" : null),
+    breaks: same && alike(was,style,["preset","size","area","font","keywords"]) && prev?.breaks || {},
   };
 }
 
@@ -79,6 +80,7 @@ export function lineCue(st,line) {
 // Regroup the words once per draft and keep the engine responsible for the final line breaks.
 export function speechCues(st,d,tl) {
   if (!d.set.captions) return [];
+  if (tl.cues?.[0]?.[3]) return tl.cues; // framx's own lines for a new shape, with their words
   const animated = EFFECTS.includes(d.set.caption_style?.preset);
   const saved = tl.cues?.length && !Object.keys(d.fixes).length;
   if (saved && !animated) return tl.cues;

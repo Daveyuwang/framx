@@ -2,13 +2,14 @@
 // so only the transparent hit regions appear until an edit activates the source view.
 import { tx } from "./i18n.js";
 import { h } from "./api.js";
-import { putLayer, restyle } from "./draft.js";
+import { putLayer, restyle, TIGHT } from "./draft.js";
 import { activeWord, byWord, captionStyle, clearPlace, clearPlaces, clipTo, focusPosition, lineCue, speechCues, titlePoint,
   transformLayer, wholePicture } from "./stage-geometry.js";
-import { mediaURL, releaseMedia, syncMedia } from "./stage-media.js";
+import { mediaURL, releaseMedia, shown, syncMedia } from "./stage-media.js";
 
-// libass sizes the font's line box. CSS sizes its em. Measure each local face once.
-const fontScale = new Map();
+// libass sizes the font's line box. CSS sizes its em. Measure each local face once. This one names two heights for its lines, and
+// browsers take the other.
+const fontScale = new Map([["Hiragino Sans GB",.8065]]);
 function em(face) {
   if (!fontScale.has(face)) {
     const ctx = document.createElement("canvas").getContext("2d");
@@ -19,6 +20,10 @@ function em(face) {
   return fontScale.get(face);
 }
 const pc = v => (v*100)+"%";
+const and = (v, pads) => "calc("+pc(v)+" + "+pads+"em * var(--pad) / var(--em))"; // a share, and so many times the edge of a box
+// A round outline: CSS strokes have a point at every sharp corner. The inner ring closes the gap around a small dot.
+const RING = [[48,1],[16,.5]].flatMap(([n,r])=>Array.from({length:n},(_,k)=>[Math.cos(2*Math.PI*k/n)*r,Math.sin(2*Math.PI*k/n)*r]));
+const outline = reach => reach ? RING.map(at=>at.map(v=>(v*reach).toFixed(4)+"em").join(" ")+" #000").join(",") : "none";
 const rect = (node, [x,y,w,h]) => Object.assign(node.style, {
   left:pc(x), top:pc(y), width:pc(w), height:pc(h), transform:"none",
 });
@@ -42,23 +47,39 @@ function drawTitle(node, item, patch) {
   const { row, original, edge } = item;
   const { xy:[x,y], align } = titlePoint(patch?.position ? patch : row, original);
   const size = patch?.size ?? (row.size === original?.size && original?.text_size || row.size || .06);
-  node.style.setProperty("--pad",row.background ? ".35em" : "0px");
+  const face = TIGHT.test(row.text) && !/\w/.test(row.text) ? "PingFang SC" : "Arial"; // the font whose lines it has
+  const content = node.firstElementChild;
+  content.replaceChildren(h("span",{},original?.rows && original.text === row.text && size === original.text_size ? original.rows : row.text));
+  content.style.background = shown(row.background) || "";
+  node.style.setProperty("--pad",row.background ? .35 : 0);
+  node.style.setProperty("--em",em(face));
+  node.style.setProperty("--outline",outline(row.background ? 0 : .029/em(face)));
   node.classList.toggle("centred",align === .5);
+  node.classList.toggle("boxed",!!row.background);
   Object.assign(node.style, {
-    left:pc(x), top:pc(y), transform:"translate(-"+pc(align)+",-50%)", fontSize:(size*edge*em("Arial"))+"px",
-    textAlign:align === 0 ? "left" : align === 1 ? "right" : "",
-    fontWeight:row.bold === false ? "normal":"bold", color:row.color || "white",
-    backgroundColor:row.background || "transparent",
+    left:pc(x), top:pc(y), transform:"translate("+and(-align,2*align-1)+",-50%)", fontSize:(size*edge*em(face))+"px",
+    fontFamily:'"'+face+'", "Arial CJK", sans-serif', textAlign:align === 0 ? "left" : align === 1 ? "right" : "",
+    fontWeight:row.bold === false ? "normal":"bold", color:shown(row.color) || "white",
   });
 }
 function drawCaption(node, item, patch) {
-  const { style, edge, size } = item;
+  const { style, edge, size } = item, face = style.font || "Arial";
+  node.style.setProperty("--em",em(face));
+  node.style.setProperty("--pad",style.background ? .345 : 0);
+  node.style.setProperty("--outline",outline((style.background ? .045 : .09)/em(face)));
+  node.classList.toggle("boxed",!!style.background);
   Object.assign(node.style, {
-    left:pc((1+style.left-style.right)/2), top:pc(patch?.position ?? style.bottom),
-    maxWidth:pc(1-style.left-style.right), transform:"translate(-50%,-100%)",
-    fontSize:edge*style.size*em(style.font || "Arial")*(patch?.size ?? size)/size+"px", color:style.color,
-    backgroundColor:style.background || "transparent", fontFamily:style.font || "Arial",
+    left:pc((1+style.left-style.right)/2), top:pc(patch?.position ?? style.bottom), width:"",
+    maxWidth:and(1-style.left-style.right,2), transform:"translate(-50%,"+and(-1,1)+")",
+    fontSize:edge*style.size*em(face)*(patch?.size ?? size)/size+"px", color:shown(style.color),
+    backgroundColor:shown(style.background) || "transparent", fontFamily:face,
   });
+  item.fill(node.firstElementChild);
+  if (!style.background) return;
+  // The box is as wide as its longest row. CSS gives a text that wraps all the room it has.
+  const text = document.createRange();
+  text.selectNodeContents(node.firstElementChild);
+  node.style.width = "calc("+Math.ceil(text.getBoundingClientRect().width)+"px + 2em * var(--pad) / var(--em))";
 }
 
 const ALONE = 2; // caption_presets.ALONE
@@ -68,7 +89,7 @@ function drawWords(content, text, words, word, look) {
   const { preset, highlight, keywords } = look || {};
   const alone = word && preset === "word-pop";
   content.textContent = alone ? word.text : text;
-  content.style.color = alone && !keywords?.length && highlight || "";
+  content.style.color = alone && !keywords?.length && shown(highlight) || "";
   content.style.whiteSpace = alone ? "nowrap" : "";
   content.style.fontSize = alone ? ALONE+"em" : "";
   if (alone && content.scrollWidth>content.clientWidth) content.style.fontSize = ALONE*content.clientWidth/content.scrollWidth+"em";
@@ -82,7 +103,7 @@ function drawWords(content, text, words, word, look) {
   const start = text.indexOf(word.text,at);
   if (start<0) return;
   const mark = h("span",{},word.text);
-  mark.style.color = highlight || "#FFD60A";
+  mark.style.color = shown(highlight || "#FFD60A");
   content.replaceChildren(text.slice(0,start),mark,text.slice(start+word.text.length));
 }
 
@@ -284,8 +305,7 @@ export function createLayers(root, context, studio, controls) {
         const node = put("overlay-"+index,item,text ? tx("stageLayers.moveTitle") + o.text : tx("stageLayers.move") + o.name,ui.selectedOverlay === index);
         // As in the movie: pictures in their order, then subtitles (1000 in app.css), titles and pictures above the captions.
         node.style.zIndex = index + (text ? 2000 : o.above_captions ? 3000 : 1);
-        if (text) node.firstElementChild.textContent = o.text;
-        else if (live && mediaURL(o)) {
+        if (!text && live && mediaURL(o)) {
           const url = mediaURL(o);
           if (node.firstElementChild.getAttribute("src") !== url) {
             releaseMedia(node);
@@ -300,11 +320,11 @@ export function createLayers(root, context, studio, controls) {
           const backed = o.fit === "pad" || o.fit === "blur"; // like a shot, over black until it is rendered
           const [left,top,width,height] = o.region ? wholePicture(o,dims) : [];
           Object.assign(node.firstElementChild.style, { objectFit:o.fit === "cover" ? "cover" : "contain",
-            objectPosition:focusPosition(o,dims), background:backed ? o.background?.startsWith("#") ? o.background : "#000" : "",
+            objectPosition:focusPosition(o,dims), background:backed ? o.background?.startsWith("#") ? shown(o.background) : "#000" : "",
             ...(o.region ? { position:"absolute",left:pc(left),top:pc(top),width:pc(width),height:pc(height),clipPath:clipTo(o.region) } :
               { position:"",left:"",top:"",width:"",height:"",clipPath:"" }) });
           node.firstElementChild.style.mixBlendMode = o.blend==="add" ? "plus-lighter" : o.blend || "normal";
-        } else if (!live && node.querySelector("img,video")) {
+        } else if (!text && !live && node.querySelector("img,video")) {
           releaseMedia(node);
           node.prepend(h("span",{class:"layer-content"}));
         }
@@ -315,24 +335,23 @@ export function createLayers(root, context, studio, controls) {
       for (const line of sid) {
         const {index,text} = line, saved = st.subtitles?.[line.i];
         const translation = stacked && d.set.captions, style = saved ? clear(saved.start,saved.end) : usual;
-        const written = translation ? {...style,size:style.size*.78} : style;
-        const node = put("subtitle-"+index,{ kind:"subtitle",index,style:written,size:d.set.caption_style?.size || 1 },
+        const written = translation ? {...style,size:style.size*.78} : style, rows = x => style.breaks[x] ?? x;
+        const fill = content => {
+          const [top,...rest] = stacked && !translation ? text.split("\n") : [];
+          if (!rest.length) return drawWords(content,rows(text),cue?.[3],word,d.set.caption_style);
+          const under = h("span",{class:"under"},rows(rest.join("\n")));
+          if (TIGHT.test(top)) under.style.fontFamily = "PingFang SC";
+          content.replaceChildren(rows(top),under);
+        };
+        put("subtitle-"+index,{ kind:"subtitle",index,style:written,size:d.set.caption_style?.size || 1,fill },
           tx("stageLayers.moveSubtitles"),ui.selectedSubtitle === index);
-        const content = node.firstElementChild;
-        drawWords(content,text,cue?.[3],word,d.set.caption_style);
-        if (stacked && !translation && text.includes("\n")) {
-          const [top,...rest] = text.split("\n");
-          const line = h("span",{},rest.join("\n"));
-          line.style.fontSize = ".78em";
-          content.replaceChildren(top+"\n",line);
-        }
       }
       if (speech) {
         const lift = stacked && tl.subtitles.length ? Math.max(1,...sid.map(x=>x.text.split("\n").length)) : 0;
         const style = tl.cues?.length ? clear(speech[0],speech[1]) : usual; // the saved lines, while they hold
         const spoken = lift ? {...style,bottom:style.bottom - (lift*.93+.2)*style.size*Math.min(...frame)/frame[1]} : style;
-        const node = put("cue",{kind:"subtitle",index:null,style:spoken,size:d.set.caption_style?.size || 1},tx("stageLayers.moveCaptions"),false);
-        drawWords(node.firstElementChild,speech[2],speech[3],word,d.set.caption_style);
+        put("cue",{kind:"subtitle",index:null,style:spoken,size:d.set.caption_style?.size || 1,
+          fill:content=>drawWords(content,speech[2],speech[3],word,d.set.caption_style)},tx("stageLayers.moveCaptions"),false);
       }
       for (const [id,node] of nodes) if (!keep.has(id)) {
         if (drag?.node === node) end(true);

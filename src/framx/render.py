@@ -1344,15 +1344,6 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
     return stats
 
 
-def _preview_spellings(speech, fixes):
-    indexes = {idx.source: idx for _, idx, *_ in speech}
-    for fix in fixes:
-        idx = indexes.get(str(Path(fix["source"]).expanduser().resolve()))
-        k, text = int(fix["k"]), " ".join(str(fix["text"]).split())
-        if idx and text and 0 <= k < len(idx.words):
-            idx.words[k] = {**idx.words[k], "w": text, "src": "user"}
-
-
 def frame_range(n, bounds):
     if not isinstance(bounds, (tuple, list)) or len(bounds) != 2 or any(type(i) is not int for i in bounds) \
             or not 0 <= bounds[0] < bounds[1] <= n["frames"]:
@@ -1366,7 +1357,7 @@ def render_preview(tl: dict, out: Path, fixes: list, preview_frames=None, *, pre
     n = timeline.normalize(tl)
     bounds = frame_range(n, preview_frames) if preview_frames is not None else None
     speech = spoken_words.speech_of(n, require_word_times=n["captions"] is not False)
-    _preview_spellings(speech, fixes)
+    spoken_words.respell(speech, fixes)
     _encode(n, out, captioning.placed_captions(n, speech, prev, cancel=cancel), draft=True, preview_frames=bounds, cancel=cancel)
     res = {"spans": timeline.times(n), **({"preview_frames": list(bounds), "fps": n["fps"]} if bounds else {}),
            "sourceStarts": [c["in"] if c["kind"] == "clip" and not c["mute"] and not c["reverse"] else None
@@ -1927,7 +1918,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             result["shots"] = shots
         if not dry_run:
             speech = spoken_words.speech_of(n, require_word_times=n["captions"] is not False)
-            _preview_spellings(speech, fixes)
+            spoken_words.respell(speech, fixes)
             result.update(_encode(n, out, captioning.placed_captions(n, speech, before, cancel=cancel), draft=True, report=report, cancel=cancel,
                                   preview_frames=(first, end)))
         usage.note("render", mode="preview", frames=end - first, seconds=round(time.monotonic() - began, 2))
@@ -1941,7 +1932,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     w, h = n["size"]
     fps = timeline.rate(n)
     speech, spans = spoken_words.speech_of(n, require_word_times=True), timeline.times(n)
-    _preview_spellings(speech, fixes)
+    spoken_words.respell(speech, fixes)
     captioned = captioning.placed_captions(n, speech, before, lambda share: report(.04 * share, "looking for text in the picture"), cancel)
     cues, look = captioning.plain(captioned[0]), captioned[1]
     pops = [[round(a, 6), round(b, 6), edit.join(w[2] for w in words).strip()] for _, e, rows in captioning.on_frames(n, captioned[0])

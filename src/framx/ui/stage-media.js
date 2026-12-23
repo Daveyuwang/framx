@@ -57,6 +57,7 @@ const SHOWN = Uint8ClampedArray.from({length:256},(_,v)=>{
   const light = (v/255)**1.961;
   return navigator.userAgentData ? 255*(light<.0031308 ? 12.92*light : 1.055*light**(1/2.4)-.055) : v;
 });
+export const shown = color => color?.replace(/^#[0-9a-f]{6}/i,rgb=>"#"+rgb.match(/\w\w/g).map(v=>SHOWN[parseInt(v,16)].toString(16).padStart(2,"0")).join(""));
 function soften(from, to, kind) {
   const {width:w,height:h} = to.canvas, {data} = from.getImageData(0,0,w*BLOCK,h*BLOCK), image = to.createImageData(w,h), px = new Float32Array(w*h*3);
   for (let y=0,k=0; y<h*BLOCK; y++) for (let x=0; x<w*BLOCK; x++,k+=4) for (let c=0; c<3; c++) {
@@ -175,7 +176,7 @@ export function createMedia(root, invalidate, failed) {
     requested = next;
     const local = Math.max(0,t - seg.t);
     const view = !crop && !row.camera && seg.view; // as framx lays the shot out in a new shape
-    root.style.background = row.kind === "color" ? row.color : view ? view.around.startsWith("#") && view.around || "#000" : row.background || "#000";
+    root.style.background = shown(row.kind === "color" ? row.color : view ? view.around.startsWith("#") && view.around || "#000" : row.background || "#000");
     if (!next) cover([]);
     else {
       if (next.error) { failed(); return; }

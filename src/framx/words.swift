@@ -5,6 +5,7 @@ import Foundation
 import NaturalLanguage
 
 while let line = readLine() {
+    if line.isEmpty { continue }  // a new series starts (media.ask)
     let tokenizer = NLTokenizer(unit: .word)
     tokenizer.string = line
     let kana = line.unicodeScalars.contains { (0x3040...0x30ff).contains($0.value) }

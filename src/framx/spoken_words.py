@@ -53,6 +53,16 @@ def speech_of(n: dict, *, require_word_times: bool = False, any_track: bool = Fa
     return sorted(speech, key=lambda x: x[4])
 
 
+def respell(speech: list, fixes: list):
+    """Put word fixes that are not saved yet into the indexes that this speech was read from. Nothing is written."""
+    indexes = {idx.source: idx for _, idx, *_ in speech}
+    for fix in fixes:
+        idx = indexes.get(str(Path(fix["source"]).expanduser().resolve()))
+        k, text = int(fix["k"]), " ".join(str(fix["text"]).split())
+        if idx and text and 0 <= k < len(idx.words):
+            idx.words[k] = {**idx.words[k], "w": text, "src": "user"}
+
+
 def played_words(n: dict, speech: list) -> list[tuple]:
     """Every word that plays, in output order, as (start, end, word, index of its file) in output seconds: placed as
     the captions place them (edit.placed)."""

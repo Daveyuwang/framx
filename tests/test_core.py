@@ -721,6 +721,16 @@ for line in sys.stdin:
         self.assertEqual("".join(lines), ja)
         self.assertFalse(any(line[0] in "はがをにでとのもへや" for line in lines[1:]), lines)
 
+    def test_long_written_lines_break_between_words(self):
+        if edit.word_bounds(["兔子不会发出笑声"]) == [None]:
+            self.skipTest("no Swift compiler for the word tokenizer")
+        for limit, *rows in ((29, "海边散步改到周日早上", "七点在南门集合出发"), (14, "报名在周五", "中午十二点截止"), (18, "把旋钮慢慢转到", "最右边，再听一遍"),
+                             (23, "活动时间是12月20日晚上", "7点半，地点在西湖边"), (14, "这周的海边散步，", "改到周日早上"),  # a comma may stand in the margin
+                             (14, "行かなかった", "理由を", "聞いてみた")):
+            self.assertEqual(edit.written_lines("".join(rows), limit), rows)
+        self.assertEqual(edit.written_lines("周末去海边散步 早上七点南门集合出发", 23), ["周末去海边散步", "早上七点南门集合出发"])
+        self.assertEqual(edit.written_lines("请打开 www.example.com/very/long/path 页面", 14), ["请打开", "www.example.com/very/long/path", "页面"])
+
     def test_mandarin_benchmark_caption_breaks(self):
         import wave
         from pathlib import Path

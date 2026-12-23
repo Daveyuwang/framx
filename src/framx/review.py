@@ -316,7 +316,7 @@ def state(out: str) -> dict:
         source_size = clip_picture({**first, "camera": None}) if first else None
     overlays = []
     req_overlays = req.get("overlays") or []
-    look = captioning.caption_look(n)
+    look = captioning.caption_look(n, captioning.spoken_cjk(spoken_words.speech_of(n)))
     caption_box = captioning.caption_box(n, look, look["rows"]) if n.get("subtitles") or rec.get("cues") else None
     for k, o in enumerate(n["overlays"]):
         ov = {"i": k, **{key: o[key] for key in (
@@ -357,8 +357,7 @@ def state(out: str) -> dict:
                    if isinstance(raw_story, list) else [])
     return {"output": out, "name": Path(out).name, "version": rec["mtime"], "duration": n["duration"],
             "fps": fps_val, "frames": int(n.get("frames", 0)),
-            "caption_look": {**{k: look[k] for k in CAPTION_LOOK},
-                             "places": [place for place in n.get("caption_places") or [] if place[2]]},
+            "caption_look": {**_caption_look(n, look), "places": [place for place in n.get("caption_places") or [] if place[2]]},
             "complex_picture": bool(n.get("filters") or n.get("caption_file")),
             **({"story": story_beats} if story_beats else {}),
             **({"compared_to": Path(rec["revision"]["base"]["output"]).name}
@@ -885,9 +884,10 @@ def layout(out: str, body: dict, cancel=None) -> dict:
     rec = _current_render(out, body)
     tl = laid_out(rec, _edited_timeline(rec, body, cache(edit.Index)), body, cancel)
     n = timeline.normalize(tl)
-    look = captioning.caption_look(n)
-    captions = n["subtitles"] or n["captions"] is not False and (rec.get("cues") or n["captions"])
-    block = captioning.caption_box(n, look, look["rows"]) if captions else None
+    speech = spoken_words.speech_of(n) if n["captions"] is not False else []
+    spoken_words.respell(speech, body.get("fixes") or [])
+    cues, look = captioning.caption_cues(n, speech, cancel=cancel)
+    block = captioning.caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None
     overlays = []
     for o, raw, sent in zip(n["overlays"], tl.get("overlays") or (), body.get("overlays") or ()):
         if o["kind"] == "text":
@@ -899,13 +899,30 @@ def layout(out: str, body: dict, cancel=None) -> dict:
                 info = probe(o["path"])
                 row["picture"] = [info["width"], info["height"]]
         overlays.append(row)
-    return {"clips": [_view(c, n, block, cancel) for c in n["video"]], "overlays": overlays,
-            "caption_look": {k: look[k] for k in CAPTION_LOOK}}
+    lines = [[*line, [{"w": word, "s": a, "e": b} for row in rows for a, b, word, *_ in row]]
+             for line, (_, _, rows) in zip(captioning.plain(cues), cues)] if n["captions"] is not False else []
+    return {"clips": [_view(c, n, block, cancel) for c in n["video"]], "overlays": overlays, "cues": lines,
+            "caption_look": _caption_look(n, look)}
+
+
+def _caption_look(n: dict, look: dict) -> dict:
+    """What the page draws captions with, and where the written lines break that are too long for a row."""
+    if timeline.by_word(n):
+        cues, rows = captioning.plain(captioning.caption_cues(n, [])[0]), {}
+        for start, end, text in n["subtitles"]:
+            parts = [cue for cue in cues if start - .001 <= cue[0] < end]
+            if len(parts) == 1:
+                rows[text] = parts[0][2]
+    else:
+        texts = [part for *_, text in n["subtitles"] for part in (text, *text.split("\n", 1))]  # a bilingual stack draws its two parts on their own
+        rows = {text: "\n".join(edit.written_lines(text, look["max_chars"], look["keywords"])) for text in texts}
+    return {**{k: look[k] for k in CAPTION_LOOK}, "breaks": {text: row for text, row in rows.items() if row != text}}
 
 
 def _text_place(o: dict, n: dict, block: list | None) -> dict:
+    rows = "\n".join(captioning.title_rows(o, n))
     return {"position": o["position"], "anchor": [captioning.text_anchor(o)[0], captioning.text_y(o, n, block)],
-            "text_size": captioning.text_pixels(o, n) / min(n["size"])}
+            "text_size": captioning.text_pixels(o, n) / min(n["size"]), **({"rows": rows} if rows != o["text"] else {})}
 
 
 def _view(c: dict, n: dict, block: list | None, cancel) -> dict | None:

@@ -163,7 +163,7 @@ def between_views(n: dict, block: float, usual: float) -> float | None:
     rows, others = [], []
     for o in overlays:
         if o["kind"] == "text":
-            half = 0.6 * text_pixels(o, n) * len(o["text"].splitlines() or [""]) / h
+            half = 0.6 * text_pixels(o, n) * len(title_rows(o, n)) / h
             others.append((text_y(o, n, None) - half, text_y(o, n, None) + half))
             continue
         left, top, width, height = o["box"]
@@ -294,6 +294,20 @@ def text_pixels(o, n):
     return min(size, .84 * w / (1 + .67 * widest), .18 * h / len(lines))
 
 
+def wrapped(text: str, size: float, room: float) -> list[str]:
+    """The rows of a text drawn at `size` pixels in `room` pixels. libass breaks a long line at its spaces. One in Chinese or Japanese
+    has none and would leave the frame, so its breaks are chosen here."""
+    rows = []
+    for line in text.splitlines() or [""]:
+        long = size * sum(.72 if edit.width(c) > 1 else .5 for c in line)
+        rows += edit.written_lines(line, max(4, int(edit.width(line) * room / long))) if long > room else [line]
+    return rows
+
+
+def title_rows(o: dict, n: dict) -> list[str]:
+    return wrapped(o["text"], text_pixels(o, n), .84 * n["size"][0])
+
+
 def text_y(o: dict, n: dict, box: list | None) -> float:
     """Where a text overlay's centre sits, as a share of the frame's height. "bottom" (0.8) moves up above the
     captions when they would cover it, as they do in square and wide frames."""
@@ -303,7 +317,7 @@ def text_y(o: dict, n: dict, box: list | None) -> float:
         return top + height * pos[1]
     side = "-" in pos
     pos = pos.split("-")[0]
-    half = text_pixels(o, n) * 0.6 * len(o["text"].splitlines() or [""]) / n["size"][1]
+    half = text_pixels(o, n) * 0.6 * len(title_rows(o, n)) / n["size"][1]
     y = top + height * {"top": 0.12, "center": 0.5, "bottom": 0.8}[pos]
     # A corner credit on a wide frame sits near the edge, with clearance
     # for descenders and a backing. Keep the safe area for mobile and panels.
@@ -406,7 +420,8 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
         events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,{raised(s, e)},,{flat}{keyed_text(t, look)}")
     for c, (s, e) in zip(n["video"], timeline.times(n)):
         if c["kind"] == "title" and not c.get("motion"):
-            text = "{\\fad(250,0)}" + ass_text(c["title"][0]) + ("\\N{\\rLine}" + "\\N".join(map(ass_text, c["title"][1:])) if c["title"][1:] else "")
+            title, *lines = ("\n".join(wrapped(t, unit * (.055 if k else .09), w - 2 * margin)) for k, t in enumerate(c["title"]))
+            text = "{\\fad(250,0)}" + ass_text(title) + ("\\N{\\rLine}" + "\\N".join(map(ass_text, lines)) if lines else "")
             events.append(f"Dialogue: 1,{stamp(s)},{stamp(e)},Title,,0,0,0,,{text}")
     box = caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None
     for k, o in enumerate(n["overlays"]):
@@ -424,7 +439,8 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
         intro, outro = (round(sec * 1000) for sec in timeline.overlay_fades(o))
         tags = f"\\an{align}\\pos({round(x * w)},{round(y * h)})" + (f"\\fad({intro},{outro})" if intro or outro else "") \
             + (f"\\alpha&H{round(255 * (1 - o['opacity'])):02X}&" if o["opacity"] < 1 else "")
-        events.append(f"Dialogue: 2,{stamp(o['start'])},{stamp(o['end'])},T{k},,0,0,0,,{{{tags}}}{ass_text(o['text'])}")
+        events.append(f"Dialogue: 2,{stamp(o['start'])},{stamp(o['end'])},T{k},,0,0,0,,{{{tags}}}"
+                      + ass_text("\n".join(title_rows(o, n))))
     if not events:
         return None
     return "\n".join(["[Script Info]", "ScriptType: v4.00+", RGB, f"PlayResX: {w}", f"PlayResY: {h}", "WrapStyle: 0",

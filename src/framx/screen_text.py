@@ -266,7 +266,7 @@ def _own(n, box) -> list[list]:
     out = []
     for o in n["overlays"]:
         if o["kind"] == "text":
-            size, lines = captioning.text_pixels(o, n), o["text"].splitlines() or [""]
+            size, lines = captioning.text_pixels(o, n), captioning.title_rows(o, n)
             (x, align), y = captioning.text_anchor(o), captioning.text_y(o, n, box) * h
             across, down = .67 * size * max(map(edit.width, lines)), .6 * size * len(lines)
             left = x * w - {4: 0, 5: across / 2, 6: across}[align]

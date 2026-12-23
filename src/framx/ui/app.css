@@ -532,14 +532,26 @@ button.asset-poster { display: grid; place-items: center; aspect-ratio: 16/10; w
 .draft-around { position: absolute; inset: 0; width: 100%; height: 100%; }
 .draft-cover { position: absolute; z-index: 1; -webkit-backdrop-filter: blur(var(--reach)); backdrop-filter: blur(var(--reach)); }
 .edit-plane { z-index: 1; }
+/* Chinese and Japanese characters among Arial. They get lines of the same height, so they are smaller than in one em. */
+@font-face { font-family: "Arial CJK"; font-weight: 700; src: local("PingFangSC-Semibold"); unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FF00-FFEF; size-adjust: 79.8%; }
+@font-face { font-family: "Arial CJK"; font-weight: 400; src: local("PingFangSC-Regular"); unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FF00-FFEF; size-adjust: 79.8%; }
 .stage-layer { position: absolute; user-select: none; -webkit-user-select: none; touch-action: none; white-space: pre;
-  cursor: move; font-family: Arial, sans-serif; width: max-content; line-height: 1.1; text-align: center;
-  text-shadow: 0 1px .12em var(--stage); }
-.stage-layer[data-kind="title"] { padding: var(--pad); }
-.stage-layer[data-kind="title"].centred { max-width: calc(84% + 2 * var(--pad)); white-space: pre-wrap; text-wrap: balance; }
-.stage-layer[data-kind="subtitle"] { z-index: 1000; font-weight: 800; letter-spacing: .02em; white-space: pre-line; cursor: ns-resize; overflow-wrap: anywhere;
-  text-shadow: 0 0 .08em var(--stage), 0 .045em 0 var(--stage); -webkit-text-stroke: .09em var(--stage); paint-order: stroke fill; }
+  cursor: move; width: max-content; text-align: center;
+  line-height: calc(1 / var(--em)); } /* The renderer counts in the height of a line, CSS in the em of the font, which is --em of that height. */
+.stage-layer:is([data-kind="title"], [data-kind="subtitle"]) { padding: calc(1em * var(--pad) / var(--em)); }
+.stage-layer[data-kind="title"] { --drop: .038; --dark: 54%; }
+.stage-layer[data-kind="title"].centred { max-width: calc(84% + 2em * var(--pad) / var(--em)); white-space: pre-wrap; text-wrap: balance; }
+.stage-layer[data-kind="subtitle"] { --drop: .04; --dark: 44%; z-index: 1000; font-weight: 800;
+  white-space: pre-line; text-wrap: balance; cursor: ns-resize; overflow-wrap: anywhere; }
+.stage-layer .under { display: block; font-size: .78em; }
 .stage-layer .layer-content { display: block; pointer-events: none; }
+.stage-layer:is([data-kind="title"], [data-kind="subtitle"]) .layer-content { text-shadow: var(--outline);
+  filter: drop-shadow(calc(1em * var(--drop) / var(--em)) calc(1em * var(--drop) / var(--em)) rgb(0 0 0 / var(--dark))); }
+.stage-layer[data-kind="subtitle"] .layer-content { letter-spacing: calc(.02em / var(--em)); }
+.stage-layer.boxed .layer-content { filter: none; }
+.stage-layer[data-kind="title"].boxed .layer-content { display: inline; padding: calc(1em * var(--pad) / var(--em)); margin: 0 calc(-1em * var(--pad) / var(--em)); box-decoration-break: clone; }
+.stage-layer[data-kind="title"].boxed.centred { white-space: pre-line; } /* no box around the space at which a row ends */
+.stage-layer.boxed .layer-content span { position: relative; } /* above the box of the next row */
 .stage-layer[data-kind="picture"] .layer-content { width: 100%; height: 100%; }
 .edit-plane:not(.composed) .stage-layer { background: transparent !important; }
 .edit-plane:not(.composed) .layer-content { visibility: hidden; }
@@ -547,7 +559,7 @@ button.asset-poster { display: grid; place-items: center; aspect-ratio: 16/10; w
    over a backing while the first clean picture is being decoded. */
 .screen:not(.live) .composed .stage-layer:not([data-kind="subtitle"].active) { background: transparent !important; }
 .screen:not(.live) .composed .stage-layer:not([data-kind="subtitle"].active) .layer-content { visibility: hidden; }
-.screen:not(.live) .composed [data-kind="subtitle"].active { width: 100%; background: var(--stage) !important; }
+.screen:not(.live) .composed [data-kind="subtitle"].active { width: 100% !important; background: var(--stage) !important; }
 .layer-editing .stage-layer { pointer-events: auto; }
 .layer-editing .stage-layer:is(.active, .transforming, :hover, :focus-visible) {
   outline: 1.5px solid var(--on-stage); outline-offset: 2px; box-shadow: 0 0 0 3px rgb(0 0 0 / 40%); }

@@ -28,7 +28,8 @@ with tempfile.TemporaryDirectory() as root:
     plain = Path(root)/"Plain.mp4"
     headless.edit_video(plain, timeline={"video":[{"source":src,"in":.3,"out":2.3,"mute":True},{"source":src,"in":8,"out":10,"mute":True}],
         "captions":False,"overlays":[{"text":"A radio with one dial","position":"top-left","size":.09,"start":0,"end":4},
-                                     {"image":root+"/label.png","box":[0,0,1,1],"start":0,"end":4}]})
+                                     {"image":root+"/label.png","box":[0,0,1,1],"start":0,"end":4}],
+        "subtitles":[{"text":"把旋钮慢慢转到最右边，再听一遍","start":0,"end":4}],"caption_style":{"preset":"bold-box"}})
     server = app.App()
     server.clip_url(asked)
     print(json.dumps([server.url() + "#/clip/" + app.uid(out), app.uid(asked), server.url() + "#/clip/" + app.uid(plain)]))
@@ -233,7 +234,7 @@ with tempfile.TemporaryDirectory() as root:
       return [(b.x+b.width/2-a.x)/a.width,(b.y+b.height/2-a.y)/a.height,b.height/a.height];
     };
     const near = (a, b, by = .004) => assert.ok(a.every((v,i)=>Math.abs(v-b[i])<by),a+" / "+b);
-    const picture = async name => { // the frame in 18 x 32 points
+    const picture = async name => { // the frame in 180 x 320 points
       await page.waitForFunction(()=>[...document.querySelectorAll(".draft-source:not([hidden])")].every(v=>v.readyState>=2 && !v.seeking));
       await page.waitForTimeout(200);
       const shot = await page.screenshot({clip:await plane.boundingBox(),...(process.env.FRAMX_TEST_CAPTURE ? {path:process.env.FRAMX_TEST_CAPTURE+"/"+name+".png"} : {})});
@@ -241,10 +242,10 @@ with tempfile.TemporaryDirectory() as root:
         const image = new Image();
         image.src = "data:image/png;base64,"+raw;
         await image.decode();
-        const ctx = Object.assign(document.createElement("canvas"),{width:18,height:32}).getContext("2d");
+        const ctx = Object.assign(document.createElement("canvas"),{width:180,height:320}).getContext("2d");
         ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(image,0,0,18,32);
-        return [...ctx.getImageData(0,0,18,32).data];
+        ctx.drawImage(image,0,0,180,320);
+        return [...ctx.getImageData(0,0,180,320).data];
       },shot.toString("base64"));
     };
     const old = await placed(title2);
@@ -273,8 +274,9 @@ with tempfile.TemporaryDirectory() as root:
     await page.waitForFunction(()=>document.querySelector(".saved-chip").hidden);
     await page.keyboard.press("ArrowRight");
     near(await placed(title2),live[0]);
-    const saved = await picture("format-rendered"), apart = saved.reduce((sum,v,i)=>sum+Math.abs(v-drawn[i]),0)/saved.length;
-    assert.ok(apart<6,"the live picture is "+apart.toFixed(1)+" levels from the movie");
+    const saved = await picture("format-rendered"), off = saved.map((v,i)=>Math.abs(v-drawn[i]));
+    const apart = off.reduce((a,b)=>a+b)/off.length, wrong = off.filter(v=>v>60).length/off.length*100; // text elsewhere, or of another size
+    assert.ok(apart<6 && wrong<2,"the live picture is "+apart.toFixed(1)+" levels from the movie, and "+wrong.toFixed(2)+"% of it far off");
     assert.deepEqual(errors,[]);
     console.log("Version framing, crop drag, cancellation, reattach, playback, audio and editable timeline passed.");
   } finally {await browser.close();}

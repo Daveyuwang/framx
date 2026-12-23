@@ -4,6 +4,7 @@ Times are seconds in the source video. A cut list is a list of [start, end] pair
 the rendered video plays them back to back.
 """
 import fcntl
+import functools
 import hashlib
 import json
 import math
@@ -618,52 +619,47 @@ def lines_of(phrase: list, max_chars: int, glued: list | None = None) -> list[li
 
 
 def written_lines(text: str, limit: int, keywords=()) -> list[str]:
-    """Preserve written line breaks. Add display breaks to long Chinese and Japanese lines.
+    """The rows of a written text: its own lines, with a long one in Chinese or Japanese broken between words into rows of even width.
+    libass takes a sentence without spaces for one word. As in speech captions, wide characters count twice."""
+    return [row for line in text.splitlines() for row in _rows(line, limit, tuple(keywords or ()))]
 
-    libass can treat a whole unspaced sentence as one word. Prefer a nearby
-    punctuation break while keeping numbers, Latin words and highlights intact.
-    As with speech captions, count wide characters twice.
-    """
-    lines = []
-    for line in text.splitlines():
-        total = width(line)
-        if total <= limit or not TIGHT.search(line):
-            lines.append(line)
-            continue
-        protected = set()
-        for key in keywords:
-            if key and width(key) <= limit:
-                for m in re.finditer(re.escape(key), line, re.I):
-                    protected.update(range(m.start()+1, m.end()))
-        start = 0
-        while total > limit:
-            target = total / math.ceil(total / limit)
-            options = []
-            used = 0
-            for i in range(start+1, len(line)):
-                a, b = line[i-1], line[i]
-                used += width(a)
-                if used > limit and options:
-                    break
-                if i in protected or (not TIGHT.match(a) and not TIGHT.match(b) and not a.isspace()):
-                    continue
-                if (unicodedata.category(b) in {"Pe", "Pf", "Po"} or unicodedata.category(a) in {"Ps", "Pi"}
-                        or b.isspace() or unicodedata.combining(b)):
-                    continue
-                cost = abs(target-used)
-                if a in "，。；：、！？,.:;!?":
-                    cost -= 4
-                if total-used > (math.ceil(total/limit)-1)*limit:
-                    cost += limit
-                options.append((cost, i, used))
-            if not options:
-                break
-            _, end, used = min(options)
-            lines.append(line[start:end].rstrip())
-            start = end
-            total -= used
-        lines.append(line[start:])
-    return lines
+
+@functools.lru_cache(maxsize=4096)
+def _rows(line: str, limit: int, keywords: tuple) -> tuple[str, ...]:
+    total = width(line)
+    if total <= limit or not TIGHT.search(line):
+        return (line,)
+    found = list(re.finditer(rf"{TIGHT.pattern}|(?:(?!{TIGHT.pattern})\S)+", line))
+    words, count = [(0, 0, m.group()) for m in found], len(found)
+    bounds = word_bounds([join(w for *_, w in words)])[0]
+    inside = keyed([w for *_, w in words], [key for key in keywords if width(key) <= limit], bounds)[1]
+    closes = lambda c: unicodedata.category(c) in ("Pe", "Pf", "Po") and c not in "#@&*"
+    costs = glue(words, bounds)
+    for k in range(1, count):
+        before, after, gap = found[k - 1].group()[-1], found[k].group()[0], found[k - 1].end() < found[k].start()
+        if k in inside or not gap and (closes(after) or unicodedata.category(before) in ("Ps", "Pi")):
+            costs[k] = INSIDE
+        elif before in ",;:.!?，；：、。！？" or gap and TIGHT.match(before) and TIGHT.match(after):  # a space in Chinese parts phrases
+            costs[k] = -max(8, .25 * total)  # as in break_cost
+        elif gap:
+            costs[k] = 0
+    # The width up to each word, and to its end. A closing mark may stand in the margin.
+    until = [width(line[:m.start()]) for m in found]
+    ends = [width(line[:m.end()]) - 2 * bool(TIGHT.match(m.group()[-1]) and closes(m.group()[-1])) for m in found]
+
+    def part(rows):
+        """The cheapest way to part the words into so many rows, as (cost, the first word of each row)."""
+        best = {0: (0, ())}
+        for row in range(rows):
+            last = [count] if row == rows - 1 else range(row + 1, count)
+            best = {j: min((cost + costs[i] + abs(wide - total / rows) + INSIDE * max(0, wide - limit), (*first, i))
+                           for i, (cost, first) in best.items() if i < j for wide in [ends[j - 1] - until[i]]) for j in last}
+        return best[count]
+    fewest = min(count, max(1, math.ceil((total - 2) / limit)))
+    # One row more costs less than a break inside a word.
+    options = [(cost + rows * INSIDE / 2, first) for rows in range(fewest, min(fewest + 2, count) + 1) for cost, first in [part(rows)]]
+    first = min(options)[1]
+    return tuple(line[found[i].start():found[j - 1].end()] for i, j in zip(first, (*first[1:], count)))
 
 
 def keyed(texts: list[str], keywords, bounds: set[int] | None = None) -> tuple[set[int], set[int]]:
@@ -701,14 +697,11 @@ def word_bounds(texts: list[str]) -> list[set[int] | None]:
     when the helper cannot be built (no Swift compiler), so lines break as before."""
     if not texts:
         return []
-    from .media import compile_swift
-    import subprocess
+    from .media import ask, compile_swift
     try:
         tool = compile_swift("words.swift", "words", "breaking Chinese and Japanese captions between words")
-        out = subprocess.run([tool], input="".join(t.replace("\n", " ") + "\n" for t in texts), capture_output=True,
-                             text=True, check=True).stdout.splitlines()
-        return [set(json.loads(line)["bounds"]) for line in out] if len(out) == len(texts) else [None] * len(texts)
-    except (RuntimeError, OSError, subprocess.CalledProcessError, ValueError):
+        return [set(json.loads(line)["bounds"]) for line in ask([tool], [t.replace("\n", " ") or " " for t in texts])]
+    except (RuntimeError, OSError, ValueError):
         return [None] * len(texts)
 
 
@@ -721,6 +714,8 @@ LEANS = {"ja": {"は", "が", "を", "に", "で", "と", "の", "も", "へ", "
          "zh": {"的", "地", "得", "了", "着", "过", "们", "吗", "呢", "吧", "啊", "呀", "嘛", "上", "下", "里", "中", "前",
                 "后", "时", "出", "起", "住", "完", "上来", "上去", "下来", "下去", "进来", "进去", "出来", "出去", "回来",
                 "回去", "过来", "过去", "起来", "开来"}}
+# Chinese words of one character that belong to what follows: 最|右边, 和|鸡蛋, 再|出发
+LEADS = "并给把被最很更太不没也都就才再还又只已和与或但而从对用跟比每这那越第"
 # What a line break costs inside a word, before a word that leans on the one before, and between two words of one
 # character, where the tokenizer is least sure (a compound it does not know, 怪|谈, or a number and its measure, 一|个)
 INSIDE, LEAN, LONE = 1000, 300, 6
@@ -730,7 +725,8 @@ def glue(phrase: list, bounds: set[int] | None) -> list[int]:
     """What a line break before each token of a phrase costs: INSIDE where the token continues the word before it
     (both sides written without spaces and no word boundary between them) or the break would start a line with a
     closing mark (》，) or end one with an opening mark (《), LEAN where it starts a word that leans
-    on the one before (LEANS), LONE where it and the word before are one character each, else 0."""
+    on the one before (LEANS) or parts a number from what it counts, 12 after a word that belongs to what follows (LEADS),
+    LONE where it and the word before are one character each, else 0."""
     if not bounds:
         return [0] * len(phrase)
     starts, text = [], ""
@@ -750,10 +746,13 @@ def glue(phrase: list, bounds: set[int] | None) -> list[int]:
             out.append(INSIDE)
         elif tight and text[at:next((m for m in marks if m > at), len(text))] in leans:
             out.append(LEAN)
-        elif tight and not kana and at - 1 in bounds and text[at - 1] in "并给把被":
-            out.append(12)  # a one-character connective or coverb usually starts the next group
+        elif k and at == starts[k - 1] + len(phrase[k - 1][2]) and (text[at - 1].isdigit() and TIGHT.match(w[0])
+                                                                    or text[at - 1] in "第月" and w[0].isdigit()):
+            out.append(LEAN)  # 12|月, 第|3
+        elif tight and not kana and at - 1 in bounds and text[at - 1] in LEADS:
+            out.append(12)
         elif (tight and at - 1 in bounds and (at + 1 in bounds or at + 1 == len(text))
-              and re.fullmatch(f"[{HAN}]+", text[at - 1:at + 1])):
+              and re.fullmatch(f"[{HAN}]+", text[at - 1:at + 1]) and text[at - 1] not in leans):
             out.append(LONE)
         else:
             out.append(0)

@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from framx import captioning, export, framing, layers, media, render, review, review_frames, timeline
-from tests.helpers import SessionTestCase, make_video
+from tests.helpers import SessionTestCase, make_index, make_video
 
 
 class LayersTest(SessionTestCase):
@@ -327,7 +327,7 @@ class LayersTest(SessionTestCase):
         title = {"text": "Low tide at the old harbour", "position": "bottom-left", "size": .08, "start": 0, "end": 1}
         logo = {"image": self.plate, "start": 0, "end": 2, "box": [.05, .1, .3125, 60/360]}
         wide = self.edit("Wide.mp4", timeline={"size": "640x360", "captions": False, "overlays": [title, logo],
-                                               "video": [
+                                               "subtitles": [{"text": "报名在周五中午十二点截止", "start": 0, "end": 1}], "video": [
             {"source": self.shot, "out": 1}, {"source": self.shot, "out": 1, "camera": {"from": [.3, .5, 1], "to": [.7, .5, 1.2]}}]})[0]["output"]
         version = self.page(wide)["version"]
         moved = [{**title, "i": 0, "position": [.7, .2]}, {"i": 1, "start": 0, "end": 2}]  # before the format was picked
@@ -341,6 +341,7 @@ class LayersTest(SessionTestCase):
             now = self.page(movie, "/save", {**body, "version": self.page(movie)["version"]})["state"]
             for key in ("text", "position", "anchor", "text_size"):
                 self.assertEqual(live["overlays"][0][key], now["overlays"][0][key])
+            self.assertEqual(live["caption_look"]["breaks"]["报名在周五中午十二点截止"].count("\n"), 1)
             self.assertEqual(live["overlays"][1]["box"], now["overlays"][1]["box"])
             self.assertEqual({**live["caption_look"], "places": []}, now["caption_look"])
             if change:
@@ -350,6 +351,20 @@ class LayersTest(SessionTestCase):
             view, camera = live["clips"]
             np.testing.assert_allclose([view["part"][0] + view["part"][2], view["place"][3] * 640], [part[2], place[3] - place[1]], atol=1e-6)
             self.assertIsNone(camera)  # the page draws that one
+
+    def test_the_app_shows_the_speech_captions_of_another_format(self):
+        words = "Low tide uncovers the old harbour wall twice a day.".split()
+        talk = make_video(self.media_dir / "Talk.mp4")
+        make_index(talk, [{"w": w, "s": at, "e": at + .2, "on": at, "off": at + .2, "cut_after": at + .22, "cut_db": -60, "p": 1}
+                          for w, at in zip(words, np.arange(.1, 3, .25).tolist())])
+        wide = self.edit("Talk cut.mp4", timeline={"size": "640x360", "captions": True, "video": [{"source": str(talk)}]})[0]["output"]
+        before = self.page(wide)
+        body = {"version": before["version"], "note": "", "clips": [{"i": 0}], "overlays": [], "fixes": [{"source": str(talk), "k": 5, "text": "harbor"}],
+                "settings": {"size": "360x640", "fit": None, "captions": True}}
+        live, now = self.page(wide, "/layout", body)["cues"], self.page(wide, "/save", body)["state"]["cues"]
+        self.assertEqual([line[:3] for line in live], now)
+        self.assertNotEqual([line[2] for line in now], [line[2].replace("harbour", "harbor") for line in before["cues"]])
+        self.assertEqual([word["w"] for line in live for word in line[3]], [w.replace("harbour", "harbor") for w in words])
 
     def test_a_newer_draft_ends_the_layout_of_the_one_before(self):
         wide = self.edit("Wide.mp4", timeline={"size": "640x360", "captions": False, "video": [{"source": self.shot}]})[0]["output"]
