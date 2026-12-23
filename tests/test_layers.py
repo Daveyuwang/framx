@@ -352,6 +352,28 @@ class LayersTest(SessionTestCase):
             np.testing.assert_allclose([view["part"][0] + view["part"][2], view["place"][3] * 640], [part[2], place[3] - place[1]], atol=1e-6)
             self.assertIsNone(camera)  # the page draws that one
 
+    def test_the_app_knows_which_part_of_its_file_each_saved_shot_shows(self):
+        gone, half = Path(shutil.copy(self.shot, self.media_dir / "Gone.mp4")), [.25, 0, .5, 1]
+        part = {"source": self.shot, "out": .5, "region": [.2, .1, .5, .5], "zoom": [1, 1.5], "focus": [.3, .6]}
+        movie = self.edit("Saved.mp4", timeline={"size": "640x360", "captions": False, "video": [
+            part, {"source": self.shot, "out": .5, "region": half, "fit": "blur"}, {"source": self.shot, "out": .5, "filters": "hue=s=0"},
+            {"source": str(gone), "out": .5}], "overlays": [{"image": self.plate, "region": half, "box": [.1, .1, .2, .1]}]})[0]["output"]
+        gone.unlink()
+        now, whole = self.page(movie), [0, 0, 1, 1]
+        self.assertEqual([clip.get("view") for clip in now["clips"]], [
+            {"part": whole, "place": whole, "within": part["region"], "zoom": part["zoom"], "about": part["focus"], "around": "#000000"},
+            {"part": whole, "place": half, "within": half, "around": "blur"}, None, None])
+        plate = now["overlays"][0]
+        self.assertEqual((plate["region"], plate["picture"], plate.get("filtered")), (half, [200, 60], None))
+
+    def test_the_app_draws_around_each_shot_what_the_movie_does(self):
+        half = {"source": self.shot, "out": .5}
+        wide = self.edit("Wide.mp4", timeline={"size": "640x360", "captions": False, "subtitles": [{"text": "At noon", "start": 0, "end": 1.5}],
+                                               "video": [half, {**half, "focus": [[.3, .5], [.7, .5]]}, {**half, "caption_safe": True}]})[0]["output"]
+        body = {"version": self.page(wide)["version"], "clips": [{"i": k} for k in range(3)], "settings": {"size": "360x640", "fit": "blur"}}
+        plain, split, slide = self.page(wide, "/layout", body)["clips"]
+        self.assertEqual((plain["around"], plain["outer"], split, slide["around"]), ("blur", "vertical", None, "#000000"))
+
     def test_the_app_shows_the_speech_captions_of_another_format(self):
         words = "Low tide uncovers the old harbour wall twice a day.".split()
         talk = make_video(self.media_dir / "Talk.mp4")

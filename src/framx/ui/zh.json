@@ -357,6 +357,7 @@
   "stage.finishCropEsc": "完成裁切 (Esc)",
   "ui.sourceCrop": "原片裁切",
   "stage.arranging": "正在适配新画幅…",
+  "stage.framing": "正在取景…",
   "stage.liveDraft": "实时草稿",
   "stage.draftTimingSoundAndTypeAre": "草稿中的时间、声音和字体仅供参考。点“预览改动”渲染。",
   "stageLayers.dragToMoveDragACorner": "拖动可移动，拖动角点可缩放。也可用方向键或 + 和 −。",

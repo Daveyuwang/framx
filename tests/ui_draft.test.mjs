@@ -5,7 +5,7 @@ import {
   clipChanged, clipDuration, clipPreviewFrames, createDraft, createHistory, deriveTimeline, describeCameraMove, describeFrameMove,
   eased, fieldHistory, findingTargets, followsCrop, followShots, hiddenIn, hides, highlighted, isDirty, isSilent, laidOut, mutedParts,
   parseFps, playbackTarget, previewRangeOffset, previewRangeWindow, previewSeekTime, pulledArea, pushHistory, putLayer, redoHistory,
-  restyle, sameCamera, setHighlight, setShape, setSilent, shownFit, strays, undoHistory, wordSpan,
+  restyle, sameCamera, setHighlight, setShape, setSilent, shownFit, strays, undoHistory, unframed, wordSpan,
 } from "../src/framx/ui/draft.js";
 import { carryDraft } from "../src/framx/ui/carry-draft.js";
 import { createKeeper, openHistory, packDraft, unpackDraft } from "../src/framx/ui/kept-draft.js";
@@ -1204,7 +1204,7 @@ test("Split preserves source coverage and only keeps transitions and split sound
 
 import {
   activeWord, byWord, cameraBox, captionStyle, clearPlace, clearPlaces, focusPosition, followBox, frameIn, lineCue, partInFrame,
-  shapeOf, speechCues, titlePoint, transformLayer, viewPart, wholePicture,
+  shapeOf, speechCues, titlePoint, transformLayer, viewPart, viewPoint, wholePicture, zoomedIn,
 } from "../src/framx/ui/stage-geometry.js";
 
 test("stage uses visible pixels, saved camera tracks and the same editable coordinates", () => {
@@ -1489,20 +1489,49 @@ test("The live timeline shows shots and layers as framx lays them out in a new s
   };
   assert.deepEqual(now(), [views, "In\ntro", [.2, .1], .05]);
   assert.deepEqual(now((d) => { d.clips.reverse()[1].out = 2.4; })[0], [views[1], views[0]]); // each shot keeps its own
-  assert.deepEqual(now((d) => { d.set.fit = "pad"; }), [[undefined, undefined], "In\ntro", [.2, .1], .05]); // framed anew
+  assert.deepEqual(now((d) => { d.set.fit = "pad"; }), [[null, null], "In\ntro", [.2, .1], .05]); // framed anew
   assert.deepEqual(now((d) => { d.overlays[0].text = "Hello"; }).slice(1), ["Hello", [.2, .1], .05]);
   assert.deepEqual(now((d) => putLayer(st, d, 0, { position: [.5, .5] }, { position: [.2, .1], size: .05 })).slice(2), [[.5, .5], .05]);
   for (const other of [now((d) => setShape(st, d.set, "1080x1080")), now(undefined, null)]) {
-    assert.deepEqual(other, [[undefined, undefined], "Intro", "top", undefined]); // no answer for it yet
+    assert.deepEqual(other, [[null, null], "Intro", "top", undefined]); // no answer for it yet
   }
   const tl = deriveTimeline(st, createDraft(st));
   assert.equal(laidOut(st, createDraft(st), tl, laid), tl);
 });
 
+test("In the saved shape a shot keeps the framing it was rendered with, and framx is asked about the others", () => {
+  const st = sampleClip(), saved = { part: [0, .2, 1, .56] }, fresh = { part: [.3, 0, .3, 1] };
+  st.clips[0].view = saved;
+  const beach = { i: null, kind: "clip", source: "/tmp/beach.mp4", in: 0, out: 2, picture: [1920, 1080], words: [], removed: false };
+  const now = (change = () => {}) => {
+    const d = createDraft(st);
+    change(d);
+    const laid = { draft: d, clips: new Map(d.clips.map((c) => [c, fresh])), overlays: new Map() }, tl = deriveTimeline(st, d);
+    const shown = laidOut(st, d, tl, laid);
+    assert.deepEqual(shown.overlays, tl.overlays); // the layers lie where they were
+    return [unframed(st, d), shown.segs[0].view, shown.segs.at(-1).view];
+  };
+  assert.deepEqual(now().slice(0, 2), [false, saved]);
+  assert.deepEqual(now((d) => { d.clips.push(beach); }), [true, saved, fresh]);
+  assert.deepEqual(now((d) => { d.clips.push({ ...beach, picture: [540, 960] }); }), [false, saved, null]); // it fills the frame as it is
+  assert.deepEqual(now((d) => { d.set.fit = "blur"; }).slice(0, 2), [true, fresh]);
+});
+
+test("The stage zooms the whole frame in on a point and starts a crop by hand from there", () => {
+  const push = { part: [.2, 0, .5, 1], place: [0, 0, 1, 1], within: [.1, .2, .5, .5], zoom: [1, 2], about: [0, .5] };
+  assert.deepEqual(viewPart(push, 0), [.2, .2, .25, .5]);
+  assert.deepEqual([zoomedIn(push.place, push, 0), zoomedIn(push.place, push, 1), zoomedIn(push.place, {}, 1)], [[0, 0, 1, 1], [0, -.5, 2, 2], [0, 0, 1, 1]]);
+  assert.deepEqual([viewPoint(push, 0, 0), viewPoint(push, 0, 1)], [[.45, .5, 1], [.325, .5, 2]]);
+  assert.deepEqual(viewPoint({ part: [0, 0, 1, 1], place: [0, .3, 1, .4] }, 0, 1), [.5, .5, 1]);
+  assert.deepEqual(wholePicture({ region: [.5, 0, .5, 1], picture: [800, 400], box: [0, 0, 1, .5], fit: "cover", focus: [0, .5] }, [1000, 1000]),
+    { whole: [-1, -.5, 2, 2], part: [.5, .25, .5, .5] });
+});
+
 test("In a new shape the stage draws the part of a picture and the captions that framx answered with", () => {
-  const moving = { part: [.2, 0, .3, 1], tracking: { keys: [[0, .25], [1, .75]], native: .3, window: .3 } };
-  assert.deepEqual([viewPart(moving, .5), viewPart({ part: moving.part }, .5)], [[.35, 0, .3, 1], moving.part]);
-  assert.deepEqual(wholePicture({ region: [0, 0, .5, 1], picture: [800, 400], box: [.1, .1, .2, .1] }, [1000, 1000]), [.25, 0, 1, 1]);
+  const moving = { part: [.2, 0, .3, 1], tracking: { in: 4, keys: [[0, .25], [1, .75]], native: .3, window: .3 } };
+  assert.deepEqual([viewPart(moving, 4.5), viewPart({ part: moving.part }, .5)], [[.35, 0, .3, 1], moving.part]);
+  assert.deepEqual(wholePicture({ region: [0, 0, .5, 1], picture: [800, 400], box: [.1, .1, .2, .1] }, [1000, 1000]),
+    { whole: [.25, 0, 1, 1], part: [0, 0, .5, 1] });
   const st = { size: "1920x1080", settings: { caption_style: { size: .5 } }, caption_look: { size: 43, bottom: .88, left: 192, right: 192 } };
   const look = { size: 90, bottom: .7, left: 108, right: 108, caption_style: { size: 1 } };
   const drawn = (caption_style, laid) => captionStyle(st, { set: { caption_style } }, [1080, 1920], laid);

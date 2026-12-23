@@ -357,6 +357,7 @@
   "stage.finishCropEsc": "Finish crop (Esc)",
   "ui.sourceCrop": "Source crop",
   "stage.arranging": "Fitting the new shape…",
+  "stage.framing": "Framing the shots…",
   "stage.liveDraft": "Live draft",
   "stage.draftTimingSoundAndTypeAre": "Draft timing, sound and type are approximate. Preview changes renders the edit.",
   "stageLayers.dragToMoveDragACorner": "Drag to move. Drag a corner to resize. Use arrow keys or + and −.",

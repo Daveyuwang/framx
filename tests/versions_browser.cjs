@@ -26,7 +26,8 @@ with tempfile.TemporaryDirectory() as root:
     asked = Path(root)/"Asked.mp4"
     headless.edit_video(asked, video=out, size="9:16")
     plain = Path(root)/"Plain.mp4"
-    headless.edit_video(plain, timeline={"video":[{"source":src,"in":.3,"out":2.3,"mute":True},{"source":src,"in":8,"out":10,"mute":True}],
+    headless.edit_video(plain, timeline={"video":[{"source":src,"in":.3,"out":2.3,"mute":True},
+        {"source":src,"in":8,"out":10,"mute":True,"region":[.1,.1,.8,.8],"zoom":[1,1.5],"focus":[.3,.6]}],
         "captions":False,"overlays":[{"text":"A radio with one dial","position":"top-left","size":.09,"start":0,"end":4},
                                      {"image":root+"/label.png","box":[0,0,1,1],"start":0,"end":4}],
         "subtitles":[{"text":"把旋钮慢慢转到最右边，再听一遍","start":0,"end":4}],"caption_style":{"preset":"bold-box"}})
@@ -248,7 +249,27 @@ with tempfile.TemporaryDirectory() as root:
         return [...ctx.getImageData(0,0,180,320).data];
       },shot.toString("base64"));
     };
+    const same = (live, movie) => {
+      const off = movie.map((v,i)=>Math.abs(v-live[i])), apart = off.reduce((a,b)=>a+b)/off.length;
+      const wrong = off.filter(v=>v>60).length/off.length*100; // something elsewhere, or of another size
+      assert.ok(apart<6 && wrong<2,"the live picture is "+apart.toFixed(1)+" levels from the movie, and "+wrong.toFixed(2)+"% of it far off");
+    };
+    const follows = async name => { // the live picture of the shot of a part that is slowly zoomed in, beside the movie's
+      for (let k=0; k<2; k++) await page.keyboard.press("ArrowRight");
+      const movie = await picture(name+"-pushed");
+      const note = page.getByLabel("Note",{exact:true});
+      await note.evaluate(n=>{ for (let d = n.closest("details"); d; d = d.parentElement.closest("details")) d.open = true; });
+      await note.fill("Slower");
+      await page.evaluate(()=>document.activeElement.blur());
+      await page.waitForFunction(()=>document.querySelector(".saved-chip").textContent === "Live draft");
+      same(await picture(name+"-pushed-live"),movie);
+    };
     const old = await placed(title2);
+    await page.keyboard.press("ArrowRight");
+    await follows("format-wide");
+    await page.getByLabel("Note",{exact:true}).fill("");
+    await page.evaluate(()=>document.activeElement.blur());
+    for (let k=0; k<3; k++) await page.keyboard.press("ArrowLeft");
     await pick("1080x1920",true);
     await page.keyboard.press("ArrowRight");
     const live = [await placed(title2),await placed(mark2)], drawn = await picture("format-live");
@@ -274,9 +295,8 @@ with tempfile.TemporaryDirectory() as root:
     await page.waitForFunction(()=>document.querySelector(".saved-chip").hidden);
     await page.keyboard.press("ArrowRight");
     near(await placed(title2),live[0]);
-    const saved = await picture("format-rendered"), off = saved.map((v,i)=>Math.abs(v-drawn[i]));
-    const apart = off.reduce((a,b)=>a+b)/off.length, wrong = off.filter(v=>v>60).length/off.length*100; // text elsewhere, or of another size
-    assert.ok(apart<6 && wrong<2,"the live picture is "+apart.toFixed(1)+" levels from the movie, and "+wrong.toFixed(2)+"% of it far off");
+    same(drawn,await picture("format-rendered"));
+    await follows("format-tall");
     assert.deepEqual(errors,[]);
     console.log("Version framing, crop drag, cancellation, reattach, playback, audio and editable timeline passed.");
   } finally {await browser.close();}

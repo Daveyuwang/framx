@@ -9,7 +9,7 @@ from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
-from . import (captioning, drafts, edit, feedback, follow, hide, layers, records, render, sequence, spoken_words, storage,
+from . import (captioning, drafts, edit, feedback, follow, footage, hide, layers, records, render, sequence, spoken_words, storage,
                subtitle_tracks, timeline, timeline_diff)
 from .media import probe
 from .records import made_note
@@ -163,6 +163,8 @@ def state(out: str) -> dict:
         row["words"] = [{"w": word["w"].strip(), "s": word["s"], "e": word["e"]} for word in words]
     tl_fit = req.get("fit") or "crop"
     tl_focus = req.get("focus")
+    look = captioning.caption_look(n, captioning.spoken_cjk(spoken_words.speech_of(n)))
+    caption_box = captioning.caption_box(n, look, look["rows"]) if n.get("subtitles") or rec.get("cues") else None
 
     def index(src):
         if src not in indexes:
@@ -227,6 +229,8 @@ def state(out: str) -> dict:
             clip.update(motion=dict(c["motion"]), background=c["background"])
         if c.get("filters") or c.get("slide_panels") or c.get("auto_window"):
             clip["filtered"] = True
+        if view := _saved_view({**c, "crop_path": path} if path else c, n, caption_box):
+            clip["view"] = view
         if c.get("hide"):
             clip["hide"] = c["hide"]
         if c["kind"] == "clip":
@@ -316,13 +320,12 @@ def state(out: str) -> dict:
         source_size = clip_picture({**first, "camera": None}) if first else None
     overlays = []
     req_overlays = req.get("overlays") or []
-    look = captioning.caption_look(n, captioning.spoken_cjk(spoken_words.speech_of(n)))
-    caption_box = captioning.caption_box(n, look, look["rows"]) if n.get("subtitles") or rec.get("cues") else None
     for k, o in enumerate(n["overlays"]):
         ov = {"i": k, **{key: o[key] for key in (
             "kind", "start", "end", "in", "speed", "loop", "fit", "opacity", "fade", "size", "color",
             "background", "bold", "panel_box", "above_captions", "end_offset") if key in o}}
-        if o.get("filters") or o.get("sequence"):
+        raw_o = req_overlays[k] if k < len(req_overlays) else {}
+        if o.get("sequence") or o.get("filters") and (raw_o.get("filters") or not raw_o.get("region")):
             ov["filtered"] = True
         if o.get("sequence"):
             ov["sequence"] = True
@@ -340,9 +343,11 @@ def state(out: str) -> dict:
             if not o["still"] and not o.get("sequence"):
                 ov["source_duration"] = source_duration(o["path"])
             if o.get("focus"):
-                ov.update(focus=o["focus"], picture=clip_picture({"kind": "image", "image": o["path"]}))
-            if k < len(req_overlays) and "region" in req_overlays[k]:
-                ov["region"] = req_overlays[k]["region"]
+                ov["focus"] = o["focus"]
+            if raw_o.get("region"):
+                ov["region"] = raw_o["region"]
+            if "focus" in ov or "region" in ov:
+                ov["picture"] = clip_picture({"kind": "image", "image": o["path"]})
             if note := made_note(o["path"]):
                 ov["made"] = note
             if shot := shot_map.get(f"overlay {k + 1}"):
@@ -928,20 +933,41 @@ def _text_place(o: dict, n: dict, block: list | None) -> dict:
 def _view(c: dict, n: dict, block: list | None, cancel) -> dict | None:
     """The part of a shot's picture that the frame shows and where it lies in the frame, both as [x, y, width, height] in shares, the
     path of a crop that moves, and what is drawn around the picture: a colour, its own edges drawn out ("edges"), a blurred copy
-    ("blur") or its colours alone ("field"). None for a shot that the page frames itself, by its camera move."""
-    if c.get("camera") or not (seen := layers.showing(c, n, block, cancel)):
+    ("blur"), mostly in the colours of its `outer` sides where the render mixes those in, or its colours alone ("field"). A shot of a
+    `region` has the part of its file `within` which all of this lies, and a zoom enlarges the whole frame `about` a point. None for a
+    shot that the page frames itself, by its camera move, and for one that shows two crops or goes through other filters."""
+    if c.get("camera") or timeline.split(c) or not (c.get("source") or c.get("image")) or not (within := footage.cut(c)):
         return None
     w, h = n["size"]
-    (left, top, right, bottom), (x0, y0, x1, y1) = seen
+    (left, top, right, bottom), (x0, y0, x1, y1) = layers.showing({**c, "zoom": None}, n, block, cancel)
     view = {"part": [left, top, right - left, bottom - top], "place": [x0 / w, y0 / h, (x1 - x0) / w, (y1 - y0) / h]}
+    if min(within[2:]) < 1 and not c.get("auto_window"):  # that window is a part of the whole picture already
+        view["within"] = list(within)
+    if c.get("zoom"):
+        view.update(zoom=c["zoom"], about=[.5, .5] if c["focus"] == "follow" else c["focus"])
     if follow.moves(c):
         view["tracking"] = {"in": c["in"], **dict(zip(("keys", "native", "window"), render.follow_plan(c, (w, h))))}
     around = "blur" if c["fit"] == "blur" else c.get("background") or "#000000"
-    if min(view["place"][2:]) > .998 or around != "blur" and not around.startswith("#"):  # nothing is left, or a picture file
+    lifted = c.get("caption_safe") and block and block[0] > .32  # a slide above the captions, always on black
+    if lifted or min(view["place"][2:]) > .998 or around != "blur" and not around.startswith("#"):  # nothing is left, or a picture file
         around = "#000000"
     elif c.get("auto_window") or c.get("auto_surround"):
         around = "edges" if c.get("auto_window") else "field"
+    elif around == "blur" and c.get("blur_edges"):
+        view["outer"] = c["blur_edges"]
     return {**view, "around": around}
+
+
+def _saved_view(c: dict, n: dict, block: list | None) -> dict | None:
+    """`_view` of a shot as it was rendered. None where its file is gone, where a slide was laid out anew, and for a crop that follows
+    someone without the path that later versions of framx keep."""
+    anew = c.get("slide_panels") and block and render.panel_layout(c, n["size"], block[0])
+    if anew or follow.moves(c) and "crop_path" not in c:
+        return None
+    try:
+        return _view(c, n, block, None)
+    except (OSError, RuntimeError, ValueError, KeyError):
+        return None
 
 
 def with_draft(rec: dict, *, listed: bool = False) -> dict:

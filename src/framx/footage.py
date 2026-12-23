@@ -54,6 +54,12 @@ def _window(c) -> tuple | None:
     return x, y, w, h
 
 
+def cut(c) -> tuple | None:
+    """The part of its file's picture that a shot or an overlay keeps, when cutting is all that its filters do."""
+    names = re.findall(r"(?:^|[,;\]])\s*(\w+)", c.get("filters") or "")
+    return _window(c) if set(names) <= {"crop"} else None
+
+
 def placement(c, n, k, first=0, block=None, cancel=None):
     """Where the whole picture of its file lies in the frame at the k-th frame of a shot, or of an overlay that starts at frame
     `first`, and the part of the frame that shows it, both in pixels as (left, top, right, bottom)."""

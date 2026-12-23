@@ -184,9 +184,23 @@ export function partInFrame([x,y,w,h], view, picture, frame, fill, place = [0,0,
   return { box:[left,top,w*shown[0]/frame[0],h*shown[1]/frame[1]], reach:clamp(Math.min(w*shown[0],h*shown[1]),short/48,short/6) };
 }
 
-// The part of a shot's picture that framx shows in a new shape. `past` counts seconds of its file, for a crop that moves.
-export function viewPart({ part: [x,y,w,h], tracking }, past) {
-  return [tracking ? followBox(tracking,past)[0] : x,y,w,h];
+// The part of its file's picture that framx shows of a shot. `at` is a second of the file, for a crop that moves.
+export function viewPart({ part: [x,y,w,h], tracking, within: [left,top,across,down] = [0,0,1,1] }, at) {
+  if (tracking) x = followBox(tracking,at-tracking.in)[0];
+  return [left+x*across,top+y*down,w*across,h*down];
+}
+
+// A place in the frame while a zoom enlarges the whole frame around a point. `share` is how much of the shot has played.
+export function zoomedIn([x,y,w,h], { zoom, about }, share) {
+  if (!zoom) return [x,y,w,h];
+  const z = zoom[0] + (zoom[1]-zoom[0])*clamp(share,0,1);
+  return [about[0]+(x-about[0])*z,about[1]+(y-about[1])*z,w*z,h*z];
+}
+
+// The centre of what the frame shows of a shot, in shares of its picture, and how far it is zoomed in: where a crop by hand starts.
+export function viewPoint(view, at, share) {
+  const [left,top,across,down] = viewPart({...view,within:undefined},at), [x,y,wide,high] = zoomedIn(view.place,view,share);
+  return [left+across*(.5-x)/wide,top+down*(.5-y)/high,view.zoom ? wide/view.place[2] : 1];
 }
 
 export function cameraBox(row, frame, elapsed, length, focus, activeKey) {
@@ -197,18 +211,22 @@ export function cameraBox(row, frame, elapsed, length, focus, activeKey) {
     const t = eased((elapsed-start) / Math.max(.001, (land ?? length)-start),ease);
     point = activeKey ? row.camera[activeKey] : from.map((x,i) => x+(to[i]-x)*t);
   } else {
-    const centre = focus;
-    point = Array.isArray(centre) && typeof centre[0] === "number" ? [...centre,1] : [.5,.5,1];
+    point = Array.isArray(focus) && typeof focus[0] === "number" ? [...focus,1].slice(0,3) : [.5,.5,1];
   }
   const [x,y,r,b] = cameraWindow(row.picture,frame,point);
   return [x,y,r-x,b-y];
 }
 
-// Where the whole picture of a layer lies, in shares of its box, when only a `region` of it shows there.
-export function wholePicture({ region, picture, box }, frame) {
-  const room = [0,1].map(i=>box[i+2]*frame[i]), part = [0,1].map(i=>region[i+2]*picture[i]);
-  const scale = Math.min(room[0]/part[0],room[1]/part[1]), size = picture.map((v,i)=>v*scale/room[i]);
-  return [...size.map((v,i)=>(1-region[i+2]*v)/2 - region[i]*v),...size];
+// Where the whole picture of a layer lies, in shares of its box, when only a `region` of it shows there, and the part that does.
+export function wholePicture({ region, picture, box, fit, focus }, frame) {
+  const room = [0,1].map(i=>box[i+2]*frame[i]);
+  let [x,y,w,h] = region;
+  if (fit === "cover") {
+    const [l,t,r,b] = cameraWindow([w*picture[0],h*picture[1]],room,[...focus || [.5,.5],1]);
+    [x,y,w,h] = [x+l*w,y+t*h,(r-l)*w,(b-t)*h];
+  }
+  const scale = Math.min(room[0]/(w*picture[0]),room[1]/(h*picture[1])), [across,down] = picture.map((v,i)=>v*scale/room[i]);
+  return { whole:[(1-w*across)/2-x*across,(1-h*down)/2-y*down,across,down], part:[x,y,w,h] };
 }
 
 // A CSS clip that leaves this part of a picture.

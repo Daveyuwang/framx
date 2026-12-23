@@ -1,21 +1,24 @@
 // A fast rehearsal of ordinary cuts. The saved movie remains the reference for sound and effects.
 import { h } from "./api.js";
 import { clipSourceRange, hides, hidesAny, isSilent } from "./draft.js";
-import { cameraBox, clipTo, followBox, partInFrame, viewPart } from "./stage-geometry.js";
+import { cameraBox, clipTo, followBox, partInFrame, viewPart, zoomedIn } from "./stage-geometry.js";
 import { clamp } from "./editor-utils.js";
+
+const SIDES = ["left","top","width","height"];
 
 export const mediaURL = row => row.media_id ? "/api/source/" + encodeURIComponent(row.media_id) : null;
 
+// Whether the page can draw a draft: every shot and layer plays as it is in its file, whole or cut as framx says.
 export function canCompose(st, d, tl) {
   if ((d.set.length ?? null) !== (st.settings.length ?? null)) return false;
   if (!tl?.total || !tl.segs.length || st.changed || st.replaced || st.complex_picture || st.outside?.length) return false;
   if (tl.segs.some(s => {
     const row = d.clips[s.draftIndex];
-    return !row || s.fade || row.reverse || row.split || row.region || row.take === "alternative" ||
-      row.filtered || row.stabilize || hides(st,row).faces || row.look || row.zoom || !["clip","image","freeze","color"].includes(row.kind) ||
-      (row.kind !== "color" && !row.media_id);
+    return !row || s.fade || row.reverse || row.split || row.take === "alternative" ||
+      row.stabilize || hides(st,row).faces || row.look || !["clip","image","freeze","color"].includes(row.kind) ||
+      (row.kind !== "color" && !row.media_id) || (row.camera ? row.filtered : (row.filtered || row.zoom) && !s.view);
   })) return false;
-  return !tl.overlays.some(o => o.kind === "waveform" || o.filtered || o.moving || o.panel_box || d.overlays[o.draftOverlayIndex].region ||
+  return !tl.overlays.some(o => o.kind === "waveform" || o.filtered || o.moving || o.panel_box || o.region && (o.fit === "pad" || o.fit === "blur") ||
     (o.kind === "media" && (!o.media_id || hidesAny(st,o))));
 }
 
@@ -120,19 +123,21 @@ export function createMedia(root, invalidate, failed) {
     if (node?.tagName === "VIDEO") syncMedia(node, sourceTime(st,row,local), 1, false, 0);
   }
 
-  // What a picture in a new shape leaves of the frame: its own edges drawn out, or its colours. A plain colour needs no canvas.
-  function surround(node, view, frame) {
+  // What a picture leaves of the frame: its own edges drawn out, or its colours. A plain colour needs no canvas.
+  function surround(node, view, frame, share) {
     const kind = view && !view.around.startsWith("#") && view.around;
     around.hidden = !kind;
     if (!kind) return;
     if (!around.parentElement) root.prepend(around);
-    const picture = [node.videoWidth || node.naturalWidth,node.videoHeight || node.naturalHeight];
+    zoomedIn([0,0,1,1],view,share).forEach((v,i)=>{ around.style[SIDES[i]] = 100*v+"%"; });
+    const whole = [node.videoWidth || node.naturalWidth,node.videoHeight || node.naturalHeight];
+    const [ox,oy,...picture] = (view.within || [0,0,1,1]).map((v,i)=>v*whole[i%2]);
     const fill = kind === "blur" ? Math.min(...picture.map((v,i)=>v/frame[i])) : 0;
     const points = kind === "edges" ? [256,256] : frame.map(v=>fill ? Math.round(12*v/Math.min(...frame)) : 12);
     [around.width,around.height] = points;
     const ctx = around.getContext("2d",{willReadFrequently:true});
     if (kind === "edges") {
-      const [x,y,w,h] = view.part.map((v,i)=>v*picture[i%2]);
+      const [x,y,w,h] = view.part.map((v,i)=>v*picture[i%2]+[ox,oy,0,0][i]);
       const [left,top,across,down] = view.place.map(v=>v*256), [right,bottom] = [left+across,top+down];
       // They reach a little under the picture, which covers them, so that nothing shows between the two.
       if (top>0) ctx.drawImage(node,x,y,w,1,left,0,across,top+2);
@@ -140,9 +145,15 @@ export function createMedia(root, invalidate, failed) {
       if (left>0) ctx.drawImage(node,x,y,1,h,0,top,left+2,down);
       if (right<256) ctx.drawImage(node,x+w-1,y,1,h,right-2,top,258-right,down);
     } else {
-      const [w,h] = fill ? frame.map(v=>v*fill) : picture, copy = small.getContext("2d",{willReadFrequently:true});
-      [small.width,small.height] = points.map(v=>v*BLOCK);
-      copy.drawImage(node,(picture[0]-w)/2,(picture[1]-h)/2,w,h,0,0,small.width,small.height);
+      const [w,h] = fill ? frame.map(v=>v*fill) : picture, [pw,ph] = picture, [across,down] = points.map(v=>v*BLOCK);
+      const copy = small.getContext("2d",{willReadFrequently:true});
+      [small.width,small.height] = [across,down];
+      if (view.outer) for (const far of [0,1]) {
+        if (view.outer === "horizontal") copy.drawImage(node,ox+far*pw*35/36,oy,pw/36,ph,far*across/2,0,across/2,down);
+        else copy.drawImage(node,ox,oy+far*ph*35/36,pw,ph/36,0,far*down/2,across,down/2);
+        copy.globalAlpha = far ? .35 : 1;
+      }
+      copy.drawImage(node,ox+(pw-w)/2,oy+(ph-h)/2,w,h,0,0,across,down);
       soften(copy,ctx,kind);
     }
     if (node.tagName !== "VIDEO") return;
@@ -164,7 +175,7 @@ export function createMedia(root, invalidate, failed) {
       cover.hidden = !now[i];
       if (!now[i]) return;
       const {box,reach} = partInFrame(now[i],view,picture,[clientWidth,clientHeight],fill,place);
-      ["left","top","width","height"].forEach((side,k)=>{ cover.style[side] = box[k]*100+"%"; });
+      SIDES.forEach((side,k)=>{ cover.style[side] = box[k]*100+"%"; });
       cover.style.setProperty("--reach",reach.toFixed(1)+"px");
     });
   }
@@ -174,8 +185,8 @@ export function createMedia(root, invalidate, failed) {
     const next = source(row);
     if (requested !== next) requested?.pause?.();
     requested = next;
-    const local = Math.max(0,t - seg.t);
-    const view = !crop && !row.camera && seg.view; // as framx lays the shot out in a new shape
+    const local = Math.max(0,t - seg.t), share = local/Math.max(.001,seg.d-1/st.fps);
+    const view = !crop && !row.camera && seg.view; // as framx lays the shot out
     root.style.background = shown(row.kind === "color" ? row.color : view ? view.around.startsWith("#") && view.around || "#000" : row.background || "#000");
     if (!next) cover([]);
     else {
@@ -186,9 +197,9 @@ export function createMedia(root, invalidate, failed) {
       const inherit = JSON.stringify(d.set.focus) === JSON.stringify(st.settings.focus);
       const focus = inherit ? row.own_focus || d.set.focus : d.set.focus;
       const follow = fill && !row.camera && row.tracking && focus === "follow" && frame.join("x") === st.size;
-      const [x,y,w,h] = view ? viewPart(view,at-(view.tracking?.in || 0)) : follow ? followBox(row.tracking,at-row.tracking.in) :
+      const [x,y,w,h] = view ? viewPart(view,at) : follow ? followBox(row.tracking,at-row.tracking.in) :
         fill ? cameraBox(row,frame,local,seg.d,focus) : [0,0,1,1];
-      const place = view ? view.place : [0,0,1,1], [left,top,across,down] = place;
+      const place = view ? zoomedIn(view.place,view,share) : [0,0,1,1], [left,top,across,down] = place;
       Object.assign(next.style, {
         width:100*across/w+"%", height:100*down/h+"%", left:100*(left-x*across/w)+"%", top:100*(top-y*down/h)+"%",
         objectFit:fill || view ? "cover" : "contain",
@@ -202,7 +213,7 @@ export function createMedia(root, invalidate, failed) {
     }
     // Keep the last decoded frame on screen while a newly inserted source starts.
     const decoded = !next || (next.tagName === "IMG" ? next.naturalWidth > 0 : next.readyState >= 2 && !next.seeking);
-    if (decoded) surround(next,view,frame);
+    if (decoded) surround(next,view,frame,share);
     if (next !== visible && decoded) {
       if (visible) visible.hidden = true;
       visible = next;

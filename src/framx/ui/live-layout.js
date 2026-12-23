@@ -1,7 +1,8 @@
-// In a shape that the saved edit does not have, framx lays the video out anew when it renders. The page asks how while the user
-// works, so the live picture already shows it. The answer is a view of the draft and never changes it.
+// In a shape that the saved edit does not have, framx lays the video out anew when it renders, and it frames new shots by what they
+// show. The page asks how while the user works, so the live picture already shows it. The answer is a view of the draft and never
+// changes it.
 import { api } from "./api.js";
-import { buildSaveBody, laidOut, reshapes, sentClips, sentLayers } from "./draft.js";
+import { buildSaveBody, laidOut, reshapes, sentClips, sentLayers, unframed } from "./draft.js";
 
 export function createLayout({ draft, el, server, shell, ui }, studio) {
   let laid = null, asked = "", timer = 0, waiting = false, plain = null;
@@ -11,14 +12,15 @@ export function createLayout({ draft, el, server, shell, ui }, studio) {
     const st = server.clip, d = draft();
     plain = timeline;
     if (laid?.st !== st) laid = null;
-    if (!st || !d || !reshapes(st, d.set.size)) {
+    if (!st || !d || !unframed(st, d)) {
       clearTimeout(timer);
       asked = "";
       waiting = false;
       return timeline;
     }
     const body = { ...buildSaveBody(st, d), version: st.version };
-    const question = JSON.stringify([server.clipId, body.version, body.clips, body.overlays, body.subtitles, body.settings]);
+    const layers = reshapes(st, d.set.size) && [body.overlays, body.subtitles];
+    const question = JSON.stringify([server.clipId, body.version, body.clips, body.settings, layers]);
     if (question !== asked) {
       asked = question;
       waiting = true;

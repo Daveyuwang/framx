@@ -1,6 +1,6 @@
 // Preview clocks, source positions and track geometry. Pure functions, no DOM.
 import {
-  buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, hasSourceRange, hideChanged, isDirty, joinWords, lead,
+  aspect, buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, hasSourceRange, hideChanged, isDirty, joinWords, lead,
   nameOf, normClipStory, overlayChanged, placedHere, reshapes, round3, said, sameCamera, silenceChanged, speechClipsUnchanged,
   subtitleChanged, subtitleProblem, titleChanged,
 } from "./draft-model.js";
@@ -106,6 +106,7 @@ export function buildTakePreviewBody(st, draft, clipIndex, take, bounds = null) 
 export function deriveTimeline(st, draft) {
   const dirty = isDirty(st, draft);
   const activeClips = draft.clips.filter((c) => !c.removed);
+  const framed = !reshapes(st, draft.set.size) && alike(draft.set, st.settings, ["fit", "focus"]);
   const segs = [];
   const clipAudioRough = new Map();
   const clipPlacements = [];
@@ -148,6 +149,7 @@ export function deriveTimeline(st, draft) {
       j_cut: c.j_cut ?? null,
       l_cut: c.l_cut ?? null,
       label: c.kind === "title" ? nameOf(c) : `${draftIndex + 1} ${words || nameOf(c)}`,
+      view: framed && orig?.view || null, // as framx framed the shot
     };
     segs.push(seg);
     if (c.kind === "clip" && c.source && !activeAlt) {
@@ -330,19 +332,27 @@ export function deriveTimeline(st, draft) {
 
 export const alike = (a, b, keys) => keys.every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]));
 
-// The timeline of a draft in a shape that the saved edit does not have, with the part of each shot's picture that the frame shows
-// (`view`) and where each layer sits. `laid` is framx's last answer: the draft it was made for, and what it says of each row that
-// was sent. It holds for what has not changed since, until the next one comes.
+// Whether only framx knows how it will frame a draft: in another shape, with another fill or focus, and when a shot is new.
+export function unframed(st, { clips, set }) {
+  const apart = ([w, h]) => Math.abs(w / h / aspect(st, set.size) - 1) >= .02;
+  return reshapes(st, set.size) || !alike(set, st.settings, ["fit", "focus"])
+    || clips.some((c) => !c.removed && (c.i ?? null) === null && c.picture && !c.camera && apart(c.picture));
+}
+
+// The timeline of such a draft, with the part of each shot's picture that the frame shows (`view`) and, in another shape, where each
+// layer sits. `laid` is framx's last answer: the draft it was made for, and what it says of each row that was sent. It holds for what
+// has not changed since, until the next one comes.
 export function laidOut(st, draft, timeline, laid) {
-  if (!reshapes(st, draft.set.size)) return timeline;
+  if (!unframed(st, draft)) return timeline;
   const fits = laid && alike(laid.draft.set, draft.set, ["size"]), framed = fits && alike(laid.draft.set, draft.set, ["fit", "focus"]);
   const segs = timeline.segs.map((seg) => {
     const row = draft.clips[seg.draftIndex];
-    if (!framed || !row) return seg;
+    if (!framed || !row || seg.view) return seg;
     const near = laid.draft.clips.filter((c) => laid.clips.get(c) && alike(c, row, ["i", "kind", "source"]));
     const was = near.find((c) => alike(c, row, ["in", "out", "first", "last"])) || near[0];
     return was ? { ...seg, view: laid.clips.get(was) } : seg;
   });
+  if (!reshapes(st, draft.set.size)) return { ...timeline, segs };
   const overlays = timeline.overlays.map((o) => {
     const was = fits && laid.draft.overlays[o.draftOverlayIndex], own = placedHere(st, draft, o);
     const to = was && alike(was, o, ["i", "kind", "path"]) && laid.overlays.get(was);

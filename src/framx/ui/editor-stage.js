@@ -1,8 +1,9 @@
 // Keep a single playhead across the saved player, the editable picture and the tracks.
 import { tx } from "./i18n.js";
 import { h, icon, toast } from "./api.js";
+import { clipSourceRange, reshapes } from "./draft.js";
 import { clamp, parseSize } from "./editor-utils.js";
-import { GUIDES, cameraBox, frameIn, shapeOf } from "./stage-geometry.js";
+import { GUIDES, cameraBox, frameIn, shapeOf, viewPoint } from "./stage-geometry.js";
 import { createLayers } from "./stage-layers.js";
 import { canCompose, createMedia } from "./stage-media.js";
 
@@ -105,8 +106,8 @@ export function createStage(context, studio) {
     cropTool.title = cropping ? tx("stage.finishCropEsc") : tx("stage.cropOnCanvas");
     cropTool.replaceChildren(icon(cropping ? "check":"crop"));
     savedChip.hidden = !timeline.dirty && !cropping && !dragging;
-    savedChip.textContent = cropping ? tx("ui.sourceCrop") : !live ? tx("ui.savedVideo") :
-      studio.layout.waiting ? tx("stage.arranging") : tx("stage.liveDraft");
+    const planning = studio.layout.waiting && (reshapes(owner,draft().set.size) ? tx("stage.arranging") : tx("stage.framing"));
+    savedChip.textContent = cropping ? tx("ui.sourceCrop") : planning || (live ? tx("stage.liveDraft") : tx("ui.savedVideo"));
     savedChip.title = live ? tx("stage.draftTimingSoundAndTypeAre") :
       tx("ui.thePlayerShowsTheLastRender");
     render();
@@ -116,7 +117,7 @@ export function createStage(context, studio) {
     if (!timeline || owner !== server.clip || timeline !== ui.timeline || !dims?.[0] || !shell.isConnected) return;
     const seg = span();
     const row = seg && draft().clips[seg.draftIndex];
-    cropTool.hidden = !available || !row?.picture || !paused() || !!ui.busy;
+    cropTool.hidden = !available || !row?.picture || row.filtered || !paused() || !!ui.busy;
     const t = Math.min(time(),Math.max(0,timeline.total-.0001));
     const ready = live && media.draw(owner,draft(),timeline,seg,t,frame,playing,cropping);
     picture.hidden = !ready;
@@ -124,8 +125,8 @@ export function createStage(context, studio) {
     let crop = null;
     if (cropping && row) {
       const key = cropping.animate && row.camera ? ui.camBox : null;
-      const [x,y,across,down] = seg.view?.part || [];
-      const box = cameraBox(row,frame,t-seg.t,seg.d,seg.view ? [x+across/2,y+down/2] : row.own_focus || draft().set.focus,key);
+      const point = seg.view && viewPoint(seg.view,clipSourceRange(owner,row)[0]+(t-seg.t)*(row.speed || 1),(t-seg.t)/seg.d);
+      const box = cameraBox(row,frame,t-seg.t,seg.d,point || row.own_focus || draft().set.focus,key);
       const [, ,w,h] = cameraBox({picture:row.picture},frame,0,seg.d);
       crop = { ...cropping, key, box, limit:[w/4,h/4] };
     }
@@ -137,7 +138,7 @@ export function createStage(context, studio) {
     if (cropping) cropping = null;
     else {
       const index = span()?.draftIndex, row = draft().clips[index];
-      if (!available || !row?.picture) return;
+      if (!available || !row?.picture || row.filtered) return;
       const animate = !!row.camera && row.camera.from.some((v,i)=>v !== row.camera.to[i]);
       cropping = { kind:"crop",index,animate };
       ui.selected = index;

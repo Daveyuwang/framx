@@ -318,10 +318,10 @@ export function createLayers(root, context, studio, controls) {
             node.prepend(picture);
           }
           const backed = o.fit === "pad" || o.fit === "blur"; // like a shot, over black until it is rendered
-          const [left,top,width,height] = o.region ? wholePicture(o,dims) : [];
+          const { whole:[left,top,width,height] = [],part } = o.region ? wholePicture(o,dims) : {};
           Object.assign(node.firstElementChild.style, { objectFit:o.fit === "cover" ? "cover" : "contain",
             objectPosition:focusPosition(o,dims), background:backed ? o.background?.startsWith("#") ? shown(o.background) : "#000" : "",
-            ...(o.region ? { position:"absolute",left:pc(left),top:pc(top),width:pc(width),height:pc(height),clipPath:clipTo(o.region) } :
+            ...(o.region ? { position:"absolute",left:pc(left),top:pc(top),width:pc(width),height:pc(height),clipPath:clipTo(part) } :
               { position:"",left:"",top:"",width:"",height:"",clipPath:"" }) });
           node.firstElementChild.style.mixBlendMode = o.blend==="add" ? "plus-lighter" : o.blend || "normal";
         } else if (!text && !live && node.querySelector("img,video")) {

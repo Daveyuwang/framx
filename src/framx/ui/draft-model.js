@@ -189,7 +189,7 @@ export function createDraft(st) {
   };
 }
 
-const aspect = (st, size) => {
+export const aspect = (st, size) => {
   const [w, h] = ((size === "source" ? st.source_size : size) || "").split("x");
   return w / h;
 };
