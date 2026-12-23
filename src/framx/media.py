@@ -542,6 +542,14 @@ def keyframes(path):
     return known and known[2] / known[1]
 
 
+def busy_rate(path, info) -> Fraction:
+    """The frames a second of a video while its picture changes. A screen recording leaves out what stays the same, so its average is
+    lower."""
+    rate, known = Fraction(info["fps"] or 30).limit_denominator(1001), _times(path)
+    step = float(np.median(np.diff(known[0]))) / known[1] if known and len(known[0]) > 2 else 0
+    return Fraction(1 / step).limit_denominator(1001) if 0 < step < .9 / rate else rate
+
+
 def frames_later(path, old, new, rate):
     """How many output frames into a clip that starts at `old` one that starts at `new` begins: where the clip has the picture
     that the other opens with."""

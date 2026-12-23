@@ -1559,7 +1559,7 @@ def summary(result, *, mcp=False):
             for sample in result["outline"]:
                 lines.append(f'  Offset {sample["offset"]} at {sample["start"]:g} s, #{sample["sample"]} {sample["text"]}')
         if any(row.get("approximate") for row in result.get("shots", [])):
-            lines.append("~ marks a possible dissolve or colour change. Leave a margin from those boundaries or inspect nearby frames.")
+            lines.append("~ marks a shot that starts or ends in a dissolve or a fade. Leave a margin there or inspect nearby frames.")
         for row in result.get("passages", []) + result.get("shots", []):
             a, b = row["cut"]
             number = f"#{row['number']} " if "number" in row else "~" if row.get("approximate") else ""

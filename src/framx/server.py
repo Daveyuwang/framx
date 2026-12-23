@@ -669,7 +669,7 @@ def shots(
             m, unmeasured = None, f"\nnot measured: {e}"
         said = {x["i"]: motion.phrase(x, m["ranked"]) for x in m["shots"]} if m else {}
         listing = f"{Path(video).name}: {len(inside)} shots (number, start-end, length):\n" + "\n".join(
-            f"{s['i'] + 1}. {edit.fmt(s['s'])}-{edit.fmt(s['e'])} {s['e'] - s['s']:.1f} s"
+            f"{s['i'] + 1}. {edit.fmt(s['s'])}-{edit.fmt(s['e'])} {s['e'] - s['s']:.1f} s" + (" (~ dissolve or fade)" if s.get("approximate") else "")
             + (f" [{said[s['i']]}]" if said.get(s["i"]) else "")
             + (f": {edit.seen(s, 80)}" if s.get("tags") else "") for s in inside) + unmeasured
     out = [listing + (f"\nshowing the first 60 of {total_marks}: call again with start for the rest" if total_marks > 60 else "")]

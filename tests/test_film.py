@@ -7,7 +7,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from framx import auto_frame, feedback, film, follow, media, render, review, screen_text, timeline
+from framx import auto_frame, feedback, film, follow, media, render, review, screen_text, shot_changes, timeline
 from tests.helpers import SessionTestCase
 
 TALL = "360x640"
@@ -40,17 +40,22 @@ class FilmTests(SessionTestCase):
         return path
 
     def test_a_shot_starts_on_the_first_picture_after_a_cut(self):
-        """Not at a flash, in a fast move or in black, which stays with the shot before it."""
+        """Not at a flash, at a jolt, in a fast move or in black, which stays with the shot before it."""
         black, flash = np.zeros((180, 320, 3), np.uint8), (view(1) * .5 + 120).astype(np.uint8)
+        gun, recoil = ((view(5) * .1 + 40).astype(np.uint8) for _ in range(2))
+        gun[60:150, 100:180] = recoil[60:150, 180:260] = 230
         fast = np.concatenate([view(4)] * 2, axis=1)
         path = self.film("cuts", (black, 9), (view(1), 40), (flash, 1), (view(1), 30), (view(2), 25), (black, 6), (view(3), 31),
-                         *((fast[:, 6 * k:6 * k + 320], 1) for k in range(40)))
-        cuts = [80, 111, 142]
-        self.assertEqual([round(30 * t, 3) for t, _ in film.shots(path, 0, 182 / 30)], [0, *cuts])
+                         *((fast[:, 6 * k:6 * k + 320], 1) for k in range(40)), (gun, 20), (recoil, 3), (gun, 20))
+        cuts = [80, 111, 142, 182]
+        self.assertEqual([round(30 * t, 3) for t, _ in film.shots(path, 0, 225 / 30)], [0, *cuts])
+        found = shot_changes.shots(path, media.probe(path))  # where someone picks footage, black stands on its own
+        self.assertEqual([(row["i"], round(30 * row["s"], 1), "approximate" in row) for row in found],
+                         [(k, cut, False) for k, cut in enumerate([0, 9, 80, 105, 111, 142, 182])])
         for rate in ("25", "30000/1001", "60"):  # each clip starts with the frame of the movie that first shows its shot
             tl = {"size": TALL, "fps": rate, "video": [{"source": str(path)}]}
             film.split(tl)
-            shown = media.shown(path, 0, np.arange(6 * int(Fraction(rate))), Fraction(rate))
+            shown = media.shown(path, 0, np.arange(7 * int(Fraction(rate))), Fraction(rate))
             self.assertEqual([c["start"] for c in timeline.normalize(tl)["video"]], [0, *(int(np.argmax(shown >= cut)) for cut in cuts)])
 
     def test_a_dissolve_and_a_fade_begin_a_shot(self):
@@ -63,6 +68,14 @@ class FilmTests(SessionTestCase):
                          *mix(black, view(3), 10), (view(3), 30), *mix(view(3), titled, 10), (titled, 30),
                          *((wide[:, 4 * k:4 * k + 320], 1) for k in range(80)))
         np.testing.assert_allclose([30 * t for t, _ in film.shots(path, 0, 279 / 30)], [0, 50, 121, 199], atol=2)
+        rows = shot_changes.shots(path, media.probe(path))
+        self.assertEqual([row.get("approximate", False) for row in rows], [True, True, True, False])
+        hdr = self.media_dir / "hdr.mp4"
+        media.capture([media.ffmpeg(), "-v", "error", "-i", str(path), "-vf", "zscale=tin=bt709:min=bt709:pin=bt709:rin=tv:npl=203:t=arib-std-b67:"
+                       "p=bt2020:m=bt2020nc:r=tv,format=yuv420p10le", "-c:v", "libx265", "-preset", "ultrafast", "-crf", "14", "-x265-params",
+                       "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", "-an", str(hdr)], check=True)
+        self.assertTrue(media.probe(hdr)["hdr"])
+        np.testing.assert_allclose([row["s"] for row in shot_changes.shots(hdr, media.probe(hdr))], [row["s"] for row in rows], atol=.07)
 
     def test_a_crop_jumps_with_the_cut(self):
         """In every frame, at any rate, speed and direction, the bar that its shot is about stands in the middle."""

@@ -138,7 +138,7 @@ class TestVersions(IsolatedTestCase):
         self.assertEqual(len(result["versions"]), 1, result)
         prepared = headless.prepare_edit(result["versions"][0]["output"])
         movie = str(self.out.resolve())
-        self.assertEqual(prepared["timeline"]["video"], [{"source": movie, "in": 0, "out": 1}, {"source": movie, "in": 1, "out": 1.5}])
+        self.assertEqual(prepared["timeline"]["video"], [{"source": movie, "in": 0, "out": 1.5}])  # its two parts of one shot stay one
         self.assertTrue(review.record(self.out)["outside"])
 
     def test_fresh_session_can_reframe_by_filename_and_still_guards_the_master(self):

@@ -10,18 +10,14 @@ from tests.helpers import IsolatedTestCase, make_video, make_index, sample_words
 
 
 class TestShots(IsolatedTestCase):
-    def test_slow_dissolves_suggest_handles_but_a_single_flash_does_not(self):
-        x = np.zeros((70, 8, 12, 3), np.uint8)
-        rows = [{"i":0, "s":0, "e":14}]
-        x[16:22] = np.linspace(0, 180, 6).astype(np.uint8)[:,None,None,None]
-        x[22:] = 180
-        x[46] = 40
-        split = shot_sheet.transitions(rows, x)
-        self.assertEqual(len(split), 2, split)
-        self.assertAlmostEqual(split[0]["e"], 3.8, delta=.45)
-        self.assertTrue(all(c.get("approximate") for c in split))
-        self.assertEqual(rows, [{"i":0, "s":0, "e":14}])
-        self.assertEqual(shot_sheet.transitions(rows, np.full_like(x, 160)), rows)
+    def test_a_dissolve_suggests_handles(self):
+        source = self.media_dir / "Dissolve.mp4"
+        media.capture([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "smptebars=s=320x180:r=30:d=3", "-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=5",
+                       "-filter_complex", "[0][1]xfade=transition=fade:duration=1:offset=2,format=yuv420p", "-c:v", "libx264", str(source)], check=True)
+        page = headless.prepare_edit(source)
+        self.assertEqual([shot.get("approximate") for shot in page["shots"]], [True, True])
+        self.assertAlmostEqual(page["shots"][1]["cut"][0], 2.5, delta=.1)
+        self.assertRegex(headless.summary(page), r"~ marks a shot that starts or ends in a dissolve[\s\S]*\n  ~\[0, 2\.")
 
     def test_extra_pictures_in_long_takes_and_stable_margin_thresholds(self):
         times = shot_sheet.moments([[0., 2.], [2., 152.], [152., 155.]])

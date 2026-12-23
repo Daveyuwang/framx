@@ -1018,14 +1018,14 @@ for line in sys.stdin:
         self.assertEqual(render.changed_ranges({"layout": before}, layout(), n["frames"]), [[0, n["frames"]]])
 
     def test_a_clip_edge_a_few_frames_from_a_shot_change_flashes(self):
-        from framx import capcheck, index
+        from framx import capcheck, shot_changes
         src = self.media_dir / "two-shots.mp4"  # a hard cut at 2.0 s, from dark blue to orange, found as the index finds shots
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x1f2b40:s=160x90:r=30:d=2",
                         "-f", "lavfi", "-i", "color=c=0xc08030:s=160x90:r=30:d=2", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
                         "-filter_complex", "[0][1]concat=n=2:v=1:a=0,drawbox=x='mod(t*60,120)':y=30:w=30:h=30:color=white:t=fill[v]",
                         "-map", "[v]", "-map", "2", "-t", "4", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
                         "-c:a", "aac", str(src)], check=True)
-        self.assertEqual([sh["s"] for sh in index.detect_shots(src, 4.0)], [0.0, 2.0])
+        self.assertEqual([sh["s"] for sh in shot_changes.shots(src, media.probe(src))], [0.0, 2.0])
         # and a shot change at 1.0 s where the picture does not cut, as the index can find in fast movement
         make_index(src, [], shots=[{"i": 0, "s": 0.0, "e": 1.0}, {"i": 1, "s": 1.0, "e": 2.0}, {"i": 2, "s": 2.0, "e": 4.0}])
         spec = lambda *clips: {"size": "160x90", "fps": 30, "captions": False,

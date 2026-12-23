@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, cloud, feedback, phrasing
+from . import __version__, cloud, feedback, phrasing, shot_changes
 from .edit import VERSION, index_dir, join
 from .storage import cache_dir, read_json, write_json
 from .media import JPEG, SR, capture, check_cancel, compile_swift, ffmpeg, held_frame, load_audio, probe, sdr, size_text
@@ -496,7 +496,7 @@ def tag_shots(src: Path, shots: list[dict], hdr: str | None = None, cancel=None)
 def shots_with_tags(src: Path, info: dict, path: Path, cancel=None) -> list[dict]:
     """The shots, found once and each tagged once; both kept in shots.json."""
     check_cancel(cancel)
-    shots = _cached(path, lambda: detect_shots(src, info["duration"], info.get("hdr"), cancel) if info["width"] else [])
+    shots = _cached(path, lambda: shot_changes.shots(src, info, cancel) if info["width"] else [])
     if shots and any("tags" not in s for s in shots):
         try:
             tags = tag_shots(src, shots, info.get("hdr"), cancel)
@@ -590,57 +590,6 @@ def shots_measured(src: Path, info: dict, out: Path, cancel=None) -> tuple[list[
     after it returns; readers wait for it on motion.lock."""
     shots = shots_with_tags(src, info, out / "shots.json", cancel)
     return shots, background("measuring the shots", src, lambda: measure_noted(src, info, out, shots, cancel))
-
-
-def grayscale(path: Path, duration: float, hdr: str | None = None, cancel=None) -> bool:
-    """Black-and-white picture: the mean colour saturation of eight frames across the video under 4%."""
-    sats = []
-    for k in range(8):
-        args, hold = held_frame(path, duration * (k + 0.5) / 8)
-        r = capture([ffmpeg(), "-v", "error", *args, "-frames:v", "1",
-                     "-vf", f"{hold},scale=64:-2{sdr(hdr)},format=rgb24", "-f", "rawvideo", "-"], cancel=cancel)
-        px = np.frombuffer(r.stdout, np.uint8).reshape(-1, 3).astype(float)
-        if len(px):
-            hi, lo = px.max(axis=1), px.min(axis=1)
-            sats.append(float(np.mean((hi - lo) / np.maximum(hi, 1))))
-    return bool(sats) and float(np.mean(sats)) < 0.04
-
-
-def detect_shots(path: Path, duration: float, hdr: str | None = None, cancel=None) -> list[dict]:
-    """Shots by the change in content between frames. In black and white, hue and saturation do not change
-    at a cut, so only brightness is compared: with the default weights a 102-minute black-and-white film
-    showed 4 shots, with brightness alone 65 in ten minutes of it."""
-    from scenedetect import ContentDetector, detect
-    weights = ContentDetector.Components(delta_hue=0, delta_sat=0, delta_lum=1, delta_edges=0) \
-        if grayscale(path, duration, hdr, cancel) else ContentDetector.DEFAULT_COMPONENT_WEIGHTS
-    detector = ContentDetector(threshold=27, weights=weights)
-    if cancel is None:
-        scenes = detect(str(path), detector)
-    else:
-        from scenedetect import SceneManager, open_video
-        manager = SceneManager()
-        manager.add_detector(detector)
-        stream = open_video(str(path))
-        # SceneManager.stop() also releases the decoder thread on a steady shot.
-        done = threading.Event()
-        def monitor():
-            while not done.wait(0.1):
-                if cancel.is_set():
-                    manager.stop()
-        watcher = threading.Thread(target=monitor, daemon=True)
-        watcher.start()
-        try:
-            manager.detect_scenes(video=stream)
-            check_cancel(cancel)
-            scenes = manager.get_scene_list()
-        finally:
-            done.set()
-            watcher.join()
-    if not scenes:
-        return [{"i": 0, "s": 0.0, "e": round(duration, 3)}]
-    # SceneDetect estimates the duration of the last frame on variable-rate footage.
-    return [{"i": i, "s": round(a.seconds, 3), "e": min(duration, round(b.seconds, 3))}
-            for i, (a, b) in enumerate(scenes) if a.seconds < duration]
 
 
 # --- the cloud vote ---
