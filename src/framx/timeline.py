@@ -44,7 +44,7 @@ LOUDNESS = -14.0  # LUFS, what YouTube, TikTok and Spotify play back at
 UNDER = 18.0      # dB a music track sits under the voices when the timeline does not say
 EASES = ("linear", "ease_out", "ease_in_out")  # how a moving overlay box gets from one place to the other (cubic)
 CAMERA_EASES = ("linear", "ease_in", "ease_out", "ease_in_out")  # how a clip's camera moves (cubic)
-CAMERA_KEYS = ("from", "to", "start", "land", "ease")
+CAMERA_KEYS = ("from", "to", "start", "land", "ease", "part")
 PIN_KEYS = ("source", "at", "sync", "until")
 SPLIT_MAX = 5.0  # seconds a j_cut or l_cut may overhang its neighbour
 STORY_MAX = 80
@@ -100,40 +100,6 @@ def _validate_timeline_story(v) -> list[str]:
         raise ValueError(f"story: give 1 to {STORY_BEATS_MAX} beats (got {len(v)}), each a non-empty string "
                          f"up to {STORY_MAX} characters")
     return [_story_text(beat, f"story beat {k}") for k, beat in enumerate(v, 1)]
-
-
-def _validate_camera_struct(v, what: str, fps: Fraction):
-    """Validate camera shape and bounds structurally, without probing media or needing the final slot length."""
-    if not isinstance(v, dict) or "from" not in v or "to" not in v:
-        raise ValueError(f'{what}: camera: give {{"from": [x, y, zoom], "to": [x, y, zoom]}}, with "start" and "land" '
-                         "(seconds from the clip's first frame) and \"ease\" if you want them")
-    bad = set(v) - set(CAMERA_KEYS)
-    if bad:
-        raise ValueError(f"{what}: camera takes {', '.join(CAMERA_KEYS)}, not {', '.join(sorted(map(str, bad)))}")
-    for key in ("from", "to"):
-        p = v[key]
-        try:
-            ok = isinstance(p, (list, tuple)) and len(p) == 3 and all(0 <= num(x, what) <= 1 for x in p[:2]) \
-                and 1 <= num(p[2], what) <= 4
-        except ValueError:
-            ok = False
-        if not ok:
-            raise ValueError(f"{what}: camera {key}: give [x, y, zoom]: the window's centre as shares of the clip's "
-                             "picture from 0 to 1 ([0, 0] is its top left), and a zoom from 1 (the widest window with "
-                             f"the frame's shape) to 4, not {p!r}")
-    ease = v.get("ease", "ease_in_out")
-    if ease not in CAMERA_EASES:
-        raise ValueError(f'{what}: camera ease: give "linear", "ease_in", "ease_out" or "ease_in_out" (the default), '
-                         f"not {ease!r}")
-    start = num(v["start"], f"{what} camera start", 0) if v.get("start") is not None else 0.0
-    land = num(v["land"], f"{what} camera land", 0) if v.get("land") is not None else None
-    if land is not None:
-        if land <= start:
-            raise ValueError(f"{what}: camera land {land:g} must come after start {start:g}")
-        a, b = overlay_frames({"start": start, "end": land}, fps)
-        if b - a < 2:
-            raise ValueError(f"{what}: camera: a move from {start:g} to {land:g} s must last at least two frames "
-                             f"({2 / float(fps):.3f} s at {float(fps):g} fps)")
 
 
 def _validate_alternative(alt, what: str, clip_index: int, fps: Fraction):
@@ -308,7 +274,7 @@ def _validate_alternative(alt, what: str, clip_index: int, fps: Fraction):
                              'and leave out "focus"')
         if picture_fit(alt.get("fit")) not in (None, "crop"):
             raise ValueError(f'{what}: camera fills the frame with its window: leave out "fit" or give "crop"')
-        _validate_camera_struct(alt["camera"], what, fps)
+        camera_of(alt["camera"], what, fps)
     if alt.get("look") is not None:
         grade.look(alt["look"], what)
     _picture_filters(alt, what)
@@ -341,11 +307,14 @@ def _validate_audition(v, video: list) -> int:
     return v
 
 
-def eased(p: float, ease: str) -> float:
+def eased(p: float, ease: str, part=None) -> float:
     """How far a move is at p, its share of the time from 0 to 1: linear, or cubic starting slowly (ease_in),
-    ending slowly (ease_out) or both (ease_in_out)."""
+    ending slowly (ease_out) or both (ease_in_out). A piece of such a move goes through only `part` of its time."""
     if ease == "linear":
         return p
+    if part:
+        first, last = (eased(q, ease) for q in part)
+        return (eased(part[0] + (part[1] - part[0]) * p, ease) - first) / (last - first)
     if ease == "ease_in":
         return p ** 3
     if ease == "ease_out":
@@ -364,46 +333,53 @@ def camera_window(picture, frame, point) -> list[float]:
     return [left, top, left + ww, top + wh]
 
 
-def camera_of(v, what: str, length: Fraction, fps: Fraction) -> dict:
+def camera_of(v, what: str, fps: Fraction, length: Fraction | None = None) -> dict:
     """A clip's camera as asked, checked: from and to as [x, y, zoom], start and land in seconds from the clip's first
-    frame (0 and its length when left out), the ease. `length` is the clip's playing time in seconds."""
+    frame (0 and its length when left out), the ease, and the `part` of it that a piece of a longer move has. `length` is
+    the clip's playing time in seconds, None where that is not known yet."""
     if not isinstance(v, dict) or "from" not in v or "to" not in v:
         raise ValueError(f'{what}: camera: give {{"from": [x, y, zoom], "to": [x, y, zoom]}}, with "start" and "land" '
                          "(seconds from the clip's first frame) and \"ease\" if you want them")
     bad = set(v) - set(CAMERA_KEYS)
     if bad:
         raise ValueError(f"{what}: camera takes {', '.join(CAMERA_KEYS)}, not {', '.join(sorted(map(str, bad)))}")
+
+    def numbers(p, tops):
+        try:
+            return isinstance(p, (list, tuple)) and len(p) == len(tops) and all(lo <= num(x, what) <= hi for x, (lo, hi) in zip(p, tops))
+        except ValueError:
+            return False
     out = {}
     for key in ("from", "to"):
-        p = v[key]
-        try:
-            ok = isinstance(p, (list, tuple)) and len(p) == 3 and all(0 <= num(x, what) <= 1 for x in p[:2]) \
-                and 1 <= num(p[2], what) <= 4
-        except ValueError:
-            ok = False
-        if not ok:
+        if not numbers(v[key], [(0, 1), (0, 1), (1, 4)]):
             raise ValueError(f"{what}: camera {key}: give [x, y, zoom]: the window's centre as shares of the clip's "
                              "picture from 0 to 1 ([0, 0] is its top left), and a zoom from 1 (the widest window with "
-                             f"the frame's shape) to 4, not {p!r}")
-        out[key] = [float(x) for x in p]
+                             f"the frame's shape) to 4, not {v[key]!r}")
+        out[key] = [float(x) for x in v[key]]
     ease = v.get("ease", "ease_in_out")
     if ease not in CAMERA_EASES:
         raise ValueError(f'{what}: camera ease: give "linear", "ease_in", "ease_out" or "ease_in_out" (the default), '
                          f"not {ease!r}")
-    seconds = float(length)
+    if (part := v.get("part")) is not None:
+        if not numbers(part, [(0, 1), (0, 1)]) or part[1] - part[0] < 1e-4:
+            raise ValueError(f"{what}: camera part: give where the piece starts and ends in the time of the whole move, such as "
+                             f"[0.4, 1], or leave it out, not {part!r}")
+        out["part"] = [float(x) for x in part]
+    seconds = None if length is None else float(length)
     start = num(v["start"], f"{what} camera start", 0) if v.get("start") is not None else 0.0
     land = num(v["land"], f"{what} camera land", 0) if v.get("land") is not None else seconds
     clock = "start and land count seconds from the clip's first frame, after its speed, not seconds of the source"
-    if start >= seconds:
+    if seconds is not None and start >= seconds:
         raise ValueError(f"{what}: camera start {start:g} s is not inside the clip, which plays {seconds:.2f} s: {clock}")
-    if land > seconds + 1 / float(fps):
+    if seconds is not None and land > seconds + 1 / float(fps):
         raise ValueError(f"{what}: camera land {land:g} s is after the clip ends at {seconds:.2f} s: {clock}")
-    if land <= start:
-        raise ValueError(f"{what}: camera land {land:g} must come after start {start:g}")
-    a, b = overlay_frames({"start": start, "end": land}, fps)
-    if b - a < 2:
-        raise ValueError(f"{what}: camera: a move from {start:g} to {land:g} s must last at least two frames "
-                         f"({2 / float(fps):.3f} s at {float(fps):g} fps)")
+    if land is not None:
+        if land <= start:
+            raise ValueError(f"{what}: camera land {land:g} must come after start {start:g}")
+        a, b = overlay_frames({"start": start, "end": land}, fps)
+        if b - a < 2:
+            raise ValueError(f"{what}: camera: a move from {start:g} to {land:g} s must last at least two frames "
+                             f"({2 / float(fps):.3f} s at {float(fps):g} fps)")
     return {**out, "start": start, "land": land if v.get("land") is not None else None, "ease": ease}
 
 
@@ -414,7 +390,7 @@ def camera_at(c: dict, k: int) -> tuple[float, float, float, float]:
     cam = c["camera"]
     (a, b), (first, last) = cam["frames"], cam["windows"]
     p = 1.0 if b - 1 <= a else min(1.0, max(0.0, (k - a) / (b - 1 - a)))
-    e = eased(p, cam["ease"])
+    e = eased(p, cam["ease"], cam.get("part"))
     return tuple((1 - e) * f + e * t for f, t in zip(first, last))
 
 
@@ -429,31 +405,38 @@ def camera_point(c: dict, k: float, frame) -> list[float]:
 
 def camera_piece(c: dict, t0: float, length: float, speed: float, fps: float, frame) -> dict:
     """The part of clip c's camera move a piece of the clip shows: the piece starts t0 seconds into c, lasts `length`
-    of c's seconds and plays at `speed` against c's. Its windows where the move starts and lands in it, and their
-    times, are c's. Its ease is the one of the four that keeps the picture nearest to where c has it, at most, in
-    widths of the window: exact for a whole move, a linear one, the start of an ease_in, the end of an ease_out, and
-    each half of an ease_in_out."""
-    (a, b) = c["camera"]["frames"]
+    of c's seconds and plays at `speed` against c's. Its windows where the move starts and lands in it, their times and
+    its pace are c's."""
+    cam, (a, b) = c["camera"], c["camera"]["frames"]
     last = t0 + max(0.0, length - 1 / fps)  # the piece's last frame
     u0, u1 = (min(max(f / fps, t0), last) for f in (a, b - 1))  # where its move starts and lands, in c's seconds
     point = lambda u: camera_point(c, u * fps, frame)
     if (u1 - u0) * fps < 1:  # under two frames of the move: the window it shows most
         held = point(u1 if u1 >= (b - 1) / fps - 1e-9 else u0)
         return {"from": held, "to": held}
-    xs = [j / 50 for j in range(51)]
-    want = [camera_at(c, (u0 + (u1 - u0) * x) * fps) for x in xs]
-
-    def off(ease):  # how far the piece's window strays from c's with this ease, at most, in widths of the window
-        return max(max(abs((1 - e) * p + e * q - v) for p, q, v in zip(want[0], want[-1], w)) / (w[2] - w[0])
-                   for x, w in zip(xs, want) for e in (eased(x, ease),))
     # A time a little past its frame would start or land the move one frame late (overlay_frames), so round down.
     ms = lambda seconds: math.floor(seconds * 1000 + 1e-6) / 1000
-    out = {"from": point(u0), "to": point(u1), "ease": min(CAMERA_EASES, key=off)}
+    out = {"from": point(u0), "to": point(u1), "ease": cam["ease"]}
+    p0, p1 = cam.get("part") or (0, 1)
+    part = [round(p0 + (p1 - p0) * (u * fps - a) / (b - 1 - a), 6) for u in (u0, u1)]
+    if cam["ease"] != "linear" and part != [0, 1]:
+        out["part"] = part
     if (u0 - t0) * fps >= 0.5:
         out["start"] = ms((u0 - t0) * speed)
     if (last - u1) * fps >= 0.5:
         out["land"] = ms((u1 - t0) * speed + 1 / fps)
     return out
+
+
+def move_piece(c: dict, t0: float, length: float, speed: float, fps: float, frame) -> dict:
+    """The zoom or camera of a piece of clip c, with which it shows what c shows there (see camera_piece)."""
+    if c.get("camera"):
+        return {"camera": camera_piece(c, t0, length, speed, fps, frame)}
+    if not c.get("zoom"):
+        return {}
+    z0, z1 = c["zoom"]
+    share = lambda t: min(1.0, max(0.0, t * fps / max(1, c["frames"] - 1)))
+    return {"zoom": [round(z0 + (z1 - z0) * share(t), 9) for t in (t0, t0 + max(0.0, length - 1 / fps))]}
 
 
 def keeps_audio_timing(filters: str | None) -> bool:
@@ -849,7 +832,7 @@ def _whole(c, info, size):
     if window:
         x, y, cw, ch = window
         return {"fit": "pad", "auto_window": window, "filters": f"crop={cw}:{ch}:{x}:{y}"}
-    return {"fit": "blur", **({"auto_surround": True} if c["kind"] == "clip" else {})}
+    return {"fit": "blur", **({"auto_surround": True} if c["kind"] in ("clip", "freeze") else {})}
 
 
 def _mute_at(item, what):
@@ -1236,7 +1219,7 @@ def normalize(tl: dict) -> dict:
             if out["kind"] in ("title", "color"):
                 raise ValueError(f"{what}: camera moves the frame inside a picture: give it to a video, held frame, image or "
                                  f"sequence clip, not a {'title card' if out['kind'] == 'title' else 'colour'}")
-            out["camera"] = camera_of(cam, what, out["exact"], fps)
+            out["camera"] = camera_of(cam, what, fps, out["exact"])
             pic = (src["width"], src["height"])
             if out["filters"]:  # the picture the clip's own filters make, which the window moves in
                 path, at = (str(sequence.frame_path(out["sequence"], sequence.source_range(out)[0])), 0) \
@@ -1381,7 +1364,7 @@ def normalize(tl: dict) -> dict:
         if c["fit"] == "auto":
             # Persist the request, then lower its per-shot choice to the same geometry in previews and exports.
             c.update(_whole(c, seen.get(c.get("source")) if c["kind"] == "clip" and not split(c) else None, (w, h)))
-        elif c["fit"] == "blur" and c["kind"] == "clip" and not c.get("filters"):
+        elif c["fit"] == "blur" and c["kind"] in ("clip", "freeze") and not c.get("filters"):
             # The defocused border should borrow colour from the edges it extends.
             geometry = seen[c["source"]]
             delta = geometry["width"]*h - geometry["height"]*w
@@ -2181,14 +2164,16 @@ def layout(c: dict, size) -> str:
 def seamless(n: dict) -> set[int]:
     """The clips that play on from the clip before without a visible change: the same file, picked up where
     it stopped, at the same speed and framing, with no transition. The cut before such a clip is not seen. Two clips
-    with a camera frame alike when the window the first ends on is the one the second starts on."""
+    with a camera frame alike when the window the first ends on is the one the second starts on, and two with a zoom
+    when the second goes on from there."""
     f, out = float(rate(n)), set()
-    same = ("source", "speed", "reverse", "fit", "focus", "background", "zoom", "look", "filters")
+    same = ("source", "speed", "reverse", "fit", "focus", "background", "look", "filters")
     for k in range(1, len(n["video"])):
         a, b = n["video"][k - 1], n["video"][k]
         framed = not (a.get("camera") or b.get("camera")) or (bool(a.get("camera") and b.get("camera")) and all(
             abs(x - y) < 1e-6 for x, y in zip(camera_at(a, a["frames"] - 1), camera_at(b, 0))))
-        framed = framed and a.get("hide") == b.get("hide")
+        (z0, z1), (z2, _) = (c.get("zoom") or (1, 1) for c in (a, b))
+        framed = framed and a.get("hide") == b.get("hide") and abs(z2 - z1) <= 1.5 * abs(z1 - z0) / max(1, a["frames"] - 1) + 1e-6
         if a["kind"] == b["kind"] == "clip" and not b["transition"] and all(a.get(x) == b.get(x) for x in same) and framed \
                 and abs((a["in"] - b["out"]) if a["reverse"] else (b["in"] - a["out"])) <= 1.5 * a["speed"] / f:
             out.add(k)

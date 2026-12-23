@@ -856,7 +856,7 @@ def otio(n: dict, items: list, stills: dict, levels: list, name: str, files: Fil
         if c.get("camera"):  # as the timeline gives it, with its windows as [x, y, width, height] of its picture
             cam = c["camera"]
             v1[-1]["metadata"].setdefault("framx", {})["camera"] = {
-                **{key: cam[key] for key in ("from", "to", "start", "land", "ease", "picture")},
+                **{key: cam[key] for key in (*timeline.CAMERA_KEYS, "picture") if key in cam},
                 "windows": [[w[0], w[1], w[2] - w[0], w[3] - w[1]] for w in cam["windows"]]}
         if c.get("j_cut") or c.get("l_cut"):
             split_meta = {key: c[key] for key in ("j_cut", "l_cut") if c.get(key)}

@@ -7,7 +7,7 @@ import {
 } from "./draft.js";
 import { formatGain, formatLook, isPictureClip, round2, sentenceCase } from "./editor-utils.js";
 import { motionTitle } from "./motion-title.js";
-import { makeContinuation } from "./timeline-edit.js";
+import { cutInTwo } from "./timeline-edit.js";
 
 export function createClips(context, studio) {
   const { draft, draftField, draftPreview, el, isCurrent, mutate, numberValue, seek, server, ui } = context;
@@ -661,12 +661,7 @@ export function createClips(context, studio) {
       items.push(act(tx("clips.leaveThisWordOut"), (n, x) => {
         if (w.k === x.first) x.first += 1;
         else if (w.k === x.last) x.last -= 1;
-        else {
-          const cont = makeContinuation(x, { first: w.k + 1 });
-          x.last = w.k - 1;
-          delete x.l_cut;
-          n.clips.splice(clipIdx + 1, 0, cont);
-        }
+        else n.clips.splice(clipIdx, 1, ...cutInTwo(x, { last: w.k - 1 }, { first: w.k + 1 }));
       }));
     }
     if (w.k >= c.first && w.k <= c.last && !c.mute) {
@@ -716,7 +711,7 @@ export function createClips(context, studio) {
   }
 
   return {
-    actionPopover, clipOptions, clipPreviewBounds, framingSummaryText, makeContinuation, mediaBody, openPop,
+    actionPopover, clipOptions, clipPreviewBounds, framingSummaryText, mediaBody, openPop,
     openRangePreview, openTitle, optionNote, placePop, selectRow, shotDetails, sourceNote, swap,
     syncPassageRows, timingFields, toggleAlternative,
   };

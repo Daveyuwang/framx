@@ -109,11 +109,12 @@ class TestCamera(CameraMedia):
             ("not an object", {**image, "camera": [0.5, 0.5, 1]}, 'video clip 1: camera: give {"from": [x, y, zoom], "to"'),
             ("no to", {**image, "camera": {"from": [0.5, 0.5, 1]}}, "video clip 1: camera: give"),
             ("an unknown key", {**image, "camera": {**MOVE, "during": [0, 1]}},
-             "camera takes from, to, start, land, ease, not during"),
+             "camera takes from, to, start, land, ease, part, not during"),
             ("two numbers", {**image, "camera": {**MOVE, "from": [0.5, 0.5]}}, "camera from: give [x, y, zoom]"),
             ("a zoom past 4", {**image, "camera": {**MOVE, "to": [0.5, 0.5, 5]}}, "and a zoom from 1"),
             ("a centre off the picture", {**image, "camera": {**MOVE, "to": [1.5, 0.5, 1]}}, "camera to: give [x, y, zoom]"),
             ("an unknown ease", {**image, "camera": {**MOVE, "ease": "bounce"}}, 'camera ease: give "linear", "ease_in"'),
+            ("a part that ends first", {**image, "camera": {**MOVE, "part": [0.6, 0.4]}}, "camera part: give where the piece starts and ends"),
             ("a land in source seconds", {**image, "camera": {**MOVE, "land": 3}},
              "camera land 3 s is after the clip ends at 2.00 s: start and land count seconds from the clip's first frame"),
             ("a start after the end", {**image, "camera": {**MOVE, "start": 2, "land": None}}, "camera start 2 s is not inside"),
@@ -188,7 +189,7 @@ class TestCamera(CameraMedia):
         crop = "fps=5,crop=1120:720:80:0"  # fewer frames and a smaller picture from the clip's own filters
         tl = {"size": "320x180", "fps": 15, "video": [
             {"source": self.video, "in": 0, "out": 2, "speed": 2, "filters": crop,
-             "camera": {"from": [0.3, 0.6, 1.2], "to": [0.65, 0.4, 2.0], "start": 0.2, "land": 0.8}},
+             "camera": {"from": [0.3, 0.6, 1.2], "to": [0.65, 0.4, 2.0], "start": 0.2, "land": 0.8, "part": [0.2, 0.7]}},
             {"source": self.video, "at": 0.5, "duration": 1, "camera": {"from": [0.5, 0.5, 1], "to": [0.2, 0.3, 1.8], "ease": "ease_out"}},
             {"image": self.picture, "duration": 1, "camera": {"from": [0.8, 0.2, 1.5], "to": [0.4, 0.7, 1.1], "start": 0.3, "ease": "ease_in"}},
             {"sequence": self.sequence, "camera": {"from": [0.25, 0.25, 2], "to": [0.75, 0.75, 2], "ease": "linear"}}]}
@@ -424,7 +425,7 @@ class TestCameraReports(CameraMedia):
         # at its frames, and the hold the window at 1 s, in the same cropped picture
         tl2 = edited({"i": 0, "in": 0, "out": 1}, {"source": self.video, "at": 1, "duration": 0.5}, {"i": 0, "in": 1, "out": 2}, {"i": 1})
         first, hold, second = tl2["video"][:3]
-        self.assertEqual((first["camera"]["ease"], second["camera"]["ease"]), ("ease_in", "ease_out"))
+        self.assertEqual((first["camera"]["part"][0], second["camera"]["part"][1]), (0, 1))
         self.assertEqual((hold["filters"], hold["camera"]["from"]), (crop, hold["camera"]["to"]))
         parts = timeline.normalize(tl2)["video"]
         for part, offset in ((parts[0], 0), (parts[2], 15)):
@@ -435,16 +436,16 @@ class TestCameraReports(CameraMedia):
         # a part before the move holds its start window, and the part after takes all of it
         parts = timeline.normalize({**tl, "video": edited({"i": 0, "in": 0, "out": 0.4}, {"i": 0, "in": 0.4, "out": 2})["video"]})["video"]
         self.assertEqual(parts[0]["camera"]["windows"][0], parts[0]["camera"]["windows"][1])
-        self.assertEqual((parts[1]["camera"]["ease"], parts[1]["camera"]["frames"]), ("ease_in_out", [0, 18]))
+        self.assertEqual((parts[1]["camera"].get("part"), parts[1]["camera"]["frames"]), (None, [0, 18]))
         for part, offset in ((parts[0], 0), (parts[1], 6)):
             for k in range(part["frames"]):
                 np.testing.assert_allclose(timeline.camera_at(part, k), timeline.camera_at(c, k + offset), atol=1e-5)
-        # a split elsewhere in an ease takes the nearest of the four, with the windows where the parts meet exact
+        # a split elsewhere keeps the pace of the move, and so does a cut through one of its parts
         parts = timeline.normalize({**tl, "video": edited({"i": 0, "in": 0, "out": 0.8}, {"i": 0, "in": 0.8, "out": 2})["video"]})["video"]
-        self.assertEqual(parts[0]["camera"]["ease"], "ease_in")
-        np.testing.assert_allclose(timeline.camera_at(parts[0], 11), timeline.camera_at(c, 11), atol=1e-5)
-        np.testing.assert_allclose(timeline.camera_at(parts[1], 0), timeline.camera_at(c, 12), atol=1e-5)
-        np.testing.assert_allclose(timeline.camera_at(parts[1], 11), timeline.camera_at(c, 23), atol=1e-5)
+        again = {"source": self.video, "in": 1, "out": 1.4, "filters": crop, "camera": timeline.camera_piece(parts[1], 0.2, 0.4, 1, 15, (320, 180))}
+        for part, offset in ((parts[0], 0), (parts[1], 12), (self.normalized(again), 15)):
+            for k in range(part["frames"]):
+                np.testing.assert_allclose(timeline.camera_at(part, k), timeline.camera_at(c, k + offset), atol=1e-5)
         # a save renders the edit and keeps the camera in the request the next save starts from
         with mock.patch("framx.follow.subjects", return_value=[{}]):
             review.save(str(out), {"settings": st["settings"], "clips": [{"i": 0, "in": 0, "out": 1.5}, {"i": 1}]}, threading.Lock())

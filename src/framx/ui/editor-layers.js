@@ -4,6 +4,7 @@ import { editList } from "./edit-list.js";
 import { captionStyle, clearPlaces, shapeOf, titlePoint } from "./stage-geometry.js";
 import { clipChanged, deriveTimeline, followShots, hides, nextFrame, putLayer, restyle, said, strays, TEXT_POSITIONS } from "./draft.js";
 import { HOLD, PLACES, REV_BY, round2, round3, sentenceCase } from "./editor-utils.js";
+import { cutInTwo } from "./timeline-edit.js";
 
 const TITLE_BOX = "#101620C8"; // the box framx puts behind a label in a corner
 
@@ -391,20 +392,14 @@ export function createLayers(context, studio) {
     mutate((n) => {
       const row = n.clips[r];
       const hold = { i: null, kind: "freeze", source: row.source, media_id: row.media_id, picture: row.picture, at, d: HOLD, newD: HOLD,
-        words: [], first: null, last: null, transition: null, ...(row.hide ? { hide: structuredClone(row.hide) } : {}), removed: false };
+        words: [], first: null, last: null, transition: null, removed: false,
+        ...Object.fromEntries(["hide", "look", "split", "filtered", "own_fit", "own_focus", "background"]
+          .filter((key) => row[key]).map((key) => [key, structuredClone(row[key])])) };
       let parts = null; // the clip split at the held frame, so the hold sits where the playhead is
       if (said(row)) {
         const k = row.words.findLast((w) => w.k >= row.first && w.k <= row.last && w.s <= at)?.k;
-        if (k !== undefined && k < row.last) {
-          const first = { ...row, last: k };
-          delete first.l_cut;
-          parts = [first, studio.clips.makeContinuation(row, { first: k + 1 })];
-        }
-      } else if (!saved.reverse && cut - row.in >= 0.1 && row.out - cut >= 0.1) {
-        const first = { ...row, out: cut };
-        delete first.l_cut;
-        parts = [first, studio.clips.makeContinuation(row, { in: cut })];
-      }
+        if (k !== undefined && k < row.last) parts = cutInTwo(row, { last: k }, { first: k + 1 });
+      } else if (!saved.reverse && cut - row.in >= 0.1 && row.out - cut >= 0.1) parts = cutInTwo(row, { out: cut }, { in: cut });
       if (parts) n.clips.splice(r, 1, parts[0], hold, parts[1]);
       else n.clips.splice(r + 1, 0, hold);
     }, { redrawScript: true, redrawSide: true });

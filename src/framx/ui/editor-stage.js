@@ -129,7 +129,7 @@ export function createStage(context, studio) {
     if (cropping && row) {
       const key = cropping.animate && row.camera ? ui.camBox : null;
       const point = seg.view && viewPoint(seg.view,clipSourceRange(owner,row)[0]+(t-seg.t)*(row.speed || 1),(t-seg.t)/seg.d);
-      const box = cameraBox(row,frame,t-seg.t,seg.d,point || row.own_focus || draft().set.focus,key);
+      const box = cameraBox(row,frame,t-seg.t,seg.d,{ focus:point || row.own_focus || draft().set.focus, key, fps:owner.fps });
       const [, ,w,h] = cameraBox({picture:row.picture},frame,0,seg.d);
       crop = { ...cropping, key, box, limit:[w/4,h/4] };
     }

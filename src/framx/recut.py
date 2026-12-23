@@ -285,12 +285,9 @@ def _part(raw, clip, span, lo, hi, kept, size, frozen):
             item["speed"] = rate * factor
     first = round((lo - left) * kept.fps)
     count = round((hi - left) * kept.fps) - first
-    if clip.get("zoom") and (first or count != clip["frames"]):
-        z0, z1 = clip["zoom"]
-        item["zoom"] = [round(z0 + (z1 - z0) * k / max(1, clip["frames"] - 1), 9) for k in (first, first + count - 1)]
-    if clip.get("camera") and (first or count != clip["frames"] or factor != 1):
+    if first or count != clip["frames"] or factor != 1:
         fps = float(kept.fps)
-        item["camera"] = timeline.camera_piece(clip, first / fps, count / fps, 1 / factor, fps, size)
+        item.update(timeline.move_piece(clip, first / fps, count / fps, 1 / factor, fps, size))
     return item
 
 

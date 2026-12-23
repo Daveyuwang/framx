@@ -57,16 +57,19 @@ with tempfile.TemporaryDirectory() as root:
     headless.edit_video(cuts, timeline={"fps":30,"captions":False,"video":[{"source":count,"in":a,"out":b,"speed":speed}
         for a,b,speed in ((.313,.825,1),(1.007,1.519,1),(2.411,3.12,1.3),(.9,1.21,.6))],
         "overlays":[{"source":count,"in":.55,"box":[.7,.7,.3,.3],"start":.41,"end":1.43,"mute":True}]})
+    moves = Path(root)/"Moves.mp4"
+    headless.edit_video(moves, timeline={"fps":30,"captions":False,"video":[{"source":src,"in":8,"out":10,"mute":True,"zoom":[1,1.6],"focus":[.3,.6]},
+        {"source":src,"in":.3,"out":2.3,"mute":True,"camera":{"from":[.4,.5,1.1],"to":[.6,.5,1.7],"ease":"linear"}}]})
     server = app.App()
     server.clip_url(asked)
-    print(json.dumps([server.url() + "#/clip/" + app.uid(out), app.uid(asked), *(server.url() + "#/clip/" + app.uid(path) for path in (plain,photo,frames,still,cuts))]))
+    print(json.dumps([server.url() + "#/clip/" + app.uid(out), app.uid(asked), *(server.url() + "#/clip/" + app.uid(path) for path in (plain,photo,frames,still,cuts,moves))]))
     sys.stdin.read()
     server.server.shutdown()
 `], {stdio:["pipe","pipe","inherit"]});
 
 (async () => {
   const [raw] = await Promise.race([once(app.stdout,"data"),once(app,"exit").then(()=>{throw Error("App exited");})]);
-  const [url, asked, plain, photo, frames, still, cuts] = JSON.parse(raw.toString());
+  const [url, asked, plain, photo, frames, still, cuts, moves] = JSON.parse(raw.toString());
   const browser = await chromium.launch({channel:"chrome"});
   const errors = [];
   try {
@@ -262,7 +265,7 @@ with tempfile.TemporaryDirectory() as root:
     };
     const near = (a, b, by = .004) => assert.ok(a.every((v,i)=>Math.abs(v-b[i])<by),a+" / "+b);
     const picture = async name => { // the frame in 180 x 320 points
-      await page.waitForFunction(()=>[...document.querySelectorAll(".draft-source:not([hidden])")].every(v=>v.complete || v.readyState>=2 && !v.seeking));
+      await page.waitForFunction(()=>[...document.querySelectorAll(".draft-source:not([hidden]), .screen > video")].every(v=>v.complete || v.readyState>=2 && !v.seeking));
       await page.waitForTimeout(200);
       const shot = await page.screenshot({clip:await plane.boundingBox(),...(process.env.FRAMX_TEST_CAPTURE ? {path:process.env.FRAMX_TEST_CAPTURE+"/"+name+".png"} : {})});
       return page.evaluate(async raw=>{
@@ -404,6 +407,46 @@ with tempfile.TemporaryDirectory() as root:
     await holding;
     await page.waitForFunction(()=>document.querySelector(".saved-chip").hidden);
     assert.deepEqual((await walk(here+20)).slice(here-1),[after[here-1],...Array(20).fill(held)]);
+    // Cut in two or held, a shot that zooms or pans looks as it did.
+    {
+      await page.goto(moves);
+      await page.locator(".clip.v").nth(1).waitFor();
+      const go = async frame => {
+        for (let k=0; k<6; k++) await page.keyboard.press("ArrowLeft");
+        for (let k=0; k<frame; k++) await page.keyboard.press("Shift+ArrowRight");
+      };
+      const views = async (name, frames) => {
+        const seen = [];
+        for (const frame of frames) {
+          await go(frame);
+          seen.push(await picture(name+"-"+frame));
+        }
+        return seen;
+      };
+      const drafted = () => page.waitForFunction(()=>document.querySelector(".saved-chip").textContent === "Live draft" && document.querySelector(".screen.live"));
+      const store = async () => {
+        const done = page.waitForResponse(r=>r.url().endsWith("/save"));
+        await button("Save and render").click();
+        await done;
+        await page.waitForFunction(()=>document.querySelector(".saved-chip").hidden);
+      };
+      const alike = (seen, want) => seen.forEach((shot,k)=>same(shot,want[k]));
+      const spots = [10,40,70,110], whole = await views("moves",spots);
+      for (const frame of [90,20]) {
+        await go(frame);
+        await page.keyboard.press("s");
+      }
+      await drafted();
+      alike(await views("moves-cut",spots),whole);
+      await store();
+      alike(await views("moves-cut-saved",spots),whole);
+      await go(40);
+      await press("Hold the frame at the playhead");
+      await drafted();
+      alike(await views("moves-held",[10,40,55]),[whole[0],whole[1],whole[1]]);
+      await store();
+      alike(await views("moves-held-saved",[10,40,55]),[whole[0],whole[1],whole[1]]);
+    }
     assert.deepEqual(errors,[]);
     console.log("Version framing, crop drag, cancellation, reattach, playback, audio and editable timeline passed.");
   } finally {await browser.close();}

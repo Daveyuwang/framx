@@ -302,7 +302,10 @@ export function createFraming(context, studio) {
       "aria-label": tx("framing.moveEase"),
       onchange: (e) => {
         mutate((n) => {
-          if (n.clips[idx]?.camera) n.clips[idx].camera.ease = e.target.value;
+          if (n.clips[idx]?.camera) {
+            n.clips[idx].camera.ease = e.target.value;
+            delete n.clips[idx].camera.part; // of the ease it had
+          }
         }, { redrawScript: true, redrawSide: true });
         el.side.querySelector('[data-sec="framing"] .cam-controls select')?.focus({ preventScroll: true });
       },
@@ -420,7 +423,7 @@ export function createFraming(context, studio) {
         const a2x = ex - head * Math.cos(ang + 0.5);
         const a2y = ey - head * Math.sin(ang + 0.5);
         const dots = [1, 2, 3, 4, 5].map((step) => {
-          const eVal = eased(step / 6, cam.ease || "ease_in_out");
+          const eVal = eased(step / 6, cam.ease || "ease_in_out", cam.part);
           const dx = sx + (ex - sx) * eVal;
           const dy = sy + (ey - sy) * eVal;
           return `<circle cx="${dx.toFixed(1)}" cy="${dy.toFixed(1)}" r="${(r + 1.5).toFixed(1)}" fill="var(--stage)"/>`

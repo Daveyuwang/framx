@@ -5,6 +5,7 @@ import json
 import os
 import threading
 import time
+from collections import Counter
 from fractions import Fraction
 from functools import cache
 from pathlib import Path
@@ -254,7 +255,7 @@ def state(out: str) -> dict:
             clip["gain"] = round(float(c["gain"]), 2)
         if c.get("camera"):  # the window moving inside the picture, its windows as [x, y, width, height] of the picture
             cam = c["camera"]
-            clip["camera"] = {**{key: cam[key] for key in ("from", "to", "start", "land", "ease")},
+            clip["camera"] = {**{key: cam[key] for key in timeline.CAMERA_KEYS if key in cam},
                               "windows": [[round(v, 4) for v in (w[0], w[1], w[2] - w[0], w[3] - w[1])] for w in cam["windows"]]}
         if c["kind"] == "clip" and c["speed"] == 1 and not c["reverse"]:
             idx = index(c["source"])
@@ -432,64 +433,88 @@ def _current_render(out: str, body: dict) -> dict:
     return rec
 
 
-def _cameras(rec: dict, video: list[dict], origins: list[dict]):
-    """Keep each camera on the picture it moves over after an edit in the app. Each part of a split clip takes its
-    piece of the move (timeline.camera_piece); a trimmed clip keeps its move, with start and land inside its new length; a frame held
-    from a clip with a camera holds the window shown there, in the picture the clip's own filters make."""
-    n, req = rec["timeline"], rec["request"]
-    fps = float(timeline.rate(n))
-    parts = {}
-    for row in origins:
-        if row.get("i") is not None:
-            parts[int(row["i"])] = parts.get(int(row["i"]), 0) + 1
+def _moves(rec: dict, tl: dict, origins: list[dict]):
+    """Keep each shot's picture where it was after an edit in the app. The parts of a shot that was cut in two go on with its zoom or
+    camera across the cut (timeline.move_piece); a trimmed one keeps its whole move, a camera with start and land inside its new length;
+    a frame held from a shot looks as the shot does there."""
+    n, video = rec["timeline"], tl["video"]
+    fps, rows, played = float(timeline.rate(n)), Counter(row.get("i") for row in origins), {}
     for k, (base, row) in enumerate(zip(video, origins)):
         if row.get("i") is None:
-            if "at" not in base or base.get("camera"):
-                continue
-            for near in (origins[k - 1] if k else None, origins[k + 1] if k + 1 < len(origins) else None):
-                c = n["video"][int(near["i"])] if near and near.get("i") is not None else None
-                if c and c.get("camera") and c["kind"] == "clip" and c["in"] <= base["at"] <= c["out"] \
-                        and c["source"] == str(Path(base["source"]).expanduser().resolve()):
-                    u = ((c["out"] - base["at"]) if c["reverse"] else (base["at"] - c["in"])) / c["speed"]
-                    held = timeline.camera_point(c, u * fps, n["size"])
-                    base["camera"] = {"from": held, "to": held}
-                    source = req["video"][int(near["i"])]
-                    base.update({key: source[key] for key in ("filters", "region") if source.get(key)})
-                    break
+            if "at" in base:  # of the nearest shot that shows this moment, also when that one was taken out
+                near = sorted((j for j, other in enumerate(origins) if other.get("i") is not None), key=lambda j: abs(j - k))
+                _hold(rec, tl, base, [*((int(origins[j]["i"]), video[j]) for j in near), *enumerate(rec["request"]["video"])])
             continue
         c = n["video"][int(row["i"])]
-        if row.get("camera") is not None:
-            ranged = c["kind"] in ("clip", "sequence")
-            speed = float(base.get("speed", 1)) if ranged else 1.0
-            s_in, s_out = (float(base.get("in", c["in"])), float(base.get("out", c["out"]))) if ranged else (0.0, 0.0)
-            length = (s_out - s_in) / speed if ranged else float(base.get("duration", c["frames"] / fps))
-            orig_length = float(c["frames"] / fps)
-            cam = base["camera"]
-            raw_start = float(cam.get("start") or 0)
-            raw_land = float(cam["land"]) if cam.get("land") is not None else None
-            if length < orig_length - 1e-6 and (raw_land is None or raw_land > raw_start):
-                land = min(raw_land, length) if raw_land is not None else None
-                start = min(raw_start, max(0.0, (land if land is not None else length) - 2 / fps))
-                if (land is not None and land != cam["land"]) or start != raw_start:
-                    base["camera"] = {**cam, **({"land": round(land, 3)} if land is not None else {}),
-                                      **({"start": round(start, 3)} if "start" in cam or start else {})}
-            continue
-        if not base.get("camera") or not c.get("camera"):
-            continue
         ranged = c["kind"] in ("clip", "sequence")
         speed = float(base.get("speed", 1)) if ranged else 1.0
         s_in, s_out = (float(base.get("in", c["in"])), float(base.get("out", c["out"]))) if ranged else (0.0, 0.0)
         length = (s_out - s_in) / speed if ranged else float(base.get("duration", c["frames"] / fps))
-        if ranged and parts[int(row["i"])] > 1:  # one part of a split
-            t0 = ((c["out"] - s_out) if c["reverse"] else (s_in - c["in"])) / c["speed"]
-            base["camera"] = timeline.camera_piece(c, t0, (s_out - s_in) / c["speed"], c["speed"] / speed, fps, n["size"])
+        if row.get("camera") is None and (row.get("since") is not None or rows[row["i"]] > 1):  # one part of a shot
+            if ranged:
+                t0, lasts = ((c["out"] - s_out) if c["reverse"] else (s_in - c["in"])) / c["speed"], (s_out - s_in) / c["speed"]
+            else:  # it starts where the page says, or after the parts before it
+                t0, lasts = float(row["since"]) if row.get("since") is not None else played.get(row["i"], 0.0), length
+                played[row["i"]] = t0 + lasts
+            if base.get("zoom") or base.get("camera"):
+                base.update(timeline.move_piece(c, t0, lasts, c["speed"] / speed if ranged else 1, fps, n["size"]))
             continue
-        cam = base["camera"]
-        land = min(float(cam["land"]), length) if cam.get("land") is not None else None
-        start = min(float(cam.get("start") or 0), max(0.0, (land if land is not None else length) - 2 / fps))
-        if land is not None and land != cam["land"] or start != float(cam.get("start") or 0):
+        if not (cam := base.get("camera")) or length >= float(c["frames"] / fps) - 1e-6:
+            continue
+        begins, land = float(cam.get("start") or 0), None if cam.get("land") is None else min(float(cam["land"]), length)
+        if land is not None and float(cam["land"]) <= begins:
+            continue  # not a move, which timeline.normalize explains
+        start = min(begins, max(0.0, (length if land is None else land) - 2 / fps))
+        if start != begins or land is not None and land != cam["land"]:
             base["camera"] = {**cam, **({"land": round(land, 3)} if land is not None else {}),
                               **({"start": round(start, 3)} if "start" in cam or start else {})}
+
+
+# What a shot shows of its file and how, apart from its zoom or camera.
+LOOK = ("fit", "focus", "region", "filters", "look", "background")
+
+
+def _hold(rec: dict, tl: dict, base: dict, shots: list[tuple[int, dict]]):
+    """Give a held frame the look that the shot it was taken from, the first of `shots` to show it, has at that moment."""
+    n, req, source = rec["timeline"], rec["request"], str(Path(base["source"]).expanduser().resolve())
+    fps = float(timeline.rate(n))
+    for i, shot in shots:
+        c = n["video"][i]
+        if c["kind"] != "clip" or c["source"] != source or not c["in"] <= base["at"] <= c["out"]:
+            continue
+        own = bool(base.get("camera"))  # a move that the user gave it
+        base.update({key: copy.deepcopy(shot[key]) for key in LOOK if key in shot and not (own and key in ("fit", "focus"))})
+        if own:
+            return
+        k = int(((c["out"] - base["at"]) if c["reverse"] else (base["at"] - c["in"])) / c["speed"] * fps + .05)
+        base.update(timeline.move_piece(c, k / fps, 1 / fps, 1, fps, n["size"]))
+        fit, focus = (shot.get(key) or tl.get(key) for key in ("fit", "focus"))
+        if fit == "auto" and c["fit"] == "pad" and not c.get("auto_window"):
+            base.update(fit="pad", background=c["background"])  # what auto found there
+        if base.get("focus") == "follow":
+            del base["focus"]
+        if follow.moves(c) and focus == (req["video"][i].get("focus") or req.get("focus")):  # the crop as it stands there
+            _follow_still(rec, c, i, k, fps, base)
+        return
+
+
+def _follow_still(rec: dict, c: dict, i: int, k: int, fps: float, base: dict):
+    from . import auto_frame
+    if path := rec.get("crop_paths", {}).get(str(i)):  # framx 0.9.3 kept it beside the edit
+        c = {"crop_path": path, **c}
+    size = rec["timeline"]["size"]
+    left, top, right, bottom = render.crop_window(c, size, auto_frame.picture_size(c), k, fps)
+    _, native, window = render.follow_plan(c, size)
+    if window > native + .01:  # wider than the frame, over a blur
+        x, y, w, h = base.get("region") or (0, 0, 1, 1)
+        base.update(fit="blur", region=[round(v, 6) for v in (x + left * w, y + top * h, (right - left) * w, (bottom - top) * h)])
+        return
+    point = [round((left + right) / 2, 6), round((top + bottom) / 2, 6)]
+    if zoom := base.pop("zoom", None):  # it goes about the middle of the frame, and about the focus in a still
+        base.pop("fit", None)
+        base["camera"] = {"from": [*point, zoom[0]], "to": [*point, zoom[0]]}
+    else:
+        base["focus"] = point
 
 
 def _splits(rec: dict, tl: dict, origins: list[dict]):
@@ -797,7 +822,7 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
         if card:
             card["duration"] = left
     tl["length"] = length if simple else None
-    _cameras(rec, video, origins)
+    _moves(rec, tl, origins)
     _splits(rec, tl, origins)
     if body.get("audio") is not None:
         tl["audio"] = []
@@ -943,9 +968,11 @@ def _view(c: dict, n: dict, block: list | None, cancel) -> dict | None:
     """The part of a shot's picture that the frame shows and where it lies in the frame, both as [x, y, width, height] in shares, the
     path of a crop that moves, and what is drawn around the picture: a colour, its own edges drawn out ("edges"), a blurred copy
     ("blur"), mostly in the colours of its `outer` sides where the render mixes those in, or its colours alone ("field"). A shot of a
-    `region` has the part of its file `within` which all of this lies, and a zoom enlarges the whole frame `about` a point. None for a
-    shot that the page frames itself, by its camera move, and for one that shows two crops or goes through other filters."""
-    if c.get("camera") or timeline.split(c) or not (c.get("source") or c.get("image")) or not (within := footage.cut(c)):
+    `region` has the part of its file `within` which all of this lies, and a zoom enlarges the whole frame `about` a point. For a shot
+    with a camera that moves, only its move. None for a shot that shows two crops or goes through other filters."""
+    if (cam := c.get("camera")) and cam["windows"][0] != cam["windows"][1]:
+        return {"camera": {key: cam[key] for key in timeline.CAMERA_KEYS if key in cam}}
+    if timeline.split(c) or not (c.get("source") or c.get("image")) or not (within := footage.cut(c)):
         return None
     w, h = n["size"]
     (left, top, right, bottom), (x0, y0, x1, y1) = layers.showing({**c, "zoom": None}, n, block, cancel)
@@ -969,10 +996,10 @@ def _view(c: dict, n: dict, block: list | None, cancel) -> dict | None:
 
 
 def _saved_view(c: dict, n: dict, block: list | None) -> dict | None:
-    """`_view` of a shot as it was rendered. None where its file is gone, where a slide was laid out anew, and for a crop that follows
-    someone without the path that later versions of framx keep."""
+    """`_view` of a shot as it was rendered. None for one with a camera, which the page draws itself, where its file is gone, where a
+    slide was laid out anew, and for a crop that follows someone without the path that later versions of framx keep."""
     anew = c.get("slide_panels") and block and render.panel_layout(c, n["size"], block[0])
-    if anew or follow.moves(c) and "crop_path" not in c:
+    if c.get("camera") or anew or follow.moves(c) and "crop_path" not in c:
         return None
     try:
         return _view(c, n, block, None)

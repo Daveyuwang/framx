@@ -9,7 +9,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const plain = (v) => v && typeof v === "object" && !Array.isArray(v);
 const has = (set, ...keys) => keys.some((k) => set[k] != null);
 // What cutting a shot in two leaves on its parts. If the agent took such a part out, nothing the user asked for is lost.
-const SPLIT = new Set(["in", "out", "first", "last", "t", "d", "newD", "transition", "j_cut", "l_cut", "take", "alternative"]);
+const SPLIT = new Set(["in", "out", "first", "last", "since", "t", "d", "newD", "transition", "j_cut", "l_cut", "take", "alternative"]);
 
 // When each shot of a draft plays, and which moments of its file open and close it.
 export function shotTimes(st, draft) {

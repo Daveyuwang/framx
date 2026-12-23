@@ -152,12 +152,15 @@ export function applyDrag(d, { kind, index }, result) {
   } else Object.assign(d[kind][index], result.patch);
 }
 
-export function makeContinuation(row, patch) {
-  const next = { ...structuredClone(row), ...patch, t: undefined, transition: null };
-  delete next.alternative;
-  delete next.take;
-  delete next.j_cut;
-  return next;
+// The two parts of a shot that is cut in two. `since` marks them and says where each starts in the shot, in seconds: framx goes on
+// with the shot's zoom or camera from there.
+export function cutInTwo(row, first, second, past = 0) {
+  const since = row.since || 0;
+  const a = { ...row, ...first, since };
+  const b = { ...structuredClone(row), ...second, since: seconds(since + past), t: undefined, transition: null };
+  delete a.l_cut;
+  for (const key of ["alternative", "take", "j_cut"]) delete b[key];
+  return [a, b];
 }
 
 export function splitAt(st, d, timeline, time) {
@@ -189,7 +192,5 @@ export function splitAt(st, d, timeline, time) {
     first = { d: seconds(left), newD: seconds(left) };
     second = { d: seconds(right), newD: seconds(right) };
   }
-  const a = { ...row, ...first };
-  delete a.l_cut;
-  return { index: seg.draftIndex, parts: [a, makeContinuation(row, second)] };
+  return { index: seg.draftIndex, parts: cutInTwo(row, first, second, left) };
 }

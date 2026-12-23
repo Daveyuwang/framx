@@ -297,9 +297,14 @@ export const EASE_LABELS = {
   ease_in_out: tx("ui.slowStartAndEnd"),
 };
 
-export function eased(p, ease = "ease_in_out") {
+// How far a move is at p, a share of its time. A piece of a longer move goes through only `part` of that one's time.
+export function eased(p, ease = "ease_in_out", part = null) {
   const x = Math.min(1, Math.max(0, p));
   if (ease === "linear") return x;
+  if (part) {
+    const [first, last] = part.map((q) => eased(q, ease));
+    return (eased(part[0] + (part[1] - part[0]) * x, ease) - first) / (last - first);
+  }
   if (ease === "ease_in") return x ** 3;
   if (ease === "ease_out") return 1 - (1 - x) ** 3;
   return x < 0.5 ? 4 * x ** 3 : 1 - ((2 - 2 * x) ** 3) / 2;
@@ -344,7 +349,7 @@ export function cameraSpeed(cam, picture, frame, clipDur, fps = 30) {
   let count = 0;
   for (let k = a + 1; k < b; k++) {
     const p = (k - a) / (b - 1 - a);
-    const e = eased(p, cam.ease || "ease_in_out");
+    const e = eased(p, cam.ease || "ease_in_out", cam.part);
     const win = first.map((f, i) => (1 - e) * f + e * last[i]);
     const xs = [0, 2].map((i) => (win[i] - prev[i]) / (win[2] - win[0]));
     const ys = [1, 3].map((i) => ((win[i] - prev[i]) / (win[3] - win[1])) * (h / w));
@@ -435,7 +440,7 @@ function normCamera(cam) {
   const pt = (p) => [round4(Number(p[0]) || 0), round4(Number(p[1]) || 0), round4(Number(p[2]) || 1)];
   const start = cam.start != null && cam.start !== "" ? round3(Number(cam.start)) : 0;
   const land = cam.land != null && cam.land !== "" ? round3(Number(cam.land)) : null;
-  return { from: pt(cam.from), to: pt(cam.to), start, land, ease: cam.ease || "ease_in_out" };
+  return { from: pt(cam.from), to: pt(cam.to), start, land, ease: cam.ease || "ease_in_out", ...(cam.part ? { part: cam.part } : {}) };
 }
 
 export function sameCamera(a, b) {
@@ -443,7 +448,7 @@ export function sameCamera(a, b) {
   const nb = normCamera(b);
   if (!na && !nb) return true;
   if (!na || !nb) return false;
-  return na.ease === nb.ease
+  return na.ease === nb.ease && String(na.part) === String(nb.part)
     && Math.abs(na.start - nb.start) < 1e-3
     && (na.land === null) === (nb.land === null)
     && (na.land === null || Math.abs(na.land - nb.land) < 1e-3)
@@ -458,6 +463,7 @@ function cameraPayload(cam) {
     from: nc.from,
     to: nc.to,
     ease: nc.ease,
+    ...(nc.part ? { part: nc.part } : {}),
     ...(nc.start > 0 ? { start: nc.start } : {}),
     ...(nc.land !== null ? { land: nc.land } : {}),
   };
@@ -566,6 +572,9 @@ export function clipChanged(st, c) {
   return (c.take || "original") !== (orig.take || "original");
 }
 
+// One part of a shot that moves and was cut in two. framx works out which part of the move it shows.
+export const isPart = (st, c) => c.since != null && Boolean(st.clips[c.i]?.zoom || st.clips[c.i]?.camera);
+
 export function subtitleChanged(st, line) {
   const original = st.subtitles?.[line.i];
   return !original || line.start !== original.start || line.end !== original.end || line.text !== original.text;
@@ -655,12 +664,13 @@ export function buildSaveBody(st, draft) {
       ...(hideChanged(c, orig) ? { hide: c.hide || NOTHING } : {}),
       ...(firstOfOrig && c.take === "alternative" ? { take: "alternative" } : {}),
     };
-    if (said(c)) return orig && c.first === orig.first && c.last === orig.last ? o : { ...o, first: c.first, last: c.last };
+    const part = isPart(st, c) ? { ...o, since: c.since } : o;
+    if (said(c)) return orig && c.first === orig.first && c.last === orig.last ? o : { ...part, first: c.first, last: c.last };
     if (hasSourceRange(c)) {
-      return orig && Math.abs(orig.in - c.in) < 1e-4 && Math.abs(orig.out - c.out) < 1e-4 ? o : { ...o, in: c.in, out: c.out };
+      return orig && Math.abs(orig.in - c.in) < 1e-4 && Math.abs(orig.out - c.out) < 1e-4 ? o : { ...part, in: c.in, out: c.out };
     }
     if (!orig) return { ...o, ...(c.kind === "freeze" ? { at: c.at } : {}), duration: c.newD ?? c.d };
-    return c.newD === undefined || Math.abs(orig.d - c.newD) < 1e-4 ? o : { ...o, duration: c.newD };
+    return c.newD === undefined || Math.abs(orig.d - c.newD) < 1e-4 ? o : { ...part, duration: c.newD };
   });
   const card = draft.card.map((x) => x.trim()).filter(Boolean);
   if (card.length) clips.push(draft.cardI === null ? { title: card } : { i: draft.cardI, title: card });

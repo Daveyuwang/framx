@@ -260,7 +260,11 @@ def camera_filter(c: dict, size, associated: bool = False) -> str:
     smaller = f"scale={max(2, round(pw * share))}:{max(2, round(ph * share))}," if share < 0.8 else ""
     moving = first != last
     p = "1" if b - 1 <= a else f"clip((in-1-{a})/{b - 1 - a},0,1)"  # perspective counts the frames it reads from 1
-    e = f"st(0,{p});st(0,{EASED[cam['ease']].format(p='ld(0)')});" if moving else ""
+    ease = EASED[cam["ease"]].format(p="ld(0)")
+    if part := cam.get("part"):
+        begins, ends = (timeline.eased(q, cam["ease"]) for q in part)
+        p, ease = f"{part[0]!r}+{part[1] - part[0]!r}*{p}", f"({ease}-{begins!r})/{ends - begins!r}"
+    e = f"st(0,{p});st(0,{ease});" if moving else ""
     edge = lambda i: f"({first[i]!r}*(1-ld(0))+{last[i]!r}*ld(0))" if moving else repr(first[i])
     # perspective reads output pixel x of a window [left, right) at left + x * (right - left) / W (in pixels of its
     # input W wide); moved by half a pixel of each, pixel centres line up: left + (x + 1/2) * (right - left) / W - 1/2

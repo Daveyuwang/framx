@@ -350,7 +350,7 @@ class LayersTest(SessionTestCase):
             part, place = layers.showing(rec["video"][0], rec, None)
             view, camera = live["clips"]
             np.testing.assert_allclose([view["part"][0] + view["part"][2], view["place"][3] * 640], [part[2], place[3] - place[1]], atol=1e-6)
-            self.assertIsNone(camera)  # the page draws that one
+            self.assertEqual((camera["camera"]["from"], camera["camera"]["to"]), ([.3, .5, 1], [.7, .5, 1.2]))  # the page moves that one
 
     def test_the_app_knows_which_part_of_its_file_each_saved_shot_shows(self):
         gone, half = Path(shutil.copy(self.shot, self.media_dir / "Gone.mp4")), [.25, 0, .5, 1]

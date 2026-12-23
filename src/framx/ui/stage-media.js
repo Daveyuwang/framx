@@ -192,19 +192,19 @@ export function createMedia(root, invalidate, failed) {
     if (requested !== next) requested?.pause?.();
     requested = next;
     const local = Math.max(0,playing ? t-seg.t : Math.round((t-seg.t)*st.fps)/st.fps), share = local/Math.max(.001,seg.d-1/st.fps);
-    const view = !crop && !row.camera && seg.view; // as framx lays the shot out
+    const camera = seg.camera || row.camera, view = !crop && !camera && seg.view; // as framx lays the shot out
     root.style.background = shown(row.kind === "color" ? row.color : view ? view.around.startsWith("#") && view.around || "#000" : row.background || "#000");
     if (!next) cover([]);
     else {
       if (next.error) { failed(); return; }
       const fit = (d.set.fit !== st.settings.fit && d.set.fit) || row.own_fit || st.settings.fit || "crop";
-      const fill = !crop && (row.camera || fit === "crop");
+      const fill = !crop && (camera || fit === "crop");
       const at = sourceTime(st,row,local);
       const inherit = JSON.stringify(d.set.focus) === JSON.stringify(st.settings.focus);
       const focus = inherit ? row.own_focus || d.set.focus : d.set.focus;
-      const follow = fill && !row.camera && row.tracking && focus === "follow" && frame.join("x") === st.size;
+      const follow = fill && !camera && row.tracking && focus === "follow" && frame.join("x") === st.size;
       const [x,y,w,h] = view ? viewPart(view,at) : follow ? followBox(row.tracking,at-row.tracking.in) :
-        fill ? cameraBox(row,frame,local,seg.d,focus) : [0,0,1,1];
+        fill ? cameraBox({ ...row, camera },frame,local,seg.d,{ focus, fps:st.fps }) : [0,0,1,1];
       const place = view ? zoomedIn(view.place,view,share) : [0,0,1,1], [left,top,across,down] = place;
       Object.assign(next.style, {
         width:100*across/w+"%", height:100*down/h+"%", left:100*(left-x*across/w)+"%", top:100*(top-y*down/h)+"%",

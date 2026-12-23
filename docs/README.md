@@ -142,7 +142,7 @@ On the picture, drag titles, graphics or subtitles. Drag a corner to resize. Cap
 
 ### Trim and split on the timeline
 
-Drag a clip edge to trim or the middle to move it. V1 reorders shots. Text, subtitles and free audio use output time. For a pinned sound, choose **Keep at fixed time** first. **Snap** attracts edges to the playhead, other edits and beat markers. Hold Option to bypass it. Press S to split at a frame or the nearest boundary between words.
+Drag a clip edge to trim or the middle to move it. V1 reorders shots. Text, subtitles and free audio use output time. For a pinned sound, choose **Keep at fixed time** first. **Snap** attracts edges to the playhead, other edits and beat markers. Hold Option to bypass it. Press S to split at a frame or the nearest boundary between words. The second part goes on with the shot’s zoom or camera move. When you trim a shot instead, its whole zoom plays in the new length.
 
 When you remove, trim or reorder shots, the other tracks keep their times. **Inspector** then counts the items that no longer sit on their shots. Choose **Move with the shots** to put titles, pictures, subtitles and effects back in one step. What was on a removed shot leaves with it. Music and narration stay in place.
 

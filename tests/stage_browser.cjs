@@ -99,7 +99,7 @@ async function workflow(browser,width,colorScheme,zh) {
       release();
     }
     await waitSource();
-    assert.deepEqual(log.slice(requests),[]);
+    assert.deepEqual(log.slice(requests).filter(name=>name !== "draft"),[]); // it only stores the change
     await act(undo);
     assert.ok(await save.isDisabled());
     await drag(page,title,w*.11,h*.19,mobile);

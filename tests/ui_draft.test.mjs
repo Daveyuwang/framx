@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, cameraEnlargement, cameraSpeed, cameraWindow, canSmooth,
-  clipChanged, clipDuration, clipPreviewFrames, createDraft, createHistory, deriveTimeline, describeCameraMove, describeFrameMove,
+  clipChanged, clipDuration, clipPreviewFrames, cloneDraft, createDraft, createHistory, deriveTimeline, describeCameraMove, describeFrameMove,
   eased, fieldHistory, findingTargets, followsCrop, followShots, frameAt, hiddenIn, hides, highlighted, inFrame, isDirty, isSilent, laidOut,
   mutedParts, nextFrame, parseFps, playbackTarget, previewRangeOffset, previewRangeWindow, previewSeekTime, pulledArea, pushHistory, putLayer, redoHistory,
   restyle, sameCamera, setHighlight, setShape, setSilent, shownFit, strays, undoHistory, unframed, wordSpan,
@@ -793,6 +793,9 @@ test("describeCameraMove, cameraWindow, eased, enlargement, and speed match came
   assert.equal(eased(0.5, "ease_in"), 0.125);
   assert.equal(eased(0.5, "ease_out"), 0.875);
   assert.equal(eased(0.5, "ease_in_out"), 0.5);
+  assert.deepEqual([0, 1].map((p) => eased(p, "ease_in", [0.5, 1])), [0, 1]);
+  assert.equal(eased(0.5, "ease_in", [0, 0.5]), 0.125); // a piece keeps the pace of the whole move
+  assert.equal(eased(0.5, "ease_in_out", [0.5, 1]), 0.875);
 
   // Enlargement and speed warnings.
   const softCam = { from: [0.5, 0.5, 1.0], to: [0.5, 0.5, 2.0], start: 0, land: 1.0, ease: "linear" };
@@ -1216,6 +1219,7 @@ test("Split preserves source coverage and only keeps transitions and split sound
   assert.equal(piece.parts[1].j_cut,undefined);
   assert.equal(piece.parts[0].j_cut,.3);
   assert.equal(piece.parts[1].l_cut,.4);
+  assert.deepEqual(piece.parts.map(p=>p.since),[0,1.001]);
   const trim = editTarget(st,d,deriveTimeline(st,d),"clips",0,"start",0);
   assert.equal(dragResult(trim,.4).patch.out,4.2);
   assert.equal(dragResult(trim,-15).patch.out,8);
@@ -1243,7 +1247,8 @@ test("stage uses visible pixels, saved camera tracks and the same editable coord
   const row = {picture:[960,540],camera:{from:[.25,.5,1],to:[.75,.5,2],ease:"linear"}};
   const [x,y,w,h] = cameraBox(row,[540,960],1,2);
   assert.ok(Math.abs(x+w/2-.5)<.0001 && Math.abs(y+h/2-.5)<.0001);
-  assert.ok(Math.abs(h-1/1.5)<.0001);
+  assert.ok(Math.abs(h-.75)<.0001); // each edge moves as in the movie
+  assert.deepEqual(cameraBox(row,[540,960],1.9,2,{fps:10}),cameraBox(row,[540,960],0,2,{key:"to"})); // the last frame has landed
   const layer = focus => focusPosition({picture:[1600,900],focus,box:[0,0,1,1]},[900,1600]);
   assert.equal(layer(undefined),"");
   assert.deepEqual([layer([.5,.5]),layer([0,.5]),layer([1,.5])],["50% 50%","0% 50%","100% 50%"]);
@@ -1538,6 +1543,36 @@ test("In the saved shape a shot keeps the framing it was rendered with, and fram
   assert.deepEqual(now((d) => { d.clips.push(beach); }), [true, saved, fresh]);
   assert.deepEqual(now((d) => { d.clips.push({ ...beach, picture: [540, 960] }); }), [false, saved, null]); // it fills the frame as it is
   assert.deepEqual(now((d) => { d.set.fit = "blur"; }).slice(0, 2), [true, fresh]);
+});
+
+test("The parts of a shot that zooms go on with it, and a held frame looks as its shot does there", () => {
+  const st = threeShots();
+  st.clips[0].zoom = [1, 2];
+  const d = createDraft(st), cut = (time) => {
+    const { index, parts } = splitAt(st, d, deriveTimeline(st, d), time);
+    d.clips.splice(index, 1, ...parts);
+  };
+  cut(5); // a shot that stands still
+  assert.equal(unframed(st, d), false);
+  cut(1);
+  cut(3);
+  assert.ok(unframed(st, d));
+  assert.deepEqual(buildSaveBody(st, d).clips.map((c) => [c.i, c.in, c.out, c.since]),
+    [[0, 0, 1, 0], [0, 1, 3, 1], [0, 3, 4, 3], [1, 10, 11, undefined], [1, 11, 14, undefined], [2, undefined, undefined, undefined], [3, undefined, undefined, undefined]]);
+  // Each part shows what framx answers for it, also while one end of it is being trimmed.
+  const pan = { from: [.2, .5, 1], to: [.8, .5, 1], start: 0, land: 1, ease: "linear" }, whole = { part: [0, .2, 1, .56] };
+  st.clips.forEach((c) => { c.view = whole; });
+  const says = [{ part: [0, 0, 1, 1] }, { camera: pan }, { part: [.2, .2, .6, .6] }];
+  const laid = { draft: cloneDraft(d), overlays: new Map() };
+  laid.clips = new Map(laid.draft.clips.map((c, k) => [c, says[k]]));
+  const shown = () => laidOut(st, d, deriveTimeline(st, d), laid).segs.slice(0, 4).map((s) => s.camera || s.view);
+  assert.deepEqual(shown(), [says[0], pan, says[2], whole]);
+  d.clips[1].in = 1.5;
+  d.clips[2].out = 3.5;
+  assert.deepEqual(shown(), [says[0], pan, says[2], whole]);
+  const still = createDraft(st);
+  still.clips.push({ i: null, kind: "freeze", source: "/tmp/b.mp4", at: 11, d: 1, newD: 1, picture: [1080, 1920], words: [], removed: false });
+  assert.ok(unframed(st, still));
 });
 
 test("The stage zooms the whole frame in on a point and starts a crop by hand from there", () => {

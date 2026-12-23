@@ -203,17 +203,16 @@ export function viewPoint(view, at, share) {
   return [left+across*(.5-x)/wide,top+down*(.5-y)/high,view.zoom ? wide/view.place[2] : 1];
 }
 
-export function cameraBox(row, frame, elapsed, length, focus, activeKey) {
+export function cameraBox(row, frame, elapsed, length, { focus, key, fps = Infinity } = {}) {
   if (!row.picture) return [0,0,1,1];
-  let point;
-  if (row.camera) {
-    const { from, to, start = 0, land, ease } = row.camera;
-    const t = eased((elapsed-start) / Math.max(.001, (land ?? length)-start),ease);
-    point = activeKey ? row.camera[activeKey] : from.map((x,i) => x+(to[i]-x)*t);
-  } else {
-    point = Array.isArray(focus) && typeof focus[0] === "number" ? [...focus,1].slice(0,3) : [.5,.5,1];
-  }
-  const [x,y,r,b] = cameraWindow(row.picture,frame,point);
+  const window = (point) => cameraWindow(row.picture,frame,point);
+  let box;
+  if (row.camera && !key) { // each edge moves, and the last frame shows where it lands
+    const { from, to, start = 0, land, ease, part } = row.camera, end = window(to);
+    const t = eased((elapsed-start) / Math.max(.001,(land ?? length)-1/fps-start),ease,part);
+    box = window(from).map((v,i)=>v+(end[i]-v)*t);
+  } else box = window(key ? row.camera[key] : Array.isArray(focus) && typeof focus[0] === "number" ? [...focus,1].slice(0,3) : [.5,.5,1]);
+  const [x,y,r,b] = box;
   return [x,y,r-x,b-y];
 }
 
