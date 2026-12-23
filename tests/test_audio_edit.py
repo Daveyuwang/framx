@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import sys
+import tracemalloc
 from unittest.mock import patch
 
 import numpy as np
@@ -100,6 +101,10 @@ class AcousticEdits(IsolatedTestCase):
         self.assertEqual(stats["change"],0)
         bed, _ = sound.mix({**n,"voice_clean":False,"audio":[n["audio"][1]]})
         np.testing.assert_allclose(mixed-voice, bed, atol=1e-6)
+        stems = {}
+        sound.mix(n, write_stem=lambda role, start, x: stems.update({role: x}))
+        np.testing.assert_allclose(stems["Clean voice"], voice, atol=1e-6)
+        np.testing.assert_allclose(stems["Music"], bed[:len(stems["Music"])], atol=1e-6)
 
     def test_audio_opposite_channels_are_audible_and_edits_are_non_destructive(self):
         self.source(phase=-1, video=False)
@@ -151,6 +156,29 @@ class AcousticEdits(IsolatedTestCase):
             i,j = int(a*sound.RATE),int(b*sound.RATE)
             np.testing.assert_allclose(mixed[start+500:start+j-i-500],original[i+500:j-500],atol=1e-6)
             start += j-i
+
+    def test_a_long_mix_fits_beside_what_it_reads(self):
+        # Every copy of an hour of sound takes 1.4 GB.
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "anoisesrc=color=brown:r=48000:d=360:seed=8", "-ac", "2",
+                        "-sample_fmt", "s16", str(self.original.with_suffix(".flac"))], check=True)
+        voice = {"source": str(self.original.with_suffix(".flac")), "role": "voice", "start": 0}
+        n = timeline.normalize({"size": "320x180", "fps": 30, "video": [{"color": "#000000", "duration": 360}], "audio": [voice]})
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        mixed, stats = sound.mix(n)
+        self.assertNotEqual(stats["change"], 0)
+        self.assertLess(tracemalloc.get_traced_memory()[1], 3 * mixed.nbytes)
+
+    def test_encoded_sound_ends_with_its_last_sample(self):
+        for apple in {sound._apples_encoder(), False}:
+            for count in (800, 48000, 144151):
+                x = (.4 * np.sin(2*np.pi*440*np.arange(count)/sound.RATE)).astype("f").repeat(2).reshape(-1, 2)
+                with self.subTest(apple=apple, count=count), patch("framx.sound._apples_encoder", return_value=apple):
+                    subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "f32le", "-ar", "48000", "-ac", "2", "-i", "-",
+                                    *sound.aac(count), str(self.out)], input=x.tobytes(), check=True)
+                    heard = sound.decode(self.out)
+                    self.assertEqual(len(heard), count)
+                    self.assertLess(np.abs(heard - x)[200:-200].max(), .1)
 
     def test_reject_contradictions_and_all_silence(self):
         for raw in ([], 1, {"threshold_db":3}, {"ms":300}, {"padding":False}, {"min_silence":0}):

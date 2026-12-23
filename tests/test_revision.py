@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from framx import media, revision, verify
+from framx import media, revision, sound, verify
 from tests.helpers import IsolatedTestCase
 
 
@@ -215,6 +215,28 @@ class TestRevision(IsolatedTestCase):
         first, removed = revision.review_queue(slip)
         self.assertEqual(first["ids"], [mix["id"]])
         self.assertEqual(removed["before_s"], [0, 4])
+
+    def test_the_same_sound_from_another_encoder_is_no_change(self):
+        if not sound._apples_encoder():
+            self.skipTest("Apple's encoder does not start here")
+        rng, t = np.random.default_rng(4), np.arange(12 * revision.RATE) / revision.RATE
+        hits = np.exp(-(t % .5) * 40) * rng.normal(0, .3, len(t)) + .01 * np.sin(2 * np.pi * 90 * t)
+        x = hits.astype("<f4").repeat(2).reshape(-1, 2)
+
+        def movie(name, codec, samples):
+            out = self.root / f"{name}.mp4"
+            subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=192x108:rate=10:duration=12",
+                            "-f", "f32le", "-ar", "48000", "-ac", "2", "-i", "-", "-c:v", "libx264", *codec, str(out)],
+                           input=samples.tobytes(), check=True)
+            return out
+
+        before = movie("before", ["-c:a", "aac", "-b:a", "160k"], x)
+        self.assertEqual(revision.compare(before, movie("same", sound.aac(len(x)), x))["changes"], [])
+        y = x.copy()
+        y[6 * revision.RATE:7 * revision.RATE] *= .5
+        change, = revision.compare(before, movie("softer", sound.aac(len(x)), y))["changes"]
+        self.assertAlmostEqual(change["gain_db"], -6, delta=.5)
+        np.testing.assert_allclose(change["after_s"], [6, 7], atol=.05)
 
     def test_sustained_violation_precedes_a_brief_transient_and_ordinary_edits(self):
         items = [dict(id=rid, before_s=times, after_s=times) for rid, times in

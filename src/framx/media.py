@@ -69,10 +69,10 @@ def attempts(args) -> list[list]:
     return [[quick[0], "-xerror", *quick[1:]], args] if quick != args else [args]
 
 
-def capture(args, *, cancel=None, input=None, stdin=None, text=False, env=None, timeout=None, check=False, cwd=None):
-    """Capture a media helper's output and reap the helper on cancellation or timeout."""
+def capture(args, *, cancel=None, input=None, stdin=None, stdout=subprocess.PIPE, text=False, env=None, timeout=None, check=False, cwd=None):
+    """Capture a media helper's output, or send it to the file `stdout`, and reap the helper on cancellation or timeout."""
     for command in attempts(args):
-        result = _captured(command, cancel, input, stdin, text, env, timeout, cwd)
+        result = _captured(command, cancel, input, stdin, stdout, text, env, timeout, cwd)
         if not result.returncode:
             break
     if check:
@@ -80,13 +80,13 @@ def capture(args, *, cancel=None, input=None, stdin=None, text=False, env=None, 
     return result
 
 
-def _captured(args, cancel, input, stdin, text, env, timeout, cwd):
+def _captured(args, cancel, input, stdin, stdout, text, env, timeout, cwd):
     if cancel is None:
-        return subprocess.run(args, input=input, stdin=stdin, capture_output=True, text=text, env=env, timeout=timeout, cwd=cwd)
+        return subprocess.run(args, input=input, stdin=stdin, stdout=stdout, stderr=subprocess.PIPE, text=text, env=env, timeout=timeout, cwd=cwd)
     check_cancel(cancel)
     deadline = time.monotonic() + timeout if timeout is not None else None
     with subprocess.Popen(args, stdin=subprocess.PIPE if input is not None else stdin or subprocess.DEVNULL,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=text, env=env, cwd=cwd, start_new_session=True) as proc, \
+                          stdout=stdout, stderr=subprocess.PIPE, text=text, env=env, cwd=cwd, start_new_session=True) as proc, \
             ThreadPoolExecutor(max_workers=1) as io:
         try:
             # One communicate call owns all three pipes until EOF, even when a large stdin write blocks.
@@ -97,7 +97,7 @@ def _captured(args, cancel, input, stdin, text, env, timeout, cwd):
                 if delay <= 0:
                     raise subprocess.TimeoutExpired(args, timeout)
                 wait([transfer], timeout=delay)
-            stdout, stderr = transfer.result()
+            output, stderr = transfer.result()
         except BaseException:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)  # swiftc can start its own compiler process
@@ -105,7 +105,7 @@ def _captured(args, cancel, input, stdin, text, env, timeout, cwd):
                 pass
             raise
         check_cancel(cancel)
-        return subprocess.CompletedProcess(args, proc.returncode, stdout, stderr)
+        return subprocess.CompletedProcess(args, proc.returncode, output, stderr)
 
 
 class _Helper:

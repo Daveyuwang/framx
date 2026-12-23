@@ -1272,6 +1272,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
         if cancel and cancel.is_set():
             raise RuntimeError("render cancelled")
         raw = ["-f", "f32le", "-ar", str(sound.RATE), "-ac", "2"]
+        a, b = (round(frame / timeline.rate(n) * sound.RATE) for frame in (first, end))
         k = sum(1 for a in ins if a == "-i")
         audio_filters = []
         if copy_mix:
@@ -1288,8 +1289,6 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             if "voices" in waves:
                 sounds += raw + ["-i", str(voicefile)]
             k += sounds.count("-i")
-            fps = timeline.rate(n)
-            a, b = (round(t / fps * sound.RATE) for t in (first, end))
             sounds += raw + ["-skip_initial_bytes", str(a * 8), "-i", str(mixfile)]
             audio_filters = ["-af", f"atrim=end_sample={b - a}"]
         else:
@@ -1299,6 +1298,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             if voices:
                 voices[0].tofile(Path(tmp) / "voices.f32")
                 sounds += raw + ["-i", "voices.f32"]
+            del mixed, voices, tracks, pcm  # an hour of it fills 1.4 GB
         out.parent.mkdir(parents=True, exist_ok=True)
         part = out.with_name(f".{out.stem}.{os.getpid()}.{threading.get_ident()}.tmp{out.suffix}")
         err_path = Path(tmp) / "ffmpeg.err"
@@ -1318,7 +1318,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             if edit_points and not (lossless or copy_picture or draft):
                 from . import smart_copy
                 video_quality += smart_copy.encoder_options(n, first)
-            audio_codec = ["-c:a", "pcm_f32le"] if lossless else ["-c:a", "aac", "-b:a", "160k"]
+            audio_codec = ["-c:a", "pcm_f32le"] if lossless else sound.aac(b - a)
             # Trellis and a longer look ahead make veryfast at CRF 17 look like fast at CRF 18, in about half the time.
             codec = (["libx265", "-tag:v", "hvc1", "-x265-params", "log-level=error:pools=4", "-preset", "fast"] if hevc else
                      ["libx264", "-preset", "ultrafast"] if draft else

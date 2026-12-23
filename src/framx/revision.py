@@ -386,6 +386,11 @@ def _level(x, y, spots):
     return level if np.mean(np.abs(gains - level) < .5) > .75 else 0.
 
 
+def _one_encode(x, y, i, j, length):
+    """Whether some audible block is the same to the bit. Two encoders, or packets that start elsewhere, leave none."""
+    return any(x[i+k:i+k+BLOCK].any() and np.array_equal(x[i+k:i+k+BLOCK], y[j+k:j+k+BLOCK]) for k in range(0, length, 10*BLOCK))
+
+
 def _mix(x, y, i, j, length, cancel, *, aac=False, cut=(False, False), level=0.):
     """What differs beside a change of `level` dB."""
     count = (length + BLOCK - 1) // BLOCK
@@ -393,9 +398,9 @@ def _mix(x, y, i, j, length, cancel, *, aac=False, cut=(False, False), level=0.)
     confirmed, sustained = np.zeros_like(flagged), np.ones_like(flagged)
     energy = np.zeros((count, 2))
     peaks = np.zeros(count + 16, dtype=bool)  # block k is peaks[k + 15]
-    # A trim across AAC frame boundaries or a new level re-encodes transients in different windows.
+    # A trim across AAC frame boundaries, a new level or another encoder puts transients in different windows.
     # Require support over 200 ms for small residuals, retaining brief large changes.
-    regroup = aac and (any(cut) or (i-j) % 1024 != 0)
+    regroup = aac and (any(cut) or (i-j) % 1024 != 0 or not _one_encode(x, y, i, j, length))
     for k in range(0, count, 250):
         media.check_cancel(cancel)
         width = min(250, count - k)
@@ -424,7 +429,7 @@ def _mix(x, y, i, j, length, cancel, *, aac=False, cut=(False, False), level=0.)
         # Keep a sensitive gain test separate from the larger same-level residual.
         loud, quiet = np.maximum(*levels), np.minimum(*levels)
         heard = loud
-        if any(cut):  # an attack hides the noise AAC spreads just before and after it
+        if regroup or any(cut):  # an attack hides the noise AAC spreads just before and after it
             near = np.pad(loud, ((1, 1), (0, 0)))
             heard = np.maximum(loud, np.maximum(near[:-2], near[2:]))
         gain = loud - quiet > heard * (1 - 10**(-TOLERANCES["mix_level_db"] / 10))
@@ -453,7 +458,7 @@ def _mix(x, y, i, j, length, cancel, *, aac=False, cut=(False, False), level=0.)
         flagged &= confirmed
     changed = flagged.any(axis=1)
     changed[:JOIN if cut[0] else 0] = changed[max(0, count-JOIN) if cut[1] else count:] = False
-    if any(cut):  # what plays under the shots is now at another point. It shows wherever they are quiet
+    if regroup or any(cut):  # what plays under the shots is now at another point. It shows wherever they are quiet
         for (_, end), (start, _) in pairwise(_ranges(changed)):
             changed[end:start] |= start - end <= RATE // BLOCK
     offset = _audio_offset(x[i:i+length], y[j:j+length], cancel) if changed.mean() > 0.8 else None

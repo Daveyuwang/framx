@@ -9,8 +9,8 @@ import numpy as np
 
 from . import delivery, edit, media, sound, timeline
 
-FORMATS = {".wav": ["pcm_s24le"], ".flac": ["flac"], ".m4a": ["aac", "-b:a", "192k"],
-           ".mp3": ["libmp3lame", "-b:a", "192k"]}
+FORMATS = {".wav": lambda samples: ["-c:a", "pcm_s24le"], ".flac": lambda samples: ["-c:a", "flac"],
+           ".m4a": lambda samples: sound.aac(samples, "192k"), ".mp3": lambda samples: ["-c:a", "libmp3lame", "-b:a", "192k"]}
 
 
 def silence_settings(value):
@@ -96,7 +96,7 @@ def deliver(path, output, info, version, gaps, settings, clean, target, dry_run,
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         staged = Path(tmp)/("mix" + output.suffix.lower())
         command = [media.ffmpeg(), "-nostdin", "-v", "error", "-f", "f32le", "-ar", str(sound.RATE), "-ac", "2",
-                   "-i", "-", "-c:a", *FORMATS[staged.suffix], str(staged)]
+                   "-i", "-", *FORMATS[staged.suffix](len(x)), str(staged)]
         write = media.capture(command, input=memoryview(x.ravel()).cast("B"), cancel=cancel)
         if write.returncode:
             raise ValueError("Cannot encode the audio. " + write.stderr.decode(errors="replace")[-300:])

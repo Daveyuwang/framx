@@ -22,9 +22,7 @@ SILENT = -90    # dB: below the least step of 16-bit sound, digital silence, as 
 def envelope(x: np.ndarray) -> np.ndarray:
     """The level of decoded sound (as sound.decode gives it) every 5 ms, in dB over all its channels."""
     from . import sound
-    hop = int(0.005 * sound.RATE)
-    n = len(x) // hop
-    return 20 * np.log10(np.sqrt((x[:n * hop].reshape(n, hop, x.shape[1]) ** 2).mean(axis=(1, 2))) + 1e-9)
+    return sound.by_hop(x, int(0.005 * sound.RATE), sound.decibels)
 
 
 def stop_shape(env, k: int) -> tuple[float, float, float]:
@@ -131,10 +129,7 @@ def sound_report(video, rec: dict | None, cancel=None) -> list[str]:
         return ["sound: silent throughout"]
     lines = [f"sound: {loud:.1f} LUFS, peak {peak:.1f} dBFS" + (" (peaks this high can distort on phones)" if peak > -0.5 else "")
              + ("; platforms play back near -14 LUFS, so this will sound quiet" if loud < -20 else "")]
-    hop = sound.RATE // 10
-    n_hops = len(x) // hop
-    env = 20 * np.log10(np.sqrt((x[:n_hops * hop].reshape(n_hops, hop, x.shape[1]) ** 2).mean(axis=(1, 2))) + 1e-9)
-    quiet, gaps, start = env < -55, [], None
+    quiet, gaps, start = sound.by_hop(x, sound.RATE // 10, sound.decibels) < -55, [], None
     for i, q in enumerate([*quiet, False]):
         if q and start is None:
             start = i
