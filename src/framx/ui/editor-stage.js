@@ -184,6 +184,7 @@ export function createStage(context, studio) {
     if (!live) return false;
     at = clamp(t,0,timeline.total);
     start = performance.now() - at*1000;
+    for (const node of plane.querySelectorAll("video, audio")) node.pause(); // each starts again at its new place
     refresh();
     return true;
   }
@@ -192,6 +193,7 @@ export function createStage(context, studio) {
     at = Math.min((performance.now()-start)/1000,timeline.total);
     if (at >= timeline.total) stop();
     refresh();
+    start += 1000*media.late(); // the time follows the picture, which can start late
     if (playing) raf = requestAnimationFrame(tick);
   }
   function toggle() {
@@ -201,6 +203,7 @@ export function createStage(context, studio) {
     studio.script.stopListening();
     studio.assets.stop();
     if (at >= timeline.total-.001) at = 0;
+    media.allow(timeline);
     start = performance.now() - at*1000;
     playing = true;
     tick();

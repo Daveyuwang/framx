@@ -47,15 +47,18 @@ with tempfile.TemporaryDirectory() as root:
     kinds = ["dissolve","fadeblack","fadewhite","wipeup","slideleft","smoothright","circleclose","radial","zoomin"]
     headless.edit_video(mixes, timeline={"fps":30,"captions":False,"video":[{"source":src,"in":.5,"out":1.5,"mute":True},
         *({"source":src,"in":8+k/8 if k%2 else k/8,"out":9+k/8 if k%2 else 1+k/8,"mute":True,"transition":{"type":kind,"duration":.4}} for k,kind in enumerate(kinds,1))]})
+    fast = Path(root)/"Fast.mp4"
+    headless.edit_video(fast, timeline={"fps":30,"captions":False,"video":[{"source":src,"in":1,"out":6,"speed":2}],
+        "overlays":[{"source":src,"in":3,"box":[.6,.6,.4,.4],"start":.4,"end":2.4,"mute":True}]})
     server = app.App()
-    print(json.dumps([server.clip_url(path) for path in (photo,frames,still,cuts,moves,mixes)]))
+    print(json.dumps([server.clip_url(path) for path in (photo,frames,still,cuts,moves,mixes,fast)]))
     sys.stdin.read()
     server.server.shutdown()
 `], {stdio:["pipe","pipe","inherit"]});
 
 (async () => {
   const [raw] = await Promise.race([once(app.stdout,"data"),once(app,"exit").then(()=>{throw Error("App exited");})]);
-  const [photo, frames, still, cuts, moves, mixes] = JSON.parse(raw.toString());
+  const [photo, frames, still, cuts, moves, mixes, fast] = JSON.parse(raw.toString());
   const browser = await chromium.launch({channel:"chrome"});
   const errors = [];
   try {
@@ -216,6 +219,18 @@ with tempfile.TemporaryDirectory() as root:
     const chosen = [12,18,24,45], wiped = await views("mixes-chosen",chosen), {clips} = await store();
     assert.deepEqual([clips[1].transition,clips[1].start_frame],[{type:"wipeleft",d:.5},15]);
     await alike("mixes-chosen-saved",chosen,wiped);
+    // A fast shot and a layer run on, instead of jumping after the clock again and again.
+    await page.goto(fast);
+    await page.locator(".tracks").waitFor();
+    await change();
+    const playing = page.evaluate(()=>new Promise(done=>{
+      const seen = [], jump = ({target:v}) => { if (!v.paused && v.closest(".stage-plane")) seen.push([v.className,v.currentTime]); };
+      addEventListener("seeking",jump,true);
+      setTimeout(()=>{ removeEventListener("seeking",jump,true); done(seen); },2300);
+    }));
+    await page.keyboard.press("Space");
+    const jumps = await playing;
+    assert.ok(jumps.length<5,JSON.stringify(jumps));
     assert.deepEqual(errors,[]);
     console.log("Live pictures of stills, frames, cuts, moves, looks and transitions passed.");
   } finally {await browser.close();}

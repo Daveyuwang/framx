@@ -33,16 +33,31 @@ export function releaseMedia(root) {
   root.querySelectorAll("video, audio, img").forEach(stop);
 }
 
-export function syncMedia(node, time, speed, playing, level) {
-  if (node.error) return;
+// How many seconds the last video and the last sound took to run after a start or a jump: about .3 in Safari, .05 in Chrome.
+const delays = { VIDEO:.3, AUDIO:.3 }, started = new WeakMap();
+
+// Bring a video or a sound to a time of its file and say how many seconds it is behind. While it runs, the time follows it if it `leads`.
+// The others jump only when that brings them closer: to where the movie will be when they run again.
+export function syncMedia(node, time, speed, playing, level, leads = false) {
+  if (node.error) return 0;
+  speed ||= 1;
   node.muted = !level;
   node.volume = clamp(level || 0,0,1);
-  node.playbackRate = clamp(speed || 1,.25,4);
-  const end = Number.isFinite(node.duration) ? Math.max(0,node.duration-.001) : Infinity;
-  const point = clamp(time, 0, end);
-  if (!node.seeking && Math.abs(node.currentTime-point) > (playing ? .085 : .002)) node.currentTime = point;
-  if (playing && node.paused && point < end) node.play().catch(() => {});
+  const end = Number.isFinite(node.duration) ? Math.max(0,node.duration-.001) : Infinity, point = clamp(time,0,end);
+  const pace = clamp(speed,.25,4), runs = playing && !node.paused && pace === speed, late = point-node.currentTime;
+  const [since,from] = runs && started.get(node) || [], now = performance.now(), kind = node.tagName;
+  if (now > since+600) {
+    delays[kind] = clamp((now-since)/1000-(node.currentTime-from)/pace,0,1);
+    started.delete(node);
+  }
+  const jump = !node.seeking && Math.abs(late) > (!runs ? playing ? .085 : .002 : leads ? 1 : Math.max(.1,1.5*delays[kind])*pace);
+  if (jump) node.currentTime = runs && late>0 ? Math.min(point+delays[kind]*pace,end) : point;
+  if (node.playbackRate !== pace) node.playbackRate = pace;
+  const start = playing && node.paused && !node.ended && point < end;
+  if (jump || start) started.set(node,[now,node.currentTime]);
+  if (start) node.play().catch(() => {});
   else if (!playing && !node.paused) node.pause();
+  return runs ? late/pace : 0;
 }
 
 function volume(row, elapsed, duration) {
@@ -95,7 +110,7 @@ function soften(from, to, kind) {
 
 export function createMedia(root, invalidate, failed) {
   const offsets = new WeakMap();
-  const audio = new Map();
+  const audio = new Map(), idle = []; // the tracks that sound, and elements for the next ones
   const small = h("canvas");
   const curve = Array.from(SHOWN,v=>v/255).join(" ");
   root.insertAdjacentHTML("beforebegin",`<svg class="sr-only" aria-hidden="true"><filter id="shown" color-interpolation-filters="sRGB">
@@ -104,10 +119,37 @@ export function createMedia(root, invalidate, failed) {
   // Otherwise the second one waits with the first picture of the next shot.
   const decks = [0,1].map(()=>{
     const around = h("canvas", { class:"draft-around", hidden:true }), plane = h("div", { class:"draft-shot", hidden:true },around);
+    const video = h("video", { playsinline:true, muted:true, preload:"auto" }), deck = { plane, around, video, covers:[], node:null, url:null, shot:null };
     root.append(plane);
-    return { plane, around, covers:[], node:null, url:null, shot:null };
+    listen(video,deck);
+    return deck;
   });
-  let wanted = [], visible = [];
+  let wanted = [], visible = [], behind = 0;
+
+  function listen(node, deck) {
+    node.addEventListener("error",()=>{ if (deck.node === node && wanted.includes(deck)) failed(); });
+    for (const event of ["load","loadeddata","loadedmetadata","seeked"]) node.addEventListener(event,invalidate);
+  }
+  function sound() {
+    const node = h("audio", { preload:"metadata" });
+    node.addEventListener("error",()=>{ if ([...audio.values()].includes(node)) failed(); });
+    return node;
+  }
+  function silence(id) {
+    const node = audio.get(id);
+    stop(node);
+    audio.delete(id);
+    idle.push(node);
+  }
+  // Safari lets a video or a sound start by itself only if it was played once right after a key press or a click.
+  function allow(tl) {
+    const most = Math.max(0,...tl.audio.map(a=>tl.audio.filter(b=>b.start <= a.start && a.start < b.end).length));
+    while (audio.size+idle.length < most) idle.push(sound());
+    for (const node of [...decks.map(x=>x.video),...audio.values(),...idle]) if (node.paused) {
+      node.play().catch(()=>{});
+      node.pause();
+    }
+  }
 
   // Give a shot the deck that has its file, at best at this very shot, or else one that nobody sees.
   function load(row, shot) {
@@ -118,13 +160,11 @@ export function createMedia(root, invalidate, failed) {
     if (deck.url === url) return deck;
     if (deck.node) stop(deck.node);
     if (visible.includes(deck)) show(visible.filter(x=>x !== deck));
-    const node = !url ? null : row.kind === "image" ? h("img", { draggable:false, alt:"" }) :
-      h("video", { playsinline:true, muted:true, preload:"auto" });
+    const node = !url ? null : row.kind === "image" ? h("img", { draggable:false, alt:"" }) : deck.video;
     Object.assign(deck,{ url, node });
     if (!node) return deck;
+    if (node !== deck.video) listen(node,deck);
     node.className = row.alpha ? "draft-source alpha" : "draft-source";
-    node.addEventListener("error",()=>{ if (deck.node === node && wanted.includes(deck)) failed(); });
-    for (const event of ["load","loadeddata","loadedmetadata","seeked"]) node.addEventListener(event,invalidate);
     node.src = url;
     deck.plane.append(node);
     return deck;
@@ -155,15 +195,12 @@ export function createMedia(root, invalidate, failed) {
     if (node?.tagName === "VIDEO") syncMedia(node, stopAt(st,row,local), row.speed, false, 0);
   }
 
-  // A video takes about a tenth of a second to start. While the movie plays, the next shot starts unseen before its first picture and
-  // catches up, to be running in time at the cut.
-  const LEAD = .5;
+  // While the movie plays, the next shot starts unseen before its first picture, to be running at the cut.
+  const LEAD = .8;
   function comeIn(st, row, shot, wait, playing) {
-    const deck = load(row,shot), early = sourceTime(st,row,-Math.min(wait,LEAD));
-    if (playing && hasSourceRange(row)) {
-      const runs = wait < LEAD && early > 0, late = early-deck.node.currentTime;
-      syncMedia(deck.node, early, (row.speed || 1)*(runs ? 1+clamp(4*late,-.25,.25) : 1), runs, 0);
-    } else prime(st,row,shot,0);
+    const deck = load(row,shot), lead = Math.min(LEAD,sourceTime(st,row,0)/(row.speed || 1));
+    if (playing && hasSourceRange(row)) syncMedia(deck.node, sourceTime(st,row,-Math.min(wait,lead)), row.speed, wait < lead+delays.VIDEO, 0);
+    else prime(st,row,shot,0);
     return deck;
   }
 
@@ -223,9 +260,11 @@ export function createMedia(root, invalidate, failed) {
     });
   }
 
-  // Draw one shot in its deck, with a share `loud` of its sound.
-  function drawShot(deck, st, d, seg, t, frame, playing, crop, loud) {
+  // Draw one shot in its deck, with a share `loud` of its sound, and say how many seconds its video is behind.
+  function drawShot(deck, st, d, seg, t, frame, playing, crop, loud, leads) {
     const row = d.clips[seg.draftIndex], { node } = deck;
+    let late = 0;
+    deck.early = playing && hasSourceRange(row) && node.currentTime < sourceTime(st,row,0)-.02;
     const local = Math.max(0,playing ? t-seg.t : Math.round((t-seg.t)*st.fps)/st.fps), share = local/Math.max(.001,seg.d-1/st.fps);
     const camera = seg.camera || row.camera, view = !crop && !camera && seg.view; // as framx lays the shot out
     deck.plane.style.background = shown(row.kind === "color" ? row.color : view ? view.around.startsWith("#") && view.around || "#000" : row.background || "#000");
@@ -247,14 +286,15 @@ export function createMedia(root, invalidate, failed) {
       });
       cover(deck,hides(st,row).areas,at,[x,y,w,h],fill || view,place);
       if (node.tagName === "VIDEO") {
-        const level = row.mute || crop || isSilent(row,at) ? 0 : loud*volume(row,local,seg.d);
-        syncMedia(node,playing ? at : stopAt(st,row,local),row.speed,playing && hasSourceRange(row),level);
+        const level = row.mute || crop || deck.early || isSilent(row,at) ? 0 : loud*volume(row,local,seg.d);
+        late = syncMedia(node,playing ? at : stopAt(st,row,local),row.speed,playing && hasSourceRange(row),level,leads);
       }
     }
     if (node) for (const picture of [node,deck.around]) {
       picture.style.filter = row.look ? (picture.matches("img, .alpha") ? "url(#shown) " : "")+graded(row.look) : "";
     }
     if (decoded(deck)) surround(deck,view,frame,share);
+    return late;
   }
 
   function draw(st, d, tl, seg, t, frame, playing, crop) {
@@ -264,39 +304,41 @@ export function createMedia(root, invalidate, failed) {
     wanted = [];
     for (const s of shots) wanted.push(load(d.clips[s.draftIndex],s.draftIndex));
     if (wanted.some(({node})=>node?.error)) { failed(); return; }
-    shots.forEach((s,i)=>drawShot(wanted[i],st,d,s,t,frame,playing,crop,s === seg ? Math.min(1,done) : 1-done));
-    // The last decoded picture stays on screen until every shot has its own.
-    if (wanted.every(decoded)) show(wanted,d.clips[seg.draftIndex].transition?.type,done);
-    const coming = next && shots.length === 1 && visible === wanted && t+1 > after.t && comeIn(st,next,after.draftIndex,after.t-t,playing);
-    for (const deck of decks) if (deck !== coming && !wanted.includes(deck)) deck.node?.pause?.();
+    const late = shots.map((s,i)=>drawShot(wanted[i],st,d,s,t,frame,playing,crop,s === seg ? Math.min(1,done) : 1-done,s === seg)).at(-1);
+    behind = Math.min(late,t-seg.t);
+    // The last decoded picture stays on screen until every shot has its own, and no shot shows what comes before its first picture.
+    if (wanted.every(deck=>decoded(deck) && !deck.early)) show(wanted,d.clips[seg.draftIndex].transition?.type,done);
+    const coming = next && shots.length === 1 && visible === wanted && t+1.5 > after.t && comeIn(st,next,after.draftIndex,after.t-t,playing);
+    for (const deck of decks) if (deck !== coming && !wanted.includes(deck) && deck.node?.paused === false) deck.node.pause();
     const used = new Set();
     for (const a of tl.audio) {
-      if (!a.media_id || a.lost || t < a.start || t >= a.end || crop) continue;
+      const wait = a.start-t; // a track loads while the movie plays towards it
+      if (!a.media_id || a.lost || wait > (playing ? 1.5 : 0) || t >= a.end || crop) continue;
       const id = a.draftAudioIndex + ":" + a.media_id;
       used.add(id);
       if (!audio.has(id)) {
-        const track = h("audio", { preload:"metadata", src:mediaURL(a) });
-        track.addEventListener("error",()=>{ if (audio.get(id) === track) failed(); });
-        root.append(track);
+        const track = idle.pop() || sound();
         audio.set(id,track);
+        track.src = mediaURL(a);
+        root.append(track);
       }
       const speed = a.speed || 1;
       const start = a.in || 0;
-      const elapsed = (t-a.start) * speed;
+      const elapsed = Math.max(0,-wait) * speed;
       const span = a.source_duration - start;
       const at = start + (a.loop && span > 0 ? elapsed % span : elapsed);
-      syncMedia(audio.get(id),at,speed,playing,isSilent(a,at) ? 0 : volume(a,t-a.start,a.end-a.start));
+      syncMedia(audio.get(id),at,speed,playing && wait < delays.AUDIO,isSilent(a,at) ? 0 : volume(a,t-a.start,a.end-a.start));
     }
-    for (const [key,node] of audio) if (!used.has(key)) { stop(node); audio.delete(key); }
+    for (const id of audio.keys()) if (!used.has(id)) silence(id);
     // Until the first source has a frame at the requested time, the saved player stays on screen.
     return visible.length > 0;
   }
   function clear() {
+    for (const id of audio.keys()) silence(id);
     releaseMedia(root);
-    audio.clear();
     wanted = [];
     for (const deck of decks) Object.assign(deck,{ node:null, url:null, shot:null });
     show([]);
   }
-  return { draw, clear, prime };
+  return { draw, clear, prime, allow, late:()=>behind };
 }
