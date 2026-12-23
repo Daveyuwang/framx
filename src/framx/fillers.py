@@ -59,7 +59,7 @@ def find(src, report=lambda frac, msg: None, cancel=None) -> list[dict]:
     if not idx.words:
         return []
     audio = load_audio(src, cancel)
-    with index.lock(index.asr_lock(), lambda: report(0, "waiting for another video's transcription"), cancel):
+    with index.asr(lambda: report(0, "waiting for another video's transcription"), cancel):
         if (rows := kept(idx.dir)) is not None:
             return rows
         rows, duration = [], len(audio) / SR

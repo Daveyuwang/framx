@@ -126,6 +126,7 @@ def reuse_encoding():
     enc = whisper.AudioEncoder
     if not getattr(enc, "_framx_reuse", False):
         plain, last = enc.__call__, {}
+        enc._framx_last = last
 
         def call(self, x):
             k = last.get(id(self))
@@ -136,6 +137,19 @@ def reuse_encoding():
             last[id(self)] = (x, out)
             return out
         enc.__call__, enc._framx_reuse = call, True
+
+
+def release_model():
+    """Give the speech model's memory back. A long-lived app or MCP server otherwise keeps the weights and every buffer
+    MLX cached (up to 2.9 GB measured); loading the quantized weights again takes about 0.2 s."""
+    import sys
+    mt, whisper = sys.modules.get("mlx_whisper.transcribe"), sys.modules.get("mlx_whisper.whisper")
+    if mt is None:
+        return
+    import mlx.core as mx
+    mt.ModelHolder.model = mt.ModelHolder.model_path = None
+    getattr(whisper.AudioEncoder, "_framx_last", {}).clear()
+    mx.clear_cache()
 
 
 def dictionary() -> set[str]:
@@ -947,6 +961,16 @@ def lock(path: Path, on_wait=lambda: None, cancel=None):
         yield
 
 
+@contextmanager
+def asr(on_wait=lambda: None, cancel=None):
+    """Hold the Mac's one Whisper slot, and free the model when done."""
+    with lock(asr_lock(), on_wait, cancel):
+        try:
+            yield
+        finally:
+            release_model()
+
+
 def _phrases(words, sentences, db):
     count = phrasing.refine(words, sentences, db, HOP)
     if count:
@@ -1046,7 +1070,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
                     db = energy_db(audio)
                     duration = len(audio) / SR
                     # One Whisper at a time on this machine.
-                    with lock(asr_lock(), lambda: report(0.01, "waiting for another video's transcription"), cancel):
+                    with asr(lambda: report(0.01, "waiting for another video's transcription"), cancel):
                         if language is None:
                             if old and old.get("speech", True) and "language_detected" in old and old.get("language"):
                                 language, detected = old["language"], bool(old["language_detected"])
@@ -1084,7 +1108,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
             if other:
                 words = sorted(words + other, key=lambda w: w["s"])
             if words and want_speech and (language or "en") == "en" and vocab and len(audio) >= 400:
-                with lock(asr_lock(), lambda: report(0.95, "waiting for another video's transcription"), cancel):
+                with asr(lambda: report(0.95, "waiting for another video's transcription"), cancel):
                     for k, v in foreign_sentences(words, audio, language or "en", vocab, cancel).items():
                         languages[k] = round(languages.get(k, 0.0) + v, 1)
             dur = info["duration"] or duration

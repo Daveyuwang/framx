@@ -303,7 +303,7 @@ def caption_boxes(events: list[dict], top: float) -> list[list[float]]:
 
 def asr_words(audio, report, lang: str = "en", cancel=None) -> list[dict]:
     import mlx_whisper
-    with index.lock(index.asr_lock(), lambda: report(0.5, "waiting for another video's transcription"), cancel):
+    with index.asr(lambda: report(0.5, "waiting for another video's transcription"), cancel):
         model = index.asr_model(report)
         check_cancel(cancel)
         r = mlx_whisper.transcribe(audio, path_or_hf_repo=model, word_timestamps=True, language=lang,
@@ -664,7 +664,7 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cance
     else:  # An index of pictures alone carries a placeholder language. Listen to the finished sound.
         report(0.0, "telling the language")
         if len(audio) >= SR:
-            with index.lock(index.asr_lock(), lambda: report(0.0, "waiting for another video's transcription"), cancel):
+            with index.asr(lambda: report(0.0, "waiting for another video's transcription"), cancel):
                 lang = index.detect_language(audio, report)
         else:
             lang = "en"
