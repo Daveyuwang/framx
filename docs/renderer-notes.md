@@ -4,7 +4,7 @@ These notes describe how framx composites transparent media, reads numbered fram
 
 ## Rendering
 
-The renderer uses the bundled FFmpeg's filter graph, rational frame times and a 48 kHz stereo mix. It decodes a VP8 or VP9 input with libvpx when the input's video stream declares alpha. Overlays, padded clips and held frames keep transparent and partially transparent pixels. A media overlay's filters run before the result is fitted into its box. Audio effects run on the retimed and looped track, so a fade or delay continues through a loop seam.
+The renderer uses the bundled FFmpeg's filter graph, rational frame times and a 48 kHz stereo mix. It decodes a VP8 or VP9 input with libvpx when the input's video stream declares alpha. Overlays, clips and held frames keep transparent and partially transparent pixels. A media overlay's filters run before the result is fitted into its box. Audio effects run on the retimed and looped track, so a fade or delay continues through a loop seam.
 
 Media overlays default to `normal`. For `multiply`, `screen` and `add`, the renderer converts HDR to SDR before blending and computes each channel in display-referred, non-linear SDR RGB. Let `D` be the opaque backdrop and `S` the straight source colour, each scaled from 0 to 1. Multiply gives `B = D × S`. Screen gives `B = 1 − (1 − D) × (1 − S)`. Add gives `B = min(1, D + S)` per channel. The output is `D + A × (B − D)`, where `A` is source alpha × overlay opacity × fade. Each layer sees the layers already drawn below it. [W3C compositing equations](https://www.w3.org/TR/compositing-1/#blending)
 

@@ -14,7 +14,7 @@ For clips and media overlays, `region` selects the input after filters and befor
 
 - **Following the subject:** In a frame much narrower than its footage, a clip follows its subject by default (`"focus": "follow"`). The crop fills the frame. It widens onto `background` only where it would cut one or two people, a title or a caption, and leaves slides and screen recordings whole. The reply names each shot that did. If a clip holds several shots, the crop jumps at each cut and halfway through a dissolve, but keeps one size. Give each shot its own clip to fill more of the frame. A product or a sign can still lose its sides, so look at those shots and use `"fit": "auto"` or a focus point. The edit keeps the framing through trims and other changes.
 - **Two-person splits:** For two people apart (such as a panel), pass two points `"focus": [[x1, y1], [x2, y2]]` to stack two crops in a tall or square frame, or place them side by side in a wide frame. Use `zoom` to tighten each crop.
-- **Custom backgrounds:** Give a clip (or the whole timeline) `"background"` as `#RRGGBB`, `"blur"`, or the path of a card image you made. It fills the frame around `"fit": "pad"` or a follow crop that widened (black by default).
+- **Custom backgrounds:** Give a clip (or the whole timeline) `"background"` as `#RRGGBB`, `"blur"`, or the path of a card image you made. It fills the frame around `"fit": "pad"` or a follow crop that widened, and shows through a transparent picture (black by default).
 
 ## Camera moves
 

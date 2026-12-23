@@ -304,7 +304,9 @@ export function createLayers(root, context, studio, controls) {
         const item = { kind:text ? "title" : "picture",index,row:o,original:o.laid || st.overlays[o.i],size:o.size ?? .06,box:o.box };
         const node = put("overlay-"+index,item,text ? tx("stageLayers.moveTitle") + o.text : tx("stageLayers.move") + o.name,ui.selectedOverlay === index);
         // As in the movie: pictures in their order, then subtitles (1000 in app.css), titles and pictures above the captions.
-        node.style.zIndex = index + (text ? 2000 : o.above_captions ? 3000 : 1);
+        // A blended picture takes that place itself. In a layer with a place it would mix with nothing, and its outline would mix too.
+        const place = index + (text ? 2000 : o.above_captions ? 3000 : 1), blended = o.blend && o.blend !== "normal";
+        node.style.zIndex = blended ? "auto" : place;
         if (!text && live && mediaURL(o)) {
           const url = mediaURL(o);
           if (node.firstElementChild.getAttribute("src") !== url) {
@@ -321,9 +323,9 @@ export function createLayers(root, context, studio, controls) {
           const { whole:[left,top,width,height] = [],part } = o.region ? wholePicture(o,dims) : {};
           Object.assign(node.firstElementChild.style, { objectFit:o.fit === "cover" ? "cover" : "contain",
             objectPosition:focusPosition(o,dims), background:backed ? o.background?.startsWith("#") ? shown(o.background) : "#000" : "",
+            mixBlendMode:o.blend === "add" ? "plus-lighter" : o.blend || "", zIndex:blended ? place : "",
             ...(o.region ? { position:"absolute",left:pc(left),top:pc(top),width:pc(width),height:pc(height),clipPath:clipTo(part) } :
-              { position:"",left:"",top:"",width:"",height:"",clipPath:"" }) });
-          node.firstElementChild.style.mixBlendMode = o.blend==="add" ? "plus-lighter" : o.blend || "normal";
+              { position:blended ? "relative" : "",left:"",top:"",width:"",height:"",clipPath:"" }) });
         } else if (!text && !live && node.querySelector("img,video")) {
           releaseMedia(node);
           node.prepend(h("span",{class:"layer-content"}));

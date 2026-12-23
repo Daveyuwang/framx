@@ -286,12 +286,13 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
     if any(timeline.split(c) for c in video):
         out.append(f"The render shows two crops of one picture in {clips(timeline.split)}; here each is the whole picture "
                    "filled to the frame: put a second copy above it and crop the two.")
-    if any(c["kind"] != "title" and (c["fit"] == "blur" or c["fit"] == "pad" and c.get("background") == "blur") for c in video):
+    if any(c["kind"] != "title" and (c["fit"] == "blur" or (c["fit"] == "pad" or c.get("alpha")) and c.get("background") == "blur")
+           for c in video):
         out.append("A blurred fill behind a picture becomes plain bars.")
     if any(c.get("auto_window") for c in video):
         out.append("Automatic framing uses an extended background in the movie. Recreate the edge fill in the editor.")
-    if any(c["kind"] != "title" and c.get("background") not in (None, "blur", "#000000") and c["fit"] == "pad" for c in video):
-        out.append("A colour or picture behind a picture becomes black bars: put it on a track below.")
+    if any(c["kind"] != "title" and c.get("background") not in (None, "blur", "#000000") and (c["fit"] == "pad" or c.get("alpha")) for c in video):
+        out.append("A colour or picture behind a picture becomes black: put it on a track below.")
     other = sorted({c["transition"]["type"] for c in video if c["transition"] and c["transition"]["type"] not in ("fade", "dissolve")})
     if other:
         out.append(f"Every transition is a cross dissolve here ({', '.join(other)} in the render).")

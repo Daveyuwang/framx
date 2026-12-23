@@ -44,16 +44,19 @@ with tempfile.TemporaryDirectory() as root:
     numbered = lambda name: {"sequence":{"pattern":f"{root}/{name}-%02d.png","count":60,"fps":20}}
     headless.edit_video(frames, timeline={"size":"640x360","video":[{**numbered("clear"),"background":"#803020"}],"captions":False,
         "overlays":[{**numbered("solid"),"box":[.1,.1,.4,.4],"start":0,"end":3},{**numbered("clear"),"box":[.1,.6,.8,.3],"start":0,"end":3,"fit":"cover"}]})
+    still = Path(root)/"Still.mp4"
+    headless.edit_video(still, timeline={"size":"640x360","video":[{"image":root+"/clear-30.png","duration":3,"background":"#803020"}],"captions":False,
+        "overlays":[{"image":root+"/solid-10.png","box":[.1,.1,.4,.4],"start":0,"end":3,"blend":"multiply"}]})
     server = app.App()
     server.clip_url(asked)
-    print(json.dumps([server.url() + "#/clip/" + app.uid(out), app.uid(asked), *(server.url() + "#/clip/" + app.uid(path) for path in (plain,photo,frames))]))
+    print(json.dumps([server.url() + "#/clip/" + app.uid(out), app.uid(asked), *(server.url() + "#/clip/" + app.uid(path) for path in (plain,photo,frames,still))]))
     sys.stdin.read()
     server.server.shutdown()
 `], {stdio:["pipe","pipe","inherit"]});
 
 (async () => {
   const [raw] = await Promise.race([once(app.stdout,"data"),once(app,"exit").then(()=>{throw Error("App exited");})]);
-  const [url, asked, plain, photo, frames] = JSON.parse(raw.toString());
+  const [url, asked, plain, photo, frames, still] = JSON.parse(raw.toString());
   const browser = await chromium.launch({channel:"chrome"});
   const errors = [];
   try {
@@ -310,12 +313,15 @@ with tempfile.TemporaryDirectory() as root:
     near(await placed(title2),live[0]);
     same(drawn,await picture("format-rendered"));
     await follows("format-tall");
-    await page.goto(photo);
-    await page.locator(".tracks").waitFor();
-    await follows("photo");  // as light as in the movie
-    await page.goto(frames);
-    await page.locator(".tracks").waitFor();
-    await follows("frames");  // numbered pictures as a shot and over it, transparent ones too
+    for (const [name, link] of Object.entries({
+      photo, // as light as in the movie
+      frames, // numbered pictures as a shot and over it, transparent ones too
+      still, // a transparent picture over its background, and one that darkens it
+    })) {
+      await page.goto(link);
+      await page.locator(".tracks").waitFor();
+      await follows(name);
+    }
     assert.deepEqual(errors,[]);
     console.log("Version framing, crop drag, cancellation, reattach, playback, audio and editable timeline passed.");
   } finally {await browser.close();}

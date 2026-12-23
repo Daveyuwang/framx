@@ -109,7 +109,7 @@ class TestExport(IsolatedTestCase):
         review.adopt(out, "black and white")
         notes = "\n".join(export(out)["notes"])
         self.assertIn("two crops of one picture in clip 1", notes)
-        self.assertIn("A colour or picture behind a picture becomes black bars", notes)
+        self.assertIn("A colour or picture behind a picture becomes black", notes)
         self.assertNotIn("blurred fill", notes)  # the blurred card is a still of the render
         self.assertIn("own.ass is left out", notes)
         self.assertIn("its line in another style is not here", notes)

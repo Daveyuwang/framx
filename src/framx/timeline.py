@@ -1168,6 +1168,8 @@ def normalize(tl: dict) -> dict:
             if not src["width"]:
                 raise ValueError(f"{what}: {src['path']} has no picture; put sound under \"audio\"")
             out["source"], out["hdr"] = src["path"], src["hdr"]
+            if src["alpha"]:
+                out["alpha"] = True
             if "alpha_decoder" in src:
                 out["alpha_decoder"] = src["alpha_decoder"]
             if "link" in src:
@@ -1205,6 +1207,8 @@ def normalize(tl: dict) -> dict:
             if not src["width"]:
                 raise ValueError(f"{what}: {src['path']} has no picture")
             out.update(kind="image", image=src["path"], hdr=src["hdr"], exact=exact(num(c.get("duration", 3), f"{what} duration", 0.04, 600)))
+            if src["alpha"]:
+                out["alpha"] = True
         elif c.get("title"):
             raw = [c["title"]] if isinstance(c["title"], str) else c["title"]
             if "motion" in c:

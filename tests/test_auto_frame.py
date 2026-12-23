@@ -4,6 +4,7 @@ from unittest import mock
 
 import cv2
 import numpy as np
+from PIL import Image
 
 from framx import auto_frame, captioning, delivery, framing, headless, media, render, review, timeline, timeline_checks, versions
 from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
@@ -389,6 +390,17 @@ class TestAutoFrame(IsolatedTestCase):
         for (kind, name), level in levels.items():
             with self.subTest(kind=kind, source=name):
                 self.assertAlmostEqual(level, levels[kind, "video.mp4"], delta=2.5)
+
+    def test_a_drawing_gets_a_surround_as_soft_as_a_png_as_it_does_as_a_jpeg(self):
+        drawing, looks = np.full((180, 320, 3), (24, 80, 160), np.uint8), []
+        drawing[30:150, 30:170] = 210, 80, 45
+        for name in ("drawing.png", "drawing.jpg"):  # with all its colours, and with half of them each way
+            Image.fromarray(drawing).save(self.media_dir / name, quality=95)
+            out = self.root / f"{name.replace('.', ' ')}.mp4"
+            headless.edit_video(out, timeline={"size": "320x568", "video": [
+                {"image": str(self.media_dir / name), "duration": .5, "fit": "blur"}], "captions": False}, check="media")
+            looks.append(frame(out, .2)[:180].astype(int))
+        self.assertLess(np.abs(looks[0] - looks[1]).max(), 12)
 
     def test_actual_crop_edges_and_sound_on_two_formats(self):
         src = make_video(self.media_dir / "Wide.mp4")

@@ -430,16 +430,17 @@ UNPREMULTIPLY = "format=gbrap16le,unpremultiply=inplace=1:planes=7,format=rgba"
 
 
 def _surround(c) -> list[str]:
-    """How this version draws the blurred surround of a picture. The surround used to keep sharper shapes, and to be brighter around
-    a full-range picture. Frames from then are not used again beside new ones."""
-    return ["defocus-v3"] if c.get("fit") == "blur" or c.get("background") == "blur" else []
+    """How this version draws the blurred surround of a picture. The surround used to keep sharper shapes, to be brighter around
+    a full-range picture and to have harder colours around an RGB one. Frames from then are not used again beside new ones."""
+    return ["defocus-v4"] if c.get("fit") == "blur" or c.get("background") == "blur" else []
 
 
 def _defocus(tag, w, h, edges):
     """Blend a soft edge field into the cover blur without repeating a second sharp subject. The dimming counts in video levels,
-    also for a photo or a recording that keeps full range."""
+    also for a photo or a recording that keeps full range. The blur counts in the pixels of 4:2:0, also for a picture whose
+    colours are not halved, such as a PNG."""
     bw, bh = fitted_size((w, h), (30, 30), cover=True, div=2)
-    cover = (f"scale={bw}:{bh}:force_original_aspect_ratio=increase:flags=area:out_range=tv,"
+    cover = (f"scale={bw}:{bh}:force_original_aspect_ratio=increase:flags=area:out_range=tv,format=yuv420p,"
              f"crop={bw}:{bh},boxblur=lr=5:lp=2:cr=2:cp=2")
     if edges:
         # Average the outer strips, soften across the centre behind the
@@ -607,7 +608,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         elif bg == "blur" and c.get("auto_surround"):
             # A soft field of colours from the whole shot, without duplicating
             # faces or titles. Downsample before blurring even on a 4K canvas.
-            parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]scale=12:12:flags=area:out_range=tv,"
+            parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]scale=12:12:flags=area:out_range=tv,format=yuv420p,"
                          f"boxblur=lr=2:lp=2:cr=1:cp=2,eq=brightness=-0.16:saturation=0.76,"
                          f"scale={w}:{h}:flags=bilinear,setsar=1[{tag}bg];[{tag}b]{f}[{tag}fg]")
         elif bg == "blur":
@@ -625,8 +626,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         if associated:
             parts.append(f"{label}{PREMULTIPLY}[{tag}associated]")
             label = f"[{tag}associated]"
-        if c.get("camera"):  # the window moving in the picture's own pixels; a sequence over its background
-            if "sequence" in c:
+        if c.get("camera"):  # the window moving in the picture's own pixels
+            if associated:
                 return placed(label, camera_filter(c, (w, h), associated), c, tag, associated)
             parts.append(f"{label}{camera_filter(c, (w, h))}[{tag}f]")
             return f"[{tag}f]"
@@ -640,14 +641,14 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
                     for (x, y), (pw, ph) in zip(c["focus"], sizes)]
             parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]{each[0]}[{tag}p];[{tag}b]{each[1]}[{tag}q];"
                          f"[{tag}p][{tag}q]{'vstack' if stacked else 'hstack'}[{tag}split]")
-            return placed(f"[{tag}split]", "null", c, tag, associated) if "sequence" in c else f"[{tag}split]"
+            return placed(f"[{tag}split]", "null", c, tag, associated) if associated else f"[{tag}split]"
         fx, fy = (0.5, 0.5) if c["focus"] == "follow" else c["focus"]
         if follow.moves(c):
             path, native, window = follow_expr(c, float(fps), (w, h))
             fx = "(" + path + ")"
             if window > native + 0.01:  # the subject needs more than the frame holds: show the picture a little
                 fw = round(w * 1 / window / 2) * 2  # smaller, on the background, and follow inside it
-                return placed(label, f"scale={fw}:-2,crop={w}:'min(ih,{h})':'max(0,min(iw-ow,{fx}*iw-ow/2))':'(ih-oh)/2'", c, tag)
+                return placed(label, f"scale={fw}:-2,crop={w}:'min(ih,{h})':'max(0,min(iw-ow,{fx}*iw-ow/2))':'(ih-oh)/2'", c, tag, associated)
         if c.get("slide_panels") and block and (plan := panel_layout(c, (w, h), block[0])):
             sizes, foot, gap, center = plan
             count = len(sizes)
@@ -689,7 +690,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             return f"[{tag}f]"
         if c["fit"] in ("pad", "blur"):
             return placed(label, f"scale={w}:{h}:force_original_aspect_ratio=decrease", c, tag, associated)
-        if "sequence" in c:
+        if associated:
             return placed(label, cropped(fx, fy, w, h), c, tag, associated)
         parts.append(f"{label}{cropped(fx, fy, w, h)}[{tag}f]")
         return f"[{tag}f]"
@@ -744,9 +745,10 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             head, base = "null", {**base, "frames": 1}
         grade = colour_grade.filters(c, tmp)
         pic = base["kind"] != "color"
+        associated = bool(base.get("alpha") or "sequence" in base and c["filters"])  # it can be transparent
         # a picture placed over a colour or card of the agent's (fit pad, or a follow crop that widened) is graded and
         # brought to SDR on its own, so the background keeps its colours; a blurred copy of itself is graded with it
-        shows = base.get("fit") == "pad" or ("sequence" in base and base.get("fit") == "crop") or (base.get("focus") == "follow" and base["kind"] == "clip" and base.get("fit") == "crop"
+        shows = base.get("fit") == "pad" or (associated and base.get("fit") == "crop") or (base.get("focus") == "follow" and base["kind"] == "clip" and base.get("fit") == "crop"
                                              and (lambda _, native, window: window > native + 0.01)(*follow_expr(base, float(fps), (w, h))))
         over = pic and shows and base.get("background") != "blur"
         own = "".join(f",{x}" for x in (c["filters"] if pic else "", grade if over else "") if x)  # before it is fitted
@@ -760,7 +762,6 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             count_shown = frames if c["filters"] else min(frames, n["frames"] + origin - max(origin, c["start"]))
             label, head = hide.cover(parts, f"{label}{head},", base, fps, count_shown, Path(tmp), tag, cancel), "null"
         parts.append(f"{label}{head}{early},setpts=PTS-STARTPTS{own}{steady}[{tag}h]")
-        associated = "sequence" in base and (bool(c["filters"]) or base["sequence"].get("alpha", True))
         label = fitted(f"[{tag}h]", base, tag, associated) if pic else f"[{tag}h]"
         tail = [to_sdr[1:]] if to_sdr and not early else []
         if c["kind"] == "title" and c["background"] == "blur":  # blurred and darkened under the card's text
@@ -1520,7 +1521,7 @@ def _blocks_captions(o: dict) -> bool:
 
 SLOW = 20.0  # s: after a full render this long, a render that changes a fifth of the frames or less suggests a preview
 LONG = 60.0  # s: a dry run of an edit this long to a file framx has not rendered says how to preview a part first
-PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "crop_path", "crop_text", "zoom", "camera", "look", "lut", "filters", "background", "hdr", "alpha_decoder", "link", "hide", "smooth")  # clip fields no sound uses
+PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "crop_path", "crop_text", "zoom", "camera", "look", "lut", "filters", "background", "hdr", "alpha", "alpha_decoder", "link", "hide", "smooth")  # clip fields no sound uses
 
 
 def _stamp(path) -> list | None:

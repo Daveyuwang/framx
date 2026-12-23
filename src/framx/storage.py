@@ -70,7 +70,7 @@ def made(target: Path, make, room: float) -> Path:
             part = Path(folder) / target.name
             make(part)
             part.replace(target)
-        prune((file for file in target.parent.glob("*.*") if file.suffix != ".json"), room)
+        prune((file for file in target.parent.glob("[!.]*.*") if file.suffix != ".json"), room)
     os.utime(target)
     return target
 

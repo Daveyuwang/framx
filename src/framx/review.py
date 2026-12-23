@@ -137,6 +137,11 @@ def _shot_state(entry: dict) -> dict:
     return out
 
 
+def _clear(c: dict) -> bool:
+    """Whether a shot can be transparent. Edits saved by framx 0.9.3 say so only for frame sequences, beside their frames."""
+    return bool(c.get("alpha") or c.get("sequence", {}).get("alpha"))
+
+
 def state(out: str) -> dict:
     """Everything the page shows: the timeline's clips (with their words where they are speech), its text,
     its sound with waveforms and beats, the settings, the profile."""
@@ -222,7 +227,9 @@ def state(out: str) -> dict:
         if c["kind"] == "color":
             clip["color"] = c["color"]
         if c["kind"] == "sequence":
-            clip.update(sequence=c["sequence"], alpha=c["sequence"].get("alpha", True))
+            clip["sequence"] = c["sequence"]
+        if _clear(c):
+            clip["alpha"] = True
         if path := c.get("crop_path") or rec.get("crop_paths", {}).get(str(k)):  # framx 0.9.3 kept it beside the edit
             clip["tracking"] = {key: path[key] for key in ("in", "keys", "native", "window")}
         if c.get("background") and str(c["background"]).startswith("#"):
@@ -951,7 +958,7 @@ def _view(c: dict, n: dict, block: list | None, cancel) -> dict | None:
         view["tracking"] = {"in": c["in"], **dict(zip(("keys", "native", "window"), render.follow_plan(c, (w, h))))}
     around = "blur" if c["fit"] == "blur" else c.get("background") or "#000000"
     lifted = c.get("caption_safe") and block and block[0] > .32  # a slide above the captions, always on black
-    full = min(view["place"][2:]) > .998 and not c.get("sequence", {}).get("alpha")  # nothing is left, nothing shows through
+    full = min(view["place"][2:]) > .998 and not _clear(c)  # nothing is left, nothing shows through
     if lifted or full or around != "blur" and not around.startswith("#"):  # or it is a picture file
         around = "#000000"
     elif c.get("auto_window") or c.get("auto_surround"):

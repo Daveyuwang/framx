@@ -532,11 +532,10 @@ button.asset-poster { display: grid; place-items: center; aspect-ratio: 16/10; w
 img.draft-source, .stage-layer img, video.alpha { filter: url(#shown); } /* as light as other videos, see stage-media.js */
 .draft-around { position: absolute; }
 .draft-cover { position: absolute; z-index: 1; -webkit-backdrop-filter: blur(var(--reach)); backdrop-filter: blur(var(--reach)); }
-.edit-plane { z-index: 1; }
 /* Chinese and Japanese characters among Arial. They get lines of the same height, so they are smaller than in one em. */
 @font-face { font-family: "Arial CJK"; font-weight: 700; src: local("PingFangSC-Semibold"); unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FF00-FFEF; size-adjust: 79.8%; }
 @font-face { font-family: "Arial CJK"; font-weight: 400; src: local("PingFangSC-Regular"); unicode-range: U+2E80-9FFF, U+F900-FAFF, U+FF00-FFEF; size-adjust: 79.8%; }
-.stage-layer { position: absolute; user-select: none; -webkit-user-select: none; touch-action: none; white-space: pre;
+.stage-layer { position: absolute; z-index: 1; user-select: none; -webkit-user-select: none; touch-action: none; white-space: pre;
   cursor: move; width: max-content; text-align: center;
   line-height: calc(1 / var(--em)); } /* The renderer counts in the height of a line, CSS in the em of the font, which is --em of that height. */
 .stage-layer:is([data-kind="title"], [data-kind="subtitle"]) { padding: calc(1em * var(--pad) / var(--em)); }
@@ -569,7 +568,7 @@ img.draft-source, .stage-layer img, video.alpha { filter: url(#shown); } /* as l
 .stage-layer[data-kind="crop"] .layer-content { width: 100%; height: 100%; opacity: .45;
   background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--on-stage) 0),
     linear-gradient(transparent calc(100% - 1px), var(--on-stage) 0); background-size: calc(100% / 3) calc(100% / 3); }
-.stage-layer [data-corner] { display: none; position: absolute; width: 19px; height: 19px; cursor: nwse-resize;
+.stage-layer [data-corner] { display: none; position: absolute; z-index: 4000; width: 19px; height: 19px; cursor: nwse-resize;
   place-items: center; touch-action: none; }
 .layer-editing .stage-layer:is(.active, .transforming, :hover, :focus-visible) [data-corner] { display: grid; }
 .stage-layer [data-corner]::after { content: ""; width: 8px; height: 8px; background: var(--on-stage); border: 1px solid var(--stage); border-radius: 50%; }
@@ -585,7 +584,7 @@ img.draft-source, .stage-layer img, video.alpha { filter: url(#shown); } /* as l
 .stage-line { position: absolute; background: var(--stage-marker); z-index: 5000; }
 .stage-line.x { top: 0; bottom: 0; width: 1px; }
 .stage-line.y { left: 0; right: 0; height: 1px; }
-.safe-guides { pointer-events: none; overflow: hidden; z-index: 2; }
+.safe-guides { pointer-events: none; overflow: hidden; z-index: 6000; }
 .safe-guides > i { position: absolute; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 35%); border: 1px dashed var(--on-stage); }
 .stage-tools { position: absolute; right: 10px; top: 10px; z-index: 3; display: flex; gap: 4px; }
 .stage-tools :is(.safe-tool,.crop-tool) { display: grid; color: var(--on-stage); background: var(--scrim); position: relative;
