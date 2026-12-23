@@ -1,4 +1,5 @@
-"""Encode only the frames an edit changes. Copy the others from the movie it started from, and tell checks which they are.
+"""Encode only the frames an edit changes, and a long edit in parts. Copy the other frames from the movie it started from, and
+tell checks which they are.
 
 A frame shows the shots, pictures and lines that cover it, each at some distance from its start. Where all of that matches
 the earlier movie, its encoded frame is used again, also after a cut has moved it. A copy starts and ends on a keyframe.
@@ -6,6 +7,7 @@ the earlier movie, its encoded frame is used again, also after a cut has moved i
 from bisect import bisect_left, bisect_right
 from fractions import Fraction
 from itertools import pairwise
+from math import prod
 from pathlib import Path
 import re
 import subprocess
@@ -13,10 +15,11 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
-from . import media, recut, smart_copy, timeline
+from . import kinetic, media, recut, smart_copy, timeline
 from .render import _digest, _stamp, _surround, picture_window
 
 SHORTEST = 1  # s. Copying less than this takes about as long as encoding it
+PIXELS = 24 * 1920 * 1080  # in one encode. FFmpeg holds up to 25 pictures of every shot from the start: 8 GB for 100 shots in HD
 FEW = 8  # frames. A shorter stretch has no room for x264's usual frame order, and its neighbours' times would drift
 # All an ordinary shot sets. Each of its moments looks the same however long it plays. A push in, for one, does not.
 ORDINARY = {"kind", "source", "in", "out", "frames", "speed", "fit", "focus", "look", "lut", "hdr", "background", "blur_edges",
@@ -234,37 +237,56 @@ def _join(parts, rate, folder, cancel):
     return ["-f", "concat", "-i", str(listing)]
 
 
+def _parts(n, first, end):
+    """A range as [first, end) parts, each with few enough shots for one encode. A part ends at a straight cut."""
+    whole = n["filters"] or any(o["kind"] == "waveform" for o in n["overlays"]) or any(map(kinetic.reactive, n["video"]))
+    edges, held = [first], 0
+    for c in n["video"]:
+        start = c["start"]
+        if whole or start >= end or start + c["frames"] <= first:
+            continue
+        info = media.probe(c["source"]) if c["kind"] == "clip" else {"width": 0, "height": 0}
+        size = max(prod(n["size"]), info["width"] * info["height"], PIXELS / 100)  # every shot is an open file too
+        if held + size > PIXELS and edges[-1] + FEW <= start <= end - SHORTEST * timeline.rate(n) and not c["transition"]:
+            edges.append(start)
+            held = 0
+        held += size
+    return list(pairwise([*edges, end]))
+
+
 def encode(n, layout, saved, base, out, write, *, sound=None, report=lambda frac, msg: None, cancel=None):
-    """Write `out` with the frames of `base` it still shows. `write` encodes a range, or the sound beside a finished
-    picture. Returns the sound's measurements, the frames copied in place and how many were encoded, or None when
-    there is nothing to copy or something does not match."""
-    new, old = layout.get("reuse"), saved.get("layout", {}).get("reuse")
-    rate, total = timeline.rate(n), n["frames"]
+    """Write `out` in parts, with the frames it still shows of `base`, whose record is `saved`, if there is one. `write` encodes a
+    range, or the sound beside a finished picture. Returns the sound's measurements, the frames copied in place and how many were
+    encoded, or None when a single encode does it or something does not match."""
+    new, old = layout.get("reuse"), (saved or {}).get("layout", {}).get("reuse")
+    rate, total, form, copies = timeline.rate(n), n["frames"], None, []
     runs = shared(new, old) if new and old else []
-    if not runs:
-        return None
     try:
-        form, rows = _packets(base, rate, cancel)
-        # A recording can name other colours, and one stream has room for one name.
-        steady = form and "(tv, bt709, progressive)" in form and sorted(k for k, *_ in rows) == list(range(saved["timeline"]["frames"]))
-        copies = list(_copies(n, runs, rows)) if steady else []
+        if runs:
+            form, rows = _packets(base, rate, cancel)
+            # A recording can name other colours, and one stream has room for one name.
+            steady = form and "(tv, bt709, progressive)" in form and sorted(k for k, *_ in rows) == list(range(saved["timeline"]["frames"]))
+            copies = list(_copies(n, runs, rows)) if steady else []
         if not copies:
-            return None
+            form = None
+            if len(_parts(n, 0, total)) == 1:
+                return None
         changed = total - sum(stop - start for start, stop, _ in copies)
         with TemporaryDirectory(prefix=".framx-", dir=out.parent) as name:
             folder, at, done, parts, sent = Path(name), 0, 0, [], []
             for start, stop, shift in [*copies, (None, None, None)]:
                 until = total if start is None else start - shift
-                if at < until:
-                    part = folder / f"new{at}.mp4"
-                    write(part, preview_frames=(at, until), silent=True,
-                          report=lambda f, s: report(.9 * (done + f * (until - at)) / changed, s))
+                for first, end in _parts(n, at, until) if at < until else ():
+                    part = folder / f"new{first}.mp4"
+                    write(part, preview_frames=(first, end), silent=True,
+                          report=lambda f, s: report(.9 * (done + f * (end - first)) / changed, s))
                     ours, own = _packets(part, rate, cancel)
+                    form = form or ours
                     if ours != form:
                         return None
-                    parts.append((part, 0, until - at))
-                    sent += [(frame + at, *rest) for frame, *rest in own]
-                    done += until - at
+                    parts.append((part, 0, end - first))
+                    sent += [(frame + first, *rest) for frame, *rest in own]
+                    done += end - first
                 if start is not None:
                     parts.append((base, start, stop - start))
                     sent += [(frame - shift, *rest) for frame, *rest in rows if start <= frame < stop]

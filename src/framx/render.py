@@ -2099,14 +2099,16 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             notes += hide.told(n, before and before.get("timeline"), cancel)
         copy_mix = (source, baseline["sound"]) if same_mix else source_mix
         some = None
-        if (not (copy_picture or draft or file_limit or title_regions or n.get("codec")) and out.suffix.lower() == ".mp4"
-                and baseline and not (baseline.get("outside") or baseline.get("patched_title"))
-                and Path(source).is_file() and baseline.get("movie_hash") == _movie_hash(source)):
+        if not (copy_picture or file_limit or title_regions or n.get("codec")) and out.suffix.lower() == ".mp4":
             from . import partial
-            write = functools.partial(_encode, n, captioned=captioned, draft=False, cancel=cancel, edit_points=edit_points)
-            some = partial.encode(n, layout, baseline, source, out, write, sound=copy_mix, report=report, cancel=cancel)
+            kept = (not draft and baseline and not (baseline.get("outside") or baseline.get("patched_title"))
+                    and Path(source).is_file() and baseline.get("movie_hash") == _movie_hash(source))
+            write = functools.partial(_encode, n, captioned=captioned, draft=draft, cancel=cancel, edit_points=edit_points)
+            some = partial.encode(n, layout, baseline if kept else None, source, out, write, sound=copy_mix, report=report, cancel=cancel)
         if some:
-            stats, copied, result["encoded"] = some
+            stats, copied, encoded = some
+            if encoded < n["frames"]:
+                result["encoded"] = encoded
             if copied:
                 result.update(copied_ranges=copied, copied_frames=max(copied, key=lambda span: span[1] - span[0]))
         else:

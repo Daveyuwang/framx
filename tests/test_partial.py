@@ -149,6 +149,33 @@ class PartialEncodeTests(SessionTestCase):
         self.assertIsNone(render.render_timeline({**self.cut, "fade_out": 0}, self.movie).get("encoded"))
         self.assertFalse(list(self.root.glob(".*")))
 
+    def test_an_edit_of_many_shots_is_encoded_in_parts(self):
+        """In one go, FFmpeg holds pictures of every shot from the start, and a hundred shots do not fit in memory."""
+        shots = [{"source": str(self.clip), "in": round(k * .7 + .2, 1), "out": round(k * .7 + .8, 1)} for k in range(26)]
+        shots[8]["transition"] = {"duration": .2, "type": "fade"}  # not where a part can end
+        cut = {**self.cut, "video": shots, "subtitles": [{"start": s, "end": s + .8, "text": f"line {s}"} for s in (3.2, 5.1, 10.3)]}
+        starts = [c["start"] for c in timeline.normalize(cut)["video"]]
+        sent = []
+        encode = render._encode
+
+        def watched(*args, **more):
+            sent.append(more.get("preview_frames"))
+            return encode(*args, **more)
+        with mock.patch.object(render, "_encode", watched), mock.patch.object(partial, "PIXELS", 8 * 320 * 180):
+            made = render.render_timeline(cut, self.movie)
+            self.assertEqual(sent, [(0, starts[9]), (starts[9], starts[17]), (starts[17], made["timeline"]["frames"]), None])
+            self.assertIsNone(made.get("encoded"))
+            sent.clear()
+            cut["overlays"].append({"text": "Later", "start": 6.5, "end": 11})
+            again = render.render_timeline(cut, self.movie)
+            self.assertLess(again["encoded"], again["timeline"]["frames"] - 150)
+            self.assertEqual(len(sent), 3, sent)  # two parts of what changed, and the sound
+        whole = self.root / "whole.mp4"
+        render.render_timeline(cut, whole)
+        ours, fresh = self.pictures(self.movie), self.pictures(whole)
+        self.assertEqual(len(ours), len(fresh))
+        self.assertLess(np.abs(ours - fresh).mean(axis=1).max(), 2.5)
+
     def test_a_copy_has_to_save_more_than_starting_again_after_it(self):
         """A zoom is drawn from the start of its shot, so an encode in the middle of one has the frames before it to draw."""
         rows = [(k, k % 10 == 0) for k in range(300)]
