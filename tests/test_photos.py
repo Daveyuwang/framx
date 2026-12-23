@@ -59,6 +59,34 @@ class TestPhotos(SessionTestCase):
                     self.assertColour(look.convert("RGB").getpixel((look.width // 2, look.height // 4)), RED)
                     self.assertGreater(look.height, look.width)
 
+    def test_what_changes_on_a_photo_changes(self):
+        """A photo is drawn once for all its frames, unless something on it changes from one to the next."""
+        halves, moving = str(self.root / "halves.png"), str(self.root / "moving.gif")
+        picture, plate = Image.new("RGB", (320, 180), RED), Image.new("RGB", (32, 18), RED)
+        picture.paste(BLUE, (160, 0, 320, 180))
+        picture.save(halves)
+        plate.save(moving, save_all=True, append_images=[Image.new("RGB", plate.size, BLUE)], duration=500, loop=0)
+        changes = {"a push": {"zoom": [1, 2], "focus": [0, .5]}, "a filter": {"filters": "hue=h=180*t"},
+                   "a camera move": {"camera": {"from": [.3, .5, 2], "to": [.7, .5, 2]}},
+                   "a GIF behind it": {"fit": "pad", "region": [0, 0, .5, 1], "background": moving}}
+        grey = {"look": {"saturation": 0}, "transition": {"type": "dissolve", "duration": .5}}
+        out = self.edit("Shots.mp4", timeline={
+            "size": "320x180", "captions": False, "video": [{"image": halves, "duration": 1, **more} for more in ({}, *changes.values(), {}, grey)],
+            "overlays": [{"image": moving, "start": 0, "end": .9, "box": [0, 0, .1, .1]},
+                         {"image": halves, "start": 0, "end": .9, "box": [.8, .8, .2, .2], "fade": [.8, 0]}]}, check="media")[0]["output"]
+
+        def apart(first, last):
+            looks = [Image.open(io.BytesIO(data)).convert("RGB") for _, data in media.frames(out, [first, last], width=320)]
+            return np.abs(np.subtract(*(np.asarray(look).astype(int) for look in looks))).max(-1)
+
+        change = apart(.1, .6)
+        self.assertLess(change[:, 100:240].max(), 12, "the photo itself")
+        self.assertGreater(change[:18, :32].max(), 60, "a GIF over it plays")
+        self.assertGreater(change[150:175, 260:285].max(), 60, "a picture over it fades in")
+        for start, name in enumerate(changes, 1):
+            self.assertGreater(apart(start + .1, start + .6).max(), 60, name)
+        self.assertGreater(apart(5.55, 5.95).max(), 60, "a dissolve")
+
     def test_a_photo_is_converted_once_and_an_ordinary_picture_never(self):
         path, plain = self.photo("screenshot.png"), self.root / "plain.png"
         Image.new("RGB", (30, 40), RED).save(plain)

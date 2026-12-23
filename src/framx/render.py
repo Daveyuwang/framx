@@ -80,6 +80,11 @@ XFADE = {"dissolve": "fade", "grain": "dissolve"}
 
 # --- the picture ---
 
+def _plays(path) -> bool:
+    """Whether a picture file changes by itself."""
+    return str(path).lower().endswith(".gif")
+
+
 def last_frame(c: dict, fps: Fraction) -> dict:
     """A clip that holds the last frame another clip shows: what a blurred title background starts from. A clip
     with a camera holds the window it ends on."""
@@ -392,7 +397,7 @@ def picture_window(n, first, end):
     origin = head["start"]
     skip = min(first, video[1]["start"] if len(video) > 1 else first) - origin
     base = head.get("title_base", head)
-    animated = any(str(base.get(key, "")).lower().endswith(".gif") for key in ("image", "background"))
+    animated = _plays(base.get("image")) or _plays(base.get("background"))
     still = head["kind"] in ("color", "title", "image")
     numbered = head["kind"] == "sequence" and head["speed"] == 1 and not head["reverse"] and Fraction(head["sequence"]["fps"]) == fps
     placed = head["focus"] != "follow" or "crop_path" in head
@@ -537,6 +542,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
     fps = timeline.rate(n)
     rate, sec = n["fps"], lambda f: f"{float(f / fps):.6f}"
     clock = f"settb={fps.denominator}/{fps.numerator}"
+    held = lambda frames: f"loop=-1:1,{clock},setpts=N,fps={rate},trim=end_frame={frames}"  # one picture for that many frames
     ins, parts, count = [], [], [0]
 
     def source(c: dict) -> str:
@@ -563,10 +569,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             ins.extend(args)
             return f"[{k}:v:0]{hold},"
         elif c["kind"] == "image":
-            if c["image"].lower().endswith(".gif"):
-                ins.extend(["-stream_loop", "-1", "-t", sec(c["frames"] + 2), "-i", c["image"]])
-            else:
-                ins.extend(["-loop", "1", "-framerate", rate, "-t", sec(c["frames"] + 2), "-i", photo(c["image"], cancel=cancel)])
+            again = ["-stream_loop", "-1", "-t", sec(c["frames"] + 2)] if _plays(c["image"]) else []
+            ins.extend([*again, "-i", photo(c["image"], cancel=cancel)])
         else:
             # one frame, converted from RGB for its exact colour, then repeated
             ins.extend(["-f", "lavfi", "-t", sec(c["frames"] + 2), "-i",
@@ -579,10 +583,10 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         return (f"scale={round(cw * k / 2) * 2}:{round(ch * k / 2) * 2}:force_original_aspect_ratio=increase,"
                 f"crop={cw}:{ch}:'max(0,min(iw-ow,{fx}*iw-ow/2))':'max(0,min(ih-oh,{fy}*ih-oh/2))'")
 
-    def zoomed(z: list, fx, fy, zw: int, zh: int, frames: int, associated=False) -> str:
+    def zoomed(z: list, fx, fy, zw: int, zh: int, frames: int, associated=False, still=False) -> str:
         """A push in or out over the clip, from z[0] to z[1], toward the focus point."""
         # Keep coverage and colour at full resolution and avoid ringing on sharp alpha edges.
-        scale = f"scale={2 * zw}:{2 * zh}" + (":flags=bilinear,format=yuva444p" if associated else "")
+        scale = f"scale={2 * zw}:{2 * zh}" + (":flags=bilinear,format=yuva444p" if associated else "") + (f",{held(frames)}" if still else "")
         return (f"{scale},zoompan=z='{z[0]}+({z[1]}-{z[0]})*on/{max(1, frames - 1)}':x='(iw-iw/zoom)*{fx}'"
                 f":y='(ih-ih/zoom)*{fy}':d=1:s={zw}x{zh}:fps={rate}")
 
@@ -610,9 +614,9 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             field = _defocus(tag, w, h, c.get("blur_edges"))
             parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]{field}[{tag}bg];[{tag}b]{f}[{tag}fg]")
         else:
-            pic = source({"kind": "image", "image": bg, "frames": c["frames"]})
-            parts.append(f"{pic}fps={rate},trim=end_frame={c['frames']},scale={w}:{h}:force_original_aspect_ratio=increase,"
-                         f"crop={w}:{h},setsar=1[{tag}bg];{label}{f}[{tag}fg]")
+            pic, fill = source({"kind": "image", "image": bg, "frames": c["frames"]}), f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1"
+            fill = f"fps={rate},trim=end_frame={c['frames']},{fill}" if _plays(bg) else f"{fill},{held(c['frames'])}"
+            parts.append(f"{pic}{fill}[{tag}bg];{label}{f}[{tag}fg]")
         parts.append(f"[{tag}bg][{tag}fg]overlay=x='{x}':y='{y}'{options}[{tag}f]")
         return f"[{tag}f]"
 
@@ -728,12 +732,16 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             else:
                 timing += ":start_time=0,tpad=stop_mode=clone:stop=-1"
             head = f"{timing},trim=end_frame={frames}" + (",reverse" if base["reverse"] else "")
-        elif base["kind"] == "freeze":
-            head = f"tpad=stop_mode=clone:stop=-1,fps={rate},trim=end_frame={frames}"
-        elif base["kind"] == "image":
+        elif base["kind"] == "image" and _plays(base["image"]):
             head = f"fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}"
         else:
-            head = f"fps={rate},trim=end_frame={frames}"
+            head = f"fps={rate},trim=end_frame={frames}" if base["kind"] == "color" else held(frames)
+        # A still picture is fitted and coloured once, then repeated, unless something on the way changes from frame to frame.
+        still = base["kind"] in ("image", "freeze") and not (
+            _plays(base.get("image")) or _plays(base.get("background")) or c["filters"] or base.get("hide") or base.get("camera")
+            or timeline.split(base) and base["zoom"])
+        if still:
+            head, base = "null", {**base, "frames": 1}
         grade = colour_grade.filters(c, tmp)
         pic = base["kind"] != "color"
         # a picture placed over a colour or card of the agent's (fit pad, or a follow crop that widened) is graded and
@@ -757,15 +765,16 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         tail = [to_sdr[1:]] if to_sdr and not early else []
         if c["kind"] == "title" and c["background"] == "blur":  # blurred and darkened under the card's text
             tail += [f"boxblur=lr={max(2, min(w, h) // 40)}:lp=2", "drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill"]
-        if c["zoom"] and not timeline.split(c):  # a split zooms each crop
+        pushed = c["zoom"] and not timeline.split(c)  # a split zooms each crop
+        if pushed:
             fx, fy = (0.5, 0.5) if c["focus"] == "follow" else c["focus"]
-            tail.append(zoomed(c["zoom"], fx, fy, w, h, frames))
+            tail.append(zoomed(c["zoom"], fx, fy, w, h, frames, still=still))
         if grade and not over:
             tail.append(grade)
         if c["filters"]:
             # Keep the cut on its frame. Hold the last filtered picture, or show black if the filter emitted none.
             tail += [f"fps={rate}", "tpad=stop_mode=clone:stop=-1", f"tpad=stop={frames}", f"trim=end_frame={frames}", "setpts=N"]
-        parts.append(f"{label}{','.join(tail + ['setsar=1', bt709(), clock])}[{tag}]")
+        parts.append(f"{label}{','.join(tail + ['setsar=1', bt709(), held(frames) if still and not pushed else clock])}[{tag}]")
         labels.append(tag)
 
     groups = []  # runs of clips joined by straight cuts; a transition starts a new run
@@ -869,10 +878,9 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
                 if origin and speed == 1 and not o["filters"] and not o["fade"] and Fraction(seq["fps"]) == fps:
                     skip = min(stop - offset - 1, max(0, origin - first - 1))
                 ins.extend(sequence.inputs(seq, offset + skip, stop - offset - skip, speed))
-        elif o["still"] and o["path"].lower().endswith(".gif"):
-            ins.extend(["-stream_loop", "-1", "-t", f"{dur + 0.5:.3f}", "-i", o["path"]])
         elif o["still"]:
-            ins.extend(["-loop", "1", "-framerate", rate, "-t", f"{dur + 0.5:.3f}", "-i", photo(o["path"], cancel=cancel)])
+            again = ["-stream_loop", "-1", "-t", f"{dur + 0.5:.3f}"] if _plays(o["path"]) else []
+            ins.extend([*again, "-i", photo(o["path"], cancel=cancel)])
         elif loop and not o["in"]:  # ffmpeg reads the file again from its start each time it ends
             ins.extend(["-stream_loop", "-1", "-t", f"{played + 0.5:.3f}", *video_input(o["path"], o)])
             relative = "null" + named(probe(o["path"], cancel=cancel))
@@ -895,7 +903,14 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
                  *f, f"trim=end_frame={math.ceil(dur * fps)}"]
         elif not o["still"]:
             f = [relative, f"fps={rate}:start_time=0", f"trim=duration={dur + 0.5:.6f}"]
-        if o["still"] and o["path"].lower().endswith(".gif"):
+        moves = track(o, first, end) if o.get("move") else None  # over all its frames: a preview cuts the same patch
+        sizes = {box[2:] for _, box in moves} if moves else {(bw, bh)}
+        resized = len(sizes) > 1
+        still = o["still"] and not _plays(o["path"])
+        repeat, once = held(math.ceil((dur + 0.5) * fps)), still and not (resized or o.get("hide") or o["filters"] or _plays(o.get("background")))
+        if still:
+            f = [] if once else [repeat]
+        elif o["still"]:
             f += [f"tpad=stop_mode=clone:stop_duration={dur + 0.5:.3f}", f"trim=duration={dur + 0.5:.3f}"]
         input_label = f"[{i}:v:0]"
         if o.get("hide"):
@@ -917,12 +932,9 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         cover, whole = o.get("fit") == "cover", o.get("fit") in ("pad", "blur")
         if whole:  # over the entire frame, on a background of its own like a shot
             parts.append(f"{input_label}{','.join(f) or 'null'}{sdr(o.get('hdr'))}[whole{k}]")
-            input_label, f = fitted(f"[whole{k}]", {**o, "focus": [.5, .5], "frames": end - first}, f"o{k}", False), []
+            input_label, f = fitted(f"[whole{k}]", {**o, "focus": [.5, .5], "frames": 1 if once else end - first}, f"o{k}", False), []
         aspect = "increase" if cover else "decrease"
         even = ":force_divisible_by=2" if o.get("hdr") else ""  # zscale needs even dimensions for 4:2:0
-        moves = track(o, first, end) if o.get("move") else None  # over all its frames: a preview cuts the same patch
-        sizes = {box[2:] for _, box in moves} if moves else {(bw, bh)}
-        resized = len(sizes) > 1
         sw, sh = (bw, bh) if resized else next(iter(sizes))
         if resized:  # each picture resized for its own frame, on a clock that starts at frame first + skip
             scale = (f"scale=w='{stepped(moves, lambda b: b[2], first + skip)}':h='{stepped(moves, lambda b: b[3], first + skip)}'"
@@ -951,6 +963,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             f.append(f"crop={sw}:{sh}:'max(0,min(iw-ow,{fx}*iw-ow/2))':'max(0,min(ih-oh,{fy}*ih-oh/2))'")
         if o["opacity"] < 1:
             f.append(f"colorchannelmixer=aa={o['opacity']:g}")
+        if once:
+            f.append(repeat)
         f.extend(_alpha_fades(o, dur))
         if opaque_normal and resized:  # the converter ffmpeg would add for overlay keeps the first size
             f += ["scale=w=iw:h=ih:eval=frame", "format=yuva420p"]
