@@ -15,8 +15,11 @@ with tempfile.TemporaryDirectory() as root:
     runs.statuses = lambda: []
     src, movie = local_cut.MOVIE.resolve(), Path(root)/"Cuts.mp4"
     files = [shutil.copy(src,f"{root}/{k}.mp4") for k in range(4)] # each shot needs a file of its own
-    headless.edit_video(movie, timeline={"size":"640x360","captions":False,"video":[{"source":f,"in":a,"out":a+2.5} for f,a in zip(files,(1,5,3,8))],
-        "audio":[{"source":str(src),"in":2,"start":6,"role":"music"}]})
+    cuts = {"size":"640x360","captions":False,"video":[{"source":f,"in":a,"out":a+2.5} for f,a in zip(files,(1,5,3,8))],
+        "audio":[{"source":str(src),"in":2,"start":6,"role":"music"}]}
+    first = headless.edit_video(movie, timeline=cuts)
+    shorter = Path(root)/"Shorter.mp4"
+    headless.edit_video(shorter, base=movie, version=first["version"], timeline={**cuts,"video":cuts["video"][:1]+cuts["video"][2:]})
     looks, photo = Path(root)/"Looks.mp4", f"{root}/photo.png"
     Image.linear_gradient("L").resize((640,360)).convert("RGB").save(photo)
     for k in range(30):
@@ -28,7 +31,7 @@ with tempfile.TemporaryDirectory() as root:
         {"sequence":clear,"background":"#305030"},{"source":str(src),"in":3,"out":4,"fit":"blur","region":[.2,0,.4,1]},{"source":str(src),"in":5,"out":6}],
         "overlays":[{"image":photo,"start":4,"end":5,"box":[.1,.1,.6,.8],"fit":"cover","blend":"screen"}]})
     server = app.App()
-    print(json.dumps([server.clip_url(path) for path in (movie,looks)]))
+    print(json.dumps([server.clip_url(path) for path in (movie,looks,shorter)]))
     sys.stdin.read()
     server.server.shutdown()
 `], {stdio:["pipe","pipe","inherit"]});
@@ -67,6 +70,24 @@ const plays = async () => {
   const took = (performance.now()-start)/1000, late = seen.slice(seen.length*.7), share = k => late.filter(x=>x[k]).length/late.length;
   return { took, jumps, sound:share(0), music:share(1), errors };
 };
+// Both movies of a comparison play side by side. The older one has a shot more.
+const pairs = async () => {
+  await until(()=>document.querySelector(".compare-saved"));
+  document.querySelector(".compare-saved").click();
+  await until(()=>document.querySelector("dialog[open] fieldset:not([hidden])"));
+  [...document.querySelectorAll("dialog button")].find(button=>button.textContent === "Compare frames").click();
+  const videos = [...document.querySelectorAll(".pair-images video")], frame = document.querySelector(".pair-scrub input"), jumps = [];
+  const ready = () => until(()=>videos.every(video=>video.readyState>1 && !video.seeking));
+  await ready();
+  frame.value = 0;
+  frame.dispatchEvent(new Event("input"));
+  await ready();
+  videos.forEach((video,k)=>video.addEventListener("seeking",()=>jumps.push([k ? "after" : "before",video.currentTime])));
+  const start = performance.now();
+  await press(" ");
+  await until(()=>frame.value === frame.max);
+  return { took:(performance.now()-start)/1000, jumps, errors };
+};
 // How far the live draft is from the movie at the start of each shot, in levels.
 const compares = async () => {
   await until(()=>document.querySelectorAll(".clip.v").length === 5);
@@ -93,7 +114,7 @@ const compares = async () => {
     const tool = path.join(folder,"webkit"), steps = path.join(folder,"steps.js");
     execFileSync("xcrun",["swiftc","-O","-o",tool,path.join(__dirname,"webkit.swift")],{stdio:["ignore","ignore","inherit"]});
     const [urls] = await Promise.race([once(app.stdout,"data"),once(app,"exit").then(()=>{throw Error("App exited");})]);
-    const [movie,looks] = JSON.parse(urls.toString());
+    const [movie,looks,shorter] = JSON.parse(urls.toString());
     const run = (url,test) => {
       fs.writeFileSync(steps,`const until = ${until}, change = ${change}; return (${test})()`);
       return JSON.parse(execFileSync(tool,[url,steps],{encoding:"utf8"}));
@@ -106,6 +127,9 @@ const compares = async () => {
     assert.ok(played.took<13,"10 seconds took "+played.took.toFixed(1));
     assert.ok(played.sound>.9 && played.music>.9,`the last shots sounded for ${played.sound.toFixed(2)} of their time, the music for ${played.music.toFixed(2)}`);
     assert.ok(played.jumps.length<6,"the picture or the sound jumps: "+JSON.stringify(played.jumps));
-    console.log("In WebKit a live draft looks like the movie and plays through its cuts with sound: "+played.took.toFixed(1)+" s for 10.");
+    const pair = run(shorter,pairs);
+    assert.deepEqual(pair.errors,[]);
+    assert.ok(pair.took<11 && pair.jumps.length<10,`7.5 seconds took ${pair.took.toFixed(1)}, and a movie jumps: `+JSON.stringify(pair.jumps));
+    console.log(`In WebKit a live draft looks like the movie and plays through its cuts with sound: ${played.took.toFixed(1)} s for 10. A comparison takes ${pair.took.toFixed(1)} s for 7.5.`);
   } finally { fs.rmSync(folder,{recursive:true}); }
 })().catch(e=>{console.error(e.stdout || e); process.exitCode=1;}).finally(()=>app.stdin.end());

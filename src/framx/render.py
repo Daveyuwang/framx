@@ -1850,11 +1850,6 @@ def _bounds(ranges: list[list[int]]) -> list[int] | None:
     return [ranges[0][0], ranges[-1][1]] if ranges else None
 
 
-def changed_frames(rec: dict, layout: dict, total: int) -> list[int] | None:
-    """Conservative preview bounds for clients that accept one interval."""
-    return _bounds(changed_ranges(rec, layout, total))
-
-
 def _reshaped(n: dict, tl: dict, before: dict | None) -> list[str]:
     """The files that an older framx showed in the wrong shape in this edit, since their pixels are not square."""
     clips = lambda edit: [(c.get("source") or c.get("path"), c) for track in ("video", "overlays") for c in edit.get(track) or []]

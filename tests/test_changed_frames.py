@@ -29,7 +29,6 @@ class TestChangedFrames(IsolatedTestCase):
         rec = {"layout": {"whole": "a", "parts": [part, part]}}
         new = {"whole": "a", "parts": [part, [8, 10, "b"], [15, 20, "c"]]}
         self.assertEqual(render.changed_ranges(rec, new, 18), [[4, 10], [15, 18]])
-        self.assertEqual(render.changed_frames(rec, new, 18), [4, 18])
         self.assertEqual(render.changed_ranges({**rec, "outside": True}, new, 18), [[0, 18]])
 
     def frames(self, tl, name):

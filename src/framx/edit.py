@@ -613,11 +613,6 @@ def cues_of(phrase: list, max_chars: int, glued: list | None = None, rows: int =
     return left + right
 
 
-def lines_of(phrase: list, max_chars: int, glued: list | None = None) -> list[list]:
-    """A phrase as caption lines of even length, one row each (cues_of with one row)."""
-    return [cue[0] for cue in cues_of(phrase, max_chars, glued, rows=1)]
-
-
 def written_lines(text: str, limit: int, keywords=()) -> list[str]:
     """The rows of a written text: its own lines, with a long one in Chinese or Japanese broken between words into rows of even width.
     libass takes a sentence without spaces for one word. As in speech captions, wide characters count twice."""

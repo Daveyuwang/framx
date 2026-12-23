@@ -36,8 +36,8 @@ export function releaseMedia(root) {
   root.querySelectorAll("video, audio, img").forEach(stop);
 }
 
-// How many seconds the last video and the last sound took to run after a start or a jump: about .3 in Safari, .05 in Chrome.
-const delays = { VIDEO:.3, AUDIO:.3 }, started = new WeakMap();
+// How many seconds the last video and the last sound took to run after a start or a jump.
+const usual = SAFARI ? .3 : .05, delays = { VIDEO:usual, AUDIO:usual }, started = new WeakMap();
 
 // Bring a video or a sound to a time of its file and say how many seconds it is behind. While it runs, the time follows it if it `leads`.
 // The others jump only when that brings them closer: to where the movie will be when they run again.

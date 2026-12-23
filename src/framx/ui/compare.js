@@ -2,6 +2,7 @@
 import { tx } from "./i18n.js";
 import {h, icon} from "./api.js";
 import { editList } from "./edit-list.js";
+import { syncMedia } from "./stage-media.js";
 
 export function movieURL(side) {
   return `/api/clips/${side.id}/video?proof=${side.stamp}`;
@@ -90,8 +91,7 @@ export function frameViewer(result, { current, enter, leave }) {
     if (!event.repeat) togglePlayback();
   });
   function listen() {
-    for (const v of videos) v.muted = true;
-    if (audio.value !== "mute") videos[master()].muted = false;
+    videos.forEach((v,i)=>Object.assign(v, {volume:1,muted:audio.value === "mute" || i !== master()}));
   }
   function master() {
     return audio.value === "before" ? 0 : 1;
@@ -136,14 +136,13 @@ export function frameViewer(result, { current, enter, leave }) {
     seek();
   }
   function sync() {
-    const i = master(), other = videos[1-i], last = parts.at(-1);
-    if (videos[i].currentTime >= last.starts[i] + last.count*step || videos.some(v=>v.ended)) return end();
-    const k = Math.max(+frame.value, frameAt(i, videos[i].currentTime));
+    const i = master(), heard = videos[i], last = parts.at(-1);
+    if (heard.currentTime >= last.starts[i] + last.count*step || videos.some(v=>v.ended)) return end();
+    const k = Math.max(+frame.value, frameAt(i, heard.currentTime));
     const [here, there] = [times(k)[i], times(k)[1-i]];
-    // Skip what only the audible movie has. Never seek it to chase the other decoder.
-    if (!videos[i].seeking && here - videos[i].currentTime > step) videos[i].currentTime = here;
-    const target = there + Math.max(0, videos[i].currentTime - here);
-    if (!other.seeking && Math.abs(other.currentTime-target) > .065) other.currentTime = target;
+    // Skip what only the audible movie has. Never seek it to chase the other decoder, which waits for it meanwhile.
+    if (!heard.seeking && here - heard.currentTime > step) heard.currentTime = here;
+    syncMedia(videos[1-i], there + Math.max(0, heard.currentTime - here), 1, !heard.seeking, 0);
     if (k !== +frame.value) {
       frame.value = k;
       update();
