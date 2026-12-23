@@ -2522,6 +2522,14 @@ def _subtitle_range(lines, n, required):
     return None
 
 
+def _heard(n) -> tuple:
+    """What a timeline mixes: the clips and the overlays that have sound, and what holds for all of the mix."""
+    clips = [{**({k: v for k, v in c.items() if k not in PICTURE_ONLY} if c["kind"] == "clip" and not c["mute"] else {}),
+              "transition": c["transition"] and c["transition"]["frames"]} for c in n["video"]]  # the mix ramps over its frames
+    return (clips, [o for o in n["overlays"] if o["kind"] == "media" and not o["mute"] and not o["still"]],
+            [n[k] for k in ("frames", "audio", "fade_in", "fade_out", "loudness")])
+
+
 def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     """What decides a render's frames, kept in its record so the next render to that output can say which frames
     differ: a digest of what reaches every frame ("whole"), and each clip, overlay, fade and line of text as the output
@@ -2531,12 +2539,9 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     one part, since libass moves them apart."""
     fps, total = timeline.rate(n), n["frames"]
     cues, look = captioned
-    clips = [{**({k: v for k, v in c.items() if k not in PICTURE_ONLY} if c["kind"] == "clip" and not c["mute"] else {}),
-              "transition": c["transition"] and c["transition"]["frames"]} for c in n["video"]]  # the mix ramps over its frames
-    voiced = [o for o in n["overlays"] if o["kind"] == "media" and not o["mute"] and not o["still"]]
+    clips, voiced, _ = in_mix = _heard(n)
     heard = sorted({c["source"] for c in clips if "source" in c} | {a["source"] for a in n["audio"]} | {o["path"] for o in voiced})
-    mixed = heard and [clips, voiced, [n[k] for k in ("frames", "audio", "fade_in", "fade_out", "loudness")],
-                       [_stamp(p) for p in heard], sound.plays(n)]  # plays() reads the sources' indexes
+    mixed = heard and [*in_mix, [_stamp(p) for p in heard], sound.plays(n)]  # plays() reads the sources' indexes
     if mixed and n.get("voice_clean"):
         mixed.append("voice_clean")
     head, _, events = (script(n, cues, look) or "").partition("[Events]")
@@ -2639,6 +2644,44 @@ def reusable_stream(previous, path, layout, *, whole=False):
     except OSError:
         # The record can outlive a deleted delivery. The source timeline can still render.
         return None
+
+
+def unedited(rec: dict, n: dict, cues: list, events: list) -> list[str]:
+    """The streams of a movie that an edit leaves alone: "picture", "mix". Its record says the same about them as the new timeline,
+    and no file in them was touched since. An update of framx draws and mixes in its own way, but a change to the music leaves
+    the picture as the user approved it, and a new title leaves the sound."""
+    def brief(value):
+        """Without empty fields, and with times to the millisecond: another framx may write these in another way."""
+        if isinstance(value, dict):
+            return {k: v for k in value if (v := brief(value[k]))}
+        if isinstance(value, (list, tuple)):
+            return [brief(v) for v in value]
+        return round(value, 3) if isinstance(value, float) else value
+
+    def touched(value):
+        if isinstance(value, (dict, list)):
+            return any(map(touched, value.values() if isinstance(value, dict) else value))
+        return bool(stamp := _stamp(value)) and stamp[-1] / 1e9 > rec["rendered_at"] - rec["took"]
+
+    def picture(tl):
+        return ([{k: v for k, v in c.items() if k not in timeline.SOUND} for c in tl["video"] + tl["overlays"]],
+                {k: v for k, v in tl.items() if k not in ("video", "overlays", "audio", "loudness", "voice_clean")})
+
+    def captions():
+        """An update can also time the same words anew. That is no reason to touch the picture either."""
+        words = lambda lines: "".join("".join(text.split()) for *_, text in lines)
+        return brief(rec["cues"]) == brief(cues) or \
+            words(rec["cues"]) == words(cues) and plain(_caption_cues(then, speech_of(then))[0]) == cues
+    try:
+        then, same = rec["timeline"], []
+        if (now := brief(picture(n))) == brief(picture(then)) and not touched(now) \
+                and brief(rec.get("word_events") or rec.get("written") or []) == brief(events) and captions():
+            same.append("picture")
+        if (now := brief([*_heard(n), n.get("voice_clean")])) == brief([*_heard(then), then.get("voice_clean")]) and not touched(now):
+            same.append("mix")
+        return same
+    except LookupError:  # a record from before these fields
+        return []
 
 
 def _same_frame_file(a: Path, b: Path) -> bool:
@@ -3227,6 +3270,11 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     layout = frame_layout(n, captioned)
     if file_limit:
         layout["reuse"] = None  # an export squeezed into a size is no source of frames for one that is not
+    made = (before or {}).get("layout") or {}
+    keys = made.get("streams") or {}
+    other = [name for name, key in layout["streams"].items() if keys.get(name) != key]
+    if kept := [name for name in (unedited(before, n, drawn, pops or written) if keys and other else []) if name in other]:  # another framx made it
+        before = {**before, "layout": {**made, "streams": {**keys, **{name: layout["streams"][name] for name in kept}}}}
     if shots := records.status(n, prev=prev, check_prev_identity=dry_run):
         result["shots"] = shots
     if prev and prev.get("layout"):  # the last render to this file, by a framx that keeps its layout
@@ -3247,9 +3295,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         packet_source = smart_copy.original_picture(n, cancel, part=require_copy)
     if require_copy:
         if reuse_from:
-            source, rendered = reuse_from
+            source = reuse_from[0]
             mp4 = out.suffix.lower() == ".mp4"
-            if not mp4 or reusable_stream(rendered, source, layout, whole=True) not in ("picture", "movie"):
+            if not mp4 or reusable_stream(before, source, layout, whole=True) not in ("picture", "movie"):
                 if mp4 and excerpt:
                     from . import smart_copy
                     packet_source = smart_copy.excerpt(source, excerpt["first"], n, cancel)
@@ -3263,7 +3311,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         usage.note("render", mode="dry_run", frames=n["frames"], changed=(result["changed"] or {}).get("frames"), seconds=round(time.monotonic() - began, 2))
         return result
     rec = private_record or record_path(out)
-    source, baseline = reuse_from if reuse_from else (out, prev)
+    source, baseline = reuse_from[0] if reuse_from else out, before
     # Save As keeps unchanged, independently verified streams in a new file.
     whole = bool(reuse_from and private_record and not preview_frames and not out.exists())
     reused = None if draft or out.suffix.lower() != ".mp4" else reusable_stream(baseline, source, layout, whole=whole)
@@ -3272,7 +3320,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     if reused in ("mix", "movie") and bool(baseline["sound"].get("omitted")) != _no_soundtrack(n):
         reused = None
     # Never patch an earlier patch. Re-render from clean sources and run the same delivery checks.
-    if title_regions and (not private_record or not reuse_from or reused != "mix" or baseline.get("patched_title")
+    if title_regions and (not private_record or not reuse_from or reused != "mix" or kept or baseline.get("patched_title")
                           or _digest({**baseline["timeline"], "overlays": []}) != _digest({**n, "overlays": []})):
         title_regions = ()
     size_reference = None
@@ -3359,7 +3407,11 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             raise ValueError("The output picture packets or their timing changed during copy. No movie was published.")
         result["same_video_packets"] = True
     if reused in ("picture", "movie"):
-        result["title_edit_points"] = baseline.get("title_edit_points", [])
+        # The record says how this picture was drawn, and when its captions show.
+        layout = {**layout, "reuse": made.get("reuse"), "streams": {**layout["streams"], "picture": keys.get("picture")}}
+        drawn = [tuple(line) for line in baseline["cues"]]
+        lines = subtitle_lines(n, drawn)
+        result.update(captions=len(lines), speech_captions=len(drawn), title_edit_points=baseline.get("title_edit_points", []))
         if require_copy:
             result["same_video_packets"] = True
     elif edit_points and not packet_source:
@@ -3390,7 +3442,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
                   for k, (c, (s, _)) in enumerate(zip(n["video"], spans)) if k and k not in timeline.seamless(n)],
         "findings": issues, "card": cards[-1] if n["video"][-1]["kind"] == "title" else None,
         "text_spans": cards + [[o["start"], o["end"]] for o in n["overlays"] if _blocks_captions(o)] + [x[:2] for x in n["subtitles"]],
-        "caption_box": [0.0, 1.0] if own.get("captions") else  # the agent's captions may sit anywhere: read the whole frame
+        "caption_box": baseline.get("caption_box") if reused in ("picture", "movie") else
+        [0.0, 1.0] if own.get("captions") else  # the agent's captions may sit anywhere: read the whole frame
         caption_box(n, look, rows_high(n, look, captioned[0]))
         if cues or n["subtitles"] else None,
         **({"patched_title": True} if title_regions or (reused in ("picture", "movie") and baseline.get("patched_title")) else {}),

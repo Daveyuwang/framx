@@ -154,6 +154,11 @@ class TestHeadless(IsolatedTestCase):
             self.assertEqual(len(read.call_args.args[0]), 1)
             self.assertEqual(read.call_args.args[0][0].name, "f00002.large.png")
             full.assert_not_called()
+            # What moves behind a line can spoil it on one frame. Two others count as well.
+            lines = iter([[good[0], []], [[]], [[], good[1]]])
+            read.side_effect = lambda paths, *_: next(lines) if paths else []
+            crowd = headless.edit_video(self.root / "Crowd.mp4", video=self.video, subtitles=cues)
+            self.assertEqual((crowd["status"], crowd["check"]["read"]), ("decoded", 2))
             read.side_effect = None
             read.return_value = [[], []]
             hidden = headless.edit_video(self.root / "Hidden.mp4", video=self.video, subtitles=cues)

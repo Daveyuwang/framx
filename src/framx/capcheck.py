@@ -1190,8 +1190,15 @@ def _unread_rows(paths, frames, cues, top, rec, language, readings, cancel):
     return [i for frame, i in zip(enlarged, missing) if not seen(frame, *cues[i])]
 
 
+def _read_elsewhere(video, cue, top, rec, language, readings, cancel):
+    """Whether OCR reads this line a quarter or three quarters into its time. What moves behind it can spoil one frame."""
+    start, end, text = cue
+    frames = ocr_lines(video, language, top, cancel, start=start, length=.75 * (end - start), rate=2 / (end - start), readings=readings)
+    return any(_written_rows(frame, _letters(text), top, line_band(rec, start, end)) for frame in frames)
+
+
 def verify_written(video: Path, version: str, cancel=None, same=()):
-    """Sample the actual middle frame of every authored cue and check decoded sound.
+    """Read every authored cue on its middle frame, a few that are missed there on two more, and check decoded sound.
 
     Report a miss with its time. An unusual track arrangement or a missing record returns nothing.
     This never compares a translation or a written script to an ASR transcript. A line found earlier
@@ -1237,6 +1244,8 @@ def verify_written(video: Path, version: str, cancel=None, same=()):
                 return None
             frames = _recognize(paths, language, readings, cancel)
             unread = [left[k] for k in _unread_rows(paths, frames, [cues[i] for i in left], top, rec, language, readings, cancel)]
+        if len(unread) <= 4:
+            unread = [i for i in unread if not _read_elsewhere(video, cues[i], top, rec, language, readings, cancel)]
         lines.update(zip(left, frames))
     movie = rec.get("movie_hash") or _movie_hash(video)
     readings.current.update({recognition.frame_key(reader, movie, sample[i], top): rows for i, rows in lines.items()})
@@ -1247,7 +1256,7 @@ def verify_written(video: Path, version: str, cancel=None, same=()):
                 for i in unread[:5]] + sound_problems(video, rec, cancel)
     read = f"all {len(cues)}" if not unread else f"{len(cues) - len(unread)} of {len(cues)}"
     return {"scope":"subtitles", "read":len(cues) - len(unread), "frames":sample, **({"findings": problems} if problems else {}),
-            "notice":f"Decoded streams. OCR matched {read} written cues at their midpoints. "
+            "notice":f"Decoded streams. OCR matched {read} written cues. "
                       "Checked clipping and long silences. Speech and translation not compared."}
 
 

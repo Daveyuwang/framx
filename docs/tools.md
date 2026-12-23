@@ -157,7 +157,7 @@ For a review about sound and an ending, put `[{"track":"mix","at":3.25,"label":"
 
 The report includes up to three paired `highlights`. Each side lasts at most 2.5 seconds. The optional MP4 needs a new path. Failed or uncertain protections, edits without a common clock and one-sided changes keep the full review path and skip the highlight export. Use the full report for acceptance. The highlights can omit other changes.
 
-When re-rendering an MP4, framx can copy one unchanged stream from a matching full-quality render. It verifies the previous file digest and compares source identities and settings. Adopted files, draft encodes and old records without a digest need a fresh encode. Waveform graphics depend on the sound and disable picture reuse. A changed stream is encoded in full.
+When re-rendering an MP4, framx can copy one unchanged stream from a matching full-quality render. It verifies the previous file digest and compares source identities and settings. This also works for a movie from an earlier framx, as long as no file in it was touched after the export. Adopted files, draft encodes and old records without a digest need a fresh encode. Waveform graphics depend on the sound and disable picture reuse. A changed stream is encoded in full.
 
 For a title revision between 8 and 12 seconds that must leave the mix untouched and stay under 60 seconds, save this as `request.yaml`.
 

@@ -268,7 +268,7 @@ Add `"subtitles": [{"start": 3.54, "end": 6.548, "text": "按下 M，点一下�
 
 In a result, `captions` counts the supplied lines and speech captions together. `speech_captions` counts speech captions alone. `captions: true` in the request asks for speech captions. Keep it off for a silent walkthrough. The SRT is separate from the word timings in `.words.json`. If you changed the SRT outside framx, keep it and render to a fresh movie name.
 
-The default check reads each supplied line on its middle frame and gives the time of any line it cannot read. Look at those frames. Compare the translation against the original yourself. A full check also listens for errors in simultaneous spoken captions.
+The default check reads each supplied line on its middle frame, or on two others if it misses the line there, and gives the time of any line it cannot read. Look at those frames. Compare the translation against the original yourself. A full check also listens for errors in simultaneous spoken captions.
 
 ### Add subtitles from files
 
@@ -432,7 +432,7 @@ In the default check, framx reads each written subtitle from the encoded picture
 | `needs_review` | Inspect findings, check errors, clipping, comparison rules or changes from the app that the new edit undoes. An output may already exist. |
 | `partial` or `error` | See `error`, completed files and pending sizes. Check `preview_errors` if requesting samples. |
 
-With `check=auto`, every export gets a media check. Supplied subtitle cues also get a reading check at their midpoints in the exported frames and a sound check. This cannot establish that a translation is correct. Speech edits, mixes and effects get a sound check for clipping and long silences. The result also lists what the render found, such as a word cut at an edge of an indexed recording, music that stops between bars or a person cut by a camera move. Multiple sizes default to media checks with separate mix comparisons.
+With `check=auto`, every export gets a media check. Supplied subtitle cues also get a reading check in the exported frames and a sound check. This cannot establish that a translation is correct. Speech edits, mixes and effects get a sound check for clipping and long silences. The result also lists what the render found, such as a word cut at an edge of an indexed recording, music that stops between bars or a person cut by a camera move. Multiple sizes default to media checks with separate mix comparisons.
 
 A full check runs only when you ask for it with `--check full`. It transcribes the movie, compares speech captions with the sound and looks through the picture for people cut by a crop and stills held too long. It can take longer than the edit. Full checks here run locally. A host agent may still receive the tool responses and requested samples.
 

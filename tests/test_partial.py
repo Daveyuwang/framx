@@ -1,15 +1,18 @@
 """An edit encodes the frames it changes. The others are the earlier movie's own, also after a cut has moved them."""
 import copy
+import json
+import os
 from fractions import Fraction
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 from unittest import mock
 
 import numpy as np
 
 from framx import capcheck, media, partial, recut, render, review, revision, timeline
-from tests.helpers import SessionTestCase, make_index
+from tests.helpers import SessionTestCase, make_index, make_music, make_video, sample_words
 
 
 class PartialEncodeTests(SessionTestCase):
@@ -243,3 +246,59 @@ class PartialEncodeTests(SessionTestCase):
         same = {frame for frame, *_ in set(before[1]) & set(after[1])}
         self.assertTrue(same >= set(range(90, 390)), sorted(set(range(90, 390)) - same)[:5])
         self.assertFalse(same & set(range(15, 45)))
+
+
+class UpdateTests(SessionTestCase):
+    """An update of framx draws and mixes in its own way. What an edit does not change still stays as the user approved it."""
+
+    def setUp(self):
+        super().setUp()
+        self.clip, self.voice = (make_video(self.media_dir / name) for name in ("clip.mp4", "voice.mp4"))
+        for file in (self.clip, self.voice):
+            make_index(file, sample_words())
+        self.music = {"source": str(make_music(self.media_dir / "music.wav"))}
+        self.logo = self.media_dir / "logo.png"
+        self.paint("red")
+        time.sleep(.05)  # a file that changed at the moment of the render does not count as the one it shows
+        self.cut = {"size": "320x180", "captions": True, "video": [{"source": str(self.clip), "in": 0, "out": 3}],
+                    "overlays": [{"image": str(self.logo), "box": [.8, .1, .1, .1]}, {"text": "First", "start": .5, "end": 1.5, "position": "top"}]}
+
+    def paint(self, colour):
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"color={colour}:s=64x64", "-frames:v", "1", str(self.logo)], check=True)
+
+    def before(self, name="before.mp4", **timeline):
+        """A movie from an earlier framx."""
+        with mock.patch.object(render, "__version__", "0.1"):
+            return self.edit(name, timeline={**self.cut, **timeline})[0]
+
+    def after(self, movie, name, **change):
+        return self.edit(name, video=movie["output"], version=movie["version"], **change)[0]
+
+    def test_music_leaves_the_picture_and_a_title_leaves_the_sound(self):
+        first = self.before()
+        with_music = self.after(first, "music.mp4", audio=self.music)
+        self.assertEqual(with_music["reused"], "picture")
+        self.assertEqual(self.after(with_music, "quiet.mp4", loudness=-20)["reused"], "picture")  # also one edit later
+        self.assertTrue(self.after(first, "copy.mp4", audio=self.music, codec="copy")["same_video_packets"])
+        titled = self.after(first, "titled.mp4", replace_text=["First", "Second"])
+        self.assertEqual(titled["reused"], "mix")
+        self.assertNotIn("copied_frames", titled)  # one movie does not mix the pictures of two versions
+        self.assertIn("copied_frames", self.after(titled, "third.mp4", replace_text=["Second", "Third"]))
+
+    def test_a_file_that_was_replaced_since_shows(self):
+        first, was = self.before(), self.logo.stat()
+        self.paint("blue")
+        os.utime(self.logo, ns=(was.st_atime_ns, was.st_mtime_ns))  # Finder keeps the date of the file it puts there
+        self.assertIsNone(self.after(first, "after.mp4", audio=self.music)["reused"])
+
+    def test_captions_stay_as_the_picture_shows_them(self):
+        first = self.before()
+        path = render.record_path(first["output"])
+        record = json.loads(path.read_text())
+        record["cues"] = [[start, end - .2, text] for start, end, text in record["cues"]]  # as an earlier framx timed them
+        path.write_text(json.dumps(record))
+        after = self.after(first, "after.mp4", audio=self.music)
+        self.assertEqual((after["reused"], review.record(after["output"])["cues"]), ("picture", record["cues"]))
+        narrated = self.before("narrated.mp4", video=[{"color": "#102030", "duration": 4}],
+                               audio=[{"source": str(self.voice), "role": "voice", "start": 0}])
+        self.assertIsNone(self.after(narrated, "later.mp4", replace={"/audio/0/start": .5})["reused"])  # the same words, later
