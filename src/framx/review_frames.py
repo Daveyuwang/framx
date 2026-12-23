@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import edit, media, render, revision, timeline
+from . import captioning, edit, media, revision, timeline
 
 
 def title_bounds(n, title, cancel):
@@ -16,12 +16,12 @@ def titles_bounds(n, titles, cancel):
     """Measure whole glyph runs with the renderer's own font fallback, outline and backing. Each is given from the point
     where its title is drawn, or as None when it reaches an edge."""
     w, h = n["size"]
-    samples = [dict(title, position="center" if render.text_anchor(title)[1] == 5 else title["position"], start=k, end=k + 1, fade=0)
+    samples = [dict(title, position="center" if captioning.text_anchor(title)[1] == 5 else title["position"], start=k, end=k + 1, fade=0)
                for k, title in enumerate(titles)]
     bounds = []
     for sample, box in zip(samples, _lettering(dict(n, video=[], overlays=samples, subtitles=[]), len(samples), cancel)):
         left, top, right, bottom = box or (0, 0, w, h)
-        x, y = round(w * render.text_anchor(sample)[0]), round(h * render.text_y(sample, n, None))
+        x, y = round(w * captioning.text_anchor(sample)[0]), round(h * captioning.text_y(sample, n, None))
         bounds.append((left - x, top - y, right - x, bottom - y) if 0 < left and 0 < top and right < w and bottom < h else None)
     return bounds
 
@@ -40,10 +40,10 @@ def _lettering(n, seconds, cancel):
     """The rectangle around the text that a timeline draws at each full second, None where it draws none."""
     w, h = n["size"]
     with tempfile.TemporaryDirectory() as folder:
-        (Path(folder) / "text.ass").write_text(render.script(n, []))
+        (Path(folder) / "text.ass").write_text(captioning.script(n, []))
         r = media.capture([media.ffmpeg(), "-v", "error", "-nostdin", "-f", "lavfi", "-i",
                            f"color=black@0:s={w}x{h}:r=1,format=rgba", "-vf",
-                           f"subtitles=filename=text.ass:fontsdir={render.FONTS}:alpha=1,alphaextract",
+                           f"subtitles=filename=text.ass:fontsdir={captioning.FONTS}:alpha=1,alphaextract",
                            "-frames:v", str(seconds), "-pix_fmt", "gray", "-f", "rawvideo", "-"],
                           cwd=folder, cancel=cancel)
     if r.returncode or len(r.stdout) != w * h * seconds:
@@ -77,12 +77,12 @@ def title_regions(before, after, cancel):
             return ()
         title = n["overlays"][0]
         bounds = title_bounds(n, title, cancel)
-        xy = (render.text_anchor(title)[0], render.text_y(title, n, None))
+        xy = (captioning.text_anchor(title)[0], captioning.text_y(title, n, None))
         if not fits_at(n, bounds, xy):
             return ()
         left, top, right, bottom = bounds
         x, y = round(w * xy[0]), round(h * xy[1])
-        a, z = render.text_frames(title["start"], title["end"], timeline.rate(n))
+        a, z = captioning.text_frames(title["start"], title["end"], timeline.rate(n))
         if x + left < 2 or y + top < 2 or x + right > w - 2 or y + bottom > h - 2 or a >= z:
             return ()
         regions.append((x + left - 2, y + top - 2, right - left + 4, bottom - top + 4, a, z))
@@ -105,11 +105,11 @@ def title_context(paths, records, index, cancel):
     masks = []
     for rec in records:
         o = rec["timeline"]["overlays"][index]
-        x, align = render.text_anchor(o)
-        if align != render.text_anchor(first)[1]:
+        x, align = captioning.text_anchor(o)
+        if align != captioning.text_anchor(first)[1]:
             return None
         x = round(w * x)
-        y = round(h * render.text_y(o, n, rec.get("caption_box")))
+        y = round(h * captioning.text_y(o, n, rec.get("caption_box")))
         a, b = timeline.overlay_frames(o, timeline.rate(n))
         masks.append((x + left - 2, y + top - 2, right - left + 4, bottom - top + 4, a, b))
     if sum(dw * dh for _, _, dw, dh, _, _ in masks) > .25 * w * h:

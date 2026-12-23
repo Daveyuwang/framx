@@ -5,7 +5,7 @@ from unittest import mock
 import cv2
 import numpy as np
 
-from framx import auto_frame, delivery, framing, headless, media, render, review, timeline, versions
+from framx import auto_frame, captioning, delivery, framing, headless, media, render, review, timeline, timeline_checks, versions
 from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
 
 
@@ -166,7 +166,7 @@ class TestAutoFrame(IsolatedTestCase):
         self.assertTrue(result["same_audio_packets"])
         self.assertGreater(review.record(square)["caption_box"][1], .9)
         manual = timeline.normalize({**rec["request"], "caption_style":{"position":.88}})
-        self.assertEqual(render.caption_look(manual)["bottom"], .88)
+        self.assertEqual(captioning.caption_look(manual)["bottom"], .88)
         for change in ({"clear_caption_band":False}, {"labels":["diagram"]}, {"faces":1}):
             shots[0]["tags"] = {"clear_caption_band":True, **change}
             req = auto_frame.protect_graphics({"video":[{"source":"clip","in":0,"out":3}]}, shots)
@@ -204,8 +204,8 @@ class TestAutoFrame(IsolatedTestCase):
 
         portrait = framing.adapt(rec["request"], "360x640", "auto")
         n = timeline.normalize(portrait)
-        self.assertLessEqual(render.caption_look(n)["bottom"], .74)
-        self.assertFalse(render.caption_place(n, [], render.caption_look(n)))
+        self.assertLessEqual(captioning.caption_look(n)["bottom"], .74)
+        self.assertFalse(timeline_checks.caption_place(n, [], captioning.caption_look(n)))
         prepared = headless.prepare_edit(src)
         self.assertEqual(prepared["graphics"], [[1.3, 3.]])
         self.assertIn("Picture changes at 1.3, 2 s", headless.summary(prepared))

@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import edit, footage, kinetic, records, render, sequence, sound, subtitle_tracks, timeline
+from . import captioning, edit, footage, kinetic, records, render, sequence, sound, spoken_words, subtitle_tracks, timeline
 from .media import bt709, ffmpeg, held_frame, probe, rate, sdr
 
 DISSOLVE = "FxPlug:4731E73A-8DAC-4113-9A30-AE85B1761265"  # Final Cut Pro's Cross Dissolve
@@ -476,14 +476,14 @@ def _project(out, rec, folder, *, draft=False):
         old.unlink()
     if not stills and stills_dir.is_dir():
         stills_dir.rmdir()
-    lines = render.subtitle_lines(n, rec.get("cues") or [])
+    lines = captioning.subtitle_lines(n, rec.get("cues") or [])
     # The renderer reserves the configured caption rows even when a particular cue only uses one.
     block = None
     own_cues = (n.get("caption_file") or {}).get("captions") or []
     if (n["subtitles"] or len(rec.get("cues") or []) > len(own_cues)) and any(
             c["fit"] in ("pad", "blur") and c["kind"] not in ("title", "color") for c in n["video"]):
-        look = render.caption_look(n, render.spoken_cjk(render.speech_of(n)) if n["subtitles"] else False)
-        block = render.caption_box(n, look, look["rows"])
+        look = captioning.caption_look(n, captioning.spoken_cjk(spoken_words.speech_of(n)) if n["subtitles"] else False)
+        block = captioning.caption_box(n, look, look["rows"])
     if draft_writer is not None:
         return draft_writer.finish(items, stills, lines, rec, ai_files, shot_status, block)
     tracks = (rec.get("sound") or {}).get("tracks") or []

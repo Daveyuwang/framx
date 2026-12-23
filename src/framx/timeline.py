@@ -1996,7 +1996,7 @@ def has_voice(n: dict) -> bool:
 
 
 def by_word(n: dict) -> bool:
-    """Whether a word effect plays on the written lines, which are then drawn word by word (render._caption_cues)."""
+    """Whether a word effect plays on the written lines, which are then drawn word by word (captioning.caption_cues)."""
     return bool(n.get("subtitles") and n.get("captions") is False
                 and (n.get("caption_style") or {}).get("preset") in caption_presets.BY_WORD)
 

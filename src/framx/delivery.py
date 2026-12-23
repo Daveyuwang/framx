@@ -11,8 +11,8 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 from .sample_files import save_sample as save_sample
-from . import (capcheck, checks, file_size, hand_edits, media, partial, render, revision, saved_comparison, storage, subtitle_tracks,
-               timeline, timeline_diff)
+from . import (capcheck, captioning, checks, file_size, hand_edits, media, partial, render, revision, saved_comparison, storage,
+               subtitle_tracks, timeline, timeline_diff)
 
 
 def chat_link(path):
@@ -49,7 +49,7 @@ def review_times(n, spans, titles):
     times = samples(spans, n["duration"], True)
     extra = []
     for title in titles[:3]:
-        a, b = render.text_frames(title["start"], title["end"], timeline.rate(n))
+        a, b = captioning.text_frames(title["start"], title["end"], timeline.rate(n))
         extra.extend([a-1, a, (a+b)//2, b-1, b])
     for layer in n["overlays"]:
         if layer["kind"] == "media" and not layer["still"]:
@@ -297,7 +297,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
                   for i, o in enumerate(n["overlays"]) if o["kind"] == "text"]
         if titles:
             for title in titles:
-                a, b = render.text_frames(title["start"], title["end"], timeline.rate(n))
+                a, b = captioning.text_frames(title["start"], title["end"], timeline.rate(n))
                 title["frames"] = [a, min(b, n["frames"])]
             result["titles"] = titles
         safe = [i for i, c in enumerate(n["video"]) if c.get("caption_safe")]

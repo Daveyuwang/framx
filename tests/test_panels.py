@@ -11,7 +11,7 @@ import numpy as np
 from mcp import Client
 from PIL import Image
 
-from framx import delivery, headless, media, render, review, server, timeline
+from framx import captioning, delivery, headless, media, review, server, timeline
 from tests.helpers import IsolatedTestCase, SessionTestCase, make_index, make_video, sample_words
 
 
@@ -57,7 +57,7 @@ class Panels(IsolatedTestCase):
         self.assertEqual([a["in"], b["in"], a["box"][0], b["box"][0]], [.2, .85, .5, 0])
         self.assertEqual([x["panel"],y["panel"]], [1,0])
         self.assertEqual([x["background"], y["background"]], ["#101620B8"] * 2)
-        self.assertEqual([render.text_anchor(x)[0], render.text_anchor(y)[0]], [.53,.03])
+        self.assertEqual([captioning.text_anchor(x)[0], captioning.text_anchor(y)[0]], [.53,.03])
         self.assertEqual(third["timeline"]["audio"][0]["source"], str(self.right.resolve()))
         self.assertEqual(delivery._audio_hash(self.base, None), delivery._audio_hash(dest, None))
 
@@ -73,8 +73,8 @@ class Panels(IsolatedTestCase):
         last = headless.edit_video(stacked, video=dest, panels={"layout":"rows"}, size="640x720", sidecars="none")
         self.assertTrue(last["same_audio_packets"])
         n = review.record(stacked)["timeline"]
-        self.assertAlmostEqual(render.text_y(n["overlays"][2], n, None), .56)
-        self.assertAlmostEqual(render._text_pixels(n["overlays"][2], n), render._text_pixels(x, third["timeline"]))
+        self.assertAlmostEqual(captioning.text_y(n["overlays"][2], n, None), .56)
+        self.assertAlmostEqual(captioning.text_pixels(n["overlays"][2], n), captioning.text_pixels(x, third["timeline"]))
         self.assertEqual(n["overlays"][0]["box"], [0,.5,1,.5])
         self.assertEqual(n["overlays"][1]["box"], [0,0,1,.5])
 
@@ -109,7 +109,7 @@ class Panels(IsolatedTestCase):
         saved = timeline.saved_text(req, first)
         second = timeline.normalize(saved)
         for n in (first, second):
-            self.assertAlmostEqual(render._text_pixels(n["overlays"][-1], n), 30)
+            self.assertAlmostEqual(captioning.text_pixels(n["overlays"][-1], n), 30)
         self.assertAlmostEqual(saved["overlays"][-1]["size"], 30/360)
 
     def test_detached_camera_track_is_not_assumed_to_be_music(self):
@@ -193,7 +193,7 @@ class TalkOnScreen(SessionTestCase):
 
         def bottom(**changes):
             tl = timeline.normalize({**record["request"], **changes})
-            return render.caption_look(tl)["bottom"]
+            return captioning.caption_look(tl)["bottom"]
         upper, lower = record["request"]["overlays"]
         title = {"text": "Why it matters", "size": .05, "end": 2.9}
         self.assertEqual(bottom(caption_style={"position": .6}), .6)

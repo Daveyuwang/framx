@@ -17,7 +17,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import media, partial, render
+from . import captioning, media, partial, render
 
 RATE = 48_000
 BLOCK = 960  # 20 ms
@@ -608,7 +608,7 @@ def export_ab(result, output):
     dest.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=dest.parent) as folder:
         movie = Path(folder) / "review.mp4"
-        render._encode(cut, movie, render._caption_cues(cut, []), False)
+        render._encode(cut, movie, captioning.caption_cues(cut, []), False)
         os.link(movie, dest)
     return str(dest)
 

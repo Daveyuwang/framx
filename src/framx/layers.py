@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from . import auto_frame, follow, render, review_frames, sequence, timeline
+from . import auto_frame, captioning, follow, media, render, review_frames, sequence, timeline
 from .edit import TIGHT, width, written_lines
 from .media import capture, ffmpeg, probe, sampled_pictures
 
@@ -110,8 +110,8 @@ def _break_title(raw, o, was, now, before):
     """Give a corner title two lines when the narrower frame would shrink it on one."""
     if o["kind"] != "text" or "panel_box" in o or "\n" in o["text"]:
         return
-    text, size = o["text"], render._text_pixels(o, now)
-    if size > .95 * render._text_pixels(was, before) * min(now["size"]) / min(before["size"]):
+    text, size = o["text"], captioning.text_pixels(o, now)
+    if size > .95 * captioning.text_pixels(was, before) * min(now["size"]) / min(before["size"]):
         return
     if TIGHT.search(text):
         lines = written_lines(text, math.ceil(width(text) / 2) + 1)
@@ -120,12 +120,12 @@ def _break_title(raw, o, was, now, before):
         lines = min(((" ".join(words[:k]), " ".join(words[k:])) for k in range(1, len(words))),
                     key=lambda pair: max(map(width, pair)), default=(text,))
     broken = "\n".join(lines)
-    if render._text_pixels({**o, "text": broken}, now) > 1.1 * size:
+    if captioning.text_pixels({**o, "text": broken}, now) > 1.1 * size:
         raw["text"] = o["text"] = broken
 
 
 def _layers(own, now, before, block, cancel):
-    (w, h), phone = before["size"], render.feed(*now["size"])
+    (w, h), phone = before["size"], captioning.feed(*now["size"])
     layers = []
     for raw, o, was in own:
         if was["kind"] != "text":
@@ -141,9 +141,9 @@ def _layers(own, now, before, block, cancel):
     for (raw, o, was), new, old in zip(texts, here, there):
         if not old:
             continue
-        pixels = render._text_pixels(was, before)
-        ratio = render._text_pixels(o, now) / pixels
-        x, y = render.text_anchor(was)[0] * w, render.text_y(was, before, block) * h
+        pixels = captioning.text_pixels(was, before)
+        ratio = captioning.text_pixels(o, now) / pixels
+        x, y = captioning.text_anchor(was)[0] * w, captioning.text_y(was, before, block) * h
         old, new = _balanced(was, old), _balanced(o, new or [edge * ratio for edge in old])
         covered, drawn = [(x + b[0] / k, y + b[1] / k, x + b[2] / k, y + b[3] / k) for b, k in ((old, 1), (new, ratio))]
         named = isinstance(was["position"], str)
@@ -156,7 +156,7 @@ def _layers(own, now, before, block, cancel):
 def _balanced(text, bounds):
     """The bounds of a text around its point, equal on both sides of it where the text is centred."""
     left, top, right, bottom = bounds
-    if render.text_anchor(text)[1] == 5:
+    if captioning.text_anchor(text)[1] == 5:
         right = max(right, -left)
         left = -right
     return left, top, right, bottom
@@ -299,7 +299,7 @@ def showing(clip, n, block, cancel=None, k=None):
                 return part, (0, 0, w, h)
             if block[0] > .32:  # above the first line
                 room = int((block[0] - .025) * h) // 2 * 2
-                wide, high = render.fitted_size((pw, ph), (w, room), div=2)
+                wide, high = media.fitted_size((pw, ph), (w, room), div=2)
                 x, y = (w - wide) / 2, min(room - high, (h - high) / 2) if h >= w else (room - high) / 2
                 return part, (x, y, x + wide, y + high)
         if clip["fit"] in ("pad", "blur"):
@@ -326,10 +326,10 @@ class _Room:
     def __init__(self, now, before, cues, saved_block, layers, others, cancel):
         self.old = before["size"]
         self.w, self.h = w, h = now["size"]
-        self.phone = render.feed(w, h)
-        look = render.caption_look(now)
+        self.phone = captioning.feed(w, h)
+        look = captioning.caption_look(now)
         lowest = lambda n, look: look["bottom"] * n["size"][1] - .55 * look["size"] - look["outline"]
-        top, bottom = block = render.caption_box(now, look, look["rows"])
+        top, bottom = block = captioning.caption_box(now, look, look["rows"])
         speech = now["captions"] is not False and (cues or now["captions"])
         shown = [{"start": 0, "end": math.inf}] if speech else [{"start": a, "end": b} for a, b, _ in now["subtitles"]]
         if shown:  # the block keeps room for rows that a line may not need
@@ -337,7 +337,7 @@ class _Room:
         self.captions = [(span, (look["left"], top * h, w - look["right"], bottom * h)) for span in shown]
         self.caption_block = block if shown else None
         # the middle of the lowest row, in the saved movie and here
-        self.rows = (lowest(before, render.caption_look(before)), lowest(now, look)) if shown else None
+        self.rows = (lowest(before, captioning.caption_look(before)), lowest(now, look)) if shown else None
         self.edges = []  # of pictures that leave bars
         self.products = []  # on a plain background that goes on over the bars, with their place in the saved movie
         for clip, (start, end) in zip(now["video"], timeline.times(now)):
@@ -357,11 +357,11 @@ class _Room:
                 if across * down <= SMALL:
                     self.blocks.append((o, (x * w, y * h, (x + across) * w, (y + down) * h)))
             elif "panel_box" not in o and (bounds := review_frames.title_bounds(now, o, cancel)):
-                x, y = render.text_anchor(o)[0] * w, render.text_y(o, now, self.caption_block) * h
+                x, y = captioning.text_anchor(o)[0] * w, captioning.text_y(o, now, self.caption_block) * h
                 self.blocks.append((o, (x + bounds[0], y + bounds[1], x + bounds[2], y + bounds[3])))
 
     def title_step(self, title):
-        x, y = render.text_anchor(title.now)[0], render.text_y(title.now, {"size": [self.w, self.h]}, self.caption_block)
+        x, y = captioning.text_anchor(title.now)[0], captioning.text_y(title.now, {"size": [self.w, self.h]}, self.caption_block)
         return title.ratio, x * self.w - title.anchor[0] * title.ratio, y * self.h - title.anchor[1] * title.ratio
 
     def taken(self, group, moves):

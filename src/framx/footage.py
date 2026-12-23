@@ -57,7 +57,7 @@ def _window(c) -> tuple | None:
 def placement(c, n, k, first=0, block=None, cancel=None):
     """Where the whole picture of its file lies in the frame at the k-th frame of a shot, or of an overlay that starts at frame
     `first`, and the part of the frame that shows it, both in pixels as (left, top, right, bottom)."""
-    from . import auto_frame, layers, render, timeline
+    from . import auto_frame, layers, media, render, timeline
     (w, h), shot, window = n["size"], {**c, "source": file_of(c), "zoom": None}, _window(c) or (0, 0, 1, 1)
     if c["kind"] != "media":
         part, shown = layers.showing(shot, n, block, cancel, k)
@@ -71,7 +71,7 @@ def placement(c, n, k, first=0, block=None, cancel=None):
         if c.get("fit") == "cover":
             part = render.crop_window({"focus": c.get("focus") or (.5, .5), "zoom": None}, (across, down), size, 0, 1)
         elif c.get("fit") not in ("pad", "blur"):
-            wide, high = render.fitted_size(size, (across, down))
+            wide, high = media.fitted_size(size, (across, down))
             x, y, across, down = x + (across - wide) / 2, y + (down - high) / 2, wide, high
         shown = x, y, x + across, y + down
     ends = []

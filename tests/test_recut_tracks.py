@@ -4,7 +4,7 @@ import subprocess
 
 import numpy as np
 
-from framx import headless, media, recut, render, review, sound, timeline
+from framx import captioning, headless, media, recut, review, sound, timeline
 from tests.helpers import SessionTestCase, make_index, make_music, make_recording, make_video, sample_words
 
 
@@ -102,8 +102,8 @@ class TestRecutTracks(SessionTestCase):
         def drawn(n):
             """What lies over each picture of the recording."""
             fps, over = timeline.rate(n), defaultdict(set)
-            rows = [((render.text_frames if o["kind"] == "text" else recut._layer_frames)(o["start"], o["end"], fps), o.get("text")) for o in n["overlays"]]
-            rows += [(render.subtitle_frames(s, e, fps), text) for s, e, text in n["subtitles"]]
+            rows = [((captioning.text_frames if o["kind"] == "text" else recut._layer_frames)(o["start"], o["end"], fps), o.get("text")) for o in n["overlays"]]
+            rows += [(captioning.subtitle_frames(s, e, fps), text) for s, e, text in n["subtitles"]]
             rows += [(recut._word_frames(w["s"], w["e"], fps), w["w"]) for w in n.get("caption_words") or []]
             for c in n["video"]:
                 if c["kind"] == "clip":

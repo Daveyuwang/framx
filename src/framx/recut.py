@@ -7,7 +7,7 @@ from copy import deepcopy
 import math
 import re
 
-from . import edit, media, render, timeline
+from . import captioning, edit, media, timeline
 
 STATIC = ("title", "color", "image", "freeze")  # shots with a duration instead of a source range
 # ffmpeg filters that treat every moment alike, as long as no option counts time or frames.
@@ -25,7 +25,7 @@ def _layer_frames(start, end, fps):
 
 
 def _word_frames(start, end, fps):
-    return tuple(math.ceil((t - .0005) * fps) for t in (start, end))  # as render.on_frames
+    return tuple(math.ceil((t - .0005) * fps) for t in (start, end))  # as captioning.on_frames
 
 
 def playback(request, direction, mute):
@@ -341,7 +341,7 @@ def _layers(n, req, kept):
         rate = layer.get("speed", 1) * kept.factor
         if moving and not .25 <= rate <= 4:
             raise ComplexEdit("The new insert speed is outside 0.25 to 4. Use a complete timeline.")
-        frames = render.text_frames if layer["kind"] == "text" else _layer_frames
+        frames = captioning.text_frames if layer["kind"] == "text" else _layer_frames
         for piece in kept.pieces(layer["start"], layer["end"], joined=not plays, frames=frames):
             t0, _, start, end = piece
             item = {**deepcopy(raw), "start": start, "end": end}
@@ -441,7 +441,7 @@ def apply(record, *, cuts=None, remove=None, order=None, trim=None, speed=None, 
         result["audio"] = _sounds(n, req, kept, forward)
     if "subtitles" in req:
         result["subtitles"] = sorted(({"start": start, "end": end, "text": text} for s, e, text in n["subtitles"]
-                                      for _, _, start, end in kept.pieces(s, e, joined=True, frames=render.subtitle_frames)),
+                                      for _, _, start, end in kept.pieces(s, e, joined=True, frames=captioning.subtitle_frames)),
                                      key=lambda line: line["start"])
     if "caption_words" in req:
         result["caption_words"] = sorted(({"w": word["w"], "s": start, "e": end} for word in n["caption_words"]

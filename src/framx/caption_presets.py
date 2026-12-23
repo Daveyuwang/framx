@@ -45,7 +45,7 @@ def words_in(text):
 
 
 def time_lines(lines, heard):
-    """The words of each written line with their times. `heard` is what plays (render.played_words), in output seconds.
+    """The words of each written line with their times. `heard` is what plays (spoken_words.played_words), in output seconds.
 
     A line keeps its start, and its end unless the next line starts first. A word the speech also says starts when it is
     said. The words between share the time by their length, and so does a whole line the speech does not say, such as a

@@ -9,7 +9,7 @@ import sys
 import numpy as np
 from mcp import Client
 
-from framx import headless, media, render, review, review_frames, server, timeline, versions
+from framx import captioning, headless, media, render, review, review_frames, server, timeline, versions
 from tests.helpers import IsolatedTestCase, make_video
 
 
@@ -29,7 +29,7 @@ class TestChatTitles(IsolatedTestCase):
     def test_transparent_label_keeps_contrast_on_a_bright_picture(self):
         def script(bg):
             overlay = {"text":"Open", "position":"top", "size":36, "background":bg}
-            return render.script(timeline.normalize({**self.black, "overlays":[overlay]}), [])
+            return captioning.script(timeline.normalize({**self.black, "overlays":[overlay]}), [])
         plain = script(None)
         self.assertEqual(script("#00000000"), plain)
         self.assertEqual(script("#DDEEFF00"), plain)
@@ -102,7 +102,7 @@ class TestChatTitles(IsolatedTestCase):
         for rate in (Fraction(24), Fraction(25), Fraction(60), Fraction(24000,1001), Fraction(30000,1001), Fraction(60000,1001)):
             for k in (1, 2, 7, 15, 50, 219, 312, 1001, 41512):
                 start, stop = (round(float(i / rate), 3) for i in (k, k+1))
-                self.assertEqual(render.text_frames(start, stop, rate), (k, k+1), (rate, k))
+                self.assertEqual(captioning.text_frames(start, stop, rate), (k, k+1), (rate, k))
 
         rate = Fraction(30000,1001)
         title = {"text": "Chapter", "start": float(5 / rate), "end": float(11 / rate), "position": "top-left"}
@@ -164,8 +164,8 @@ class TestChatTitles(IsolatedTestCase):
         n = review.record(self.out)["timeline"]
         ys, xs = lit_pixels(self.out, .5, (640, 360))
         for o in n["overlays"]:
-            x, _ = render.text_anchor(o)
-            y = render.text_y(o, n, None)
+            x, _ = captioning.text_anchor(o)
+            y = captioning.text_y(o, n, None)
             left, top, right, bottom = review_frames.title_bounds(n, o, None)
             keep = ((xs < 320) == (x < .5)) & ((ys < 180) == (y < .5))
             self.assertGreater(keep.sum(), 50)
@@ -173,7 +173,7 @@ class TestChatTitles(IsolatedTestCase):
             self.assertTrue((ys[keep] >= round(360*y) + top).all() and (ys[keep] < round(360*y) + bottom).all())
             self.assertEqual(render._blocks_captions(o), y > .5)
             if y > .5:
-                self.assertLess(render.text_y(o, n, [.75, .9]), .75)
+                self.assertLess(captioning.text_y(o, n, [.75, .9]), .75)
 
     def test_mcp_append_change_and_protect(self):
         source = make_video(self.media_dir / "Workshop.mp4")

@@ -7,14 +7,11 @@ import hashlib
 import json
 import math
 import os
-import re
 import shutil
 import subprocess
 import tempfile
 import threading
 import time
-import unicodedata
-from bisect import bisect_right
 from collections import Counter
 from fractions import Fraction
 from pathlib import Path
@@ -22,13 +19,10 @@ from pathlib import Path
 import numpy as np
 
 from . import __version__, caption_presets, edit, feedback, file_size, grade as colour_grade, kinetic, records, sequence, sound, timeline, usage
-from .checks import finding
+from .edit import index_of
 from .storage import cache_dir, locked, write_json
-from .media import bt709, ffmpeg, filtered_size, font as font_widths, held_frame, named, opening, picture_input, probe, sdr, video_input
-from . import follow, hide, smooth
-
-FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
-RGB = "YCbCr Matrix: None"  # the .ass header that keeps colours as written, not shifted as for old SD video
+from .media import bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, picture_input, probe, sdr, video_input
+from . import captioning, follow, hide, smooth, spoken_words, timeline_checks
 
 
 def record_path(output) -> Path:
@@ -80,438 +74,8 @@ def changed_after(out: Path) -> dict | None:
         return None
 
 
-def index_of(path: str):
-    """The index of a source, or None when it has none: captions and word checks then skip it."""
-    try:
-        return edit.Index(path)
-    except (OSError, LookupError):
-        return None
-
-
 # An editor's dissolve is a cross-fade; ffmpeg's "dissolve" swaps random pixels, which reads as noise.
 XFADE = {"dissolve": "fade", "grain": "dissolve"}
-
-# --- text: captions, title cards and text overlays, as one ASS script ---
-
-def ass_time(t: float) -> str:
-    cs = max(0, round(t * 100))
-    return f"{cs // 360000}:{cs // 6000 % 60:02d}:{cs // 100 % 60:02d}.{cs % 100:02d}"
-
-
-def _event_time(t: float, fps: Fraction) -> str:
-    """Represent a half-open boundary in the ASS clock without shifting the visible frame.
-
-    Libass accepts only centiseconds. Clamp the nearest one between the previous
-    frame and this frame, using the same millisecond truncation as the renderer.
-    The timeline and SRT may have rounded an exact frame boundary to milliseconds.
-    """
-    tick = float(t * fps)
-    k = round(tick)
-    if abs(tick - k) > .0005 * float(fps) + 1e-9:
-        # Preserve the centisecond convention for freehand cue times between frames.
-        return ass_time(t)
-    if k <= 0:
-        return ass_time(0.)
-    unit = fps.denominator / fps.numerator
-    first = int((k - 1) * unit * 1000) // 10 + 1
-    last = int(k * unit * 1000) // 10
-    if first > last:  # frame intervals shorter than the ASS clock
-        return ass_time(t)
-    return ass_time(max(first, min(last, round(t * 100))) / 100)
-
-
-def ass_colour(hex_: str) -> str:
-    """#RRGGBB or #RRGGBBAA as ASS writes it: &HAABBGGRR, where AA 00 is opaque."""
-    h = hex_.lstrip("#")
-    alpha = 255 - int(h[6:8], 16) if len(h) == 8 else 0
-    return f"&H{alpha:02X}{h[4:6]}{h[2:4]}{h[0:2]}".upper()
-
-
-def ass_text(s: str) -> str:
-    return "\\N".join(" ".join(line.replace("\\", "/").replace("{", "(").replace("}", ")").split()) for line in str(s).splitlines())
-
-
-def caption_look(n: dict, cjk: bool = False) -> dict:
-    """How a timeline's captions are drawn, in pixels: framx's default for the frame's shape with caption_style on
-    top. Heavy white type with an outline and a soft shadow, at most two rows, the word being spoken in yellow (key
-    words instead, when the style names them; neither for Chinese or Japanese unless asked). In a 9:16 phone frame
-    the block sits above the bottom quarter and in from the right, where TikTok, Reels and Shorts draw their own
-    text and buttons; elsewhere it sits a little above the bottom, clear of a player's controls. When every picture
-    clip of a tall or square frame is a split, it sits on the seam between the two crops ("seam" is where its bottom
-    goes then), and between the pictures of a split screen (between_views). `cjk` says the speech is Chinese or
-    Japanese, which picks the font and how wide a character draws."""
-    w, h = n["size"]
-    look = timeline.caption_style(n.get("caption_style"), (w, h)) or {}  # also reads a record made before scales
-    preset = look.get("preset")
-    look = {**caption_presets.PRESETS.get(preset, {}), **look}
-    if n.get("caption_words"):
-        sample = "".join(w["w"] for w in n["caption_words"][:80])
-        cjk = len(edit.TIGHT.findall(sample)) > len(sample) / 3
-    phone = feed(w, h)
-    if any(c.get("caption_safe") for c in n["video"]):
-        # Keep the presenter and the diagram legible when a long line reflows in a narrower frame.
-        look = {"position": .73 if phone else .943, "size": .84 if w > h else .72, **look}
-    subtitles = n.get("subtitles") or []
-    if subtitles and n.get("captions") is False:
-        sample = "".join(t for _, _, t in subtitles[:8])[:200]
-        cjk = len(edit.TIGHT.findall(sample)) > len(sample) / 3
-    if timeline.by_word(n):
-        subtitles = []  # laid out as timed captions
-    font = look.get("font") or ("PingFang SC" if cjk else "Arial Black")
-    # another font is measured on this Mac; one no longer installed draws as wide as Arial Black would
-    face, latin, han = timeline.CAPTION_FONTS.get(font) or (font, *(font_widths(font) or timeline.CAPTION_FONTS["Arial Black"][1:]))
-    size = min(w, h) * (0.088 if phone else 0.08) * look.get("size", 1)
-    side = w * (0.12 if phone else 0.1)
-    edge = w * 0.03  # an area reaching the frame's edge keeps this much, for the outline and wide letters such as "m"
-    left, right = (max(edge, w * look["area"][0]), max(edge, w * (1 - look["area"][1]))) if look.get("area") else (side, side)
-    per = (han / 2 if cjk else latin) + SPACING  # edit.width counts a Chinese or Japanese character as two
-    highlight = look.get("highlight")
-    if highlight is None:
-        highlight = timeline.HIGHLIGHT if look.get("keywords") or not cjk else False
-    # A written cue can reserve its own lines. Adapt long, unbroken cues on a narrow
-    # canvas without changing the sidecar, authored breaks or an explicit type size.
-    if w <= h and subtitles and "size" not in look:
-        widest = max((edit.width(t) for _, _, t in subtitles if "\n" not in t), default=0)
-        line_width = w - left - right
-        # A deliberate break in a wide subtitle can otherwise create a third
-        # line across the subject. Keep its two rows if they still read well.
-        authored = max((edit.width(line) for _, _, t in subtitles if "\n" in t for line in t.splitlines()), default=0)
-        lower = .74 * size
-        if widest * per * size > 3 * line_width:
-            size = max(lower, 2.75 * line_width / (widest * per))
-        if authored * per * size > line_width:
-            size = max(lower, .95 * line_width / (authored * per))
-    outline = size * 0.09
-    rows = 1 if subtitles and (n.get("captions") is False or preset == "bilingual-stack") else 2
-    max_chars = max(4, int((w - left - right) / (size * per)))
-    for _, _, text in subtitles:
-        lines = edit.written_lines(text, max_chars, look.get("keywords") or [])
-        rows = max(rows, sum(math.ceil(edit.width(line) * size * per / (w - left - right)) for line in lines))
-    stacked = preset == "bilingual-stack" and subtitles and n.get("captions") is not False
-    if stacked:
-        # Keep both baselines fixed even while the translation crosses speech boundaries.
-        rows += 2
-    block = (1.1 * size * rows + 2 * outline) / h
-    if (n["video"] and all(c.get("caption_safe") == "lower_third" for c in n["video"])
-            and not (n.get("caption_style") or {}).get("position") and block <= .24):
-        look["position"] = .70
-    seam = round(0.5 + block / 2, 3)
-    pictures = [c for c in n["video"] if c["kind"] in ("clip", "sequence", "freeze", "image")]
-    on_seam = h >= w and pictures and all(timeline.split(c) for c in pictures)
-    framed = w == h and subtitles and pictures and all(c.get("fit") in ("blur", "pad") for c in pictures)
-    usual = seam if on_seam else 0.73 if phone else 0.85 if h > w else 0.935 if framed else 0.88
-    return {**({"preset": preset} if preset else {}), "face": face, "size": size, "colour": look.get("color") or "#FFFFFF", "highlight": highlight,
-            "keywords": look.get("keywords") or [], "box": look.get("background"), "rows": rows, "seam": seam,
-            # placed higher than `block + 0.02`, the first row would leave the frame
-            "bottom": max(block + 0.02, look.get("position") or between_views(n, block, usual) or usual),
-            "left": left, "right": right, "per": per, "max_chars": max_chars,
-            "outline": outline, "shadow": size * 0.04}
-
-
-def shaped(text: str) -> bool:
-    """Whether text needs its letters shaped together (Arabic, Hebrew, Hindi, Thai and other scripts with joined
-    letters or marks over them), which libass does only without letter spacing."""
-    return any(unicodedata.category(c).startswith("M") or unicodedata.bidirectional(c) in ("R", "AL") for c in text)
-
-
-SPACING = 0.02  # letter spacing in caption rows, as a share of the font size: heavy type with an outline runs together
-# (left out, with \fsp0, for text that shaped() says needs it)
-
-
-def caption_box(n: dict, look: dict, rows: int) -> list[float]:
-    """Where captions of `rows` rows are drawn, as [top, bottom] fractions of the frame's height."""
-    h = n["size"][1]
-    return [round(max(0.0, look["bottom"] - (1.1 * look["size"] * rows + 2 * look["outline"]) / h), 3), look["bottom"]]
-
-
-def caption_bottom(n: dict, usual: float, start: float, end: float) -> float:
-    """Where a line of captions ends, as a share of the frame's height: in the usual place, or clear of text that is already in the
-    picture (screen_text.places)."""
-    return next((bottom for a, b, bottom in n.get("caption_places") or [] if bottom and a <= (start + end) / 2 < b), usual)
-
-
-def between_views(n: dict, block: float, usual: float) -> float | None:
-    """Where captions `block` high end when they would cover the lower picture of a tall split screen: midway between
-    two pictures stacked on a plain background, inside the strip they leave empty. None when the usual place is clear
-    or a title is in the way."""
-    w, h = n["size"]
-    overlays = n.get("overlays") or []
-    if h < w or not n["video"] or any(c["kind"] != "color" for c in n["video"]) or any(o.get("move") for o in overlays):
-        return None
-    rows, others = [], []
-    for o in overlays:
-        if o["kind"] == "text":
-            half = 0.6 * _text_pixels(o, n) * len(o["text"].splitlines() or [""]) / h
-            others.append((text_y(o, n, None) - half, text_y(o, n, None) + half))
-            continue
-        left, top, width, height = o["box"]
-        if o["kind"] == "media" and o["fit"] == "contain" and not o["filters"]:
-            try:
-                src = o.get("sequence") or probe(o["path"])
-                drawn = fitted_size((src["width"], src["height"]), (round(width * w), round(height * h)))[1] / h
-                top, height = top + (height - drawn) / 2, drawn
-            except (OSError, RuntimeError, ValueError):
-                pass  # the file moved since: its whole box counts
-        rows.append([top, top + height, left, left + width])
-    views = []
-    for top, end, left, right in sorted(rows):  # pictures side by side make one row
-        if views and top < views[-1][1] - 0.01:
-            views[-1] = [views[-1][0], max(views[-1][1], end), min(views[-1][2], left), max(views[-1][3], right)]
-        else:
-            views.append([top, end, left, right])
-    others += [v[:2] for v in views if v[3] - v[2] < 0.8]  # a logo is no view
-    views = [v for v in views if v[3] - v[2] >= 0.8]
-    if not any(top < usual and end > usual - block for top, end, *_ in views):
-        return None
-    for (_, upper, *_), (lower, *_) in reversed(list(zip(views, views[1:]))):
-        middle = (upper + lower) / 2
-        upper = max([upper, *(end for _, end in others if end <= middle)])
-        lower = min([lower, *(top for top, _ in others if top >= middle)])
-        bottom = (upper + lower + block) / 2
-        if bottom <= usual and not any(top < bottom and end > bottom - block for top, end in others):
-            return round(bottom, 3)
-    return None
-
-
-def rows_high(n: dict, look: dict, cues: list) -> int:
-    """The most rows the captions take. Written lines, and a word on its own, can take all the room there is."""
-    whole = n["subtitles"] or look.get("preset") == "word-pop"
-    return max([look["rows"] if whole else 1, *(len(rows) for *_, rows in cues if not isinstance(rows, str))])
-
-
-def caption_highlight_default(n: dict) -> bool:
-    """Whether a timeline's captions mark the word being spoken when caption_style says nothing about it: yes,
-    except for Chinese or Japanese speech, where a word is one character at a time."""
-    return not spoken_cjk(speech_of(n))
-
-
-def spoken_cjk(speech: list) -> bool:
-    """Whether the speech a timeline captions is mostly Chinese or Japanese, judged by its first words."""
-    text = "".join(w["w"] for _, idx, a, b, *_ in speech for w in idx.words if a <= w["s"] < b)[:200]
-    return len(edit.TIGHT.findall(text)) > len(text) / 3 if text else False
-
-
-def ass_bgr(hex_: str) -> str:
-    """#RRGGBB as an override tag colour: &HBBGGRR&."""
-    h = hex_.lstrip("#")
-    return f"&H{h[4:6]}{h[2:4]}{h[0:2]}&".upper()
-
-
-def marked(rows: list, start: float, look: dict, spoken: bool = True) -> str:
-    """A caption's rows as ASS text, each word escaped and coloured where it is a key word, or, without key words
-    and when `spoken`, from the frame it is spoken on until the next word starts. Punctuation keeps the text colour."""
-    base, mark = ass_bgr(look["colour"]), look["highlight"] and ass_bgr(look["highlight"])
-    words = [w for row in rows for w in row]
-    since = lambda t: max(0, math.floor((t - start) * 1000 + 1e-6) - 1)  # a colour takes a millisecond to change
-    out, k = [], 0
-    for row in rows:
-        text, prev = "", ""
-        for w in row:
-            sep = "" if not prev or edit.TIGHT.match(w[2][:1]) or edit.TIGHT.match(prev[-1:]) else " "
-            if prev and " " in (w[2][:1], prev[-1:]):  # a space the user wrote beside a Chinese or Japanese character
-                sep = " "
-            lead, core, tail = edit.outer(w[2])
-            if mark and core and (w[3] if look["keywords"] else spoken):
-                if look["keywords"]:
-                    tags = f"\\1c{mark}"
-                else:
-                    a = since(w[0])
-                    b = max(a + 1, since(words[k + 1][0] if k + 1 < len(words) else w[1]))
-                    tags = (f"\\1c{mark}" if a == 0 else f"\\t({a},{a + 1},\\1c{mark})") + f"\\t({b},{b + 1},\\1c{base})"
-                core = f"{{{tags}}}{ass_text(core)}{{\\1c{base}}}"
-            else:
-                core = ass_text(core)
-            text += sep + ass_text(lead) + core + ass_text(tail)
-            prev, k = w[2], k + 1
-        out.append(text)
-    return "\\N".join(out)
-
-
-def keyed_text(text: str, look: dict) -> str:
-    """A line the agent wrote, as ASS text with its key words coloured: whole words in spaced writing, anywhere in
-    Chinese or Japanese."""
-    if "\n" in text:
-        return "\\N".join(keyed_text(line, look) for line in text.split("\n"))
-    keys = [k for k in look["keywords"] if k.strip()] if look["highlight"] else []
-    if not keys:
-        return ass_text(text)
-    pattern = "|".join(re.escape(k) if edit.TIGHT.search(k) else rf"(?<![\w'’]){re.escape(k)}(?![\w'’])"
-                       for k in sorted(keys, key=len, reverse=True))
-    esc = lambda x: x.replace("\\", "/").replace("{", "(").replace("}", ")")  # as ass_text, keeping the spaces
-    out, at = "", 0
-    for m in re.finditer(pattern, text, re.I):
-        out += f"{esc(text[at:m.start()])}{{\\1c{ass_bgr(look['highlight'])}}}{esc(m[0])}{{\\1c{ass_bgr(look['colour'])}}}"
-        at = m.end()
-    return out + esc(text[at:])
-
-
-def text_anchor(o):
-    """Horizontal anchor as a share of width, and the matching ASS alignment."""
-    pos = o["position"]
-    left, _, width, _ = o.get("panel_box", (0, 0, 1, 1))
-    if not isinstance(pos, str):
-        return left + width * pos[0], 5
-    if pos.endswith("-left"):
-        return left + .06 * width, 4
-    if pos.endswith("-right"):
-        return left + .94 * width, 6
-    return left + .5 * width, 5
-
-
-def _text_pixels(o, n):
-    w, h = n["size"]
-    size = min(w, h) * o["size"]
-    if "panel_box" in o:
-        w *= o["panel_box"][2]
-        h *= o["panel_box"][3]
-    elif text_anchor(o)[1] == 5:
-        return size
-    # Reserve both margins even on a phone. Allow for capitals, CJK and a backing box.
-    lines = o["text"].splitlines() or [""]
-    widest = max(edit.width(t) + .4 * sum(c in "MW@" for c in t) for t in lines)
-    return min(size, .84 * w / (1 + .67 * widest), .18 * h / len(lines))
-
-
-def text_y(o: dict, n: dict, box: list | None) -> float:
-    """Where a text overlay's centre sits, as a share of the frame's height. "bottom" (0.8) moves up above the
-    captions when they would cover it, as they do in square and wide frames."""
-    pos = o["position"]
-    _, top, _, height = o.get("panel_box", (0, 0, 1, 1))
-    if not isinstance(pos, str):
-        return top + height * pos[1]
-    side = "-" in pos
-    pos = pos.split("-")[0]
-    half = _text_pixels(o, n) * 0.6 * len(o["text"].splitlines() or [""]) / n["size"][1]
-    y = top + height * {"top": 0.12, "center": 0.5, "bottom": 0.8}[pos]
-    # A corner credit on a wide frame sits near the edge, with clearance
-    # for descenders and a backing. Keep the safe area for mobile and panels.
-    if (side and pos == "bottom" and not box and "panel_box" not in o and n["size"][0] >= n["size"][1]):
-        y = min(.94, .96 - half)
-    if pos == "bottom" and box and y - half < box[1] and y + half > box[0]:
-        y = box[0] - half - 0.02
-    return y
-
-
-def on_frames(n: dict, cues: list) -> list:
-    """Captions as they are drawn, with every time on the first output frame at or after it. Speech is counted in the pictures
-    of its shot, which show up to half a frame early or late, so a line keeps its pictures when a cut moves the shot."""
-    fps, spans = timeline.rate(n), timeline.times(n)
-    starts, drawn = [a for a, _ in spans], []
-    for i, (s, e, rows) in enumerate(cues):
-        k = bisect_right(starts, s + .001) - 1
-        c, late = n["video"][k], 0
-        if n["captions"] is not False and not n.get("caption_words") and c["kind"] == "clip" and c["speed"] == 1 and not (
-                c["mute"] or c["reverse"]) and (first := opening(c["source"], c["in"], fps)) is not None:
-            late = c["in"] - first
-        on = lambda t: float(math.ceil((t + late - .0005) * fps) / fps)  # it can be a frame's time rounded to milliseconds
-        begin, end = on(s), on(e)
-        if 0 < end - spans[k][1] < 1.5 / fps:
-            end = spans[k][1]  # the shot ends between two frames, and its last line would flash on the next one
-        if i:  # two lines that meet still do, also where a cut lies between them
-            a, b, text = drawn[-1]
-            drawn[-1] = (a, begin if s - cues[i-1][1] < .001 else min(b, begin), text)
-        drawn.append((begin, end, rows if isinstance(rows, str) else [[(on(w[0]), on(w[1]), *w[2:]) for w in row] for row in rows]))
-    return drawn
-
-
-def script(n: dict, cues: list, look: dict | None = None) -> str | None:
-    """The subtitle script of a timeline, or None when it draws no text. Each cue is (start, end, rows) with its
-    words timed (edit.caption_rows), or (start, end, text) with its rows on lines of their own."""
-    w, h = n["size"]
-    unit, margin = min(w, h), round(w * 0.08)
-    look = look or caption_look(n)
-    style = lambda name, size, colour, bold, outline, back, border, align, mv, left=margin, right=margin, face="Arial", \
-        shadow=0, line=None: (
-        f"Style: {name},{face},{round(size)},{colour},&H00FFFFFF,{line or back},{back},{-1 if bold else 0},0,0,0,100,100,0,0,"
-        f"{border},{outline:.1f},{shadow:.1f},{align},{round(left)},{round(right)},{round(mv)},1")
-    boxed = look["box"]
-    preset = look.get("preset")
-
-    def caption(name, by=1):
-        size = look["size"] * by
-        return style(name, size, ass_colour(look["colour"]), True, look["outline"] * by * (0.5 if boxed else 1),
-                     ass_colour(boxed) if boxed else "&H90000000", 4 if boxed else 1, 2, h * (1 - look["bottom"]),
-                     look["left"], look["right"], look["face"], size * 0.3 if boxed else look["shadow"] * by,
-                     "&H00000000").replace(",100,100,0,0,", f",100,100,{size * SPACING:.1f},0,", 1)
-    styles = [caption("Caption"), *([caption("Word", caption_presets.ALONE)] if preset == "word-pop" else []),
-              style("Title", unit * 0.09, "&H00FFFFFF", True, 0, "&H00000000", 1, 5, 0),
-              style("Line", unit * 0.055, "&H00E6E6E6", False, 0, "&H00000000", 1, 5, 0)]
-    fps = timeline.rate(n)
-    stamp = lambda t: _event_time(t, fps)
-    events = []
-    room = w - look["left"] - look["right"]
-    stack = preset == "bilingual-stack"
-    x, lift = round(look["left"] + room / 2), ((look["rows"] - 2) * .93 + .2) * look["size"]
-    low = lambda s, e: round(h * caption_bottom(n, look["bottom"], s, e))
-    raised = lambda s, e: (h - low(s, e)) * (low(s, e) != round(h * look["bottom"]))  # 0: as its style says
-    for s, e, rows in on_frames(n, cues):
-        if isinstance(rows, str):
-            rows = [[(s, e, x, False) for x in line.split()] for line in rows.splitlines()]
-        if preset == "word-pop":
-            for begin, end, words in caption_presets.pop_events(rows, e, fps):
-                literal = edit.join(word[2] for word in words)
-                wide = max(1, edit.width(literal) * look["size"] * caption_presets.ALONE * look["per"])
-                scale = caption_presets.pop_scale(end - begin, room / wide)
-                flat = r"\fsp0" if shaped(literal) else ""
-                accent = rf"\1c{ass_bgr(look['highlight'])}" if look["highlight"] and not look["keywords"] else ""
-                tags = rf"\q2\pos({x},{low(s, e)}){flat}{scale}{accent}"
-                events.append(f"Dialogue: 0,{stamp(begin)},{stamp(end)},Word,,0,0,0,,{{{tags}}}{keyed_text(literal, look)}")
-            continue
-        wide = max(edit.width(edit.join(x[2] for x in row)) for row in rows) * look["size"] * look["per"]
-        fit = f"\\fscx{int(100 * room / wide)}\\fscy{int(100 * room / wide)}" if wide > room else ""  # one long word
-        flat = "\\fsp0" if shaped("".join(x[2] for row in rows for x in row)) else ""
-        lifted = rf"\pos({x},{round(low(s, e) - lift)})" if stack and n["subtitles"] else ""
-        tags = rf"\q2{lifted}{fit}{flat}"
-        events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,{raised(s, e)},,{{{tags}}}{marked(rows, s, look)}")
-    for s, e, t in [] if timeline.by_word(n) else n["subtitles"]:
-        if stack:
-            first, _, second = t.partition("\n")
-            if cues:
-                first, second = "", t
-            lines = []
-            for text, scale in ((first, 1.), (second, .78)):
-                if not text:
-                    continue
-                face = r"\fnPingFang SC" if edit.TIGHT.search(text) else ""
-                text = "\n".join(edit.written_lines(text, look["max_chars"], look["keywords"]))
-                tags = rf"\fs{max(1, round(look['size'] * scale))}{face}"
-                lines.append(f"{{{tags}}}{keyed_text(text, look)}")
-            body = r"\N".join(lines)
-            events.append(rf"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{{\pos({x},{low(s, e)})\q2}}{body}")
-            continue
-        t = "\n".join(edit.written_lines(t, look["max_chars"], look["keywords"]))
-        flat = "{\\fsp0}" if shaped(t) else ""
-        events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,{raised(s, e)},,{flat}{keyed_text(t, look)}")
-    for c, (s, e) in zip(n["video"], timeline.times(n)):
-        if c["kind"] == "title" and not c.get("motion"):
-            text = "{\\fad(250,0)}" + ass_text(c["title"][0]) + ("\\N{\\rLine}" + "\\N".join(map(ass_text, c["title"][1:])) if c["title"][1:] else "")
-            events.append(f"Dialogue: 1,{stamp(s)},{stamp(e)},Title,,0,0,0,,{text}")
-    box = caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None
-    for k, o in enumerate(n["overlays"]):
-        if o["kind"] != "text":
-            continue
-        size, boxed = _text_pixels(o, n), bool(o["background"])
-        # Keep small counters open on a phone. A soft offset shadow carries the
-        # contrast beyond the thin, opaque edge without swallowing the strokes.
-        back = ass_colour(o["background"]) if boxed else "&H75000000"
-        styles.append(style(f"T{k}", size, ass_colour(o["color"]), o["bold"], size * .35 if boxed else max(1, size * .029),
-                            back, 3 if boxed else 1, 5, 0, shadow=0 if boxed else size * .038,
-                            line=back if boxed else "&H00000000"))
-        x, align = text_anchor(o)
-        y = text_y(o, n, box)
-        intro, outro = (round(sec * 1000) for sec in timeline.overlay_fades(o))
-        tags = f"\\an{align}\\pos({round(x * w)},{round(y * h)})" + (f"\\fad({intro},{outro})" if intro or outro else "") \
-            + (f"\\alpha&H{round(255 * (1 - o['opacity'])):02X}&" if o["opacity"] < 1 else "")
-        events.append(f"Dialogue: 2,{stamp(o['start'])},{stamp(o['end'])},T{k},,0,0,0,,{{{tags}}}{ass_text(o['text'])}")
-    if not events:
-        return None
-    return "\n".join(["[Script Info]", "ScriptType: v4.00+", RGB, f"PlayResX: {w}", f"PlayResY: {h}", "WrapStyle: 0",
-                      "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
-                      ("Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
-                       "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
-                       "MarginL, MarginR, MarginV, Encoding"), *styles, "",
-                      "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text", *events, ""])
-
 
 # --- the picture ---
 
@@ -899,17 +463,6 @@ def panel_layout(clip, size, top):
                                for (sw, sh), box in zip(sizes, notes))):
         return None
     return [dims(chart, large), *sizes], foot, gap, (room+gap)//2
-
-
-def fitted_size(src: tuple, box: tuple, cover: bool = False, div: int = 1) -> tuple[int, int]:
-    """The size ffmpeg's scale gives a picture of size `src` brought to `box` with its aspect kept: inside it
-    (force_original_aspect_ratio=decrease), or covering it (increase), a multiple of `div` (force_divisible_by)."""
-    (iw, ih), (bw, bh) = src, box
-    near = lambda a, b, c: (a * b + c // 2) // c  # av_rescale: a * b / c rounded to the nearest
-    tw, th = near(bh, iw, ih * div) * div, near(bw, ih, iw * div) * div
-    if cover:
-        return -(-max(tw, bw) // div) * div, -(-max(th, bh) // div) * div
-    return min(tw, bw) // div * div, min(th, bh) // div * div
 
 
 def blend_patch(parts: list, cur: str, k: int, mode: str, box: tuple, size: tuple, moving: tuple | None = None) -> str:
@@ -1437,11 +990,11 @@ def card_still(n: dict, index: int, dest: Path):
             first = round(n["video"][index]["start"] / timeline.rate(n) * sound.RATE)
             pcm = sound.mix(n)[0][first:]
         inputs, filters = graph(pic, origin=origin, tmp=tmp, pcm=pcm)
-        text = script(card, []) if clip["kind"] == "title" else None
+        text = captioning.script(card, []) if clip["kind"] == "title" else None
         draw = ""
         if text:
             (Path(tmp) / "card.ass").write_text(text)
-            draw = f"subtitles=filename=card.ass:fontsdir={FONTS},"
+            draw = f"subtitles=filename=card.ass:fontsdir={captioning.FONTS},"
         filters += f";[vout]{draw}trim=start_frame={middle - origin}[card]"
         subprocess.run([ffmpeg(), "-v", "error", "-y", *inputs, "-filter_complex", filters, "-map", "[card]",
                         "-frames:v", "1", str(dest)], cwd=tmp, check=True)
@@ -1450,411 +1003,6 @@ def card_still(n: dict, index: int, dest: Path):
 
 
 # --- rendering ---
-
-def speech_of(n: dict, *, require_word_times: bool = False, any_track: bool = False) -> list:
-    """The speech a timeline plays, in output order: clips with their sound on and voice tracks, each as
-    (name, index, in, out, output start, speed). Both are captioned and checked. When neither says a word, it is the
-    talk of a picture on screen, as in a split screen. With `any_track`, all of these count, and songs too."""
-    spans, indexes = timeline.times(n), {}
-    video = n["video"]
-
-    def index(src):
-        if src not in indexes:
-            indexes[src] = index_of(src)
-        return indexes[src]
-    speech = []
-    for i, (c, (s, _)) in enumerate(zip(video, spans)):
-        if c["kind"] != "clip" or c["mute"] or c["reverse"] or not (idx := index(c["source"])):
-            continue
-        prev = video[i - 1] if i > 0 else None
-        nxt = video[i + 1] if i + 1 < len(video) else None
-        a, b, at = c["in"], c["out"], s
-        if j := c.get("j_cut"):
-            a, at = round(max(0.0, a - j), 6), s - j
-        elif prev and (lp := prev.get("l_cut")):
-            a, at = round(a + lp, 6), s + lp
-        if l := c.get("l_cut"):
-            b = round(b + l, 6)
-        elif nxt and (jn := nxt.get("j_cut")):
-            b = round(b - jn, 6)
-        speech.append((f"video clip {i + 1}", idx, a, b, at, c["speed"]))
-    shown = []
-    for k, a in enumerate(n["audio"], 1):
-        voice = any_track or a["role"] == "voice"
-        if a.get("lost") or a["loop"] or not (voice or a["role"] == "effect" and timeline.on_screen(n["overlays"], a)) \
-                or not (idx := index(a["source"])):
-            continue
-        if idx.words and not timeline.keeps_audio_timing(a.get("filters")):
-            if require_word_times and voice:
-                raise ValueError(f"audio {k}: the voice filters cannot reuse indexed word times. Use start, in or speed "
-                                 "to place speech, or apply the filters to a new audio file and index it.")
-            continue  # inspecting an earlier render, possibly indexed only after encoding
-        end = a["in"] + (a["end"] - a["start"]) * a["speed"]
-        (speech if voice else shown).append(
-            (f"audio {k}", idx, a["in"], round(end, 6) if a.get("anchor") else round(end, 3), a["start"], a["speed"]))
-    for k, o in enumerate(n["overlays"], 1):
-        if o["kind"] == "media" and not o["still"] and not o["mute"] and (idx := index(o["path"])):
-            shown.append((f"overlay {k}", idx, o["in"], round(o["in"] + o["end"] - o["start"], 3), o["start"], 1))
-    if any_track or not any(a <= w["s"] < b for _, idx, a, b, *_ in speech for w in idx.words):
-        speech += shown
-    return sorted(speech, key=lambda x: x[4])
-
-
-def lost_cues(n: dict) -> list[dict]:
-    """Pinned audio cues whose source moment is no longer in the cut or could not be placed."""
-    out = []
-    for k, a in enumerate(n["audio"], 1):
-        if not a.get("lost"):
-            continue
-        anchor = a.get("anchor") or {}
-        src = Path(anchor.get("source") or a["source"]).name
-        at_src = anchor.get("at")
-        why = anchor.get("reason") or f"{src} at {at_src:g} s does not play in any clip"
-        detail = (f"{Path(a['source']).name} is muted because {why}: re-pin it to a moment that stays in the cut, "
-                  'remove the track, or replace "pin" with "start"')
-        out.append(finding("Sound cue lost its moment", detail, kind="cue_lost", track=f"audio {k}"))
-    return out
-
-
-def timeline_findings(n: dict, speech: list | None = None, captioned: tuple | None = None, placed: bool = True) -> list[dict]:
-    """What a timeline gets wrong that can be told without watching it: cut edges that clip a word, a few frames of
-    another shot at a clip's edge, lines in another language without subtitles, music joined between bar lines or
-    inside a sung line, lost pinned cues, and, unless `placed` is False (a file rendered before framx placed captions
-    this way), captions placed where a phone app draws its own text and buttons and text that covers the captions."""
-    speech = speech_of(n) if speech is None else speech
-
-    def silent(name, t):
-        kind, i = played_by(name)
-        return any(x <= t <= y for x, y in n[kind][i].get("mute_at", ()))
-    edges = [finding(f'Cut interrupts “{word}”', detail, at + (t - a) / speed, kind="clipped_word", track=name, word=word)
-             for first, last, idx, a, b, at, speed in played_through(speech, n)
-             for t, word, detail in edit.clipped_edges(idx, a, b) if not silent(name := first if t == a else last, t)]
-    own = n.get("caption_file") or {}
-    found = edges + flashes(n) + unsubtitled(speech, n["subtitles"] + (own.get("captions") or []) + (own.get("other") or [])) \
-        + unspoken(n, speech) + off_the_bar(n) + lost_cues(n)
-    if placed:
-        found += caption_place(n, *(captioned or _caption_cues(n, speech)))
-    return found
-
-
-FLASH = 0.2  # seconds: a piece of another shot shorter than this flashes by; a longer one reads as a quick cut
-CUT = 0.1  # ffmpeg's scene score from which a shot change is a cut (hard_cut)
-
-
-def hard_cut(path: str, t: float) -> bool:
-    """Whether a file's picture changes at once at t, as at a cut: ffmpeg's scene score on the frame nearest t is CUT
-    or more. At the cuts that flashed in real clips it was 0.23 to 1; where an index found a shot change in fast
-    movement within one shot (arms swept across a crowd), about 0.05."""
-    start = max(0.0, t - 0.1)
-    log = subprocess.run([ffmpeg(), "-v", "error", "-ss", f"{start:.3f}", "-t", "0.2", "-i", path, "-vf",
-                          "select='gte(scene,0)',metadata=print:file=-", "-an", "-f", "null", "-"],
-                         capture_output=True, text=True).stdout
-    scores = [(abs(start + float(p) - t), float(s)) for p, s in re.findall(r"pts_time:([0-9.]+)\s+lavfi\.scene_score=([0-9.]+)", log)]
-    return bool(scores) and min(scores)[1] >= CUT
-
-
-def flashes(n: dict) -> list[dict]:
-    """Clips whose in or out point sits a few frames from a cut in their file, so those frames of the shot before (or
-    after) flash by between the clip before and the clip's own shot: in the agent benchmark, a clip that started 0.1 s
-    before a talk cut from a wide shot to a close-up flashed three frames of the wide shot. The shot changes come from
-    the file's index, each confirmed as a cut in the picture. An edge the picture plays straight through
-    (timeline.seamless) or a transition blends is left alone."""
-    fps, through, indexes, out = float(timeline.rate(n)), timeline.seamless(n), {}, []
-    for j, (c, (a, b)) in enumerate(zip(n["video"], timeline.times(n))):
-        if c["kind"] != "clip":
-            continue
-        if c["source"] not in indexes:
-            indexes[c["source"]] = index_of(c["source"])
-        idx = indexes[c["source"]]
-        changes = [sh["s"] for sh in idx.shots if c["in"] < sh["s"] < c["out"]] if idx else []
-        if not changes:
-            continue
-        f = idx.meta.get("fps") or fps
-        nxt = n["video"][j + 1] if j + 1 < len(n["video"]) else None
-        hidden = (j in through or bool(c["transition"]), j + 1 in through or bool(nxt and nxt["transition"]))
-        for key, change, kept in (("in", changes[0], changes[0] - c["in"]), ("out", changes[-1], c["out"] - changes[-1])):
-            head = (key == "in") != c["reverse"]  # where it plays: at the clip's start or at its end
-            # the render drops the file's frames before "in", so the piece plays from the first frame after it (the
-            # index gives times to the millisecond)
-            first = kept - math.floor((kept + 0.001) * f) / f if key == "in" else 0.0
-            frames = round(kept / c["speed"] * fps) - round(first / c["speed"] * fps)
-            if hidden[0 if head else 1] or frames < 1 or kept / c["speed"] >= FLASH or not hard_cut(c["source"], change):
-                continue
-            at = a if head else b - kept / c["speed"]
-            where, way = ("before", "earlier") if key == "in" else ("after", "later")
-            out.append(finding("A few frames of another shot flash by",
-                               f'"{key}" {c[key]:.2f} s is {kept:.2f} s {where} {Path(c["source"]).name} cuts to another shot '
-                               f"at {change:.2f} s, so {frames} frame{'' if frames == 1 else 's'} of the shot {where} "
-                               f"{'flashes' if frames == 1 else 'flash'} by: "
-                               f'set "{key}" to {change:.2f}, on the shot change, or {way}, so that shot plays long enough '
-                               "to be seen", at, at + kept / c["speed"], kind="flash", track=f"video clip {j + 1}"))
-    return out
-
-
-def played_words(n: dict, speech: list) -> list[tuple]:
-    """Every word that plays, in output order, as (start, end, word, index of its file) in output seconds: placed as
-    the captions place them (edit.placed)."""
-    runs = played_through(speech, n)
-    return sorted(((ws, we, w, runs[k][2]) for k, ws, we, w in edit.placed([(i.words, a, b, at, sp) for _, _, i, a, b, at, sp in runs])),
-                  key=lambda x: x[0])
-
-
-def played_by(name: str) -> tuple[str, int]:
-    """The track and index of what plays a row of speech_of."""
-    kind, k = name.rsplit(" ", 1)
-    return {"video clip": "video", "overlay": "overlays"}.get(kind, kind), int(k) - 1
-
-
-def track_speech(n: dict) -> list[dict]:
-    """The words of narration and of pictures that talk on screen, in output seconds, each with the item it moves with."""
-    rows = []
-    for run in speech_of(n):
-        kind, i = played_by(run[0])
-        if kind != "video" and (words := played_words(n, [run])):
-            rows.append({"kind": kind, "i": i,
-                         "words": [{"w": w["w"], "s": round(s, 3), "e": round(e, 3)} for s, e, w, _ in words]})
-    return rows
-
-
-def silenced_words(n: dict) -> list[dict]:
-    """The words mute_at silences, in output seconds. Captions still show them."""
-    rows, plays = [], {(h.track, h.i): h for h in timeline.heard(n)}
-    for name, idx, a, b, *_ in speech_of(n):
-        h = plays[played_by(name)]
-        for x, y in n[h.track][h.i].get("mute_at", ()):
-            rows += [{"w": w["w"], "s": round(h.output(w["on"]), 3), "e": round(h.output(w["off"]), 3), "p": 1.0}
-                     for w in idx.words if a <= w["s"] < b and x <= (w["on"] + w["off"]) / 2 <= y]
-    return sorted(rows, key=lambda w: w["s"])
-
-
-def silences(tl: dict) -> list[dict]:
-    """When the movie of a timeline is silent on purpose, with the words said there."""
-    n = timeline.normalize(tl)
-    words = silenced_words(n)
-    return [{"start": round(a, 2), "end": round(b, 2), "text": _said(words, a, b)} for a, b in timeline.silenced(n)]
-
-
-def _said(words, a, b):
-    return edit.join(w["w"] for w in words if a <= (w["s"] + w["e"]) / 2 <= b).strip(" ,.;:!?，。；：！？、")
-
-
-def _muted(n):
-    """What the user muted, by its words or else by its place in the file, so that a later cut leaves the names as they are."""
-    words, names = silenced_words(n), []
-    for h in timeline.heard(n):
-        item = n[h.track][h.i]
-        for a, b in item.get("mute_at", ()):
-            start, end = sorted((h.output(a), h.output(b)))
-            if start < end:
-                names.append(_said(words, start, end) or f"{Path(item.get('source') or item['path']).name} [{a:g}-{b:g}]")
-    return names
-
-
-def written_words(n: dict, lines: list) -> list[list[dict]]:
-    """The words of lines the user wrote, timed by what plays under them (caption_presets.time_lines)."""
-    return caption_presets.time_lines(lines, played_words(n, speech_of(n, any_track=True)) if lines else [])
-
-
-def unspoken(n: dict, speech: list) -> list[dict]:
-    """The caption_file's Caption lines whose words are mostly not spoken within 0.6 s of them: a line written from
-    other words or times, or left where it was after the edit around it changed. Only lines over speech with a
-    transcript are judged; check_video compares the others with what it hears."""
-    own = n.get("caption_file") or {}
-    played = played_words(n, speech) if own.get("captions") else []
-    if not played:
-        return []
-    from .capcheck import tokens  # capcheck imports this module
-    said = [(s, e, set(tokens(w["w"]))) for s, e, w, _ in played]
-    known = [(at, at + (b - a) / sp) for _, _, i, a, b, at, sp in played_through(speech, n)  # spans whose transcript has
-             if any(w["s"] < b and w["e"] > a for w in i.words)]  # words there (not b-roll indexed without speech)
-    out = []
-    for s, e, text in own["captions"]:
-        if not any(ks < e and ke > s for ks, ke in known):
-            continue
-        words = tokens(text)
-        near = {t for ws, we, got in said if ws < e + 0.6 and we > s - 0.6 for t in got}
-        missing = [t for t in words if t not in near]
-        if 2 * len(missing) > len(words):
-            line = " / ".join(text.splitlines())
-            out.append(finding(f"Caption “{line[:40]}” is not what is said",
-                               f'wrong caption words: {Path(own["path"]).name} has the Caption line "{line}" at {s:.2f}-{e:.2f} '
-                               f"s, but {len(missing)} of its {len(words)} words are not spoken within 0.6 s of it: write it "
-                               "again from the word times in the .words.json that render and dry_run write next to the video",
-                               s, e, kind="caption_words", line=line))
-    return out
-
-
-def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
-    """Captions that caption_style placed under a phone app's own text and buttons (the bottom quarter and right
-    edge of a 9:16 frame), captions over text that is already in the picture, and text overlays and waveforms that cover
-    the captions while they are up."""
-    w, h = n["size"]
-    spans = sorted([(s, e) for s, e, _ in cues] + [(s, e) for s, e, _ in n["subtitles"]])
-    if not spans:
-        return []
-    out = []
-    if feed(w, h) and (look["bottom"] > 0.74 or look["right"] < 0.12 * w - 1):
-        low = look["bottom"] > 0.74
-        out.append(finding("Captions sit under the app's buttons",
-                           f"caption_style {'position' if low else 'area'} puts the captions "
-                           f"{'in the bottom quarter' if low else 'at the right edge'} of the 9:16 frame, where TikTok, "
-                           "Reels and Shorts draw the account, description and buttons: give "
-                           + ('"position": null for framx\'s placement (null also clears one the user\'s profile keeps), '
-                              "or 0.73 or less" if low else '"area": null, or keep its right edge at 0.88 or less'),
-                           spans[0][0], spans[-1][1], kind="caption_under_buttons", track="captions"))
-    if over := [(s, e) for s, e, bottom in n.get("caption_places") or [] if bottom is None]:
-        out.append(finding("Captions cover text in the picture",
-                           "they lie over text that is already in the picture at "
-                           + ", ".join(f"{s:.1f}-{e:.1f} s" for s, e in over[:4]) + ", …" * (len(over) > 4) + ": "
-                           + ('leave out caption_style position, or give null, and framx puts them clear of it'
-                              if (n["caption_style"] or {}).get("position") else
-                              'framx found no clear place. "caption_safe": true on the shot makes room'),
-                           over[0][0], over[-1][1], kind="covers_captions", track="captions", by="picture"))
-    top, usual = caption_box(n, look, rows_high(n, look, cues))
-    box, high = caption_box(n, look, look["rows"]), usual - top
-    unit = min(w, h)
-    for k, o in enumerate(n["overlays"], 1):
-        if o["kind"] == "waveform":
-            top, bottom = o["box"][1], o["box"][1] + o["box"][3]
-        elif o["kind"] == "text":
-            half = unit * o["size"] * 0.6 * len(o["text"].splitlines() or [""]) / h
-            top, bottom = text_y(o, n, box) - half, text_y(o, n, box) + half
-        else:
-            continue
-        hit = [(max(s, o["start"]), min(e, o["end"]), low) for s, e in spans if s < o["end"] and e > o["start"]
-               and top < (low := caption_bottom(n, usual, s, e)) and bottom > low - high]
-        if not hit:
-            continue
-        where = (f"sits across the captions, which span {hit[0][2] - high:.2f} to {hit[0][2]:.2f} of the frame's height, at "
-                 f"{hit[0][0]:.1f}-{hit[-1][1]:.1f} s: move ")
-        if o["kind"] == "waveform":
-            out.append(finding("Waveform covers the captions", f"the waveform, overlay {k}, {where}its box clear of them",
-                               hit[0][0], hit[-1][1], kind="covers_captions", by="waveform"))
-        else:
-            out.append(finding("Text covers the captions",
-                               f"text overlay {k} (“{o['text'][:40]}”) {where}it with "
-                               '"position": "top", "bottom" or [x, y] clear of them, or move the captions with caption_style '
-                               "position", hit[0][0], hit[-1][1], kind="covers_captions", by="text"))
-    return out
-
-
-def played_through(speech: list, n: dict) -> list:
-    """Speech spans joined where clips play their sound straight on (timeline.sound_runs), or where a voice track
-    carries a clip's speech across a cutaway: the mix plays them as one stretch, so the seam is no cut and no caption
-    break. Each span as (first clip, last clip, index, in, out, output start, speed)."""
-    run_of = {k: r[0] for r in timeline.sound_runs(n) for k in r}
-    tol = 1 / float(timeline.rate(n)) + 0.001
-    out, open_run = [], {}
-    for what, idx, a, b, at, speed in speech:
-        k = int(what.rsplit(" ", 1)[1]) - 1 if what.startswith("video clip ") else None
-        r = run_of.get(k)
-        if r is not None and r in open_run:
-            j = open_run[r]
-            first, _, pidx, pa, _, pat, psp = out[j]
-            out[j] = (first, what, pidx, pa, b, pat, psp)
-            continue
-        if k is None:  # an L-cut continuation voice track joins the clip span it picks up from
-            match = next((j for j in range(len(out) - 1, -1, -1)
-                          if out[j][1].startswith("video clip ") and out[j][2].source == idx.source
-                          and abs(out[j][6] - speed) < 1e-6 and abs(a - out[j][4]) <= 0.002 + 1e-9
-                          and abs(at - (out[j][5] + (out[j][4] - out[j][3]) / out[j][6])) <= tol), None)
-            if match is not None:
-                first, _, pidx, pa, _, pat, psp = out[match]
-                out[match] = (first, what, pidx, pa, b, pat, psp)
-                continue
-        if r is not None:
-            open_run[r] = len(out)
-        out.append((what, what, idx, a, b, at, speed))
-    return out
-
-
-def problems(n: dict, speech: list | None = None, captioned: tuple | None = None) -> list[str]:
-    return [issue["detail"] for issue in timeline_findings(n, speech, captioned)]
-
-
-def taste(n: dict) -> dict:
-    """The choices of a timeline that carry over to the next video: how captions look, whether crops follow
-    their subject, how the music sits (comes up between the voices, fades out), beat snapping, and how the whole
-    sounds, opens and closes."""
-    crops = [c for c in n["video"] if c["kind"] == "clip" and c["fit"] == "crop" and not c.get("camera")]
-    music = [a for a in n["audio"] if a["role"] == "music"]
-    return {"caption_style": n.get("caption_style"),
-            "reframe": ("follow" if any(c["focus"] == "follow" for c in crops) else "still") if crops else None,
-            "duck": bool(music[0]["duck"]) if music else None,
-            "music_fade": music[0]["fade_out"] if music else None,
-            "snap": n["snap"]["to"] if n.get("snap") else None,
-            "loudness": n["loudness"] or False, "voice_clean": bool(n.get("voice_clean")),
-            "fade_in": n["fade_in"], "fade_out": n["fade_out"]}
-
-
-def unsubtitled(speech: list, subtitles: list) -> list[dict]:
-    """Lines in another language that play with no subtitle over them: captions leave them out."""
-    out = []
-    for what, i, a, b, at, speed in speech:
-        for s in i.sentences:
-            if s.get("lang") and s["s"] < b and s["e"] > a:
-                t0, t1 = at + (max(s["s"], a) - a) / speed, at + (min(s["e"], b) - a) / speed
-                if t1 - t0 >= 0.5 and not any(x[0] < t1 and x[1] > t0 for x in subtitles):
-                    lang = edit.language(s["lang"])
-                    out.append(finding(f"{lang} speech needs a subtitle",
-                                       f"{lang} speech at {t0:.2f}-{t1:.2f} s has no subtitle "
-                                       f"(\"{s['text'][:60]}\"): add one to the timeline's subtitles, in English", t0, t1,
-                                       kind="missing_subtitle", track=what, language=s["lang"]))
-    return out
-
-
-def off_the_bar(n: dict) -> list[dict]:
-    """Music that starts or stops between bar lines without a fade: a join in the middle of a bar is heard."""
-    from . import sound
-    out = []
-    for k, a in enumerate(n["audio"], 1):
-        if a["role"] != "music" or not timeline.keeps_audio_timing(a.get("filters")):
-            continue
-        try:
-            m = sound.music(a["source"])
-        except (OSError, RuntimeError, ValueError):
-            continue
-        bars = np.array(m["bars"])
-        if len(bars) < 2:
-            continue
-        gap = float(np.median(np.diff(bars))) / (m["meter"] or 4)
-        off = lambda t: float(np.min(np.abs(bars - t)))
-        span = (a["end"] - a["start"]) * a["speed"]
-        cycle = m["duration"] - a["in"]
-        if a["loop"] and cycle > 0 and span > cycle:
-            rem = span % cycle
-            stop = m["duration"] if rem < 1e-6 else a["in"] + rem
-        else:
-            stop = a["in"] + span
-        if a["in"] > 0.5 and a["fade_in"] < 0.3 and off(a["in"]) > max(0.06, 0.15 * gap):
-            near = float(bars[np.argmin(np.abs(bars - a["in"]))])
-            out.append(finding("Music starts between bars",
-                               f"enters the song at {a['in']:.2f} s, between bar lines (nearest bar {near:.2f} s): "
-                               "start on a bar, or fade in", a["start"], kind="music_off_bar", track=f"audio {k}", edge="start"))
-        natural = (m["last_sound"] or m["duration"]) - stop < 0.5
-        sung = index_of(a["source"])  # a song with words: a join inside a sung phrase is heard however it sits on the bar
-        if sung and sung.words:
-            ws = sung.words
-            def breath(t):  # between two sung words with a pause of a quarter second or more
-                k = next((k for k, x in enumerate(ws) if x["s"] > t), len(ws))
-                prev, nxt = (ws[k - 1] if k else None), (ws[k] if k < len(ws) else None)
-                return not (prev and prev["e"] > t) and (not prev or not nxt or nxt["s"] - prev["e"] >= 0.25)
-            for t, which in ((a["in"], "enters"), (stop, "leaves")):
-                if (t > 0.5 if which == "enters" else not natural) and not breath(t):
-                    good = [float(b) for b in bars if abs(b - t) <= 4 and breath(b)]
-                    near = min(good, key=lambda b: abs(b - t)) if good else None
-                    said = " ".join(x["w"] for x in ws if t - 2 < x["s"] < t + 2)[:60]
-                    detail = (f"{which} the song at {t:.2f} s in the middle of a sung phrase (\"{said}\")"
-                              + (f": the nearest bar line in a breath is {near:.2f} s" if near is not None else
-                                 ": join in a breath between phrases"))
-                    out.append(finding("Music cuts into a sung phrase", detail, a["start"] if which == "enters" else a["end"],
-                                       kind="music_mid_phrase", track=f"audio {k}"))
-        if not natural and a["fade_out"] < 0.3 and off(stop) > max(0.06, 0.15 * gap):
-            near = float(bars[np.argmin(np.abs(bars - stop))])
-            out.append(finding("Music ends between bars",
-                               f"leaves the song at {stop:.2f} s, between bar lines (nearest bar {near:.2f} s): "
-                               "end on a bar, or fade out", a["end"], kind="music_off_bar", track=f"audio {k}", edge="end"))
-    return out
 
 
 HISTORY_LIMIT = 20  # previous timeline snapshots kept per rendered output for Revert
@@ -1936,113 +1084,6 @@ def with_defaults(tl: dict, kept: dict) -> tuple[dict, dict]:
     return tl, applied
 
 
-def _caption_words(idx, start, end, speed, cancel):
-    """Find Chinese and Japanese phrase pauses that Whisper included in adjacent word timestamps."""
-    if idx.meta.get("language") not in ("zh", "yue", "ja"):
-        return idx.words
-    from .index import HOP, energy_db
-    from .media import SR
-
-    words = [w for w in idx.words if w.get("on", w["s"]) >= start - 0.05 and w.get("off", w["e"]) <= end + 0.05]
-    # A quiet interval must last 300 ms in playback. Search near a boundary, allowing
-    # 120 ms of alignment error before it and 160 ms into the following token.
-    required = math.ceil(0.30 * speed / HOP)
-    levels = None
-    for i in range(1, len(words)):
-        prev, word = words[i - 1], words[i]
-        if word["s"] - prev["e"] > 0.6 * speed:
-            continue  # caption_rows already starts a new phrase here
-        first = max(0, round((prev["e"] - 0.12 - start) / HOP))
-        at = max(0, round((word["s"] - start) / HOP))
-        last = min(at + 16, round((word["e"] - 0.08 - start) / HOP) - required)
-        if first > last:
-            continue
-        if levels is None:
-            audio = sound.decode(idx.source, start, end - start, rate=SR, channels=1, cancel=cancel)
-            levels = energy_db(audio[:, 0])
-        window = levels[first:last + required]
-        if len(window) < required:
-            continue
-        # Compare with the local speaking level so a quiet recording or a sustained
-        # vowel alone does not introduce a break.
-        nearby = levels[max(0, at - 100):at + 100]
-        if len(nearby):
-            quiet = window < np.percentile(nearby, 80) - 15
-            if np.lib.stride_tricks.sliding_window_view(quiet, required).all(axis=1).any():
-                words[i] = {**word, "caption_pause": True}
-    return words
-
-
-def _caption_cues(n, speech, grouped=False, cancel=None) -> tuple[list, dict]:
-    """The captions a timeline burns in, each as (start, end, rows) with its words timed, and how they look: the
-    speech, or the written lines when a word effect plays on them. With `grouped`, how framx groups the spoken words
-    into captions also when the timeline's captions are off."""
-    look = caption_look(n, spoken_cjk(speech))
-    if n["captions"] is False and not grouped:
-        if not timeline.by_word(n):
-            return [], look
-        segments = [(words, words[0]["s"], words[-1]["e"], words[0]["s"], 1) for words in written_words(n, n["subtitles"])]
-        return edit.caption_rows(segments, look["max_chars"], rows=2, keywords=look["keywords"], written=True), look
-    if n.get("caption_words"):
-        segments = [(n["caption_words"], 0, n["duration"], 0, 1)]
-    else:
-        segments = [(_caption_words(idx, a, b, speed, cancel), a, b, at, speed)
-                    for _, _, idx, a, b, at, speed in played_through(speech, n)]
-    cues = edit.caption_rows(segments, look["max_chars"], rows=2, keywords=look["keywords"])
-    # The last requested out-point can round down to a whole video frame. A sidecar must
-    # finish inside the delivered movie, including at fractional frame rates.
-    end = _last_ms(n)
-    return [(s, min(e, end), rows) for s, e, rows in cues if s < end], look
-
-
-def _placed_captions(n, speech, before=None, report=None, cancel=None) -> tuple[list, dict]:
-    """_caption_cues, and where the lines go that would cover text in the picture (n["caption_places"]). A movie saved before framx
-    looked for such text keeps its captions in their place."""
-    from . import screen_text
-    cues, look = _caption_cues(n, speech, cancel=cancel)
-    was = before and before["timeline"]
-    if (cues or n["subtitles"]) and not (was and "caption_places" not in was and (before.get("cues") or was.get("subtitles"))
-                                         and all(was.get(key) == n[key] for key in ("size", "caption_style"))):
-        try:
-            n["caption_places"] = screen_text.places(n, cues, look, cancel, report or (lambda share: None))
-        except (OSError, RuntimeError):  # without Apple's compiler, for example
-            pass
-    return cues, look
-
-
-def _last_ms(n):
-    return math.floor(n["frames"] * 1000 / timeline.rate(n)) / 1000
-
-
-def words_of(out: Path, n: dict, played: list, grouped: list) -> dict:
-    """What <output stem>.words.json holds: every word that plays (played_words), at its time in the output, with its
-    file (an index into sources) and its start there ("at", what fix_words takes), "lang" on a word in another
-    language; and how framx groups the words into captions at the timeline's caption_style, each row's words timed
-    as in "words". Times in seconds, to the millisecond."""
-    sources = list(dict.fromkeys(idx.source for *_, idx in played))
-    end = _last_ms(n)
-    r = lambda t: min(end, round(t, 3))
-    return {"output": str(out), "size": n["size"], "duration": n["duration"], "sources": [] if n.get("caption_words") else sources,
-            "words": n.get("caption_words") or [{"w": w["w"], "s": r(s), "e": r(e), "src": sources.index(idx.source), "at": round(w["s"], 3),
-                       **({"lang": w["lang"]} if w.get("lang") else {})} for s, e, w, idx in played],
-            "cues": [{"s": s, "e": e, "rows": [[{"w": x[2], "s": r(x[0]), "e": r(x[1])} for x in row] for row in rows]}
-                     for s, e, rows in grouped]}
-
-
-def plain(cues: list) -> list:
-    """Timed caption rows as (start, end, text), a cue's rows on lines of their own: what the record and .srt keep."""
-    return [(s, e, "\n".join(edit.join(w[2] for w in row).strip() for row in rows)) for s, e, rows in cues]
-
-
-def subtitle_lines(n, spoken):
-    """The same SRT for the movie and project. Only spoken cues belong in the speech check."""
-    end = _last_ms(n)
-    lines = [(s, min(e, end), text) for s, e, text in [*spoken, *n["subtitles"]] if s < min(e, end)]
-    if spoken and n["subtitles"] and (n.get("caption_style") or {}).get("preset") == "bilingual-stack":
-        return caption_presets.stacked_lines(lines[:len(spoken)], lines[len(spoken):])
-    return sorted(lines)
-
-
 def previous_srt(movie, record, writing):
     """Only replace or remove an SRT that still matches what framx wrote."""
     path = movie.with_suffix(".srt")
@@ -2063,26 +1104,21 @@ def previous_srt(movie, record, writing):
                      "Choose a new movie name or move the subtitle file before saving.")
 
 
-def feed(w: int, h: int) -> bool:
-    """A full-screen phone frame (9:16 and near it), where TikTok, Reels and Shorts draw their own text and buttons."""
-    return h >= 1.6 * w
-
-
 def picture_graph(n, pic, origin, captioned, preview_frames, tmp, cancel=None, pcm=None):
     """Shared output clock, compositing and lettering for exports and sampled previews."""
     first, end = preview_frames or (0, n["frames"])
     cues, look = captioned
-    text = script(n, *captioned)
-    words = ([f"subtitles=filename=text.ass:fontsdir={FONTS}"] if text else []) \
+    text = captioning.script(n, *captioned)
+    words = ([f"subtitles=filename=text.ass:fontsdir={captioning.FONTS}"] if text else []) \
         + (["subtitles=filename=own.ass"] if n.get("caption_file") else [])  # the agent's own script, over framx's text
     above = any(o.get("above_captions") for o in pic["overlays"])  # then graph draws the words under those overlays
-    ins, filters = graph(pic, caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None, origin=origin,
+    ins, filters = graph(pic, captioning.caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None, origin=origin,
                          text=words if above else (), tmp=tmp, cancel=cancel, pcm=pcm)
     if text:
         (Path(tmp) / "text.ass").write_text(text)
     if n.get("caption_file"):
         own = Path(n["caption_file"]["path"]).read_text(encoding="utf-8-sig")
-        (Path(tmp) / "own.ass").write_text(own if "ycbcr matrix:" in own.lower() else f"{own}\n[Script Info]\n{RGB}\n")
+        (Path(tmp) / "own.ass").write_text(own if "ycbcr matrix:" in own.lower() else f"{own}\n[Script Info]\n{captioning.RGB}\n")
     post = [] if above else words
     if n["fade_in"]:
         post.append(f"fade=t=in:st=0:d={n['fade_in']:g}")
@@ -2310,9 +1346,9 @@ def render_preview(tl: dict, out: Path, fixes: list, preview_frames=None, *, pre
     tl, _ = with_defaults(tl, {})
     n = timeline.normalize(tl)
     bounds = frame_range(n, preview_frames) if preview_frames is not None else None
-    speech = speech_of(n, require_word_times=n["captions"] is not False)
+    speech = spoken_words.speech_of(n, require_word_times=n["captions"] is not False)
     _preview_spellings(speech, fixes)
-    _encode(n, out, _placed_captions(n, speech, prev, cancel=cancel), draft=True, preview_frames=bounds, cancel=cancel)
+    _encode(n, out, captioning.placed_captions(n, speech, prev, cancel=cancel), draft=True, preview_frames=bounds, cancel=cancel)
     res = {"spans": timeline.times(n), **({"preview_frames": list(bounds), "fps": n["fps"]} if bounds else {}),
            "sourceStarts": [c["in"] if c["kind"] == "clip" and not c["mute"] and not c["reverse"] else None
                             for c in n["video"]]}
@@ -2355,7 +1391,7 @@ def review_settings(tl, n, captions, music):
             "text_looks": [{**{k: o[k] for k in timeline.TITLE_KEYS}, "background": o["background"] or "none",
                             **({"size": None} if timeline.is_label(o) or "panel" in o else {})}
                            for o in n["overlays"] if o["kind"] == "text"],
-            **({"muted": muted} if (muted := _muted(n)) else {}), **taste(n)}
+            **({"muted": muted} if (muted := spoken_words.muted(n)) else {}), **timeline_checks.taste(n)}
 
 
 def _movies() -> Path:
@@ -2476,26 +1512,6 @@ def _digest(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()[:16]
 
 
-def _shown(s: str, e: str, fps: Fraction) -> tuple[int, int]:
-    """The output frames [a, b) on which libass draws a line of the script that runs from s to e (ASS times). FFmpeg's
-    subtitles filter times each frame as pts * time base * 1000 in doubles, cut to whole milliseconds, which puts some
-    frames a millisecond early."""
-    ms = lambda f: int(f * (fps.denominator / fps.numerator) * 1000)
-    start, end = (round(timeline.ass_seconds(t) * 1000) for t in (s, e))
-    a, b = (math.ceil(Fraction(t, 1000) * fps) for t in (start, end))
-    return a + (ms(a) < start), b + (ms(b) < end)
-
-
-def text_frames(start: float, end: float, fps: Fraction) -> tuple[int, int]:
-    """Frame interval of a line written to framx's subtitle script, including titles and labels."""
-    return _shown(_event_time(start, fps), _event_time(end, fps), fps)
-
-
-def subtitle_frames(start: float, end: float, fps: Fraction) -> tuple[int, int]:
-    """Written subtitles are normalized to milliseconds before the script is built."""
-    return text_frames(round(start, 3), round(end, 3), fps)
-
-
 def _subtitle_range(lines, n, required):
     """Validate a new script against the frames libass can actually display.
 
@@ -2507,7 +1523,7 @@ def _subtitle_range(lines, n, required):
     rate = timeline.rate(n)
     hidden = len(lines) - len(n["subtitles"])
     for start, end, _ in n["subtitles"]:
-        a, b = subtitle_frames(start, end, rate)
+        a, b = captioning.subtitle_frames(start, end, rate)
         if a >= min(b, n["frames"]):
             hidden += 1
     duration = n["duration"]
@@ -2544,10 +1560,10 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     mixed = heard and [*in_mix, [_stamp(p) for p in heard], sound.plays(n)]  # plays() reads the sources' indexes
     if mixed and n.get("voice_clean"):
         mixed.append("voice_clean")
-    head, _, events = (script(n, cues, look) or "").partition("[Events]")
+    head, _, events = (captioning.script(n, cues, look) or "").partition("[Events]")
     styles = dict(line[7:].split(",", 1) for line in head.splitlines() if line.startswith("Style: "))
     own = n["caption_file"]
-    box = caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None
+    box = captioning.caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None
     # An overlay-only script adds a header but draws nothing beyond the
     # timed events. Their individual digests already include their styles.
     shared_styles = bool(cues or n["subtitles"] or any(c["kind"] == "title" and not c.get("motion") for c in n["video"]))
@@ -2581,7 +1597,7 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     for line in events.splitlines():
         if line.startswith("Dialogue: "):  # Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             layer, s, e, style, *rest = line[10:].split(",", 9)
-            lines.append([layer, *_shown(s, e, fps), "\\pos(" in rest[-1],
+            lines.append([layer, *captioning.shown_frames(s, e, fps), "\\pos(" in rest[-1],
                           [layer, s, e, styles[style] if style.startswith("T") else style, rest]])
     placed = []
     for k, line in enumerate(lines):  # a line at a position: over the earlier ones it overlaps
@@ -2671,7 +1687,7 @@ def unedited(rec: dict, n: dict, cues: list, events: list) -> list[str]:
         """An update can also time the same words anew. That is no reason to touch the picture either."""
         words = lambda lines: "".join("".join(text.split()) for *_, text in lines)
         return brief(rec["cues"]) == brief(cues) or \
-            words(rec["cues"]) == words(cues) and plain(_caption_cues(then, speech_of(then))[0]) == cues
+            words(rec["cues"]) == words(cues) and captioning.plain(captioning.caption_cues(then, spoken_words.speech_of(then))[0]) == cues
     try:
         then, same = rec["timeline"], []
         if (now := brief(picture(n))) == brief(picture(then)) and not touched(now) \
@@ -2809,303 +1825,6 @@ def changed_frames(rec: dict, layout: dict, total: int) -> list[int] | None:
     return _bounds(changed_ranges(rec, layout, total))
 
 
-def _audition_speech_warning(before: dict, k: int) -> str | None:
-    """Warn when auditioning an unmuted clip that plays indexed speech, since the alternative's sound replaces it."""
-    c = before["video"][k]
-    if c["kind"] != "clip" or c["mute"] or c["reverse"]:
-        return None
-    idx = index_of(c["source"])
-    if not idx or not idx.words:
-        return None
-    s, e = timeline.times(before)[k]
-    a, b = c["in"], c["out"]
-    prev = before["video"][k - 1] if k > 0 else None
-    nxt = before["video"][k + 1] if k + 1 < len(before["video"]) else None
-    if j := c.get("j_cut"):
-        a, s = round(max(0.0, a - j), 6), s - j
-    elif prev and (lp := prev.get("l_cut")):
-        a, s = round(a + lp, 6), s + lp
-    if l := c.get("l_cut"):
-        b, e = round(b + l, 6), e + l
-    elif nxt and (jn := nxt.get("j_cut")):
-        b, e = round(b - jn, 6), e - jn
-    words = [w for w in idx.words if w["s"] < b and w["e"] > a]
-    if not words:
-        return None
-    spoken = edit.join(w["w"] for w in words)
-    snippet = spoken[:60] + ("..." if len(spoken) > 60 else "")
-    speed_part = f', "speed": {c["speed"]:g}' if c["speed"] != 1 else ""
-    return (
-        f'video clip {k + 1} plays speech ("{snippet}") and is not muted, so the alternative\'s sound replaces the '
-        f"spoken line in this audition. To keep the spoken line under the alternative picture, add an audio track with "
-        f'"source": {json.dumps(c["source"])}, "start": {round(s, 3):g}, "in": {round(a, 3):g}, '
-        f'"end": {round(e, 3):g}{speed_part}, "role": "voice" and set "mute": true on video clip {k + 1}.'
-    )
-
-
-def _audition_lines(aud: dict) -> list[str]:
-    k1 = aud["clip"]
-    nw = aud["neighbour_window"]
-    fps = Fraction(aud["fps"])
-    pinned_top = aud.get("pinned_top") or {}
-    pin_note = ""
-    if pinned_top:
-        kv = ", ".join(f'{json.dumps(k)}: {json.dumps(v, ensure_ascii=False)}' for k, v in pinned_top.items())
-        pin_note = f" and set {kv} on the timeline"
-    lines = [
-        f"Auditioning video clip {k1}: playing its alternative ({aud['alternative']}) in place of {aud['original']}. "
-        f"Neighbour preview window: preview_frames [{nw[0]}, {nw[1]}] ({float(nw[0] / fps):.2f}-{float(nw[1] / fps):.2f} s).",
-        f'To keep this take, replace video clip {k1} (and remove "audition"{pin_note}) with: '
-        f"{json.dumps(aud['keep_clip'], ensure_ascii=False)}",
-    ]
-    if aud.get("speech_warning"):
-        lines.append(aud["speech_warning"])
-    for note in aud.get("dropped_splits") or []:
-        lines.append(note)
-    if aud.get("moved_cuts"):
-        lines.append(
-            f"snap moved {len(aud['moved_cuts'])} cut{'s' if len(aud['moved_cuts']) != 1 else ''} "
-            f"for this audition: {'; '.join(aud['moved_cuts'])}"
-        )
-    if aud.get("audio_changes"):
-        lines.append(f"audio placement changed with snap: {'; '.join(aud['audio_changes'])}")
-    return lines
-
-
-# Conservative SigLIP2 cosine threshold for flagging repeated timeline footage from cached keyframes:
-# moments.SAME_PICTURE is 0.92 for grouping similar search candidates; 0.94 avoids false flags across
-# distinct angles of the same scene while catching near-duplicate takes and repeated framing.
-REPEAT_VISUAL_COSINE = 0.94
-
-
-def _shots_in_range(idx, start: float, end: float) -> list[dict]:
-    if not idx or not idx.shots:
-        return []
-    return [sh for sh in idx.shots if sh["s"] < end - 1e-3 and sh["e"] > start + 1e-3]
-
-
-def story_notes(req: dict | None, n: dict, *, audition_clip: int | None = None) -> list[str]:
-    """Story outline coverage, advancing beat cuts, repeated footage and alternative summaries.
-    Returns nothing unless the timeline uses story, alternative or audition (strictly additive)."""
-    if not timeline.uses_story(req):
-        return []
-    raw_video = req.get("video") or []
-    video = n["video"]
-    if len(raw_video) != len(video):
-        return []
-
-    fps = timeline.rate(n)
-    lines: list[str] = []
-    indexes: dict[str, edit.Index | None] = {}
-    motions: dict[str, dict | None] = {}
-    visuals: dict[str, tuple[np.ndarray, dict] | None] = {}
-
-    def get_index(src: str):
-        if src not in indexes:
-            indexes[src] = index_of(src)
-        return indexes[src]
-
-    def get_motion(src: str):
-        if src not in motions:
-            idx = get_index(src)
-            if idx is None:
-                motions[src] = None
-            else:
-                from . import motion
-                motions[src] = motion._load(idx.dir / "motion.json")
-        return motions[src]
-
-    def get_visual(src: str):
-        if src not in visuals:
-            idx = get_index(src)
-            if idx is None:
-                visuals[src] = None
-            else:
-                from . import visual
-                visuals[src] = visual._load(idx.dir)
-        return visuals[src]
-
-    # 1. Story outline, beat coverage, outside-outline labels and advancing beat cuts.
-    raw_outline = [b.strip() for b in req["story"] if isinstance(b, str) and b.strip()] if isinstance(req.get("story"), list) else []
-    clip_stories = [
-        c["story"].strip() if isinstance(c, dict) and isinstance(c.get("story"), str) and c["story"].strip() else None
-        for c in raw_video
-    ]
-    if raw_outline:
-        positions: dict[str, list[int]] = {}
-        for idx_b, beat in enumerate(raw_outline):
-            positions.setdefault(beat.casefold(), []).append(idx_b)
-        beat_parts = []
-        missing_beats = []
-        for beat in raw_outline:
-            key = beat.casefold()
-            covered = [k + 1 for k, s in enumerate(clip_stories) if s and s.casefold() == key]
-            if not covered:
-                beat_parts.append(f'"{beat}" (no clip)')
-                missing_beats.append(beat)
-            elif len(covered) == 1:
-                beat_parts.append(f'"{beat}" (clip {covered[0]})')
-            else:
-                beat_parts.append(f'"{beat}" (clips {", ".join(map(str, covered))})')
-        lines.append("story outline: " + "; ".join(beat_parts))
-        if missing_beats:
-            shown = ", ".join(f'"{b}"' for b in missing_beats)
-            verb = "no clip covers this beat" if len(missing_beats) == 1 else "no clips cover these beats"
-            lines.append(f"story missing beats: {shown} ({verb})")
-        outside = [(k + 1, s) for k, s in enumerate(clip_stories) if s and s.casefold() not in positions]
-        if outside:
-            lines.append("story labels outside outline: " + "; ".join(f'clip {k} ("{s}")' for k, s in outside))
-
-        def motion_clue(clip_idx: int, cut_t: float) -> str | None:
-            c = video[clip_idx]
-            if c["kind"] != "clip":
-                return None
-            m = get_motion(c["source"])
-            if not m or not m.get("peaks"):
-                return None
-            c_start = float(c["start"] / fps)
-            hits = []
-            for p in m["peaks"]:
-                pt = p.get("t")
-                if pt is not None and c["in"] - 1e-6 <= pt <= c["out"] + 1e-6:
-                    out_t = c_start + ((c["out"] - pt) if c["reverse"] else (pt - c["in"])) / c["speed"]
-                    delta = out_t - cut_t
-                    hits.append((abs(delta), float(p.get("a", 0.0)), out_t, delta))
-            if not hits:
-                return None
-            near = [h for h in hits if h[0] <= 2.0]
-            _, _, out_t, delta = max(near or hits, key=lambda h: h[1])
-            if delta < -0.005:
-                when = f"{abs(delta):.2f} s before cut"
-            elif delta > 0.005:
-                when = f"{abs(delta):.2f} s after cut"
-            else:
-                when = "at cut"
-            return f"clip {clip_idx + 1} action peak at {out_t:.2f} s, {when}"
-
-        for k in range(len(video) - 1):
-            sa, sb = clip_stories[k], clip_stories[k + 1]
-            if not (sa and sb) or sa.casefold() == sb.casefold():
-                continue
-            pa_list, pb_list = positions.get(sa.casefold()), positions.get(sb.casefold())
-            if not (pa_list and pb_list) or not any(pb > pa for pa in pa_list for pb in pb_list):
-                continue
-            nxt = video[k + 1]
-            cut_f = nxt["start"] + (nxt["transition"]["frames"] / 2 if nxt["transition"] else 0)
-            cut_t = float(cut_f / fps)
-            clues = [c for c in (motion_clue(k, cut_t), motion_clue(k + 1, cut_t)) if c]
-            clue_part = f" ({'; '.join(clues)})" if clues else ""
-            lines.append(
-                f'story beat cut: clips {k + 1}->{k + 2} ("{sa}" -> "{sb}") at {cut_t:.2f} s{clue_part}; '
-                "check action and consequence with frames"
-            )
-    elif any(clip_stories):
-        labelled = [f'clip {k + 1} ("{s}")' for k, s in enumerate(clip_stories) if s]
-        lines.append("story labels: " + "; ".join(labelled))
-
-    # 2. Repeated footage: (a) overlapping source ranges, (b) same index shot (non-adjacent), (c) cached SigLIP keyframes.
-    clip_shots: list[list[dict]] = []
-    clip_vis: list[tuple[np.ndarray, list[float]] | None] = []
-    for c in video:
-        if c["kind"] != "clip":
-            clip_shots.append([])
-            clip_vis.append(None)
-            continue
-        idx = get_index(c["source"])
-        clip_shots.append(_shots_in_range(idx, c["in"], c["out"]))
-        vis = get_visual(c["source"])
-        if vis is not None:
-            vecs, rec = vis
-            rows, times = [], []
-            for row_i, (_, t) in enumerate(rec.get("keyframes") or ()):
-                if c["in"] - 1e-6 <= t <= c["out"] + 1e-6:
-                    rows.append(row_i)
-                    times.append(float(t))
-            if rows:
-                sub = vecs[rows].astype(np.float32)
-                norms = np.linalg.norm(sub, axis=1, keepdims=True)
-                ok = (norms[:, 0] > 1e-6)
-                if np.any(ok):
-                    sub = sub[ok] / norms[ok]
-                    times = [t for t, keep in zip(times, ok) if keep]
-                    clip_vis.append((sub, times))
-                else:
-                    clip_vis.append(None)
-            else:
-                clip_vis.append(None)
-        else:
-            clip_vis.append(None)
-
-    seamless_set = timeline.seamless(n)
-    for i in range(len(video)):
-        ci = video[i]
-        for j in range(i + 1, len(video)):
-            cj = video[j]
-            if ci["kind"] == cj["kind"] and ci["kind"] in ("clip", "sequence") and ci["source"] == cj["source"]:
-                ov_a, ov_b = max(ci["in"], cj["in"]), min(ci["out"], cj["out"])
-                if ov_b - ov_a > 1e-3:
-                    lines.append(
-                        f"repeated footage: clips {i + 1} and {j + 1} overlap in {Path(ci['source']).name} "
-                        f"({ov_a:.2f}-{ov_b:.2f} s)"
-                    )
-                    continue
-            if j > i + 1 and ci["kind"] == cj["kind"] == "clip" and ci["source"] == cj["source"]:
-                j_ids = {sh["i"] for sh in clip_shots[j]}
-                shared = next((sh for sh in clip_shots[i] if sh["i"] in j_ids), None)
-                if shared is not None:
-                    lines.append(
-                        f"repeated footage: clips {i + 1} and {j + 1} both come from shot {shared['i']} of "
-                        f"{Path(ci['source']).name} ({shared['s']:.2f}-{shared['e']:.2f} s)"
-                    )
-                    continue
-            if ci["kind"] == cj["kind"] == "clip" and clip_vis[i] is not None and clip_vis[j] is not None:
-                j_ids = {sh["i"] for sh in clip_shots[j]}
-                same_adj_shot = (
-                    j == i + 1 and ci["source"] == cj["source"]
-                    and (j in seamless_set or any(sh["i"] in j_ids for sh in clip_shots[i]))
-                )
-                if not same_adj_shot:
-                    vi, ti = clip_vis[i]
-                    vj, tj = clip_vis[j]
-                    sims = vi @ vj.T
-                    best = int(np.argmax(sims))
-                    bi, bj = divmod(best, sims.shape[1])
-                    score = float(sims[bi, bj])
-                    if score >= REPEAT_VISUAL_COSINE:
-                        lines.append(
-                            f"repeated footage: clips {i + 1} and {j + 1} have very similar keyframes "
-                            f"(SigLIP cosine {score:.2f}, {Path(ci['source']).name} at {ti[bi]:.2f} s and "
-                            f"{Path(cj['source']).name} at {tj[bj]:.2f} s)"
-                        )
-
-    # 3. Alternatives: fit/shortfall/handles and neighbour preview window.
-    probed: dict = {}
-    for k, raw_c in enumerate(raw_video):
-        if k == audition_clip or not isinstance(raw_c, dict) or raw_c.get("alternative") is None:
-            continue
-        info = timeline.alternative_info(raw_c, n, k, probed=probed)
-        nw, ns = info["neighbour_frames"], info["neighbour_s"]
-        blur_note = ", includes following blurred title" if info["blur_after"] else ""
-        preview_part = f"neighbour preview preview_frames: [{nw[0]}, {nw[1]}] ({ns[0]:.2f}-{ns[1]:.2f} s{blur_note})"
-        if info["missing"]:
-            status = "source file missing"
-        elif info["fits"]:
-            status = f"fits {info['slot_duration']:.2f} s slot"
-        elif info.get("reason"):
-            status = info["reason"]
-        elif info["shortfall"] and info["shortfall"] > 0:
-            h = info["handles"]
-            speed = info.get("speed") or 1.0
-            need_part = f"; needs {info['shortfall'] * speed:.2f} s more source at {speed:g}x" if speed != 1.0 else ""
-            handle_part = f"; source handles: {h[0]:.2f} s before in, {h[1]:.2f} s after out" if h is not None else ""
-            dur_part = f"{info['duration']:.2f} s" if info["duration"] is not None else "unknown length"
-            status = f"short by {info['shortfall']:.2f} s for {info['slot_duration']:.2f} s slot ({dur_part}{need_part}{handle_part})"
-        else:
-            status = f"out of range for {info['slot_duration']:.2f} s slot"
-        lines.append(f"video clip {k + 1} alternative ({info['label']}): {status}; {preview_part}")
-    return lines
-
-
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
                     private_record: Path | None = None, fixes=(), report=lambda frac, msg: None,
                     cancel: threading.Event | None = None, preview_frames=None, *, reuse_from=None, title_regions=(), source_mix=None,
@@ -3156,7 +1875,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             "moved_cuts": plan["moved_cuts"],
             "audio_changes": plan["audio_changes"],
             "dropped_splits": plan["dropped_splits"],
-            "speech_warning": _audition_speech_warning(plan["before"], clip_num - 1),
+            "speech_warning": timeline_checks.audition_speech_warning(plan["before"], clip_num - 1),
         }
     else:
         n = timeline.normalize(tl)
@@ -3188,9 +1907,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         if shots := records.status(n):
             result["shots"] = shots
         if not dry_run:
-            speech = speech_of(n, require_word_times=n["captions"] is not False)
+            speech = spoken_words.speech_of(n, require_word_times=n["captions"] is not False)
             _preview_spellings(speech, fixes)
-            result.update(_encode(n, out, _placed_captions(n, speech, before, cancel=cancel), draft=True, report=report, cancel=cancel,
+            result.update(_encode(n, out, captioning.placed_captions(n, speech, before, cancel=cancel), draft=True, report=report, cancel=cancel,
                                   preview_frames=(first, end)))
         usage.note("render", mode="preview", frames=end - first, seconds=round(time.monotonic() - began, 2))
         return result
@@ -3202,11 +1921,11 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         raise ValueError(f"{out} already exists and framx did not render it: give another output path, or remove the file first")
     w, h = n["size"]
     fps = timeline.rate(n)
-    speech, spans = speech_of(n, require_word_times=True), timeline.times(n)
+    speech, spans = spoken_words.speech_of(n, require_word_times=True), timeline.times(n)
     _preview_spellings(speech, fixes)
-    captioned = _placed_captions(n, speech, before, lambda share: report(.04 * share, "looking for text in the picture"), cancel)
-    cues, look = plain(captioned[0]), captioned[1]
-    pops = [[round(a, 6), round(b, 6), edit.join(w[2] for w in words).strip()] for _, e, rows in on_frames(n, captioned[0])
+    captioned = captioning.placed_captions(n, speech, before, lambda share: report(.04 * share, "looking for text in the picture"), cancel)
+    cues, look = captioning.plain(captioned[0]), captioned[1]
+    pops = [[round(a, 6), round(b, 6), edit.join(w[2] for w in words).strip()] for _, e, rows in captioning.on_frames(n, captioned[0])
             for a, b, words in caption_presets.pop_events(rows, e, fps)] if look.get("preset") == "word-pop" else []
     written = []
     if timeline.by_word(n):  # the user's lines, not captions of the speech
@@ -3218,10 +1937,10 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
                          "of the speech would be drawn at once; set captions to false, or give the file's other lines "
                          "another style than Caption")
     drawn = sorted(cues + [tuple(x) for x in own.get("captions") or []])  # framx's captions and the agent's
-    lines = subtitle_lines(n, drawn)
-    issues = timeline_findings(n, speech, captioned)
+    lines = captioning.subtitle_lines(n, drawn)
+    issues = timeline_checks.timeline_findings(n, speech, captioned)
     clipped = [issue["detail"] for issue in issues]
-    played = played_words(n, speech)
+    played = spoken_words.played_words(n, speech)
     notes = ["caption_file: none of its lines use the style Caption, so check_video compares none of them with the "
              "speech; give the lines that caption the speech the style Caption"] if own and not drawn and played else []
     if caption_note:
@@ -3250,21 +1969,21 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         on_plan(n, captioned)
     if dry_run and (cues or n["subtitles"]):
         # Report the computed geometry, including changes made by a resize.
-        top, bottom = caption_box(n, look, look["rows"])
+        top, bottom = captioning.caption_box(n, look, look["rows"])
         large = caption_presets.ALONE if look.get("preset") == "word-pop" else 1
         result["caption_layout"] = {"top": top, "bottom": bottom, "font_px": round(look["size"] * large),
-                                    "rows": look["rows"] // large, "phone": feed(w, h)}
-    if story := story_notes(tl, n, audition_clip=(audition_info["clip"] - 1 if audition_info else None)):
+                                    "rows": look["rows"] // large, "phone": captioning.feed(w, h)}
+    if story := timeline_checks.story_notes(tl, n, audition_clip=(audition_info["clip"] - 1 if audition_info else None)):
         result["story"] = story
     if audition_info is not None:
         result["audition"] = audition_info
     had_srt = not private_record and previous_srt(out, prev, bool(lines))
     # every word as it plays, for captions the agent writes itself (caption_file); a proposal's is published with it
-    grouped = captioned[0] if n["captions"] is not False else _caption_cues(n, speech, grouped=True, cancel=cancel)[0]
+    grouped = captioned[0] if n["captions"] is not False else captioning.caption_cues(n, speech, grouped=True, cancel=cancel)[0]
     for track in n.get("subtitle_tracks") or []:
         if track.get("source") == subtitle_tracks.SPEECH:
-            track["lines"] = [list(line) for line in plain(grouped)]
-    words, path = words_of(out, n, played, grouped), out.with_name(out.stem + ".words.json")
+            track["lines"] = [list(line) for line in captioning.plain(grouped)]
+    words, path = captioning.words_of(out, n, played, grouped), out.with_name(out.stem + ".words.json")
     write_json(path, words)
     result["words"] = {"path": str(path), "words": len(words["words"]), "captions": len(words["cues"])}
     layout = frame_layout(n, captioned)
@@ -3410,7 +2129,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         # The record says how this picture was drawn, and when its captions show.
         layout = {**layout, "reuse": made.get("reuse"), "streams": {**layout["streams"], "picture": keys.get("picture")}}
         drawn = [tuple(line) for line in baseline["cues"]]
-        lines = subtitle_lines(n, drawn)
+        lines = captioning.subtitle_lines(n, drawn)
         result.update(captions=len(lines), speech_captions=len(drawn), title_edit_points=baseline.get("title_edit_points", []))
         if require_copy:
             result["same_video_packets"] = True
@@ -3436,7 +2155,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         **({"written": written} if written else {}),  # what shows at a time of the written lines
         **({"srt_hash": _digest(srt)} if lines else {}),
         **({"title_edit_points": result["title_edit_points"]} if result.get("title_edit_points") else {}),
-        **({"dialogue": plain(grouped)} if grouped and not cues else {}),
+        **({"dialogue": captioning.plain(grouped)} if grouped and not cues else {}),
         "cuts": [[c["in"], c["out"]] for c in n["video"] if c["kind"] == "clip"],
         "joins": [round(s + (c["transition"]["frames"] / fps / 2 if c["transition"] else 0), 3)  # a transition's middle
                   for k, (c, (s, _)) in enumerate(zip(n["video"], spans)) if k and k not in timeline.seamless(n)],
@@ -3444,7 +2163,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         "text_spans": cards + [[o["start"], o["end"]] for o in n["overlays"] if _blocks_captions(o)] + [x[:2] for x in n["subtitles"]],
         "caption_box": baseline.get("caption_box") if reused in ("picture", "movie") else
         [0.0, 1.0] if own.get("captions") else  # the agent's captions may sit anywhere: read the whole frame
-        caption_box(n, look, rows_high(n, look, captioned[0]))
+        captioning.caption_box(n, look, captioning.rows_high(n, look, captioned[0]))
         if cues or n["subtitles"] else None,
         **({"patched_title": True} if title_regions or (reused in ("picture", "movie") and baseline.get("patched_title")) else {}),
         "movie_hash": _movie_hash(out) if not draft and out.suffix.lower() == ".mp4" else None, "reused": result["reused"],
@@ -3502,7 +2221,7 @@ def report(r: dict) -> str:
         where = "dry run" if r["dry_run"] else f"{r['output']} ({r['mix']})"
         lines = [f"Range preview [{first}, {end}) at {r['fps']} fps, {r['duration']:.3f} s: {where}"]
         if r.get("audition"):
-            lines += _audition_lines(r["audition"])
+            lines += timeline_checks.audition_lines(r["audition"])
         lines += records.shot_lines(r.get("shots"))
         return "\n".join(lines)
     n = r["timeline"]
@@ -3537,7 +2256,7 @@ def report(r: dict) -> str:
     lines += ((r.get("widened") or []) + (r.get("camera") or []) + (r.get("story") or [])
               + records.shot_lines(r.get("shots")) + (r.get("notes") or []))
     if r.get("audition"):
-        lines += _audition_lines(r["audition"])
+        lines += timeline_checks.audition_lines(r["audition"])
     if r.get("replaced"):
         lines.append(f"this replaced a version with changes made outside framx ({'; '.join(r['replaced'])}), which are not "
                      "in this render: make them again and adopt it, or put them in the timeline")

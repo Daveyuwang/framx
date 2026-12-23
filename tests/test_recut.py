@@ -4,7 +4,7 @@ from pathlib import Path
 
 from mcp import Client
 
-from framx import delivery, headless, recut, render, review, server
+from framx import delivery, headless, recut, render, review, server, timeline_checks
 from tests.helpers import IsolatedTestCase, make_video
 
 
@@ -170,7 +170,7 @@ class TestRecut(IsolatedTestCase):
                 recut.apply(record, **options)
         result = self.root / "Trim.mp4"
         finding = {"kind":"music_off_bar", "title":"Music stops between bars", "detail":"Check the song end."}
-        with patch.object(render, "off_the_bar", return_value=[finding]):
+        with patch.object(timeline_checks, "off_the_bar", return_value=[finding]):
             shortened = headless.edit_video(result, video=base, trim=[.3,.4],
                 add_text={"text":"Last", "shot":"last", "position":"top-right"}, sidecars="none")
         saved = review.record(result)

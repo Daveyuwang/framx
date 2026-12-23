@@ -7,7 +7,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image, ImageDraw
 
-from framx import export, framing, layers, media, render, review, review_frames, timeline
+from framx import captioning, export, framing, layers, media, render, review, review_frames, timeline
 from tests.helpers import SessionTestCase, make_video
 
 
@@ -74,9 +74,9 @@ class LayersTest(SessionTestCase):
         # what the captions are drawn on goes with them
         backing = {"image": self.plate, "box": [.15, .79, .7, .1]}
         [o] = self.laid(backing, subtitles=[{"start": 0, "end": 2, "text": "Ready."}])
-        look = render.caption_look(now := timeline.normalize({"size": "360x640", "video": [{"source": self.shot}], "captions": False,
+        look = captioning.caption_look(now := timeline.normalize({"size": "360x640", "video": [{"source": self.shot}], "captions": False,
                                                               "subtitles": [{"start": 0, "end": 2, "text": "Ready."}]}))
-        block = render.caption_box(now, look, 1)
+        block = captioning.caption_box(now, look, 1)
         self.assertTrue(o["box"][1] < sum(block) / 2 < o["box"][1] + o["box"][3], (o, block))
 
     def test_a_label_beside_a_product_goes_above_or_below_it(self):

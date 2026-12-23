@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from framx import capcheck, caption_presets, edit, headless, media, render, review, timeline
+from framx import capcheck, caption_presets, captioning, edit, headless, media, review, timeline
 from tests.helpers import IsolatedTestCase, SessionTestCase, make_index, make_video, sample_words
 
 
@@ -142,7 +142,7 @@ class Presets(IsolatedTestCase):
         self.assertIn("Monday morning\n周一早晨", (self.root / "bilingual-stackMonday.srt").read_text())
         n = timeline.normalize({**self.base, "captions": False, "caption_style": {"preset": "bilingual-stack"},
                                 "subtitles": [{**sub[0], "text": "Monday morning\n周一早晨"}]})
-        self.assertIn(r"Monday morning\N{\fs17\fnPingFang SC}周一早晨", render.script(n, []))
+        self.assertIn(r"Monday morning\N{\fs17\fnPingFang SC}周一早晨", captioning.script(n, []))
 
     def test_bad_timing_conflicts_and_overrides(self):
         for raw in ([], "wrong.txt", [{"s": 0, "e": .4}], [self.words[1], self.words[0]],
@@ -155,9 +155,9 @@ class Presets(IsolatedTestCase):
             headless.edit_video(self.root / "source.mp4", timeline={**self.base, "caption_words": str(self.source)}, check="media")
         self.assertTrue(self.source.is_file())
         n = timeline.normalize({**self.base, "caption_style": {"preset": "bold-box", "color": "#EEFFAA"}})
-        self.assertTrue(render.caption_look(n)["box"])
-        self.assertEqual(render.caption_look(n)["colour"], "#EEFFAA")
-        self.assertFalse(render.caption_look({**n, "caption_style": {"preset": "clean"}})["highlight"])
+        self.assertTrue(captioning.caption_look(n)["box"])
+        self.assertEqual(captioning.caption_look(n)["colour"], "#EEFFAA")
+        self.assertFalse(captioning.caption_look({**n, "caption_style": {"preset": "clean"}})["highlight"])
 
 
 class WrittenLines(SessionTestCase):
@@ -237,7 +237,7 @@ class WrittenLines(SessionTestCase):
         n = timeline.normalize({"video": [{"source": str(self.video), "in": 0, "out": 3}], "caption_style": {"preset": "word-pop"},
                                 "subtitles": [{"start": 1, "end": 2, "text": "你好，新世界"}, {"start": 0, "end": 1.5, "text": "Bonjour à tous"}]})
         self.assertIs(n["captions"], False)  # the effect is for these lines, not for the speech as well
-        cues, _ = render._caption_cues(n, [])
+        cues, _ = captioning.caption_cues(n, [])
         # 15 parts of the first second, which the next line ends early, and 17 of the second: a letter is one and a
         # Chinese character two, with one more for each word
         parts = [("Bonjour", 0), ("à", 8 / 15), ("tous", 10 / 15), ("你", 1), ("好，", 1 + 3 / 17), ("新", 1 + 8 / 17),
@@ -261,7 +261,7 @@ class WrittenLines(SessionTestCase):
     def test_a_line_keeps_its_own_rows_where_they_fit(self):
         def drawn(text):
             timed = caption_presets.time_lines([(0, 9, text), (9, 10, "Next")], [])
-            return render.plain(edit.caption_rows([(w, w[0]["s"], w[-1]["e"], w[0]["s"], 1) for w in timed], 20, rows=2, written=True))
+            return captioning.plain(edit.caption_rows([(w, w[0]["s"], w[-1]["e"], w[0]["s"], 1) for w in timed], 20, rows=2, written=True))
         self.assertEqual(drawn("Yes. No.\nMaybe."), [(0, 9, "Yes. No.\nMaybe."), (9, 10, "Next")])  # nine seconds, yet whole
         *split, _ = drawn("a long first row of the user's\nand a second")
         self.assertEqual(" ".join(text for *_, text in split).split(), "a long first row of the user's and a second".split())

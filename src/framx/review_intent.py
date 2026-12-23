@@ -4,7 +4,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from . import edit, render, timeline
+from . import captioning, edit, timeline
 
 
 @dataclass(frozen=True)
@@ -151,8 +151,8 @@ def _title_position(n, title):
     if (b - a < 3 or "\n" in title["text"] or edit.width(title["text"]) > 36 or title["opacity"] < .65
             or title["size"] < .035 or title["size"] > .16):
         return None
-    x, _ = render.text_anchor(title)
-    y = render.text_y(title, n, None)
+    x, _ = captioning.text_anchor(title)
+    y = captioning.text_y(title, n, None)
     # Avoid treating a persistent logo in a corner as an editorial title.
     if .22 <= x <= .78 and .095 <= y <= .905:
         return x, y

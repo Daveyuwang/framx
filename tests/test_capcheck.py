@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from framx import capcheck, checks, lessons, media, render, sound, voice
+from framx import capcheck, captioning, checks, lessons, media, render, sound, voice
 from framx.capcheck import (FPS, band_top, caption_findings, cut_findings, find, ocr_events, ocr_lines, tokens,
                             unread, verdict)
 from framx.index import dictionary, name_targets
@@ -188,7 +188,7 @@ class TestCaptionCheck(IsolatedTestCase):
             "Dialogue: 0,0:00:00.00,0:00:01.50,Caption,,0,0,0,,that is why\\Nwe built it", ""]))
         video = self.media_dir / "high.mp4"
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x1f2b40:s=360x640:r=30:d=1.5",
-                        "-vf", f"subtitles=filename=cap.ass:fontsdir={render.FONTS}", "-c:v", "libx264", "-preset", "ultrafast",
+                        "-vf", f"subtitles=filename=cap.ass:fontsdir={captioning.FONTS}", "-c:v", "libx264", "-preset", "ultrafast",
                         "-pix_fmt", "yuv420p", str(video)], check=True, cwd=self.root)
         self.assertEqual(ocr_events(ocr_lines(video)), [])
         events = ocr_events(ocr_lines(video, top=band_top({"caption_box": [0.33, 0.45]})))
@@ -467,7 +467,7 @@ class TestCaptionCheck(IsolatedTestCase):
         talk, lines, own = self._caption_file()
         first = lines[0]
         own.write_text(own.read_text().replace("summer", "winter") +
-                       f"Dialogue: 0,{render.ass_time(first['s'])},{render.ass_time(first['e'])},Translation,,0,0,0,,"
+                       f"Dialogue: 0,{captioning.ass_time(first['s'])},{captioning.ass_time(first['e'])},Translation,,0,0,0,,"
                        "Nous avons passé l'été à construire\n")
         out = self.root / "own.mp4"
         render.render_timeline({"size": "640x360", "video": [{"source": str(talk)}], "caption_file": str(own)}, out)
@@ -729,7 +729,7 @@ class TestStillPicture(IsolatedTestCase):
                   "[p][1:v]overlay=x='24+20*abs(sin(t*3))':y='260+10*abs(cos(t*2))'[q];[q]") if inset else "[0:v]"
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={color}:s=640x360:r=30:d={seconds}",
                         "-f", "lavfi", "-i", f"color=c=white:s=12x12:r=30:d={seconds}", "-filter_complex",
-                        f"{moving}{vf},subtitles=filename={script.name}:fontsdir={render.FONTS}[v]", "-map", "[v]",
+                        f"{moving}{vf},subtitles=filename={script.name}:fontsdir={captioning.FONTS}[v]", "-map", "[v]",
                         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(path)], check=True, cwd=self.root)
         return path
 

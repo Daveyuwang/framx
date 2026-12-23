@@ -9,7 +9,7 @@ from concurrent.futures import CancelledError
 
 import numpy as np
 
-from framx import edit, media, render, sound, timeline
+from framx import captioning, edit, media, render, sound, spoken_words, timeline, timeline_checks
 from tests.helpers import IsolatedTestCase, ass, make_index, make_music, make_video, rework, sample_words
 
 
@@ -528,14 +528,14 @@ class TestCorePipeline(IsolatedTestCase):
         def caption_style(size):
             w, h = (int(x) for x in size.split("x"))
             n = timeline.normalize({"size": size, "fps": 30, "video": [{"color": "#000000", "duration": 1}]})
-            line = next(x for x in render.script(n, [(0.0, 0.5, "Hello")]).splitlines() if x.startswith("Style: Caption"))
+            line = next(x for x in captioning.script(n, [(0.0, 0.5, "Hello")]).splitlines() if x.startswith("Style: Caption"))
             fields = line.split(",")
             return int(fields[-4]), int(fields[-2]), h  # MarginL, MarginV, height
         side, bottom, h = caption_style("1080x1920")
         self.assertEqual((side, bottom), (130, round(h * 0.27)))  # above TikTok, Reels and Shorts' own text and buttons
         side, bottom, h = caption_style("1080x1350")
         self.assertEqual((side, bottom), (108, round(h * (1 - 0.85))))  # a 4:5 feed post has no such band
-        self.assertTrue(render.feed(1080, 1920) and not render.feed(1080, 1350))
+        self.assertTrue(captioning.feed(1080, 1920) and not captioning.feed(1080, 1350))
 
     def test_caption_style_keys_scales_and_errors(self):
         style = timeline.caption_style({"size": 1.2, "highlight": False, "font": "futura", "keywords": "life calendar",
@@ -571,51 +571,51 @@ class TestCorePipeline(IsolatedTestCase):
 
     def test_caption_look_colours_the_spoken_word_or_the_key_words(self):
         n = timeline.normalize({"size": "1080x1920", "fps": 30, "video": [{"color": "#000000", "duration": 3}]})
-        look = render.caption_look(n)
+        look = captioning.caption_look(n)
         self.assertEqual((look["face"], look["highlight"], look["max_chars"]), ("Arial Black", timeline.HIGHLIGHT, 19))
         cue = [(0.0, 1.0, [[(0.0, 0.4, "Hello,", False), (0.5, 0.9, "world.", False)]])]
-        events = [x for x in render.script(n, cue, look).splitlines() if x.startswith("Dialogue")]
+        events = [x for x in captioning.script(n, cue, look).splitlines() if x.startswith("Dialogue")]
         # the first word is yellow from the start, the second from 0.5 s, each back to white when the next starts
         self.assertIn("{\\1c&H0AD6FF&\\t(499,500,\\1c&HFFFFFF&)}Hello{\\1c&HFFFFFF&},", events[0])
         self.assertIn("{\\t(499,500,\\1c&H0AD6FF&)\\t(899,900,\\1c&HFFFFFF&)}world{\\1c&HFFFFFF&}.", events[0])
-        keyed = render.caption_look({**n, "caption_style": {"keywords": ["world"], "font": "Avenir Next"}})
-        events = [x for x in render.script(n, [(0.0, 1.0, [[(0.0, 0.4, "Hello,", False), (0.5, 0.9, "world.", True)]])],
+        keyed = captioning.caption_look({**n, "caption_style": {"keywords": ["world"], "font": "Avenir Next"}})
+        events = [x for x in captioning.script(n, [(0.0, 1.0, [[(0.0, 0.4, "Hello,", False), (0.5, 0.9, "world.", True)]])],
                                            keyed).splitlines() if x.startswith(("Dialogue", "Style: Caption"))]
         self.assertIn(",Avenir Next Bold,", events[0])
         self.assertTrue(events[1].endswith("{\\q2}Hello, {\\1c&H0AD6FF&}world{\\1c&HFFFFFF&}."))
         # a cue given as plain text (two rows) is drawn as written, with no colour and no tag from its text
-        plain = render.script(n, [(0.0, 1.0, "say {this}\nnow")], {**look, "highlight": False})
+        plain = captioning.script(n, [(0.0, 1.0, "say {this}\nnow")], {**look, "highlight": False})
         self.assertIn("{\\q2}say (this)\\Nnow", plain)
         # a box is one box around both rows
-        boxed = render.caption_look({**n, "caption_style": {"background": "#000000AA"}})
-        self.assertEqual(render.script(n, cue, boxed).split("Style: Caption,")[1].split(",")[14], "4")
+        boxed = captioning.caption_look({**n, "caption_style": {"background": "#000000AA"}})
+        self.assertEqual(captioning.script(n, cue, boxed).split("Style: Caption,")[1].split(",")[14], "4")
         # Chinese speech gets PingFang and no word colour unless asked
-        cjk = render.caption_look(n, cjk=True)
+        cjk = captioning.caption_look(n, cjk=True)
         self.assertEqual((cjk["face"], cjk["highlight"]), ("PingFang SC", False))
 
     def test_caption_placement_and_covering_text_are_reported(self):
         tl = {"size": "1080x1920", "fps": 30, "video": [{"color": "#000000", "duration": 3}],
               "subtitles": [{"start": 0.5, "end": 2.0, "text": "Hola a todos"}]}
         quiet = timeline.normalize(tl)
-        self.assertEqual(render.caption_place(quiet, [], render.caption_look(quiet)), [])
+        self.assertEqual(timeline_checks.caption_place(quiet, [], captioning.caption_look(quiet)), [])
         low = timeline.normalize({**tl, "caption_style": {"position": 0.9}})
-        self.assertEqual([f["title"] for f in render.caption_place(low, [], render.caption_look(low))],
+        self.assertEqual([f["title"] for f in timeline_checks.caption_place(low, [], captioning.caption_look(low))],
                          ["Captions sit under the app's buttons"])
         square = timeline.normalize({**tl, "size": "1080x1080", "overlays": [
             {"text": "Greta Thunberg", "start": 0.0, "end": 3.0, "position": [0.5, 0.8]},
             {"text": "UN Climate Summit", "start": 0.0, "end": 3.0, "position": "top"},
             {"text": "PBS NewsHour", "start": 0.0, "end": 3.0, "position": "bottom"}]})
-        look = render.caption_look(square)
-        found = render.caption_place(square, [], look)
+        look = captioning.caption_look(square)
+        found = timeline_checks.caption_place(square, [], look)
         self.assertEqual([(f["title"], f["at"], f["facts"]) for f in found], [("Text covers the captions", 0.5, {"by": "text"})])
         self.assertIn("text overlay 1 (", found[0]["detail"])
         # "bottom" moves up above the captions instead of covering them
-        box = render.caption_box(square, look, 2)
-        self.assertLess(render.text_y(square["overlays"][2], square, box), box[0])
-        self.assertEqual(render.text_y(square["overlays"][2], square, None), 0.8)
+        box = captioning.caption_box(square, look, 2)
+        self.assertLess(captioning.text_y(square["overlays"][2], square, box), box[0])
+        self.assertEqual(captioning.text_y(square["overlays"][2], square, None), 0.8)
         # two rows asked to sit near the top move down far enough to keep the first row in the frame
         high = timeline.normalize({**tl, "size": "1920x1080", "caption_style": {"position": 0.1, "size": 1.3}})
-        self.assertGreater(render.caption_box(high, render.caption_look(high), 2)[0], 0)
+        self.assertGreater(captioning.caption_box(high, captioning.caption_look(high), 2)[0], 0)
 
     def test_profile_caption_look_sits_under_the_agents(self):
         from framx import feedback
@@ -644,29 +644,29 @@ class TestCorePipeline(IsolatedTestCase):
     def test_a_row_too_wide_for_the_frame_is_drawn_smaller(self):
         n = timeline.normalize({"size": "1080x1920", "fps": 30, "video": [{"color": "#000000", "duration": 3}],
                                 "caption_style": {"size": 2}})
-        look = render.caption_look(n)
-        event = next(x for x in render.script(n, [(0.0, 1.0, "internationalization")], look).splitlines() if x.startswith("Dialogue"))
+        look = captioning.caption_look(n)
+        event = next(x for x in captioning.script(n, [(0.0, 1.0, "internationalization")], look).splitlines() if x.startswith("Dialogue"))
         self.assertRegex(event, r"\\q2\\fscx\d+\\fscy\d+")
-        event = next(x for x in render.script(n, [(0.0, 1.0, "we did")], look).splitlines() if x.startswith("Dialogue"))
+        event = next(x for x in captioning.script(n, [(0.0, 1.0, "we did")], look).splitlines() if x.startswith("Dialogue"))
         self.assertNotIn("fscx", event)
         # key words colour inside a Chinese subtitle, and the agent's own spacing is kept
-        styled = render.caption_look({**n, "caption_style": {"keywords": ["大模型", "big model"]}})
-        self.assertEqual(render.keyed_text("用大模型 and a big model", styled),
+        styled = captioning.caption_look({**n, "caption_style": {"keywords": ["大模型", "big model"]}})
+        self.assertEqual(captioning.keyed_text("用大模型 and a big model", styled),
                          "用{\\1c&H0AD6FF&}大模型{\\1c&HFFFFFF&} and a {\\1c&H0AD6FF&}big model{\\1c&HFFFFFF&}")
 
     def test_joined_scripts_drop_the_letter_spacing_and_long_subtitles_count_their_rows(self):
-        self.assertTrue(render.shaped("नमस्ते") and render.shaped("مرحبا") and render.shaped("วันนี้"))
-        self.assertFalse(render.shaped("Hello, world") or render.shaped("你好") or render.shaped("Καλημέρα"))
+        self.assertTrue(captioning.shaped("नमस्ते") and captioning.shaped("مرحبا") and captioning.shaped("วันนี้"))
+        self.assertFalse(captioning.shaped("Hello, world") or captioning.shaped("你好") or captioning.shaped("Καλημέρα"))
         n = timeline.normalize({"size": "1080x1080", "fps": 30, "video": [{"color": "#000000", "duration": 3}],
                                 "subtitles": [{"start": 0, "end": 2, "text": "नमस्ते दोस्तों, आज हम कुछ नया देखेंगे और फिर उसके बारे में बात करेंगे"}],
                                 "caption_style": {"position": 0.1}})
-        look = render.caption_look(n)
-        events = [x for x in render.script(n, [(2.0, 3.0, "Hello there")], look).splitlines() if x.startswith("Dialogue")]
+        look = captioning.caption_look(n)
+        events = [x for x in captioning.script(n, [(2.0, 3.0, "Hello there")], look).splitlines() if x.startswith("Dialogue")]
         self.assertNotIn("fsp0", events[0])
         self.assertTrue(events[1].split(",,", 1)[1].split(",,", 1)[1].startswith("{\\fsp0}"))
         self.assertGreater(look["rows"], 2)  # the subtitle wraps to more than two rows
-        self.assertGreater(render.caption_box(n, look, look["rows"])[0], 0)  # and still starts inside the frame
-        edge = render.caption_look({**n, "caption_style": {"area": [0.0, 0.3]}})
+        self.assertGreater(captioning.caption_box(n, look, look["rows"])[0], 0)  # and still starts inside the frame
+        edge = captioning.caption_look({**n, "caption_style": {"area": [0.0, 0.3]}})
         self.assertGreaterEqual(edge["left"], 0.03 * 1080)
 
     def test_an_older_records_caption_size_is_no_change_when_saved_again(self):
@@ -719,9 +719,9 @@ class TestCorePipeline(IsolatedTestCase):
             n = timeline.normalize({"size": "1080x1920", "video": [{"color": "#111111", "duration": duration}],
                                     "audio": [{"role": "voice", "source": str(audio), "end": duration}],
                                     "caption_style": {"keywords": ["笑声", "虚线", "矛盾", "真相", "想象空间"], "position": 0.7}})
-            cues, look = render._caption_cues(n, render.speech_of(n))
+            cues, look = captioning.caption_cues(n, spoken_words.speech_of(n))
             self.assertEqual((look["max_chars"], look["rows"]), (23, 2))
-            lines = [text for _, _, text in render.plain(cues)]
+            lines = [text for _, _, text in captioning.plain(cues)]
             self.assertEqual([t.replace("\n", "") for t in lines], wanted)
             self.assertTrue(all(edit.width(row) <= 23 for t in lines for row in t.splitlines()))
             self.assertNotIn("并\n没有", "".join(lines))
@@ -731,8 +731,8 @@ class TestCorePipeline(IsolatedTestCase):
                 f.setparams((1, 2, media.SR, 0, "NONE", ""))
                 f.writeframes((tone * 8000).astype("<i2").tobytes())
             make_index(audio, words, language="zh")
-            steady, _ = render._caption_cues(n, render.speech_of(n))
-            self.assertEqual(render.plain(steady), edit.captions([(words, 0, duration, 0, 1)], 23, rows=2,
+            steady, _ = captioning.caption_cues(n, spoken_words.speech_of(n))
+            self.assertEqual(captioning.plain(steady), edit.captions([(words, 0, duration, 0, 1)], 23, rows=2,
                                                                 keywords=look["keywords"]))
         # rows break between whole words: not inside 怪谈, nor before a closing mark or a Japanese verb ending
         split_lines = lambda text, max_c: [t for _, _, t in edit.captions(
@@ -802,22 +802,22 @@ class TestCorePipeline(IsolatedTestCase):
         clip = lambda a, b, fx: {"source": str(src), "in": a, "out": b, "fit": "crop", "focus": [fx, 0.5]}
         # one passage split at 0.80, inside "world." (0.66-1.12), to frame each part: the sound plays straight on
         split = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 0.8, 0.4), clip(0.8, 2.9, 0.6)]})
-        self.assertEqual([f for f in render.timeline_findings(split) if "interrupts" in f["title"]], [])
+        self.assertEqual([f for f in timeline_checks.timeline_findings(split) if "interrupts" in f["title"]], [])
         # and its sound plays straight through the seam, so "world." is heard and captioned whole
         one = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 2.9, 0.5)]})
         seam = round(0.6 * sound.RATE)
         level = lambda x: float(np.sqrt((x[seam - 96:seam + 96] ** 2).mean()))
         self.assertGreater(level(sound.mix(split)[0]), 0.8 * level(sound.mix(one)[0]))
-        self.assertIn("Hello world.", [t for _, _, t in render.plain(render._caption_cues(split, render.speech_of(split))[0])])
+        self.assertIn("Hello world.", [t for _, _, t in captioning.plain(captioning.caption_cues(split, spoken_words.speech_of(split))[0])])
         # a voice track that starts while the first part plays does not break the passage apart
         narr = make_video(self.media_dir / "narr.mp4", duration=1.0, size="320x240", fps=30)
         make_index(narr, [{"w": "Yes.", "s": 0.3, "e": 0.6, "on": 0.28, "off": 0.62, "cut_after": 0.7, "cut_db": -60.0, "p": 0.9}])
         voiced = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 0.8, 0.4), clip(0.8, 2.9, 0.6)],
                                      "audio": [{"source": str(narr), "role": "voice", "start": 0.3, "in": 0, "end": 1.0}]})
-        self.assertEqual([f for f in render.timeline_findings(voiced) if "interrupts" in f["title"]], [])
+        self.assertEqual([f for f in timeline_checks.timeline_findings(voiced) if "interrupts" in f["title"]], [])
         # a real cut at the same point still clips the word
         cut = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 0.8, 0.4), clip(1.5, 2.9, 0.6)]})
-        found = [f for f in render.timeline_findings(cut) if "interrupts" in f["title"]]
+        found = [f for f in timeline_checks.timeline_findings(cut) if "interrupts" in f["title"]]
         self.assertEqual(len(found), 1)
         self.assertEqual((found[0]["title"], found[0]["facts"]), ("Cut interrupts “world.”", {"word": "world."}))
         self.assertEqual(found[0]["track"], {"kind": "video", "index": 0})
@@ -971,7 +971,7 @@ class TestCorePipeline(IsolatedTestCase):
                                 "video": [{"source": str(src), "in": 0.0, "out": 1.02}]})  # 31 frames show the file to 1.033
 
         def layout():
-            return render.frame_layout(n, render._caption_cues(n, render.speech_of(n, require_word_times=True)))
+            return render.frame_layout(n, captioning.caption_cues(n, spoken_words.speech_of(n, require_word_times=True)))
         make_index(src, [])
         before = layout()
         word = {"w": "B", "s": 1.03, "e": 1.3, "on": 1.03, "off": 1.3, "cut_after": 1.35, "cut_db": -60.0, "p": 0.9}
@@ -991,7 +991,7 @@ class TestCorePipeline(IsolatedTestCase):
         make_index(src, [], shots=[{"i": 0, "s": 0.0, "e": 1.0}, {"i": 1, "s": 1.0, "e": 2.0}, {"i": 2, "s": 2.0, "e": 4.0}])
         spec = lambda *clips: {"size": "160x90", "fps": 30, "captions": False,
                                "video": [{"source": str(src), "in": a, "out": b, **(x[0] if x else {})} for a, b, *x in clips]}
-        flash = lambda *clips: [f for f in render.timeline_findings(timeline.normalize(spec(*clips))) if "flash" in f["title"]]
+        flash = lambda *clips: [f for f in timeline_checks.timeline_findings(timeline.normalize(spec(*clips))) if "flash" in f["title"]]
         # orange, then a clip that starts 0.1 s before the cut: three frames of blue between two orange shots
         found = flash((2.5, 3.3), (1.9, 3.5))
         self.assertEqual(len(found), 1)
@@ -1054,7 +1054,7 @@ class TestCorePipeline(IsolatedTestCase):
                     self.skipTest(no_pingfang)
                 self.assertIsNotNone(media.font(face), face)  # libass draws each as itself
         n = timeline.normalize({"size": "1080x1920", "fps": 30, "video": [{"color": "#000000", "duration": 3}]})
-        look = lambda font: render.caption_look({**n, "caption_style": {"font": font}})
+        look = lambda font: captioning.caption_look({**n, "caption_style": {"font": font}})
         self.assertEqual(look("Impact")["face"], "Impact")
         self.assertGreater(look("Impact")["max_chars"], look("Arial Black")["max_chars"])  # narrow type fits more
         # a font that left the Mac after a render: its record still reads, as wide as Arial Black
@@ -1194,7 +1194,7 @@ class TestCorePipeline(IsolatedTestCase):
         # a record from before caption_file still checks
         n = rec["timeline"]
         n.pop("caption_file")
-        self.assertEqual(render.timeline_findings(n), [])
+        self.assertEqual(timeline_checks.timeline_findings(n), [])
 
     def test_the_words_file_says_when_each_word_plays(self):
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)

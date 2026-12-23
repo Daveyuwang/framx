@@ -81,12 +81,12 @@ def on_screen(value) -> tuple[list, object]:
 def placed(saved: dict, areas: list, cancel=None) -> tuple[dict, list[str]]:
     """The edit of a `saved` movie with areas of its frame hidden as well, and what to look at in the result. Each area goes on the
     footage that shows there. It stays on it when a later edit cuts, crops or zooms the shot."""
-    from . import render
+    from . import captioning
     request, n = saved["request"], saved["timeline"]
     if any(len(n.get(track) or []) != len(request.get(track) or []) for track in ("video", "overlays")):
         raise ValueError("The saved record does not list the same shots and layers as its timeline.")
-    look, everywhere = render.caption_look(n), read(request.get("hide"), "timeline")
-    block = render.caption_box(n, look, look["rows"]) if saved.get("cues") or n.get("subtitles") else None
+    look, everywhere = captioning.caption_look(n), read(request.get("hide"), "timeline")
+    block = captioning.caption_box(n, look, look["rows"]) if saved.get("cues") or n.get("subtitles") else None
     shown, notes = {track: [None] * len(request.get(track) or []) for track in ("video", "overlays")}, []
     for box, start, end in areas:
         for track, i, area, moves in footage.under(n, request, box, start, end, block, cancel):

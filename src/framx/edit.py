@@ -120,6 +120,14 @@ class Index:
         return {"k": k, "t": w["s"], "was": prev, "w": text}
 
 
+def index_of(path: str):
+    """The index of a source, or None when it has none: captions and word checks then skip it."""
+    try:
+        return Index(path)
+    except (OSError, LookupError):
+        return None
+
+
 def secs(t) -> float:
     """Seconds from 83.2, '83.2', '1:23.2' or '0:01:23.2'."""
     return sum(float(p) * 60 ** i for i, p in enumerate(reversed(str(t).split(":"))))

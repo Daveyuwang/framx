@@ -385,6 +385,17 @@ def _filtered_size(path: str, revision, at: float, filters: str) -> tuple[int, i
     return int(m[1]), int(m[2])
 
 
+def fitted_size(src: tuple, box: tuple, cover: bool = False, div: int = 1) -> tuple[int, int]:
+    """The size ffmpeg's scale gives a picture of size `src` brought to `box` with its aspect kept: inside it
+    (force_original_aspect_ratio=decrease), or covering it (increase), a multiple of `div` (force_divisible_by)."""
+    (iw, ih), (bw, bh) = src, box
+    near = lambda a, b, c: (a * b + c // 2) // c  # av_rescale: a * b / c rounded to the nearest
+    tw, th = near(bh, iw, ih * div) * div, near(bw, ih, iw * div) * div
+    if cover:
+        return -(-max(tw, bw) // div) * div, -(-max(th, bh) // div) * div
+    return min(tw, bw) // div * div, min(th, bh) // div * div
+
+
 def bt709(pixels="yuv420p") -> str:
     """The filters that give a picture the colours of every framx render, BT.709 at video levels, and name them, so
     that all players show the same."""

@@ -17,7 +17,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from framx import capcheck, feedback, media, render, review, self_review, sound, timeline
+from framx import capcheck, feedback, media, render, review, self_review, sound, timeline, timeline_checks
 from framx.export import export
 from tests.helpers import IsolatedTestCase, make_music
 
@@ -224,8 +224,8 @@ class TestCamera(CameraMedia):
         self.assertEqual([c["focus"] for c in timeline.normalize(tl)["video"]], [[0.5, 0.5], "follow"])
         tl, applied = render.with_defaults({"purpose": "camera test", "size": "180x320", "video": [camera]}, feedback.defaults("camera test"))
         self.assertNotIn("reframe", applied)
-        self.assertEqual(render.taste(n)["reframe"], "follow")  # what the user's next video takes: the plain clip's
-        self.assertIsNone(render.taste(timeline.normalize({"size": "180x320", "video": [camera]}))["reframe"])
+        self.assertEqual(timeline_checks.taste(n)["reframe"], "follow")  # what the user's next video takes: the plain clip's
+        self.assertIsNone(timeline_checks.taste(timeline.normalize({"size": "180x320", "video": [camera]}))["reframe"])
 
     def test_a_format_change_in_the_app_keeps_the_camera(self):
         clips = [{"source": self.video, "in": 0, "out": 1, "camera": MOVE | {"land": None}}, {"image": self.picture, "duration": 1}]

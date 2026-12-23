@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from . import media, render, review_frames, review_intent, self_review, smooth, timeline
+from . import captioning, media, render, review_frames, review_intent, self_review, smooth, timeline
 
 
 @dataclass
@@ -128,7 +128,7 @@ def _negative_space(n, frames, size, options, bounds, cancel):
             return None
         return np.array([g[y1-2:y2+2, x1-2:x2+2].mean() for g in gradients])
 
-    current = texture(render.text_anchor(title)[0], render.text_y(title, n, None))
+    current = texture(captioning.text_anchor(title)[0], captioning.text_y(title, n, None))
     if current is None or np.median(current) < 8:
         return []
     choices = []

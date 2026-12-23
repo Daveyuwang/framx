@@ -12,7 +12,7 @@ from mcp import Client
 import numpy as np
 from PIL import Image
 
-from framx import headless, media, render, review, server, timeline
+from framx import captioning, headless, media, render, review, server, timeline
 from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
@@ -72,7 +72,7 @@ class TestChatLayers(IsolatedTestCase):
         self.assertTrue(title["same_audio_packets"])
         saved = review.record(labelled)
         self.assertEqual(saved["request"]["overlays"][0], args)
-        self.assertIn(r"\fad(0,200)", render.script(saved["timeline"], [], render.caption_look(saved["timeline"])))
+        self.assertIn(r"\fad(0,200)", captioning.script(saved["timeline"], [], captioning.caption_look(saved["timeline"])))
         copy = self.root / "copy.mp4"
         with mock.patch.object(render, "_encode", side_effect=AssertionError("a copy must not re-encode")):
             result = headless.edit_video(copy, video=labelled, sidecars="none", check="media")

@@ -6,7 +6,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from framx import media, render, review, screen_text, timeline
+from framx import captioning, media, review, screen_text, timeline, timeline_checks
 from tests.helpers import IsolatedTestCase, SessionTestCase, ass
 
 LINES = [{"start": a, "end": b, "text": text} for a, b, text in
@@ -130,7 +130,7 @@ class Places(IsolatedTestCase):
         w, h = n["size"]
         rows = [[[a, b, [x0 * w, y0 * h, x1 * w, y1 * h]] for a, b, (x0, y0, x1, y1) in found] for found in (texts, faces)]
         with mock.patch.object(screen_text, "_in_frame", return_value=rows):
-            n["caption_places"] = screen_text.places(n, [], render.caption_look(n))
+            n["caption_places"] = screen_text.places(n, [], captioning.caption_look(n))
         return n
 
     def test_which_place(self):
@@ -157,7 +157,7 @@ class Places(IsolatedTestCase):
         name = [2, 5, (.3, .8, .7, .9)]
         own = self.places([name], caption_style={"position": .88})
         self.assertEqual(own["caption_places"], [[2.2, 4.6, None]])
-        [found] = render.caption_place(own, [], render.caption_look(own))
+        [found] = timeline_checks.caption_place(own, [], captioning.caption_look(own))
         self.assertEqual((found["at"], found["end"], found["facts"]), (2.2, 4.6, {"by": "picture"}))
         self.assertIn("leave out caption_style position", found["detail"])
         self.assertFalse(self.places([name], caption_style={"position": .5})["caption_places"])
@@ -169,10 +169,10 @@ class Places(IsolatedTestCase):
                 n = timeline.normalize({"size": "1920x1080", "fps": 30, "video": [{"color": "#000000", "duration": 12}], "caption_words": words,
                                         "caption_style": {"preset": preset}, "subtitles": [{"start": .5, "end": 1.4, "text": "早上好"}]
                                         if preset == "bilingual-stack" else []})
-                cues, look = render._caption_cues(n, [])
+                cues, look = captioning.caption_cues(n, [])
                 drawn = []
                 for n["caption_places"] in ([], [[0, 3, .5]]):
-                    drawn.append([json.dumps(line) for line in render.script(n, cues, look).splitlines() if line.startswith("Dialogue")])
+                    drawn.append([json.dumps(line) for line in captioning.script(n, cues, look).splitlines() if line.startswith("Dialogue")])
                 early = [k for k, line in enumerate(drawn[0]) if "0:00:0" in line and float(line.split(",")[1].split(":")[-1]) < 3]
                 self.assertTrue(early and len(early) < len(drawn[0]))
                 for k, (usual, moved) in enumerate(zip(*drawn)):

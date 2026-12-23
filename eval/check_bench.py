@@ -41,7 +41,7 @@ for k in ("FRAMX_CLOUD_BASE_URL", "FRAMX_CLOUD_API_KEY", "FRAMX_CLOUD_MODEL"):
 
 import numpy as np  # noqa: E402
 
-from framx import capcheck, edit, index, lessons, render, review, storage, voice  # noqa: E402
+from framx import capcheck, captioning, edit, index, lessons, render, review, storage, voice
 from framx.media import ffmpeg, probe  # noqa: E402
 
 SCRIPTS = {
@@ -362,7 +362,7 @@ def make_pictures(src: Path) -> dict:
     if not p["strobe"].exists():  # three frames on, three off
         lavfi("color=c=white:s=240x240:r=30:d=8,geq=lum='if(lt(mod(N,6),3),235,16)':cb=128:cr=128", p["strobe"])
     if not p["ai"].exists():
-        font = f"{render.FONTS}/Arial Bold.ttf"
+        font = f"{captioning.FONTS}/Arial Bold.ttf"
         lavfi(f"testsrc2=s=1280x720:r=30:d=5,drawtext=fontfile='{font}':text='OPEN 24 HUORS':fontsize=96:fontcolor=white:"
               "box=1:boxcolor=0x202020@0.85:boxborderw=24:x=(w-tw)/2:y=h*0.3", p["ai"])
         (src / "generated.mp4.made.json").write_text(json.dumps({"how": "generate", "ai_generated": True, "model": "a video model"}))

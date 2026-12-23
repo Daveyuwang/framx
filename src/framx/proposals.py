@@ -11,7 +11,8 @@ from pathlib import Path
 
 from . import (edit, feedback, frame_notes, review, review_agent, revision, runs, self_review, sequence, storage, subtitle_tracks,
                timeline, timeline_diff, verify)
-from .render import with_defaults, _stamp, previous_srt, record_path, remember_movie, render_timeline, review_settings, save_record, speech_of
+from .render import with_defaults, _stamp, previous_srt, record_path, remember_movie, render_timeline, review_settings, save_record
+from .spoken_words import speech_of
 
 CAPTION_LOOK = (
     "caption_style is the caption look. Give only the keys you change; a key set to null goes back to framx's "

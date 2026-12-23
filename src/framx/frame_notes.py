@@ -3,7 +3,7 @@ from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageFont
 
-from . import media, render, timeline
+from . import captioning, media, timeline
 
 
 def _text_ranges(request, n, rate, overlays):
@@ -11,10 +11,10 @@ def _text_ranges(request, n, rate, overlays):
     for track, i, path, text in timeline.text_fields(request):
         if track == "caption_words":
             row = n[track][i]
-            span = render.subtitle_frames(row["s"], row["e"], rate)
+            span = captioning.subtitle_frames(row["s"], row["e"], rate)
         elif track == "subtitles":
             row = request[track][i]
-            span = render.subtitle_frames(float(row["start"]), float(row["end"]), rate)
+            span = captioning.subtitle_frames(float(row["start"]), float(row["end"]), rate)
         elif track == "overlays":
             if i >= len(overlays):
                 continue
@@ -25,7 +25,7 @@ def _text_ranges(request, n, rate, overlays):
             clip = n["video"][i]
             a, b = clip["start"], clip["start"] + clip["frames"]
             # Motion titles are video frames. Plain cards use the subtitle script.
-            span = (a, b) if clip.get("motion") else render.text_frames(float(a / rate), float(b / rate), rate)
+            span = (a, b) if clip.get("motion") else captioning.text_frames(float(a / rate), float(b / rate), rate)
         yield span, path, text
 
 
@@ -39,7 +39,7 @@ def resolve(marks, record):
         raise ValueError("Select 1 to 8 frames.")
     n = record["timeline"]
     rate = timeline.rate(n)
-    overlays = [render.text_frames(o["start"], o["end"], rate) if o["kind"] == "text" else timeline.overlay_frames(o, rate)
+    overlays = [captioning.text_frames(o["start"], o["end"], rate) if o["kind"] == "text" else timeline.overlay_frames(o, rate)
                 for o in n["overlays"]]
     fields = list(_text_ranges(record.get("request") or {}, n, rate, overlays))
     resolved = []

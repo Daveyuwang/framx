@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
-from . import auto_frame, delivery, headless, layers, media, render, timeline
+from . import auto_frame, captioning, delivery, headless, layers, media, render, timeline
 
 
 def _fraction(x):
@@ -55,7 +55,7 @@ def _anchor_captions(tl, original, size):
     height = oh * scale / h
     style["position"] = round(.5 + (look["position"] - .5) * height, 5)
     font = look.get("size", 1) * min(ow, oh) * scale / min(w, h)
-    font *= (1.1 if render.feed(ow, oh) else 1) / (1.1 if render.feed(w, h) else 1)
+    font *= (1.1 if captioning.feed(ow, oh) else 1) / (1.1 if captioning.feed(w, h) else 1)
     style["size"] = round(min(2, max(.5, font)), 3)
 
 

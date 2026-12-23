@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import edit, footage, media, render, timeline
+from . import captioning, edit, footage, media, timeline
 from .storage import cache_dir, write_json
 
 BLOCK = 2     # seconds of a video that are read and kept together
@@ -265,8 +265,8 @@ def _own(n, box) -> list[list]:
     out = []
     for o in n["overlays"]:
         if o["kind"] == "text":
-            size, lines = render._text_pixels(o, n), o["text"].splitlines() or [""]
-            (x, align), y = render.text_anchor(o), render.text_y(o, n, box) * h
+            size, lines = captioning.text_pixels(o, n), o["text"].splitlines() or [""]
+            (x, align), y = captioning.text_anchor(o), captioning.text_y(o, n, box) * h
             across, down = .67 * size * max(map(edit.width, lines)), .6 * size * len(lines)
             left = x * w - {4: 0, 5: across / 2, 6: across}[align]
             out.append([o["start"], o["end"], [left, y - down, left + across, y + down]])
@@ -282,8 +282,8 @@ def places(n, cues, look, cancel=None, report=lambda share: None) -> list[list]:
     (w, h), usual, lines = n["size"], look["bottom"], _captions(n, cues, look)
     if not lines:
         return []
-    block = render.caption_box(n, look, look["rows"])
-    middle, border, feed = (look["left"] + w - look["right"]) / 2, .3 * look["size"] / h if look["box"] else 0, render.feed(w, h)
+    block = captioning.caption_box(n, look, look["rows"])
+    middle, border, feed = (look["left"] + w - look["right"]) / 2, .3 * look["size"] / h if look["box"] else 0, captioning.feed(w, h)
 
     def look_at(lines, band=None, report=lambda share: None):
         """Give each caption what is up with it for longer than a moment."""

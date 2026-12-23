@@ -851,7 +851,7 @@ def _record_chat_edit(before_rec: dict | None, before_output: str | None,
     if same_file and after_rec.get("mtime") == before_rec.get("mtime"):
         return None
     from . import timeline_diff
-    from .render import index_of
+    from .edit import index_of
     before, after = before_rec["settings"], after_rec["settings"]
     src_before, src_after = before_rec.get("source"), after_rec.get("source")
     src = src_before or src_after

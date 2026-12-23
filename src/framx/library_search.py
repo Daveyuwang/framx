@@ -4,7 +4,7 @@ import re
 import unicodedata
 
 from .edit import HAN
-from .render import text_frames
+from .captioning import text_frames
 from .timeline import overlay_fades, rate
 
 

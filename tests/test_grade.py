@@ -6,7 +6,7 @@ import subprocess
 
 import numpy as np
 
-from framx import capcheck, grade, headless, media, render, review, timeline
+from framx import capcheck, captioning, grade, headless, media, render, review, timeline
 from tests.helpers import IsolatedTestCase, make_video
 
 
@@ -86,8 +86,8 @@ class ClipGrade(IsolatedTestCase):
         with self.assertRaisesRegex(ValueError,"changed"):
             grade.filters(n["video"][0], self.root)
         newer = timeline.normalize(request)
-        self.assertNotEqual(render.frame_layout(n, ([],render.caption_look(n)))["streams"]["picture"],
-                            render.frame_layout(newer, ([],render.caption_look(newer)))["streams"]["picture"])
+        self.assertNotEqual(render.frame_layout(n, ([],captioning.caption_look(n)))["streams"]["picture"],
+                            render.frame_layout(newer, ([],captioning.caption_look(newer)))["streams"]["picture"])
 
     def test_tone_curve_and_invalid_cube(self):
         make_video(self.movie,duration=.8,size="320x180")

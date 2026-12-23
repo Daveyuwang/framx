@@ -13,8 +13,8 @@ import re
 import unicodedata
 import wave
 
-from . import (checks, delivery, drafts, edit, feedback, frame_notes, hand_edits, index, media, origin, passages, phrasing,
-               render, review, saved_comparison, timeline, timeline_diff)
+from . import (checks, delivery, drafts, edit, feedback, frame_notes, hand_edits, index, media, origin, passages, phrasing, render,
+               review, saved_comparison, spoken_words, timeline, timeline_diff)
 from . import hide as hiding, smooth as slow_motion, subtitle_tracks as subs  # edit_video takes arguments of these names
 
 SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1080x1080", "4:5": "1080x1350"}
@@ -158,7 +158,7 @@ def quote_ranges(idx, quotes):
 
 def _index_dialogue(request, report, cancel, any_track=False):
     """Caption the underlying sound once per active source, even after a fresh chat. When no clip or narration speaks,
-    listen to the pictures on screen, as in a split screen, and with `any_track` to a song (render.speech_of)."""
+    listen to the pictures on screen, as in a split screen, and with `any_track` to a song (spoken_words.speech_of)."""
     clips = [c for c in request["video"] if c.get("source") and not c.get("mute") and not c.get("reverse")
              and c.get("at") is None]
     tracks = [a for a in request.get("audio") or [] if a.get("source") and not a.get("loop")]
@@ -182,7 +182,7 @@ def _saved_speech(record, quotes, report, cancel):
     _index_dialogue(record["request"], report, cancel)
     spans, words = [], []
     section, heard = 0, 0.
-    for _, idx, first, last, start, speed in render.speech_of(n):
+    for _, idx, first, last, start, speed in spoken_words.speech_of(n):
         stop = start + (last - first) / speed
         limits = edit.edges(idx.words, first, last)
         if start > heard + float(1 / timeline.rate(n)) or not limits:
@@ -233,7 +233,7 @@ def _mute_parts(request, parts, report, cancel, n=None):
         raise ValueError("The saved record does not list the same shots, layers and sounds as its timeline.")
     found = defaultdict(list)
     if phrases:
-        rows, said = render.speech_of(n), []
+        rows, said = spoken_words.speech_of(n), []
         for row, (_, idx, first, last, *_) in enumerate(rows):
             if limits := edit.edges(idx.words, first, last):
                 said += [(row, k) for k in range(limits[0], limits[1] + 1)]
@@ -241,7 +241,7 @@ def _mute_parts(request, parts, report, cancel, n=None):
         for first, last in (hit for phrase in phrases for hit in matches(phrase)):
             for row, run in groupby(said[first:last+1], key=itemgetter(0)):  # a phrase can go on after a cut
                 ks = [k for _, k in run]
-                found[render.played_by(rows[row][0])].append(edit.span(rows[row][1].words, ks[0], ks[-1], air=.05))
+                found[spoken_words.played_by(rows[row][0])].append(edit.span(rows[row][1].words, ks[0], ks[-1], air=.05))
     if spans:
         edit.validate_ranges(spans, n["duration"] + .005000001)
         recorded, other = [], []
@@ -1305,7 +1305,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
 
     if unsaved and not dry_run:
         review.apply_fixes(opened)
-    silent = render.silences(request) if parts else None
+    silent = spoken_words.silences(request) if parts else None
     result = delivery.render_edit(request, out, previous=previous, rules=rules, check=check, dry_run=dry_run,
                                   on_plan=sample_plan if preview_times is not None else None,
                                   source_mix=source_mix, excerpt=excerpt, require_subtitles=subtitles is not None,

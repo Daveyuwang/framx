@@ -41,8 +41,9 @@ from .checks import finding
 from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT
 from .media import SR, added, capture, check_cancel, compile_swift, ffmpeg, filtered_size, held_frame, load_audio, probe, sampled_pictures
 from .partial import leave_out
-from .render import (caption_bottom, caption_box, caption_look, crop_window, placed_region, played_through, record_path, silenced_words,
-                     speech_of, spoken_cjk)
+from .captioning import caption_bottom, caption_box, caption_look, spoken_cjk
+from .render import crop_window, placed_region, record_path
+from .spoken_words import played_through, silenced_words, speech_of
 from .timeline import halves, keeps_audio_timing, split
 
 FPS = 10        # OCR samples per second
@@ -1204,7 +1205,8 @@ def verify_written(video: Path, version: str, cancel=None, same=()):
     This never compares a translation or a written script to an ASR transcript. A line found earlier
     counts again on a frame that is a copy from the movie before (`same`, as partial.unchanged gives it).
     """
-    from .render import _movie_hash, subtitle_frames
+    from .captioning import subtitle_frames
+    from .render import _movie_hash
     rec = _load_record(record_path(video), int(version))
     if not rec or rec.get("outside") or not rec.get("timeline") or rec.get("cues"):
         return None
@@ -1408,7 +1410,8 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
         details.append(f"changed outside framx after the render: {'; '.join(rec['outside'])}. Cut edges, sound timing and "
                        "caption placement are checked from the render's timeline; the captions and the picture are read "
                        f"from the file, the captions from {r['band']:.0%} of its height down")
-    from .render import changed_after, timeline_findings
+    from .render import changed_after
+    from .timeline_checks import timeline_findings
     if not rec and changed_after(v):  # first: it says why the checks below are fewer
         problems.insert(0, finding("Changed after framx rendered it",
                                    "the file changed after framx rendered it, so this check could not use its timeline (cut "
@@ -1438,7 +1441,7 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
     if rec and rec.get("timeline") and (made := records.provenance(rec["timeline"])):
         result["measurements"].append(made)
     if rec and rec.get("timeline") and rec.get("request"):
-        from .render import story_notes
+        from .timeline_checks import story_notes
         result["measurements"].extend(story_notes(rec["request"], rec["timeline"]))
     check_cancel(cancel)
     if rec:  # the editor opens outputs with a render record; what the user accepted applies whenever it is read
@@ -2445,7 +2448,7 @@ def text_contrast(o: dict, n: dict, band, shown: tuple, under: tuple) -> float |
     text: over the worst tenth of the picture around the letters, each point counting the better of the text's colour
     and the black outline framx draws around unboxed text (WCAG counts a narrow border as part of the letter). The
     letters are where the frame differs from that one. None when they cannot be told apart from the picture."""
-    from .render import text_y
+    from .captioning import text_y
     w, h = n["size"]
     size = min(w, h) * o["size"]
     reach = size * (0.8 * max(1, len(o["text"].splitlines())) + 0.5)

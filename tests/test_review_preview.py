@@ -6,7 +6,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from framx import media, render, review_frames, review_intent, review_preview, self_review, timeline
+from framx import captioning, media, render, review_frames, review_intent, review_preview, self_review, timeline
 from tests.helpers import IsolatedTestCase, make_video
 
 
@@ -61,7 +61,7 @@ class Preview(IsolatedTestCase):
         n = timeline.normalize(request)
         regions = review_frames.title_regions(orig["timeline"], n, self.cancel)
         self.assertGreater(regions[1][2], regions[0][2])
-        self.assertEqual(regions[1][-2:], render._shown("0:00:00.50", "0:00:03.33", timeline.rate(n)))
+        self.assertEqual(regions[1][-2:], captioning.shown_frames("0:00:00.50", "0:00:03.33", timeline.rate(n)))
         self.assertFalse(review_frames.title_regions(orig["timeline"], dict(n, filters="negate"), self.cancel))
         bad = dict(n, overlays=[dict(n["overlays"][0], position=[.99, .5])])
         self.assertFalse(review_frames.title_regions(orig["timeline"], bad, self.cancel))

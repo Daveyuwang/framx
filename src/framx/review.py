@@ -9,10 +9,12 @@ from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
-from . import drafts, edit, feedback, hide, records, render, sequence, storage, subtitle_tracks, timeline, timeline_diff
+from . import (captioning, drafts, edit, feedback, hide, records, render, sequence, spoken_words, storage, subtitle_tracks, timeline,
+               timeline_diff)
 from .media import probe
 from .records import made_note
-from .render import index_of, record_path, render_preview, render_timeline
+from .edit import index_of
+from .render import record_path, render_preview, render_timeline
 
 CONTEXT = 12  # words shown around each spoken clip, so its edges can move out by a few words
 
@@ -152,11 +154,11 @@ def state(out: str) -> dict:
     subtitles = []
     for row in req.get("subtitles") or []:
         start, end = float(row["start"]), float(row["end"])
-        first, stop = render.subtitle_frames(start, end, rate)
+        first, stop = captioning.subtitle_frames(start, end, rate)
         subtitles.append({"start": start, "end": end, "text": str(row["text"]),
                           "frame": first if first < min(n["frames"], stop) else None})
     in_order = sorted(subtitles, key=lambda row: row["start"])
-    for row, words in zip(in_order, render.written_words(n, [(row["start"], row["end"], row["text"]) for row in in_order])):
+    for row, words in zip(in_order, spoken_words.written_words(n, [(row["start"], row["end"], row["text"]) for row in in_order])):
         row["words"] = [{"w": word["w"].strip(), "s": word["s"], "e": word["e"]} for word in words]
     tl_fit = req.get("fit") or "crop"
     tl_focus = req.get("focus")
@@ -314,8 +316,8 @@ def state(out: str) -> dict:
         dimensions = info.meta if info else (first or {}).get("sequence")
     overlays = []
     req_overlays = req.get("overlays") or []
-    look = render.caption_look(n)
-    caption_box = render.caption_box(n, look, look["rows"]) if n.get("subtitles") or rec.get("cues") else None
+    look = captioning.caption_look(n)
+    caption_box = captioning.caption_box(n, look, look["rows"]) if n.get("subtitles") or rec.get("cues") else None
     for k, o in enumerate(n["overlays"]):
         ov = {"i": k, **{key: o[key] for key in (
             "kind", "start", "end", "in", "speed", "loop", "fit", "opacity", "fade", "size", "color",
@@ -329,8 +331,8 @@ def state(out: str) -> dict:
         if o.get("move"):
             ov["moving"] = True
         if o["kind"] == "text":
-            ov.update(text=o["text"], position=o["position"], anchor=[render.text_anchor(o)[0],
-                       render.text_y(o, n, caption_box)], text_size=render._text_pixels(o, n) / min(n["size"]))
+            ov.update(text=o["text"], position=o["position"], anchor=[captioning.text_anchor(o)[0],
+                       captioning.text_y(o, n, caption_box)], text_size=captioning.text_pixels(o, n) / min(n["size"]))
         elif o["kind"] == "waveform":
             ov.update(name=f"Waveform of the {o['waveform']}", waveform=o["waveform"], box=o["box"])
         else:
@@ -372,7 +374,7 @@ def state(out: str) -> dict:
                          "focus": "follow" if st.get("reframe") == "follow" else st.get("focus"),
                          "caption_style": feedback.kept_look(st.get("caption_style"), st.get("size"), whole=True),
                          **({"voice_clean": True} if n.get("voice_clean") else {}),
-                         "caption_highlight_default": render.caption_highlight_default(n)},
+                         "caption_highlight_default": captioning.caption_highlight_default(n)},
             "simple": bool(st.get("cuts")), "clips": clips, "audio": audio, "wave": waves["clips"],
             "overlays": overlays,
             **({"hide_faces": True} if req.get("hide") else {}),  # also in what the user adds
@@ -381,7 +383,7 @@ def state(out: str) -> dict:
             "subtitles": subtitles,
             **({"subtitle_tracks": subtitle_tracks.summary(n["subtitle_tracks"])} if n.get("subtitle_tracks") else {}),
             **({"caption_words": n["caption_words"]} if n.get("caption_words") else {}),
-            "cues": rec.get("cues") or [], "track_speech": render.track_speech(n),
+            "cues": rec.get("cues") or [], "track_speech": spoken_words.track_speech(n),
             "talk_on_screen": bool(timeline.talk_on_screen(n)),
             "sound": {k: rec["sound"].get(k) for k in ("loudness", "peak", "voices")},
             "history": [{"id": h["id"], "time": h["time"], "by": h["by"], "duration": h["duration"],
