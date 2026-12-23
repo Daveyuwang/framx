@@ -107,6 +107,7 @@ class TestPhotos(SessionTestCase):
         video = str(make_video(self.root / "talk.mp4", 1))
         n = timeline.normalize({"size": "640x360", "captions": False, "video": [
             {"image": photo, **plain}, {"image": photo, **plain, "background": photo}, {"image": photo, "duration": .5, "fit": "blur"},
+            {"image": photo, "duration": .5, "camera": {"from": [.5, .5, 1], "to": [.5, .5, 1.2]}},
             {"source": video, "at": .5, **plain}, {"title": ["Hello"], "duration": .5}],
             "overlays": [{"image": photo, "start": 0, "end": .5, "box": [0, 0, 1, 1], "fit": "auto"},
                          {"image": photo, "start": 0, "end": .5, "box": [0, 0, .5, .5], "fit": "contain"}]})
@@ -115,6 +116,23 @@ class TestPhotos(SessionTestCase):
         self.assertEqual(len(reads), inputs.count("-i"))
         for part in reads:
             self.assertIn("loop=-1:1,", part)
+        self.assertRegex(filters, r"\[c3h\]scale=[^;]*,loop=-1:1,[^,]*,[^,]*,[^,]*,trim=end_frame=15,perspective=")  # only the move is drawn for every frame
+
+    def test_an_alpha_channel_that_hides_nothing_changes_nothing(self):
+        photo, unused, moving = (self.root / name for name in ("photo.png", "unused.png", "moving.gif"))
+        picture = Image.effect_noise((320, 240), 60).convert("RGB")
+        picture.save(photo)
+        picture.convert("RGBA").save(unused)
+        picture.save(moving, save_all=True, append_images=[Image.new("RGB", picture.size, RED)])
+        shots = timeline.normalize({"size": "320x180", "video": [{"image": str(path), "duration": 1} for path in (photo, unused, moving)]})["video"]
+        self.assertEqual([bool(c.get("alpha")) for c in shots], [False, False, True])
+        shown = []
+        for path in (photo, unused):
+            out = self.edit(f"{path.stem}.mp4", timeline={"size": "320x180", "captions": False, "video": [
+                {"image": str(path), "duration": .5, "camera": {"from": [.4, .5, 1.2], "to": [.6, .5, 1.5]}}, {"image": str(path), "duration": .5, "fit": "pad"}]},
+                check="media")[0]["output"]
+            shown.append([data for _, data in media.frames(out, [.2, .8])])
+        self.assertEqual(*shown)
 
     def test_a_file_that_only_looks_like_a_phone_photo_is_named(self):
         path = self.root / "broken.heic"

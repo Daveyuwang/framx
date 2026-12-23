@@ -4,7 +4,7 @@ These notes describe how framx composites transparent media, reads numbered fram
 
 ## Rendering
 
-The renderer uses the bundled FFmpeg's filter graph, rational frame times and a 48 kHz stereo mix. It decodes a VP8 or VP9 input with libvpx when the input's video stream declares alpha. Overlays, clips and held frames keep transparent and partially transparent pixels. A media overlay's filters run before the result is fitted into its box. Audio effects run on the retimed and looped track, so a fade or delay continues through a loop seam.
+The renderer uses the bundled FFmpeg's filter graph, rational frame times and a 48 kHz stereo mix. It decodes a VP8 or VP9 input with libvpx when the input's video stream declares alpha. Overlays, clips and held frames keep transparent and partially transparent pixels. A still picture whose alpha channel is opaque all over counts as opaque. Every `overlay` filter names its layer's colours as straight. Left to guess, FFmpeg 9 takes them as premultiplied when another picture in the graph is, and draws the layer 16 levels too dark. A media overlay's filters run before the result is fitted into its box. Audio effects run on the retimed and looped track, so a fade or delay continues through a loop seam.
 
 Footage whose pixels are not square is scaled as it is read, and the rest of framx works with that size. As in browsers, one side grows and the other stays, so 720×480 with 40:33 pixels becomes 872×480. [HTML standard on anamorphic video](https://html.spec.whatwg.org/multipage/media.html#concept-video-intrinsic-width) The `filters` of a clip or an overlay still run on the picture as the file stores it. This keeps crops and corrections that an earlier edit wrote in pixels.
 

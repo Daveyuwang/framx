@@ -302,6 +302,22 @@ def _noted(path, revision) -> tuple[bool, bool]:
         return False, side
 
 
+def opaque(path) -> bool:
+    """Whether a still picture covers all behind it. Screenshots and cards often have an alpha channel that hides nothing."""
+    p = Path(path).expanduser().resolve()
+    return _opaque(p, _revision(p))
+
+
+@functools.lru_cache(maxsize=1024)
+def _opaque(path, revision) -> bool:
+    from PIL import Image
+    try:
+        with Image.open(path) as picture:
+            return getattr(picture, "n_frames", 1) == 1 and picture.convert("RGBA").getchannel("A").getextrema()[0] == 255
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return False
+
+
 def photo(path, *, cancel=None) -> str:
     """The file to read for a still picture: its own, or a copy in the cache with the colours of video that FFmpeg and browsers can read."""
     p = Path(path).expanduser()
@@ -333,7 +349,8 @@ def probe(path, *, cancel=None) -> dict:
     there is sound, the codecs in words ("hevc HDR (HLG), aac stereo 48 kHz"), and for an HDR picture its
     colours as "matrix/primaries/transfer" under "hdr" (None for SDR). Footage with wide or narrow pixels, such as DV and HDV,
     has "stored", the width and height in the file and the shape of a pixel. A picture not in RGB has a "matrix": how its
-    colours are coded or, where the file does not say, what players assume."""
+    colours are coded or, where the file does not say, what players assume. "half_colour" is true when it has one colour
+    for every four pixels, as most photos and videos do."""
     check_cancel(cancel)
     p = Path(path).expanduser().resolve()
     exe = ffmpeg()
@@ -401,6 +418,7 @@ def _inspect(path, exe, cancel):
         said = re.search(r"(?:^|, )((?:bt|smpte|fcc|ycgco|chroma|ictcp)[\w-]*)", yuv[1] or "")
         large = int(v[1]) > (704 if codec[1] in ("h264", "hevc") else 1279) or int(v[2]) > 576  # for Apple's players and Chrome
         info["matrix"] = said[1] if said else "bt2020nc" if hdr else "bt709" if large else "smpte170m"
+        info["half_colour"] = bool(re.match(r", (?:yuvj?420|nv12|nv21|p01)", yuv[0]))
     sound = re.search(r"^\s*Stream #[^\n]*?: Audio: (\w+)[^,\n]*, (\d+) Hz, ([\w.() ]+?)(?:,|\n)", err, re.M)
     picture = [codec[1] + (f" HDR ({'HLG' if hdr[3] == 'arib-std-b67' else 'PQ'})" if hdr else "")] if codec and v else []
     info["format"] = ", ".join(picture + ([f"{sound[1]} {sound[3].strip()} {int(sound[2]) / 1000:g} kHz"] if sound else []))

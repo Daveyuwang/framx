@@ -24,7 +24,7 @@ from . import (__version__, caption_presets, edit, file_size, grade as colour_gr
 from .edit import index_of
 from .storage import cache_dir, locked, record_path, write_json
 from .media import attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, probe, sdr, square, video_input
-from . import captioning, film, follow, footage, hide, smooth, spoken_words, timeline_checks
+from . import auto_frame, captioning, film, follow, footage, hide, smooth, spoken_words, timeline_checks
 
 
 def rendered_here(out: Path) -> bool:
@@ -245,16 +245,33 @@ EASED = {"linear": "{p}", "ease_in": "pow({p},3)", "ease_out": "1-pow(1-{p},3)",
          "ease_in_out": "if(lt({p},0.5),4*pow({p},3),1-pow(2-2*{p},3)/2)"}  # timeline.eased, as ffmpeg expressions
 
 
-def camera_filter(c: dict, size, associated: bool = False) -> str:
+def camera_filter(c: dict, size, associated: bool = False, repeat: str = "") -> str:
     """Filters that bring a camera clip's picture (after its own filters) to the frame: at each of the clip's frames
     the window timeline.camera_at gives, resampled from the picture's own pixels at sub-pixel precision. perspective
     stretches the window over the whole picture (it keeps its input's size) and a scale brings that to the frame. The
-    picture is first made smaller when the tightest window needs fewer of its pixels than it has."""
-    (w, h), cam = size, c["camera"]
+    picture is first made smaller when the tightest window needs fewer of its pixels than it has, given the colours of
+    the render and cut to what the windows reach. A still one is only then given its frames, by `repeat`."""
+    (w, h), cam, path = size, c["camera"], c.get("source") or c.get("image")
     (pw, ph), (first, last), (a, b) = cam["picture"], cam["windows"], cam["frames"]
-    share = w / (min(first[2] - first[0], last[2] - last[0]) * pw)  # of the picture's pixels the frame needs
-    smaller = f"scale={max(2, round(pw * share))}:{max(2, round(ph * share))}," if share < 0.8 else ""
     moving = first != last
+    share = w / (min(first[2] - first[0], last[2] - last[0]) * pw)  # of the picture's pixels the frame needs
+    if share < 0.8:
+        pw, ph = (max(2, 2 * round(side * share / 2)) for side in (pw, ph))
+    ready = f"scale={pw}:{ph},format={'gbrap' if associated else 'yuv444p:color_spaces=bt709:color_ranges=tv'},"
+    half = path and not associated and not c["filters"] and probe(path).get("half_colour")
+    if half:  # colour that the file has at half size is moved at half size, with each sample on a pixel, where perspective expects it
+        ready += "scale=out_h_chr_pos=0:out_v_chr_pos=0,format=yuv420p,"
+    reach = []  # from where to where the windows go, across and down: at least a frame wide and high, in even numbers for the colour
+    for i, side, least in ((0, pw, w), (1, ph, h)):
+        start, end = min(first[i], last[i]) * side - 6, max(first[i + 2], last[i + 2]) * side + 6  # a cubic reads its neighbours
+        spare = max(0, least - (end - start)) / 2
+        start = 2 * int(max(0, min(start - spare, side - least)) / 2)
+        reach.append((start, 2 * int(min(side, max(end + spare, start + least) + 1) / 2)))
+    (left, right), (top, bottom) = reach
+    if (right - left, bottom - top) != (pw, ph):
+        ready += f"crop={right - left}:{bottom - top}:{left}:{top},"
+        first, last = ([(x * side - start) / (end - start) for x, side, (start, end) in zip(window, (pw, ph) * 2, reach * 2)]
+                       for window in (first, last))
     p = "1" if b - 1 <= a else f"clip((in-1-{a})/{b - 1 - a},0,1)"  # perspective counts the frames it reads from 1
     ease = EASED[cam["ease"]].format(p="ld(0)")
     if part := cam.get("part"):
@@ -266,9 +283,9 @@ def camera_filter(c: dict, size, associated: bool = False) -> str:
     # input W wide); moved by half a pixel of each, pixel centres line up: left + (x + 1/2) * (right - left) / W - 1/2
     corner = lambda i, lo, hi, side: f"'{e}{edge(i)}*{side}+0.5*({edge(hi)}-{edge(lo)})-0.5'"
     x0, x1, y0, y2 = corner(0, 0, 2, "W"), corner(2, 0, 2, "W"), corner(1, 1, 3, "H"), corner(3, 1, 3, "H")
-    return (f"{smaller}format={'gbrap' if associated else 'yuv444p'},perspective=x0={x0}:y0={y0}:x1={x1}:y1={y0}:x2={x0}"
+    return (f"{ready}{repeat}perspective=x0={x0}:y0={y0}:x1={x1}:y1={y0}:x2={x0}"
             f":y2={y2}:x3={x1}:y3={y2}:interpolation=cubic:sense=source:eval={'frame' if moving else 'init'},"
-            f"scale={w}:{h}" + ("" if associated else ":flags=lanczos"))
+            f"scale={w}:{h}" + ("" if associated else ":flags=lanczos") + (":in_h_chr_pos=0:in_v_chr_pos=0" if half else ""))
 
 
 SOFT = 1.5   # frame pixels per pixel of a clip's picture above which a camera window may look soft
@@ -427,12 +444,18 @@ def picture_window(n, first, end):
 # Spatial filters must carry associated RGB and coverage together until the source is fitted.
 PREMULTIPLY = "format=gbrap16le,premultiply=inplace=1:planes=7"
 UNPREMULTIPLY = "format=gbrap16le,unpremultiply=inplace=1:planes=7,format=rgba"
+# Left to itself, ffmpeg takes a layer's colours as already mixed with black once another picture in the graph is, and darkens it.
+OVER = "overlay=alpha=straight"
 
 
 def _drawn(c) -> list[str]:
     """How this version draws what an older one drew in another way: the blurred surround of a picture, which used to keep sharper
-    shapes and harder colours, and a look, which used to be slightly green. Frames from then are not used again beside new ones."""
-    return ["defocus-v5"] * (c.get("fit") == "blur" or c.get("background") == "blur") + ["tones"] * bool(c.get("look"))
+    shapes and harder colours, a look, which used to be slightly green, and a camera move, whose colours used to be converted last.
+    Frames from then are not used again beside new ones."""
+    blurred = c.get("fit") == "blur" or c.get("background") == "blur"
+    clear = blurred and (c.get("alpha") or c.get("image") and probe(c["image"])["alpha"])
+    return (["defocus-v5"] * blurred + ["straight"] * bool(clear) + ["tones"] * bool(c.get("look"))
+            + ["move-v2"] * bool(c.get("camera")))
 
 
 def _defocus(tag, w, h, edges):
@@ -510,7 +533,7 @@ def blend_patch(parts: list, cur: str, k: int, mode: str, box: tuple, size: tupl
     fg = f"[o{k}]pad={pw}:{ph}:'{px}':'{py}':color=black@0,crop={cw}:{ch}:0:0:exact=1"
     if moving:  # drawn on a clear patch, which copies its straight colour and coverage exactly
         fg = (f"[o{k}]split[o{k}a][o{k}b];[o{k}a]lutrgb=r=0:g=0:b=0:a=0,scale={cw}:{ch}:flags=neighbor[canvas{k}];"
-              f"[canvas{k}][o{k}b]overlay=x='{moving[0]}':y='{moving[1]}':format=rgb")
+              f"[canvas{k}][o{k}b]{OVER}:x='{moving[0]}':y='{moving[1]}':format=rgb")
     if mode == "normal":
         parts += [f"{bg}[patch{k}]", f"{fg}[covered{k}]"]
     else:
@@ -521,9 +544,9 @@ def blend_patch(parts: list, cur: str, k: int, mode: str, box: tuple, size: tupl
                   f"[back{k}][front{k}]blend=all_mode={ffmpeg_mode}:shortest=1,format=rgba[mixed{k}]",
                   f"[mixed{k}][alpha{k}]alphamerge=shortest=1[covered{k}]"]
     # End the converted patch with its foreground. The outer overlay passes through the remaining backdrop.
-    parts.append(f"[patch{k}][covered{k}]overlay=format=yuv444:alpha=straight:shortest=1,"
+    parts.append(f"[patch{k}][covered{k}]{OVER}:format=yuv444:shortest=1,"
                  f"scale=flags=area,format=yuv420p[layer{k}]")
-    parts.append(f"[under{k}][layer{k}]overlay=x={left}:y={top}:eof_action=pass[b{k}]")
+    parts.append(f"[under{k}][layer{k}]{OVER}:x={left}:y={top}:eof_action=pass[b{k}]")
     return f"b{k}"
 
 
@@ -603,7 +626,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             f += "," + UNPREMULTIPLY
             # Keep placement on the delivery grid, but composite coverage before subsampling colour.
             x, y = f"2*trunc(({x})/2)", f"2*trunc(({y})/2)"
-            options = ":format=yuv444:alpha=straight,scale=flags=area,format=yuv420p"
+            options = ":format=yuv444,scale=flags=area,format=yuv420p"
         if bg.startswith("#"):  # a colour source rather than pad, so the colour shows through a transparent picture too
             pic = source({"kind": "color", "color": bg})
             parts.append(f"{pic}{held(c['frames'])},setsar=1[{tag}bg];{label}{f}[{tag}fg]")
@@ -620,18 +643,18 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             pic, fill = source({"kind": "image", "image": bg, "frames": c["frames"]}), f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1"
             fill = f"fps={rate},trim=end_frame={c['frames']},{fill}" if _plays(bg) else f"{fill},{held(c['frames'])}"
             parts.append(f"{pic}{fill}[{tag}bg];{label}{f}[{tag}fg]")
-        parts.append(f"[{tag}bg][{tag}fg]overlay=x='{x}':y='{y}'{options}[{tag}f]")
+        parts.append(f"[{tag}bg][{tag}fg]{OVER}:x='{x}':y='{y}'{options}[{tag}f]")
         return f"[{tag}f]"
 
-    def fitted(label: str, c: dict, tag: str, associated: bool) -> str:
+    def fitted(label: str, c: dict, tag: str, associated: bool, repeat: str = "") -> str:
         """Filters that bring a picture to the output size the way the clip asks, from `label` to a new label."""
         if associated:
             parts.append(f"{label}{PREMULTIPLY}[{tag}associated]")
             label = f"[{tag}associated]"
         if c.get("camera"):  # the window moving in the picture's own pixels
             if associated:
-                return placed(label, camera_filter(c, (w, h), associated), c, tag, associated)
-            parts.append(f"{label}{camera_filter(c, (w, h))}[{tag}f]")
+                return placed(label, camera_filter(c, (w, h), associated, repeat), c, tag, associated)
+            parts.append(f"{label}{camera_filter(c, (w, h), repeat=repeat)}[{tag}f]")
             return f"[{tag}f]"
         if timeline.split(c):  # two crops, each around its point and zoomed on its own, stacked or side by side
             stacked = timeline.halves((w, h))[0] == "top"
@@ -690,7 +713,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             fill = f"fillborders=left={x}:right={w-fw-x}:top={top}:bottom={h-fh-top}:mode=smear"
             parts.append(f"{label}scale={fw}:{fh},pad={w}:{h}:{x}:{top},{fill},setsar=1[{tag}f]")
             return f"[{tag}f]"
-        if c["fit"] in ("pad", "blur"):
+        # Without room beside the picture there is no background to draw.
+        if c["fit"] in ("pad", "blur") and (associated or c["filters"] or c.get("hdr") or fitted_size(auto_frame.picture_size(c), (w, h)) != (w, h)):
             return placed(label, f"scale={w}:{h}:force_original_aspect_ratio=decrease", c, tag, associated)
         if associated:
             return placed(label, cropped(fx, fy, w, h), c, tag, associated)
@@ -740,11 +764,13 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         else:  # a motion title comes as a movie of its own
             head = f"fps={rate},trim=end_frame={frames}" if c.get("motion") else held(frames)
         # A still picture is fitted and coloured once, then repeated, unless something on the way changes from frame to frame.
+        cam = base.get("camera")
+        moving = bool(cam) and cam["windows"][0] != cam["windows"][1]
         still = base["kind"] in ("image", "freeze") and not (
-            _plays(base.get("image")) or _plays(base.get("background")) or c["filters"] or base.get("hide") or base.get("camera")
-            or timeline.split(base) and base["zoom"])
+            _plays(base.get("image")) or _plays(base.get("background")) or c["filters"] or base.get("hide")
+            or moving and base.get("background") == "blur" or timeline.split(base) and base["zoom"])
         if still:
-            head, base = single, {**base, "frames": 1}
+            head, base = single, base if moving else {**base, "frames": 1}
         grade = colour_grade.filters(c, tmp)
         pic = base["kind"] != "color"
         associated = bool(base.get("alpha") or "sequence" in base and c["filters"])  # it can be transparent
@@ -764,7 +790,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             count_shown = frames if c["filters"] else min(frames, n["frames"] + origin - max(origin, c["start"]))
             label, head = hide.cover(parts, f"{label}{head},", base, fps, count_shown, Path(tmp), tag, cancel), "null"
         parts.append(f"{label}{head}{early},setpts=PTS-STARTPTS{own}{steady}[{tag}h]")
-        label = fitted(f"[{tag}h]", base, tag, associated) if pic else f"[{tag}h]"
+        label = fitted(f"[{tag}h]", base, tag, associated, f"{held(frames)}," if still and moving else "") if pic else f"[{tag}h]"
         tail = [to_sdr[1:]] if to_sdr and not early else []
         if c["kind"] == "title" and c["background"] == "blur":  # blurred and darkened under the card's text
             tail += [f"boxblur=lr={max(2, min(w, h) // 40)}:lp=2", "drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill"]
@@ -777,7 +803,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         if c["filters"]:
             # Keep the cut on its frame. Hold the last filtered picture, or show black if the filter emitted none.
             tail += [f"fps={rate}", "tpad=stop_mode=clone:stop=-1", f"tpad=stop={frames}", f"trim=end_frame={frames}", "setpts=N"]
-        parts.append(f"{label}{','.join(tail + ['setsar=1', bt709(), held(frames) if still and not pushed else clock])}[{tag}]")
+        parts.append(f"{label}{','.join(tail + ['setsar=1', bt709(), held(frames) if still and not (pushed or moving) else clock])}[{tag}]")
         labels.append(tag)
 
     groups = []  # runs of clips joined by straight cuts; a transition starts a new run
@@ -854,7 +880,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
                 f.append(f"colorchannelmixer=aa={o['opacity']:g}")
             f.extend(_alpha_fades(o, dur))
             parts.append(f"[{sound_at + (o['waveform'] == 'voices')}:a:0]{','.join(f)},{clock},setpts=PTS-STARTPTS+{first}[o{k}]")
-            parts.append(f"[{cur}][o{k}]overlay=x={bx}:y={by}:enable='{enable}'"
+            parts.append(f"[{cur}][o{k}]{OVER}:x={bx}:y={by}:enable='{enable}'"
                          f":eof_action=pass[b{k}]")
             cur = f"b{k}"
             continue
@@ -977,7 +1003,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             parts.append(f"{foreground},setpts=PTS-STARTPTS+{first + skip}[o{k}]")
             if moves:  # the backdrop's clock reads timeline frames
                 bx, by, bw, bh = (f"({stepped(moves, lambda b, c=c: b[c], 0)})" for c in range(4))
-            parts.append(f"[{cur}][o{k}]overlay=x='{bx}+({bw}-w)/2':y='{by}+({bh}-h)/2':enable='{enable}'"
+            parts.append(f"[{cur}][o{k}]{OVER}:x='{bx}+({bw}-w)/2':y='{by}+({bh}-h)/2':enable='{enable}'"
                          f":eof_action=pass[b{k}]")
             cur = f"b{k}"
         else:
@@ -1186,7 +1212,7 @@ def _patch_titles(filters, source, n, regions, colours):
         right, bottom = min(w, (x + width + 3) // 2 * 2), min(h, (y + height + 3) // 2 * 2)
         x, y = max(0, (x - 2) // 2 * 2), max(0, (y - 2) // 2 * 2)
         graph.append(f"[{label}]crop={right-x}:{bottom-y}:{x}:{y}[patch{i}]")
-        graph.append(f"[base{i}][patch{i}]overlay={x}:{y}:eof_action=endall:format=yuv420:"
+        graph.append(f"[base{i}][patch{i}]{OVER}:x={x}:y={y}:eof_action=endall:format=yuv420:"
                      f"enable='between(t,{(start-.5)/fps:.9f},{(end-.5)/fps:.9f})'[base{i+1}]")
     return ";".join(graph)
 
@@ -1597,6 +1623,7 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     # timed events. Their individual digests already include their styles.
     shared_styles = bool(cues or n["subtitles"] or any(c["kind"] == "title" and not c.get("motion") for c in n["video"]))
     every = [__version__, "held-pictures", "bt709", n["size"], n["fps"], n["filters"], n["caption_style"],
+             *["straight"] * any("straight" in _drawn(c) for c in n["video"]),  # it used to darken every other layer
              any(c["transition"] for c in n["video"]),  # any transition sends every frame through 4:4:4
              box,  # pictures are placed clear of it
              [line for line in head.splitlines() if not line.startswith("Style: T")] if shared_styles else [], own and [own, _stamp(own["path"])]]

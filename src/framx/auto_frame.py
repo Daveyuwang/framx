@@ -282,9 +282,9 @@ def slide_panels(clip, window):
 
 
 def picture_size(c, cancel=None):
-    """The width and height of a normalized shot's picture, after its filters and region."""
+    """The width and height of a normalized shot's or layer's picture, after its filters and region."""
     seq = c.get("sequence")
-    path = sequence.frame_path(seq, 0) if seq else c.get("source") or c.get("image")
+    path = sequence.frame_path(seq, 0) if seq else c.get("source") or c.get("image") or c["path"]
     if c["filters"]:
         return media.filtered_size(path, c["filters"], 0 if seq else c.get("in", c.get("at", 0)), cancel=cancel)
     info = seq or media.probe(path, cancel=cancel)

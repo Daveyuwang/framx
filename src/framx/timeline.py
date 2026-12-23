@@ -33,7 +33,7 @@ from typing import NamedTuple
 
 from . import caption_presets, grade, hide, kinetic, records, sequence, smooth, subtitle_tracks
 from .edit import union
-from .media import IMAGES, filtered_size, font as measured_font, on_stored, probe
+from .media import IMAGES, filtered_size, font as measured_font, on_stored, opaque, probe
 
 TRANSITIONS = ("fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",
                "slideleft", "slideright", "slideup", "slidedown", "smoothleft", "smoothright", "circleopen",
@@ -1015,7 +1015,9 @@ def normalize(tl: dict) -> dict:
         if p not in seen:
             if not Path(p).is_file():
                 raise ValueError(f"{what}: {p}: no such file")
-            seen[p] = {**probe(p), "path": p, "still": p.lower().endswith(IMAGES)}
+            seen[p] = src = {**probe(p), "path": p, "still": p.lower().endswith(IMAGES)}
+            if src["still"] and src["alpha"]:
+                src["alpha"] = not opaque(p)
         return seen[p]
 
     sequences = {}

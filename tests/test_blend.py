@@ -248,6 +248,20 @@ class TestBlend(IsolatedTestCase):
                         np.testing.assert_allclose(rgb[50], (self.ink + [0, 0, 255]) / 2, atol=3)
                         np.testing.assert_allclose(rgb[108], self.ink, atol=3)
 
+    def test_a_transparent_picture_does_not_darken_the_others(self):
+        """ffmpeg takes the colours of a layer as already mixed with black when it guesses from the transparent picture."""
+        plate = {"image": str(self.media_dir / "plate.png")}
+        Image.new("RGB", (64, 64), (200, 150, 100)).save(plate["image"])
+        layers = [{**plate, "box": [0, 0, 0.2, 0.4], "start": 0, "end": 1},
+                  {**plate, "box": [0.8, 0, 0.2, 0.4], "start": 0, "end": 1, "blend": "screen"}]
+        shots = [{**plate, "duration": 1, "fit": "pad"}, {"color": "#000000", "duration": 1}]
+        seen = {}
+        for name, last in {"alone": shots[1], "beside": {"image": str(self.fore), "duration": 1, "fit": "blur"}}.items():
+            self.tl["video"] = [shots[0], last]
+            seen[name] = self.frames(name, layers)[:10]
+        np.testing.assert_allclose(seen["alone"][5, 32, 64], (200, 150, 100), atol=3)
+        np.testing.assert_allclose(seen["beside"].astype(int), seen["alone"], atol=1)
+
     def test_primary_sequence_applies_coverage_before_chroma_subsampling(self):
         seq = {"pattern": str(self.media_dir / "stripes-%d.png"), "count": 1, "fps": 1}
         stripes = np.full((64, 128, 4), [255, 0, 0, 255], np.uint8)

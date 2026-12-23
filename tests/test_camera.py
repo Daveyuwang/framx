@@ -206,6 +206,28 @@ class TestCamera(CameraMedia):
         # a preview that starts inside a camera clip moves the window as the whole render does
         np.testing.assert_array_equal(self.frames(tl, (33, 50)), frames[33:50])
 
+    def test_the_colours_of_a_photo_stay_in_place(self):
+        """A photo has one colour for four pixels, and is moved so. The odd sizes are those where colour and light could part."""
+        x, y = np.meshgrid(np.arange(1501), np.arange(1127))
+        waves = np.stack([np.sin(x / 18), np.sin(y / 18), np.cos((x - y) / 24)], -1)
+        photo = Image.fromarray((128 + 90 * waves).astype(np.uint8))
+        photo.save(self.root / "waves.jpg", quality=95)
+        for i, (size, to) in enumerate((((640, 360), [0.6, 0.55, 1.3]), ((360, 640), [0.6, 0.5, 1.2]), ((640, 360), [0.5, 0.5, 3]))):
+            with self.subTest(size=size, to=to):
+                tl = {"size": f"{size[0]}x{size[1]}", "fps": 15, "video": [
+                    {"image": str(self.root / "waves.jpg"), "duration": 1, "camera": {"from": [0.45, 0.45, 1.1], "to": to, "ease": "linear"}}]}
+                render.render_timeline(tl, self.root / f"{i}.mov", preview_frames=[0, 15])
+                raw = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(self.root / f"{i}.mov"), "-an",
+                                               "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"])
+                colours = np.frombuffer(raw, np.uint8).reshape(15, -1)[:, size[0] * size[1]:].reshape(15, 2, size[1] // 2, size[0] // 2)
+                c = timeline.normalize(tl)["video"][0]
+                for k in (0, 7, 14):
+                    window = np.multiply(timeline.camera_at(c, k), [1501, 1127, 1501, 1127])
+                    r, g, b = np.moveaxis(np.asarray(photo.resize((size[0] // 2, size[1] // 2), Image.Resampling.BICUBIC, box=tuple(window)), float), -1, 0)
+                    light = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    wanted = 128 + 224 / 255 * np.stack([(b - light) / 1.8556, (r - light) / 1.5748])
+                    self.assertLess(np.abs(colours[k] - wanted).mean(), 1.3)
+
     def test_a_tall_frame_shows_its_clamped_window(self):
         tl = {"size": "180x320", "fps": 15, "video": [
             {"image": self.picture, "duration": 1, "camera": {"from": [0.05, 0.5, 1], "to": [0.7, 0.45, 1.6], "ease": "linear"}}]}
