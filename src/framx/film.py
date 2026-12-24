@@ -118,9 +118,9 @@ def _dark(sides):
 
 def split(tl, cancel=None) -> list[int]:
     """Give each shot of a film a clip of its own, without black bars, in a timeline that plays the film. In one clip a single title
-    or wide view keeps all of the film small, and a crop slides on after each cut. Returns for each clip the number of shots that its
-    film has, and 0 where the text in the picture does not count: a clip that stays as it is, a short piece of a longer take, or a
-    single take among others."""
+    or wide view keeps all of the film small, and a crop slides on after each cut. A recorded screen stays one clip, so that its
+    slides keep one place and size. Returns for each clip the number of shots that its film has, and 0 where the text in the picture
+    does not count: a clip that stays as it is, a short piece of a longer take, or a single take among others."""
     now, video, counts = timeline.normalize({**tl, "fit": "crop"}), [], []
     (w, h), rate, clips = now["size"], float(timeline.rate(now)), now["video"]
     alone = len({c["source"] for c in clips if c["kind"] == "clip"}) == 1
@@ -137,7 +137,10 @@ def split(tl, cancel=None) -> list[int]:
         found = [(math.floor((t - c["in"]) / step + .5), region) for t, region in shots(c["source"], c["in"], c["out"], cancel)]
         found[1:] = [(k, region) for k, region in found[1:] if lead < k < c["frames"] - tail]  # k is the frame that first shows it
         edges = [c["in"], *(round(c["in"] + k * step, 6) for k, _ in found[1:]), c["out"]]
-        parts = [{**({"region": region} if region else {}), **clip, "in": a, "out": b} for (_, region), a, b in zip(found, edges, edges[1:])]
+        spans = list(zip(edges, edges[1:]))
+        if spans[1:] and _screen(c["source"], spans[::1 + len(spans) // 12], cancel):
+            return [clip], 0
+        parts = [{**({"region": region} if region else {}), **clip, "in": a, "out": b} for (_, region), (a, b) in zip(found, spans)]
         for part in parts[1:]:
             part.pop("transition", None)
             part.pop("j_cut", None)
@@ -151,6 +154,15 @@ def split(tl, cancel=None) -> list[int]:
             counts += [count] * len(parts)
     tl["video"] = video
     return counts
+
+
+def _screen(path, spans, cancel) -> bool:
+    """Whether most of what these parts of a video show is a screen."""
+    try:
+        looks = [bool(look.get("screen")) for start, end in spans for look in follow.subjects(path, start, end, cancel=cancel)]
+    except (OSError, RuntimeError):
+        return False  # without Apple's compiler every shot stays whole
+    return 2 * sum(looks) > len(looks)
 
 
 def texts(rows, cancel=None) -> list[dict]:

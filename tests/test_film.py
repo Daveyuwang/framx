@@ -237,6 +237,14 @@ class FilmTests(SessionTestCase):
         film.split(tl := {"size": TALL, "snap": "beats", "audio": [song], "video": [first, second]})
         self.assertEqual(len(tl["video"]), 2)  # a new cut would move to the beat
 
+    def test_a_recorded_presentation_stays_one_clip(self):
+        """Its slides keep one place and size, also when one of them is a photo. A film with a slide in it is framed by shot."""
+        path = str(self.film("slides", *((view(k), 30) for k in range(4))))
+        for screens, clips in ((3, 1), (1, 4)):
+            with mock.patch.object(follow, "subjects", lambda _, start, *a, screens=screens, **k: [{"screen": start < screens}] * 4):
+                counts = film.split(tl := {"size": TALL, "video": [{"source": path}]})
+                self.assertEqual((len(tl["video"]), bool(counts[0])), (clips, clips > 1))
+
     def framed(self, *clips, lines=(), look=None):
         """The crop that each clip keeps, where Vision reads these lines and finds this in every picture."""
         tl = {"size": TALL, "video": [dict(clip) for clip in clips]}
