@@ -84,7 +84,7 @@ class TestColours(SessionTestCase):
             self.assertRed(colour)
 
     def test_a_video_on_top_is_as_light_as_a_shot(self):
-        for matrix, near in (("bt709", 1), ("smpte170m", 4)):  # a resized picture in the other matrix is a few levels off
+        for matrix, near in (("bt709", 1), ("smpte170m", 3)):  # the other matrix is a few levels off
             shot = self.video(matrix, "640x360", matrix, colour="808080")
             layer = {"source": shot["source"], "box": [0, 0, .25, .25]}
             out = self.render(f"grey {matrix}.mp4", [shot, {"color": "#000000", "duration": 1}], overlays=[

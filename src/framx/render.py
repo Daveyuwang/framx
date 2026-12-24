@@ -512,6 +512,11 @@ def _again(path, seconds) -> tuple[list[str], str]:
     return (["-stream_loop", "-1", "-t", seconds], "") if str(path).lower().endswith(".gif") else ([], "loop=-1:32767,")
 
 
+def _in_709(o) -> bool:
+    """Whether a video or a picture on top reaches the frame in BT.709, as one in HDR does too."""
+    return "sequence" not in o and bool(o.get("hdr") or probe(footage.file_of(o)).get("matrix") == "bt709")
+
+
 def _drawn(c) -> list[str]:
     """How this version draws what an older one drew in another way: the blurred surround of a picture, which used to keep sharper
     shapes and harder colours, a look, which used to be slightly green, a camera move, whose colours used to be converted last, a
@@ -524,8 +529,7 @@ def _drawn(c) -> list[str]:
     return (["defocus-v5"] * blurred + ["straight"] * bool(clear) + ["tones"] * bool(c.get("look"))
             + ["move-v2"] * bool(c.get("camera")) + [f"steady-v{stabilize.VERSION}"] * bool(c.get("stabilize"))
             + [f"smooth-v{smooth.VERSION}"] * bool(c.get("smooth")) + ["whole"] * bool(c.get("hdr") and (c["kind"] == "media" or c.get("alpha")))
-            + ["card-v2"] * (c["kind"] == "title" and blurred) + ["layer-v2"] * bool(
-                c["kind"] == "media" and "sequence" not in c and probe(footage.file_of(c)).get("matrix"))
+            + ["card-v2"] * (c["kind"] == "title" and blurred) + ["layer-v2"] * (c["kind"] == "media" and _in_709(c))
             + ["plays"] * any(_again(p, "")[1] for p in (c.get("image"), c.get("background"), c.get("still") and c["path"]))
             + ["p3" if told == "smpte432" else told for told in (
                 c["kind"] in ("clip", "freeze", "media") and "sequence" not in c and probe(footage.file_of(c)).get("primaries"),) if told])
@@ -1082,8 +1086,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         local = ["setpts=PTS-STARTPTS"] if resized else []
         mode = o.get("blend", "normal")
         opaque_normal = whole or mode == "normal" and not (o.get("alpha", True) or o["filters"])
-        # A video keeps its own kind of colours. The way through RGB would make it two levels darker than a shot.
-        coded = opaque_normal and (whole or "sequence" not in o and probe(o["path"]).get("matrix"))
+        # A video in BT.709 keeps its own kind of colours. The way through RGB would make it two levels darker than a shot.
+        coded = opaque_normal and _in_709(o)
         clear = "format=yuva420p:color_spaces=bt709:color_ranges=tv" if coded else "format=rgba"
         if whole:
             f.append(clear)
