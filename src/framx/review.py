@@ -808,6 +808,7 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
         tl["audio"] = []
         for a in body["audio"]:
             base = dict(req["audio"][int(a["i"])]) if a.get("i") is not None else {"source": a["source"]}
+            was = rec["timeline"]["audio"][int(a["i"])] if a.get("i") is not None else {}
             if a.get("i") is None and a.get("role"):
                 base["role"] = a["role"]
             if "pin" in a:
@@ -839,8 +840,8 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
             for key in keys:
                 if a.get(key) is not None:
                     base[key] = float(a[key])
-            if a.get("under") is not None:
-                base.pop("gain", None)  # a level under the voices replaces the track's own gain
+            if a.get("under") not in (None, was.get("under")):
+                base.pop("gain", None)  # a new level under the voices replaces the track's own gain
             if "duck" in a:  # the page sets how far it comes up between the voices; the timing stays as it was
                 base["duck"] = {**(base["duck"] if isinstance(base.get("duck"), dict) else {}), "by": float(a["duck"])} if a["duck"] else None
             tl["audio"].append(base)
