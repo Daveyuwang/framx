@@ -84,6 +84,16 @@ class TestColours(SessionTestCase):
             self.assertRed(shot)
             np.testing.assert_allclose(card, np.array(RED) * .45, atol=4)
 
+    def test_a_blurred_card_shows_its_shot_as_it_ends(self):
+        shot = {**self.video("hd", "640x360", "bt709"), "filters": "drawbox=x=iw/2:w=iw/2:h=ih:color=0x2040C0:t=fill"}  # half of it is blue
+        shots = {"filtered": shot, "cropped": {**shot, "region": [.5, 0, .5, 1]}, "zoomed": {**shot, "zoom": [1, 3], "focus": [1, .5]},
+                 "graded": {**shot, "look": {"saturation": 0}}, "faded": {**shot, "filters": "fade=out:st=0.2:d=0.2"}}
+        out = self.render("cards.mp4", [c for shot in shots.values() for c in (shot, {"title": ["End"], "duration": .5})], size="320x180")
+        for k, name in enumerate(shots):
+            last, card = (self.shown(out, (30 * k + frame, .05, .1), (30 * k + frame, .95, .9)) for frame in (14, 20))
+            with self.subTest(name):
+                np.testing.assert_allclose(card, np.array(last) * .45, atol=6)
+
     def test_a_range_of_mixed_footage_looks_like_the_whole_cut(self):
         fade = {"transition": {"type": "fade", "duration": .2}}
         video = [self.video("sd", "640x480", "smpte170m"), {**self.video("hd", "1280x720", "bt709"), **fade},

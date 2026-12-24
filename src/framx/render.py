@@ -82,9 +82,10 @@ def _plays(path) -> bool:
 
 
 def last_frame(c: dict, fps: Fraction) -> dict:
-    """A clip that holds the last frame another clip shows: what a blurred title background starts from. A clip
-    with a camera holds the window it ends on, and a steadied one its correction, except that of a frame sequence."""
+    """A clip that holds the last frame another clip shows: what a blurred title background starts from. A clip with a
+    zoom or a camera holds what it ends on, and a steadied one its correction, except that of a frame sequence."""
     held = {"smooth": False, "stabilize": None if c["kind"] == "sequence" else c.get("stabilize"),
+            "zoom": c["zoom"] and [c["zoom"][1]] * 2,
             **({"crop_shot": c} if c["kind"] == "clip" and follow.moves(c) and "crop_path" not in c else {})}
     if c.get("camera"):
         held["camera"] = {**c["camera"], "windows": [list(timeline.camera_at(c, c["frames"] - 1))] * 2}
@@ -96,11 +97,10 @@ def last_frame(c: dict, fps: Fraction) -> dict:
         boundary = (output + Fraction(1, 2)) * sequence.playback_rate(seq, c["speed"]) / fps
         frame = min(stop - 1, first + math.ceil(boundary) - 1)
         return {**c, "kind": "image", "image": str(sequence.frame_path(seq, frame)), "at": float(frame / Fraction(seq["fps"])),
-                "zoom": None, **held}
-    if c["kind"] == "clip":
-        return {**c, "kind": "freeze", "at": c["in"] if c["reverse"] else max(c["in"], c["out"] - float(1 / fps)), "zoom": None,
                 **held}
-    return {**c, "zoom": None, **held}
+    if c["kind"] == "clip":
+        return {**c, "kind": "freeze", "at": c["in"] if c["reverse"] else max(c["in"], c["out"] - float(Fraction(str(c["speed"])) / fps)), **held}
+    return {**c, **held}
 
 
 def _title_base(video: list[dict], k: int, fps: Fraction) -> dict:
@@ -506,8 +506,8 @@ def _drawn(c) -> list[str]:
     """How this version draws what an older one drew in another way: the blurred surround of a picture, which used to keep sharper
     shapes and harder colours, a look, which used to be slightly green, a camera move, whose colours used to be converted last, a
     steadied shot, by the version that planned its path, smooth motion, by the version that drew it, an HDR recording with
-    transparency or on top, whose lower part used to be missing, and a card over a blurred shot, which used to be nearly grey.
-    Frames from then are not used again beside new ones."""
+    transparency or on top, whose lower part used to be missing, and a card over a blurred shot, which used to be nearly grey
+    and without the shot's own filters, look and zoom. Frames from then are not used again beside new ones."""
     blurred = c.get("fit") == "blur" or c.get("background") == "blur"
     clear = blurred and (c.get("alpha") or c.get("image") and probe(c["image"])["alpha"])
     return (["defocus-v5"] * blurred + ["straight"] * bool(clear) + ["tones"] * bool(c.get("look"))
@@ -678,6 +678,13 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         return (f"{scale},zoompan=z='{z[0]}+({z[1]}-{z[0]})*on/{max(1, frames - 1)}':x='(iw-iw/zoom)*{fx}'"
                 f":y='(ih-ih/zoom)*{fy}':d=1:s={zw}x{zh}:fps={rate}")
 
+    def push(c: dict, frames: int, still=False) -> list[str]:
+        """A clip's zoom. A split zooms each crop itself."""
+        if not c["zoom"] or timeline.split(c):
+            return []
+        fx, fy = (0.5, 0.5) if c["focus"] == "follow" else c["focus"]
+        return [zoomed(c["zoom"], fx, fy, w, h, frames, still=still)]
+
     def placed(label: str, f: str, c: dict, tag: str, associated=False) -> str:
         """The picture brought by `f` to a size that leaves part of the frame, lifted clear of the captions, over the
         clip's background: a colour, a blurred copy of the picture, or a picture file."""
@@ -806,8 +813,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
     labels = []
     for k, c in enumerate(n["video"]):
         tag, frames = f"c{k}", c["frames"]
-        base = {**(c.get("title_base") or _title_base(n["video"], k, fps)), "frames": frames} if c["kind"] == "title" and c["background"] == "blur" \
-            else {**c, "kind": "color", "color": c["background"]} if c["kind"] == "title" else c
+        shot = c.get("title_base") or _title_base(n["video"], k, fps) if c["kind"] == "title" and c["background"] == "blur" else None
+        base = {**shot, "frames": frames} if shot else {**c, "kind": "color", "color": c["background"]} if c["kind"] == "title" else c
         course = stabilize.course(base, cancel) if base.get("stabilize") else None
         label = source(c if c.get("motion") else base, course)
         if base["kind"] == "sequence":
@@ -836,13 +843,20 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             head, base = single, base if moving else {**base, "frames": 1}
         grade = colour_grade.filters(c, tmp)
         pic = base["kind"] != "color"
-        associated = bool(base.get("alpha") or "sequence" in base and c["filters"])  # it can be transparent
+        associated = bool(base.get("alpha") or "sequence" in base and (base["filters"] or c["filters"]))  # it can be transparent
         # a picture placed over a colour or card of the agent's (fit pad, or a follow crop that widened) is graded and
         # brought to SDR on its own, so the background keeps its colours; a blurred copy of itself is graded with it
         shows = base.get("fit") == "pad" or (associated and base.get("fit") == "crop") or (
             follow.moves(base) and (lambda _, native, window: window > native + 0.01)(*follow_expr(base, float(fps), (w, h))))
         over = pic and shows and base.get("background") != "blur"
-        own = "".join(f",{x}" for x in (c["filters"] if pic else "", grade if over else "") if x)  # before it is fitted
+        own = [c["filters"] if pic else "", grade if over else ""]  # before it is fitted
+        if shot:
+            look = colour_grade.filters(shot, tmp)
+            own = [look if over else "", *own]
+            if pic and shot["filters"]:  # they draw the shot's last picture at its time there, and some wait for a few more
+                head = "loop=-1:1,trim=end_frame=4"
+                own = [f"{clock},setpts=N+{shot['frames'] - 1},{shot['filters']},tpad=stop=1,{held(1 if still else frames)}", *own]
+        own = "".join(f",{x}" for x in own if x)
         to_sdr = sdr(base.get("hdr"), alpha=bool(base.get("alpha_decoder")))  # at the output size, unless the clip's own filters
         # need the SDR picture, or a background would be read as HDR with it, or a camera reads 8-bit pictures
         if course:  # steadied in SDR
@@ -857,13 +871,10 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         parts.append(f"{label}{head}{early},setpts=PTS-STARTPTS{own}{steady}[{tag}h]")
         label = fitted(f"[{tag}h]", base, tag, associated, f"{held(frames)}," if still and moving else "") if pic else f"[{tag}h]"
         tail = [to_sdr[1:]] if to_sdr and not early else []
-        if c["kind"] == "title" and c["background"] == "blur":  # blurred and darkened under the card's text
-            tail += [bt709("yuv444p"), f"boxblur=lr={max(2, min(w, h) // 40)}:lp=2",  # drawbox fades each halved colour four times
-                     "drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill"]
-        pushed = c["zoom"] and not timeline.split(c)  # a split zooms each crop
-        if pushed:
-            fx, fy = (0.5, 0.5) if c["focus"] == "follow" else c["focus"]
-            tail.append(zoomed(c["zoom"], fx, fy, w, h, frames, still=still))
+        if shot:  # blurred and darkened under the card's text
+            tail += [*push(shot, 1), *[look] * bool(look and not over), bt709("yuv444p"),  # drawbox fades each halved colour four times
+                     f"boxblur=lr={max(2, min(w, h) // 40)}:lp=2", "drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill"]
+        tail += (pushed := push(c, frames, still))
         if grade and not over:
             tail.append(grade)
         if c["filters"]:
