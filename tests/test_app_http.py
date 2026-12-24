@@ -179,6 +179,27 @@ class TestAppHTTP(IsolatedTestCase):
                 self.assertEqual(r.headers.get_content_type(), "text/javascript" if asset.endswith(".js") else "text/css")
                 self.assertGreater(len(r.read()), 100)
 
+    def test_a_page_on_another_port_can_neither_post_nor_frame_studio(self):
+        """The browser sends Studio's cookie to every port of this Mac, and the server there can read the key in it."""
+        cookie = {"Cookie": f"framx{self.port}={self.app.key}"}
+
+        def post(headers, base=self.base, query=""):
+            req = urllib.request.Request(f"{base}/api/settings{query}", data=b'{"access": "full"}', headers=headers)
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return json.loads(r.read())["access"]
+        for origin in ("http://127.0.0.1:9", "http://localhost:9", f"http://localhost:{self.port}", "https://example.com", "null"):
+            for headers, query in ((cookie, ""), ({}, f"?k={self.app.key}")):
+                with self.subTest(origin=origin, query=bool(query)), self.assertRaises(urllib.error.HTTPError) as err:
+                    post({**headers, "Origin": origin}, query=query)
+                self.assertEqual(err.exception.code, 403)
+        self.assertEqual(app.settings()["access"], "own")
+        for base in (self.base, f"http://localhost:{self.port}"):  # Studio's own page, by either name
+            self.assertEqual(post({**cookie, "Origin": base}, base), "full")
+        self.assertEqual(post(self.headers), "full")  # framx's own server sends the key and no origin
+        for page in ("/", "/review-card.html"):
+            with urllib.request.urlopen(urllib.request.Request(self.base + page, headers=self.headers), timeout=5) as r:
+                self.assertEqual(r.headers["X-Frame-Options"], "SAMEORIGIN")
+
     def test_local_library_does_not_need_an_agent_login(self):
         with mock.patch.object(runs, "statuses", side_effect=AssertionError("waited for agents")):
             home = self.get_json("/api/home?quick=1")[1]

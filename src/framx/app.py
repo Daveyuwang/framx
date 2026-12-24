@@ -608,7 +608,10 @@ def handler(app: App):
             return app.server.server_address[1]
 
         def host_ok(self) -> bool:
-            return self.headers.get("Host") in (f"127.0.0.1:{self.port}", f"localhost:{self.port}")
+            host = self.headers.get("Host")
+            # A browser sends the cookie to every port of this Mac. Pages there have it too, but not our origin.
+            return (host in (f"127.0.0.1:{self.port}", f"localhost:{self.port}")
+                    and self.headers.get("Origin", f"http://{host}") == f"http://{host}")
 
         def key_ok(self, query: dict) -> bool:
             jar = dict(c.strip().split("=", 1) for c in (self.headers.get("Cookie") or "").split(";") if "=" in c)
@@ -620,6 +623,7 @@ def handler(app: App):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "SAMEORIGIN")  # Studio frames its review card
             for k, v in headers:
                 self.send_header(k, v)
             self.end_headers()
