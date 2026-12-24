@@ -92,6 +92,16 @@ class TestColours(SessionTestCase):
             self.assertRed(shot)
             np.testing.assert_allclose(card, np.array(RED) * .45, atol=4)
 
+    def test_filters_of_a_plain_colour_and_of_cards_show(self):
+        plain = {"duration": .5, "filters": "hue=s=0"}
+        out = self.root / "grey.mp4"
+        render.render_timeline({"size": "320x180", "fps": 30, "captions": False, "video": [
+            {**plain, "color": HEX}, {**plain, "title": ["Go"], "background": HEX}, {**plain, "title": ["Go"], "background": HEX, "motion": {"style": "wave"}},
+            {**plain, "color": HEX, "filters": "crop=100:100"}]}, out)  # which still fills the frame
+        for frame in (3, 18, 33):
+            self.assertLess(np.ptp(self.shown(out, (frame, .1, .1))), 6, frame)
+        self.assertLess(max(abs(a - b) for a, b in zip(self.shown(out, (48, .95, .95))[0], RED)), 4)
+
     def test_a_blurred_card_shows_its_shot_as_it_ends(self):
         shot = {**self.video("hd", "640x360", "bt709"), "filters": "drawbox=x=iw/2:w=iw/2:h=ih:color=0x2040C0:t=fill"}  # half of it is blue
         shots = {"filtered": shot, "cropped": {**shot, "region": [.5, 0, .5, 1]}, "zoomed": {**shot, "zoom": [1, 3], "focus": [1, .5]},

@@ -864,7 +864,9 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         shows = base.get("fit") == "pad" or (associated and base.get("fit") == "crop") or (
             follow.moves(base) and (lambda _, native, window: window > native + 0.01)(*follow_expr(base, float(fps), (w, h))))
         over = pic and shows and base.get("background") != "blur"
-        own = [c["filters"] if pic else "", grade if over else ""]  # before it is fitted
+        own = [c["filters"], grade if over else ""]  # before it is fitted
+        if c["filters"] and not pic:
+            own.append(f"scale={w}:{h}")
         if shot:
             look = colour_grade.filters(shot, tmp)
             own = [look if over else "", *own]
