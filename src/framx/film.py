@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import auto_frame, follow, screen_text, shot_changes, sound, timeline
+from . import auto_frame, follow, screen_text, shot_changes, sound, stabilize, timeline
 from .media import opening, probe
 from .shot_changes import DARK
 from .storage import cache_dir, read_json, write_json
@@ -172,11 +172,16 @@ def _screen(path, spans, cancel) -> bool:
 def texts(rows, cancel=None) -> list[dict]:
     """The text in the shots of a film, for a crop to leave whole in every size (follow.text_in). `rows` are clips with the number of
     shots that their film has. In a single shot, text that is there all the time counts only in a corner, where a logo stands.
-    Elsewhere it belongs to the place."""
+    Elsewhere it belongs to the place. A steadied shot has it where its picture was moved to."""
     found = screen_text.seen([(c["source"], c["in"], c["out"], screen_text.WHOLE) for c, _ in rows], cancel)
+    courses = [stabilize.course(c, cancel) if c.get("stabilize") else None for c, _ in rows]
+
+    def sides(course, box, start, end):
+        left, _, right, _ = stabilize.carried(course, box, start, end) if course else box
+        return round(max(0, left), 4), round(min(1, right), 4)
     return [{"footage": follow.seen_in(c, ())["footage"], "in": c["in"], "out": c["out"], "text": [
-        [round(max(start, c["in"]), 3), round(min(end, c["out"]), 3), round(x0, 4), round(x1, 4)]
+        [round(max(start, c["in"]), 3), round(min(end, c["out"]), 3), *sides(course, (x0, y0, x1, y1), start, end)]
         for start, end, (x0, y0, x1, y1), first, last in lines
         if first < c["out"] - .01 and last > c["in"] - .01  # and not just in the shot before or after
         and (count > 1 or start > c["in"] + .6 or end < c["out"] - .6 or (x0 < .15 or x1 > .85) and (y1 < .2 or y0 > .8))]}
-        for (c, count), (lines, _) in zip(rows, found)]
+        for (c, count), (lines, _), course in zip(rows, found, courses)]

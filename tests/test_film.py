@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from framx import (auto_frame, briefing, film, follow, framing, habits, headless, media, memory, reference_cuts, render, review, screen_text,
-                   shot_changes, timeline)
+                   shot_changes, stabilize, timeline)
 from tests.helpers import SessionTestCase, make_music
 
 TALL = "360x640"
@@ -305,8 +305,14 @@ class FilmTests(SessionTestCase):
             self.assertNotIn("text", path)
         for path in self.framed(one, {"source": str(self.film("other", (view(3), 120)))}, lines=(title,)):  # a take among others
             self.assertNotIn("text", path)
-        for path in self.framed({"source": str(self.film("two", (view(1), 60), (view(2), 60))), "stabilize": True}, lines=(sign,)):
+        two = {"source": str(self.film("two", (view(1), 60), (view(2), 60))), "stabilize": True}
+        for path in self.framed(two, lines=(sign,)):  # nothing to steady
             self.assertEqual([text[2:] for text in path["text"]], [[.4, .6]])
+        with (mock.patch.object(stabilize, "course", return_value="a tenth to the left"),
+              mock.patch.object(stabilize, "carried", lambda course, box, start, end: [box[0] - .1, *box[1:]]),
+              mock.patch.object(screen_text, "seen", return_value=[([[*sign, 0, 4]], [])])):
+            path, = film.texts([(timeline.normalize({"video": [two]})["video"][0], 2)])
+        self.assertEqual([text[2:] for text in path["text"]], [[.3, .6]])
 
     def test_a_film_keeps_its_whole_picture_where_its_text_cannot_be_read(self):
         tl = {"size": TALL, "video": [{"source": str(self.film("two", (view(1), 60), (view(2), 60)))}]}
