@@ -83,6 +83,19 @@ class TestColours(SessionTestCase):
         for colour in self.shown(out, *((k, .5, .5) for k in (7, 22, 37, 52, 70))):
             self.assertRed(colour)
 
+    def test_a_recording_in_the_primaries_of_pal_shows_the_same_green(self):
+        """As in QuickTime and Chrome. Both take those of NTSC differently, so they stay as they are."""
+        for primaries, off in (("bt470bg", True), ("smpte170m", False)):
+            path, green = self.root / f"{primaries}.mp4", (32, 160, 64)
+            subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=c=0x%02X%02X%02X:s=640x480:r=30:d=0.5,format=gbrp" % green
+                            + ",setparams=colorspace=gbr:color_primaries=bt709:color_trc=bt709:range=pc,"
+                            f"zscale=p={primaries}:m={primaries}:r=tv,format=yuv420p", "-crf", "5", str(path)], check=True)
+            before = self.shown(path, (5, .5, .5))[0]
+            now, = self.shown(self.render(f"from {primaries}.mp4", [{"source": str(path), "in": 0, "out": .5}]), (5, .5, .5))
+            with self.subTest(primaries):
+                self.assertGreater(max(abs(a - b) for a, b in zip(before, green)), 6)
+                self.assertLess(max(abs(a - b) for a, b in zip(now, green if off else before)), 5)
+
     def test_a_blurred_card_is_a_darker_red(self):
         photo = self.root / "red.jpg"
         Image.new("RGB", (64, 64), RED).save(photo, quality=95)

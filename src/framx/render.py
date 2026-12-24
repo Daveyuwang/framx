@@ -517,7 +517,7 @@ def _drawn(c) -> list[str]:
     shapes and harder colours, a look, which used to be slightly green, a camera move, whose colours used to be converted last, a
     steadied shot, by the version that planned its path, smooth motion, by the version that drew it, an HDR recording with
     transparency or on top, whose lower part used to be missing, a card over a blurred shot, which used to be nearly grey and
-    without the shot's own filters, look and zoom, a movie in Display P3, which used to be paler, and an animated WebP or PNG,
+    without the shot's own filters, look and zoom, a movie in other primaries, which used to be paler, and an animated WebP or PNG,
     which used to stand still. Frames from then are not used again beside new ones."""
     blurred = c.get("fit") == "blur" or c.get("background") == "blur"
     clear = blurred and (c.get("alpha") or c.get("image") and probe(c["image"])["alpha"])
@@ -526,7 +526,8 @@ def _drawn(c) -> list[str]:
             + [f"smooth-v{smooth.VERSION}"] * bool(c.get("smooth")) + ["whole"] * bool(c.get("hdr") and (c["kind"] == "media" or c.get("alpha")))
             + ["card-v2"] * (c["kind"] == "title" and blurred)
             + ["plays"] * any(_again(p, "")[1] for p in (c.get("image"), c.get("background"), c.get("still") and c["path"]))
-            + ["p3"] * bool(c["kind"] in ("clip", "freeze", "media") and "sequence" not in c and probe(footage.file_of(c)).get("p3")))
+            + ["p3" if told == "smpte432" else told for told in (
+                c["kind"] in ("clip", "freeze", "media") and "sequence" not in c and probe(footage.file_of(c)).get("primaries"),) if told])
 
 
 def _defocus(tag, w, h, edges):
