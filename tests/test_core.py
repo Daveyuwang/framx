@@ -1,5 +1,6 @@
 """Real-media tests for timeline normalization, rendering, audio mixing, and edit planning."""
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -613,7 +614,7 @@ for line in sys.stdin:
         self.assertTrue(events[1].endswith("{\\q2}Hello, {\\1c&H0AD6FF&}world{\\1c&HFFFFFF&}."))
         # a cue given as plain text (two rows) is drawn as written, with no colour and no tag from its text
         plain = captioning.script(n, [(0.0, 1.0, "say {this}\nnow")], {**look, "highlight": False})
-        self.assertIn("{\\q2}say (this)\\Nnow", plain)
+        self.assertIn(r"{\q2}say \{this\}\Nnow", plain)
         # a box is one box around both rows
         boxed = captioning.caption_look({**n, "caption_style": {"background": "#000000AA"}})
         self.assertEqual(captioning.script(n, cue, boxed).split("Style: Caption,")[1].split(",")[14], "4")
@@ -681,6 +682,11 @@ for line in sys.stdin:
         styled = captioning.caption_look({**n, "caption_style": {"keywords": ["大模型", "big model"]}})
         self.assertEqual(captioning.keyed_text("用大模型 and a big model", styled),
                          "用{\\1c&H0AD6FF&}大模型{\\1c&HFFFFFF&} and a {\\1c&H0AD6FF&}big model{\\1c&HFFFFFF&}")
+
+    def test_spoken_words_keep_the_spaces_beside_a_dash(self):
+        look = {"colour": "#FFFFFF", "highlight": "#FFD60A", "keywords": []}
+        row = [(0, .5, "wait -", False), (.5, 1, "- {really}?", False)]
+        self.assertEqual(re.sub(r"\{\\[^}]*\}", "", captioning.marked([row], 0, look)), r"wait - - \{really\}?")
 
     def test_joined_scripts_drop_the_letter_spacing_and_long_subtitles_count_their_rows(self):
         self.assertTrue(captioning.shaped("नमस्ते") and captioning.shaped("مرحبا") and captioning.shaped("วันนี้"))

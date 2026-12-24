@@ -49,8 +49,21 @@ def ass_colour(hex_: str) -> str:
     return f"&H{alpha:02X}{h[4:6]}{h[2:4]}{h[0:2]}".upper()
 
 
+def escaped(text: str) -> str:
+    """Text for a script, where braces and backslashes are its own, without the emoji that would be drawn as empty boxes."""
+    return edit.EMOJI.sub("", text).replace("\\", "\\\u2060").replace("{", "\\{").replace("}", "\\}")
+
+
+def emoji_note(n: dict, cues: list) -> list[str]:
+    """What to tell of a timeline whose texts have emoji."""
+    texts = [o["text"] for o in n["overlays"] if o["kind"] == "text"] + [t for c in n["video"] if c["kind"] == "title" for t in c["title"]] \
+        + [t for _, _, t in n["subtitles"]] + [t for _, _, t in cues]
+    found = dict.fromkeys(x.strip() for t in texts for x in edit.EMOJI.findall(t))
+    return [f"Emoji cannot be drawn as text and are left out of the picture: {' '.join([*found][:8])}. An image layer can show one."] if found else []
+
+
 def ass_text(s: str) -> str:
-    return "\\N".join(" ".join(line.replace("\\", "/").replace("{", "(").replace("}", ")").split()) for line in str(s).splitlines())
+    return "\\N".join(" ".join(escaped(line).split()) for line in str(s).splitlines())
 
 
 def caption_look(n: dict, cjk: bool = False) -> dict:
@@ -126,7 +139,7 @@ def caption_look(n: dict, cjk: bool = False) -> dict:
             "keywords": look.get("keywords") or [], "box": look.get("background"), "rows": rows, "seam": seam,
             # placed higher than `block + 0.02`, the first row would leave the frame
             "bottom": max(block + 0.02, look.get("position") or between_views(n, block, usual) or usual),
-            "left": left, "right": right, "per": per, "max_chars": max_chars,
+            "left": left, "right": right, "per": per, "letters": (latin + SPACING, han + SPACING), "max_chars": max_chars,
             "outline": outline, "shadow": size * 0.04}
 
 
@@ -240,10 +253,10 @@ def marked(rows: list, start: float, look: dict, spoken: bool = True) -> str:
                     a = since(w[0])
                     b = max(a + 1, since(words[k + 1][0] if k + 1 < len(words) else w[1]))
                     tags = (f"\\1c{mark}" if a == 0 else f"\\t({a},{a + 1},\\1c{mark})") + f"\\t({b},{b + 1},\\1c{base})"
-                core = f"{{{tags}}}{ass_text(core)}{{\\1c{base}}}"
+                core = f"{{{tags}}}{escaped(core)}{{\\1c{base}}}"
             else:
-                core = ass_text(core)
-            text += sep + ass_text(lead) + core + ass_text(tail)
+                core = escaped(core)
+            text += sep + escaped(lead) + core + escaped(tail)
             prev, k = w[2], k + 1
         out.append(text)
     return "\\N".join(out)
@@ -259,12 +272,11 @@ def keyed_text(text: str, look: dict) -> str:
         return ass_text(text)
     pattern = "|".join(re.escape(k) if edit.TIGHT.search(k) else rf"(?<![\w'’]){re.escape(k)}(?![\w'’])"
                        for k in sorted(keys, key=len, reverse=True))
-    esc = lambda x: x.replace("\\", "/").replace("{", "(").replace("}", ")")  # as ass_text, keeping the spaces
     out, at = "", 0
     for m in re.finditer(pattern, text, re.I):
-        out += f"{esc(text[at:m.start()])}{{\\1c{ass_bgr(look['highlight'])}}}{esc(m[0])}{{\\1c{ass_bgr(look['colour'])}}}"
+        out += f"{escaped(text[at:m.start()])}{{\\1c{ass_bgr(look['highlight'])}}}{escaped(m[0])}{{\\1c{ass_bgr(look['colour'])}}}"
         at = m.end()
-    return out + esc(text[at:])
+    return out + escaped(text[at:])
 
 
 def text_anchor(o):
@@ -280,6 +292,15 @@ def text_anchor(o):
     return left + .5 * width, 5
 
 
+def fitted(text: str, size: float, room: float, latin: float = .475, han: float = .71) -> float:
+    """The size, up to `size` pixels, at which the longest word of a text fits in `room` pixels. libass breaks a row at its spaces only.
+    `latin` and `han` are how wide a letter and a Chinese character are, as in timeline.CAPTION_FONTS. Those of bold Arial by default."""
+    wide = {**dict.fromkeys("ijltfrI.,:;'|!/()[]-", .3), **dict.fromkeys("mwMW@%", .78)}  # in bold Arial, as shares of its size
+    each = lambda c: han if edit.width(c) > 1 else (unicodedata.category(c) != "Mn") * wide.get(c, .62 if c.isupper() else .5) * latin / .475
+    longest = max((sum(map(each, word.rstrip("，。、；：！？"))) for word in text.split()), default=0)  # these may stand in the margin
+    return min(size, room / longest) if longest else size
+
+
 def text_pixels(o, n):
     w, h = n["size"]
     size = min(w, h) * o["size"]
@@ -287,7 +308,7 @@ def text_pixels(o, n):
         w *= o["panel_box"][2]
         h *= o["panel_box"][3]
     elif text_anchor(o)[1] == 5:
-        return size
+        return fitted("\n".join(wrapped(o["text"], size, .84 * w)), size, .92 * w)
     # Reserve both margins even on a phone. Allow for capitals, CJK and a backing box.
     lines = o["text"].splitlines() or [""]
     widest = max(edit.width(t) + .4 * sum(c in "MW@" for c in t) for t in lines)
@@ -359,7 +380,7 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
     style = lambda name, size, colour, bold, outline, back, border, align, mv, left=margin, right=margin, face="Arial", \
         shadow=0, line=None: (
         f"Style: {name},{face},{round(size)},{colour},&H00FFFFFF,{line or back},{back},{-1 if bold else 0},0,0,0,100,100,0,0,"
-        f"{border},{outline:.1f},{shadow:.1f},{align},{round(left)},{round(right)},{round(mv)},1")
+        f"{border},{outline:.1f},{shadow:.1f},{align},{round(left)},{round(right)},{round(mv)},-1")  # -1: each text reads its own way
     boxed = look["box"]
     preset = look.get("preset")
 
@@ -410,18 +431,24 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
                     continue
                 face = r"\fnPingFang SC" if edit.TIGHT.search(text) else ""
                 text = "\n".join(edit.written_lines(text, look["max_chars"], look["keywords"]))
-                tags = rf"\fs{max(1, round(look['size'] * scale))}{face}"
+                tags = rf"\fs{max(1, round(fitted(text, look['size'] * scale, room, *look['letters'])))}{face}"
                 lines.append(f"{{{tags}}}{keyed_text(text, look)}")
             body = r"\N".join(lines)
             events.append(rf"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{{\pos({x},{low(s, e)})\q2}}{body}")
             continue
         t = "\n".join(edit.written_lines(t, look["max_chars"], look["keywords"]))
-        flat = "{\\fsp0}" if shaped(t) else ""
-        events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,{raised(s, e)},,{flat}{keyed_text(t, look)}")
+        fits = fitted(t, look["size"], room, *look["letters"])
+        tags = (r"\fsp0" if shaped(t) else "") + (rf"\fs{math.floor(fits)}" if fits < look["size"] else "")
+        events.append(f"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,{raised(s, e)},,{f'{{{tags}}}' if tags else ''}{keyed_text(t, look)}")
     for c, (s, e) in zip(n["video"], timeline.times(n)):
         if c["kind"] == "title" and not c.get("motion"):
-            title, *lines = ("\n".join(wrapped(t, unit * (.055 if k else .09), w - 2 * margin)) for k, t in enumerate(c["title"]))
-            text = "{\\fad(250,0)}" + ass_text(title) + ("\\N{\\rLine}" + "\\N".join(map(ass_text, lines)) if lines else "")
+            rows = []
+            for k, t in enumerate(c["title"]):
+                size = unit * (.055 if k else .09)
+                t = "\n".join(wrapped(t, size, w - 2 * margin))
+                fits = fitted(t, size, .92 * w)
+                rows.append((r"{\rLine}" if k else r"{\fad(250,0)}") + (rf"{{\fs{math.floor(fits)}}}" if fits < size else "") + ass_text(t))
+            text = r"\N".join(rows)
             events.append(f"Dialogue: 1,{stamp(s)},{stamp(e)},Title,,0,0,0,,{text}")
     box = caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None
     for k, o in enumerate(n["overlays"]):

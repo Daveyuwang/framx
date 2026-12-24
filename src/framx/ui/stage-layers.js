@@ -2,7 +2,7 @@
 // so only the transparent hit regions appear until an edit activates the source view.
 import { tx } from "./i18n.js";
 import { h } from "./api.js";
-import { frameAt, putLayer, restyle, TIGHT } from "./draft.js";
+import { drawn, frameAt, putLayer, restyle, TIGHT } from "./draft.js";
 import { activeWord, byWord, captionStyle, clearPlace, clearPlaces, clipTo, focusPosition, lineCue, speechCues, titlePoint,
   transformLayer, wholePicture } from "./stage-geometry.js";
 import { mediaURL, releaseMedia, shown, syncMedia, unlit } from "./stage-media.js";
@@ -49,7 +49,7 @@ function drawTitle(node, item, patch) {
   const size = patch?.size ?? (row.size === original?.size && original?.text_size || row.size || .06);
   const face = TIGHT.test(row.text) && !/\w/.test(row.text) ? "PingFang SC" : "Arial"; // the font whose lines it has
   const content = node.firstElementChild;
-  content.replaceChildren(h("span",{},original?.rows && original.text === row.text && size === original.text_size ? original.rows : row.text));
+  content.replaceChildren(h("span",{},drawn(original?.rows && original.text === row.text && size === original.text_size ? original.rows : row.text)));
   content.style.background = shown(row.background) || "";
   node.style.setProperty("--pad",row.background ? .35 : 0);
   node.style.setProperty("--em",em(face));
@@ -74,11 +74,14 @@ function drawCaption(node, item, patch) {
     fontSize:edge*style.size*em(face)*(patch?.size ?? size)/size+"px", color:shown(style.color),
     backgroundColor:shown(style.background) || "transparent", fontFamily:face,
   });
-  item.fill(node.firstElementChild);
+  const content = node.firstElementChild;
+  item.fill(content);
+  if (content.scrollWidth>content.clientWidth+1) // a word wider than its row is drawn smaller
+    content.style.fontSize = (parseFloat(content.style.fontSize) || 1)*content.clientWidth/content.scrollWidth+"em";
   if (!style.background) return;
   // The box is as wide as its longest row. CSS gives a text that wraps all the room it has.
   const text = document.createRange();
-  text.selectNodeContents(node.firstElementChild);
+  text.selectNodeContents(content);
   node.style.width = "calc("+Math.ceil(text.getBoundingClientRect().width)+"px + 2em * var(--pad) / var(--em))";
 }
 
@@ -87,24 +90,24 @@ const ALONE = 2; // caption_presets.ALONE
 // A line of text, or what its word effect has reached: that word on its own, large, or marked within the line.
 function drawWords(content, text, words, word, look) {
   const { preset, highlight, keywords } = look || {};
-  const alone = word && preset === "word-pop";
-  content.textContent = alone ? word.text : text;
+  const alone = word && preset === "word-pop", said = word && drawn(word.text);
+  text = drawn(text);
+  content.textContent = alone ? said : text;
   content.style.color = alone && !keywords?.length && shown(highlight) || "";
   content.style.whiteSpace = alone ? "nowrap" : "";
   content.style.fontSize = alone ? ALONE+"em" : "";
-  if (alone && content.scrollWidth>content.clientWidth) content.style.fontSize = ALONE*content.clientWidth/content.scrollWidth+"em";
   if (!word || alone || highlight === false) return;
   let at = 0;
   for (let k=0;k<word.i;k++) {
-    const before = words[k].w;
+    const before = drawn(words[k].w);
     const found = text.indexOf(before,at);
     if (found>=0) at = found+before.length;
   }
-  const start = text.indexOf(word.text,at);
+  const start = text.indexOf(said,at);
   if (start<0) return;
-  const mark = h("span",{},word.text);
+  const mark = h("span",{},said);
   mark.style.color = shown(highlight || "#FFD60A");
-  content.replaceChildren(text.slice(0,start),mark,text.slice(start+word.text.length));
+  content.replaceChildren(text.slice(0,start),mark,text.slice(start+said.length));
 }
 
 function geometry(node, item, patch) {
@@ -338,7 +341,7 @@ export function createLayers(root, context, studio, controls) {
       for (const line of sid) {
         const {index,text} = line, saved = st.subtitles?.[line.i];
         const translation = stacked && d.set.captions, style = saved ? clear(saved.start,saved.end) : usual;
-        const written = translation ? {...style,size:style.size*.78} : style, rows = x => style.breaks[x] ?? x;
+        const written = translation ? {...style,size:style.size*.78} : style, rows = x => drawn(style.breaks[x] ?? x);
         const fill = content => {
           const [top,...rest] = stacked && !translation ? text.split("\n") : [];
           if (!rest.length) return drawWords(content,rows(text),cue?.[3],word,d.set.caption_style);

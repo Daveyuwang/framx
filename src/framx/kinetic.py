@@ -128,6 +128,10 @@ def _balance(rows, face, script, max_width):
 
 def _set(text, weight, max_width, size, lines):
     from PIL import ImageFont
+
+    from .edit import EMOJI
+    if not (text := EMOJI.sub("", text)).strip():
+        raise ValueError(f"Give the motion {weight} words. Emoji cannot be drawn.")
     script = _script(text)
     font, index = _face(script, weight)
     # Wrap at word boundaries, or between ideographs. Keep a short closing phrase together.

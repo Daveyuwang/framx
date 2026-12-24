@@ -543,7 +543,7 @@ img.draft-source, .stage-layer img, video.alpha { filter: url(#shown); } /* as l
 .stage-layer[data-kind="title"] { --drop: .038; --dark: 54%; }
 .stage-layer[data-kind="title"].centred { max-width: calc(84% + 2em * var(--pad) / var(--em)); white-space: pre-wrap; text-wrap: balance; }
 .stage-layer[data-kind="subtitle"] { --drop: .04; --dark: 44%; z-index: 1000; font-weight: 800;
-  white-space: pre-line; text-wrap: balance; cursor: ns-resize; overflow-wrap: anywhere; }
+  white-space: pre-line; text-wrap: balance; cursor: ns-resize; }
 .stage-layer .under { display: block; font-size: .78em; }
 .stage-layer .layer-content { display: block; pointer-events: none; }
 .stage-layer:is([data-kind="title"], [data-kind="subtitle"]) .layer-content { text-shadow: var(--outline);

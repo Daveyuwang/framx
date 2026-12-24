@@ -5,6 +5,8 @@ import { tx } from "./i18n.js";
 
 // Chinese and Japanese are written without spaces between words.
 export const TIGHT = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+// A text as the movie draws it: without its emoji, as edit.EMOJI.
+export const drawn = (text) => text.replace(/(?:[\p{Emoji_Presentation}\u{1f000}-\u{1faff}][\ufe0f\u200d\u{e0020}-\u{e007f}]*)+ ?/gu, "");
 export const spaced = (a, b) => !(TIGHT.test(a.slice(-1)) || TIGHT.test(b.slice(0, 1)));
 
 export function joinWords(parts) {

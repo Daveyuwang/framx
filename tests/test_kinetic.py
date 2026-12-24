@@ -30,6 +30,7 @@ class TestKinetic(IsolatedTestCase):
         with mock.patch.object(kinetic, "_word_edges", return_value=None):
             fallback = kinetic._set("周末活动马上开始", "headline", 410, 95, 3)
             self.assertEqual("".join(row for row, _ in fallback), "周末活动马上开始")
+        self.assertEqual([row for row, _ in kinetic._set("🎬 Go now 🔥", "headline", 600, 60, 3)], ["Go now"])  # emoji have no outlines
         for style in kinetic.STYLES:
             clip = {"title": ["LIVE\nNOW"], "motion": {"style": style}, "duration": 2}
             spec = {"video": [clip], "size": "640x360"}

@@ -17,7 +17,9 @@ with tempfile.TemporaryDirectory() as root:
     src = str(local_cut.MOVIE.resolve())
     photo = Path(root)/"Photo.mp4"
     Image.new("RGB",(64,36),(110,110,110)).save(root+"/grey.png")
-    headless.edit_video(photo, timeline={"size":"640x360","video":[{"image":root+"/grey.png","duration":3}],"captions":False})
+    headless.edit_video(photo, timeline={"size":"640x360","video":[{"image":root+"/grey.png","duration":3}],"captions":False,
+        "overlays":[{"text":"🎬 f{x} in C:/new and שלום","position":"top","start":0,"end":3}],
+        "subtitles":[{"text":"See https://example.com/a/long/address/of/a/page.html 🔥","start":0,"end":3}]})
     frames = Path(root)/"Frames.mp4"
     for k in range(60):
         still = Image.new("RGBA",(64,36),(110,110,110,255))
@@ -81,7 +83,7 @@ with tempfile.TemporaryDirectory() as root:
       return state;
     };
     for (const [name, link] of Object.entries({
-      photo, // as light as in the movie
+      photo, // as light as in the movie, with the same words over it
       frames, // numbered pictures as a shot and over it, transparent ones too
       still, // a transparent picture over its background, with a look of its own, and one that darkens it
     })) {

@@ -58,6 +58,38 @@ class TestChatTitles(IsolatedTestCase):
         self.assertEqual((title["text"], title["rows"].replace("\n", "")), (text, text))  # the text stays as it was written
         self.assertEqual(title["rows"].count("\n"), 1)
 
+    def test_a_text_without_spaces_stays_in_the_picture(self):
+        texts = "https://example.com/a/long/address/index.html", "วันนี้อากาศดีมากเราจึงไปเดินเล่นที่สวนกัน"
+        lines = [{"text": t, "start": k, "end": k + 1} for k, t in enumerate(texts)]
+        headless.edit_video(self.out, check="media", timeline={
+            "size": "360x640", "video": [{"color": "#000000", "duration": 2}, *({"title": [t, t], "duration": 1} for t in texts)],
+            "subtitles": lines, "overlays": [{**line, "position": "top"} for line in lines]})
+        for at in (.5, 1.5, 2.6, 3.6):
+            ys, xs = lit_pixels(self.out, at, (360, 640))
+            self.assertGreater(xs.min(), .02 * 360)
+            self.assertLess(xs.max(), .98 * 360)
+            self.assertGreater(np.ptp(xs), .4 * 360)
+
+    def test_a_text_is_drawn_as_it_was_written(self):
+        def drawn(text):
+            out = self.root / f"{len(list(self.root.glob('*.mp4')))}.mp4"
+            result = headless.edit_video(out, timeline={**self.black, "overlays": [{"text": text, "position": "center"}]}, check="media")
+            return lit_pixels(out, 1, (640, 360)), result["notes"]
+        (braces, _), (round_, _) = drawn("{name}"), drawn("(name)")
+        self.assertFalse(np.array_equal(braces, round_))
+        self.assertGreater(np.ptp(braces[1]), .9 * np.ptp(round_[1]))
+        (path, _), (word, _) = drawn("C:\\new"), drawn("Cnew")
+        self.assertLess(np.ptp(path[0]), 1.3 * np.ptp(word[0]))  # on one row
+        self.assertGreater(np.ptp(path[1]), 1.1 * np.ptp(word[1]))
+        # Hebrew reads from the right, so its full stop is on the left
+        (ys, xs), _ = drawn("שלום עולם.")
+        self.assertLess(np.ptp(ys[xs < xs.min() + 3]), .3 * np.ptp(ys))
+        # an emoji has no outline to draw: it is left out and named
+        (emoji, notes), (plain, none) = drawn("🎬 Take 1 🔥"), drawn("Take 1")
+        self.assertTrue(np.array_equal(emoji, plain))
+        self.assertTrue(any("🎬 🔥" in x for x in notes), notes)
+        self.assertFalse(any("Emoji" in x for x in none))
+
     def test_new_unstyled_corner_labels_get_readable_defaults_on_a_busy_frame(self):
         old = {"text": "Archive", "position": "top-right"}
         title = {"text": "音乐现场 LIVE", "position": "top-left"}

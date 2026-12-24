@@ -2038,6 +2038,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
              "speech; give the lines that caption the speech the style Caption"] if own and not drawn and played else []
     if caption_note:
         notes.append(caption_note)
+    notes += captioning.emoji_note(n, cues)
     stacked = [k for k, c in enumerate(n["video"], 1) if timeline.split(c)] if h >= w else []
     if stacked and (cues or n["subtitles"]) and look["bottom"] != look["seam"] and not (n["caption_style"] or {}).get("position"):
         notes.append(f"video clip {stacked[0]} stacks two crops and other clips show one picture, so the captions keep their "

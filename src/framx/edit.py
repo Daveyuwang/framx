@@ -11,6 +11,7 @@ import math
 import re
 import subprocess
 import unicodedata
+from itertools import pairwise
 from pathlib import Path
 
 from .storage import cache_dir, write_json
@@ -22,6 +23,11 @@ STOP =set("a an and are as at be but by for from has have i if in is it its of o
 
 HAN = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"  # Chinese characters and Japanese kana
 TIGHT = re.compile(f"[{HAN}\u3000-\u303f\uff00-\uffef]")  # written without spaces, with full-width punctuation
+# Emoji have pictures but no outlines, which is what titles and captions are drawn from. A heart or a sun has both.
+EMOJI = re.compile("(?:[\u231a\u231b\u23e9-\u23ec\u23f0\u23f3\u25fd\u25fe\u2614\u2615\u2648-\u2653\u267f\u2693\u26a1\u26aa\u26ab\u26bd\u26be\u26c4"
+                   "\u26c5\u26ce\u26d4\u26ea\u26f2\u26f3\u26f5\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e\u2753-\u2755\u2757\u2795-\u2797"
+                   "\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55\U0001f000-\U0001faff][\ufe0f\u200d\U000e0020-\U000e007f]*)+ ?")
+UNSPACED = re.compile("[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff]")  # Thai, Lao, Burmese and Khmer: a space parts phrases there
 
 
 def join(parts) -> str:
@@ -628,33 +634,36 @@ def cues_of(phrase: list, max_chars: int, glued: list | None = None, rows: int =
 
 
 def written_lines(text: str, limit: int, keywords=()) -> list[str]:
-    """The rows of a written text: its own lines, with a long one in Chinese or Japanese broken between words into rows of even width.
-    libass takes a sentence without spaces for one word. As in speech captions, wide characters count twice."""
+    """The rows of a written text: its own lines, with a long one in Chinese, Japanese, Thai, Lao, Burmese or Khmer broken between words
+    into rows of even width. libass takes a sentence without spaces for one word. As in speech captions, wide characters count twice."""
     return [row for line in text.splitlines() for row in _rows(line, limit, tuple(keywords or ()))]
 
 
 @functools.lru_cache(maxsize=4096)
 def _rows(line: str, limit: int, keywords: tuple) -> tuple[str, ...]:
     total = width(line)
-    if total <= limit or not TIGHT.search(line):
+    if total <= limit or not (TIGHT.search(line) or UNSPACED.search(line)):
         return (line,)
-    found = list(re.finditer(rf"{TIGHT.pattern}|(?:(?!{TIGHT.pattern})\S)+", line))
-    words, count = [(0, 0, m.group()) for m in found], len(found)
+    found = [m.span() for m in re.finditer(rf"{TIGHT.pattern}|(?:(?!{TIGHT.pattern})\S)+", line)]
+    if UNSPACED.search(line):
+        edges = [k for k in sorted(word_bounds([line])[0] or ()) if k < len(line) and UNSPACED.match(line[k])]
+        found = [part for a, b in found for part in pairwise([a, *(k for k in edges if a < k < b), b])]
+    words, count = [(0, 0, line[a:b]) for a, b in found], len(found)
     bounds = word_bounds([join(w for *_, w in words)])[0]
     inside = keyed([w for *_, w in words], [key for key in keywords if width(key) <= limit], bounds)[1]
     closes = lambda c: unicodedata.category(c) in ("Pe", "Pf", "Po") and c not in "#@&*"
     costs = glue(words, bounds)
     for k in range(1, count):
-        before, after, gap = found[k - 1].group()[-1], found[k].group()[0], found[k - 1].end() < found[k].start()
+        before, after, gap = line[found[k - 1][1] - 1], line[found[k][0]], found[k - 1][1] < found[k][0]
         if k in inside or not gap and (closes(after) or unicodedata.category(before) in ("Ps", "Pi")):
             costs[k] = INSIDE
-        elif before in ",;:.!?，；：、。！？" or gap and TIGHT.match(before) and TIGHT.match(after):  # a space in Chinese parts phrases
+        elif before in ",;:.!?，；：、。！？" or gap and all(TIGHT.match(c) or UNSPACED.match(c) for c in before + after):  # it parts phrases
             costs[k] = -max(8, .25 * total)  # as in break_cost
         elif gap:
             costs[k] = 0
     # The width up to each word, and to its end. A closing mark may stand in the margin.
-    until = [width(line[:m.start()]) for m in found]
-    ends = [width(line[:m.end()]) - 2 * bool(TIGHT.match(m.group()[-1]) and closes(m.group()[-1])) for m in found]
+    until = [width(line[:a]) for a, _ in found]
+    ends = [width(line[:b]) - 2 * bool(TIGHT.match(line[b - 1]) and closes(line[b - 1])) for _, b in found]
 
     def part(rows):
         """The cheapest way to part the words into so many rows, as (cost, the first word of each row)."""
@@ -668,7 +677,7 @@ def _rows(line: str, limit: int, keywords: tuple) -> tuple[str, ...]:
     # One row more costs less than a break inside a word.
     options = [(cost + rows * INSIDE / 2, first) for rows in range(fewest, min(fewest + 2, count) + 1) for cost, first in [part(rows)]]
     first = min(options)[1]
-    return tuple(line[found[i].start():found[j - 1].end()] for i, j in zip(first, (*first[1:], count)))
+    return tuple(line[found[i][0]:found[j - 1][1]] for i, j in zip(first, (*first[1:], count)))
 
 
 def keyed(texts: list[str], keywords, bounds: set[int] | None = None) -> tuple[set[int], set[int]]:
