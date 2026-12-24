@@ -5,7 +5,7 @@ import { SIDE_TABS } from "./editor-utils.js";
 export function createShell(context, studio) {
   const {
     addNote, askNote, board, dirty, discardDraft, draft, editSaved, el, firstReview, keeper, mtabs, previewDraft,
-    proposal, savedChip, server, session, shell, stageNote, stepHistory, ui, video,
+    proposal, server, session, shell, stageNote, stepHistory, ui, video,
   } = context;
 
   // ----- drawing -----
@@ -22,7 +22,8 @@ export function createShell(context, studio) {
     if (!scriptVisible && server.clip && ui.selected == null && draft()?.clips.length) ui.selected = 0;
   }
 
-  function drawAll() { syncLayout(); drawTop(); studio.viewer.drawStage(); studio.viewer.drawTimeline(); studio.assistant.drawSide(); studio.script.drawScript(); drawTabs(); studio.viewer.follow(); }
+  // The timeline goes first. The note above the picture and the panels look up shots of the draft in it.
+  function drawAll() { syncLayout(); studio.viewer.drawStage(); studio.viewer.drawTimeline(); drawTop(); studio.assistant.drawSide(); studio.script.drawScript(); drawTabs(); studio.viewer.follow(); }
 
   function scriptHasWords() {
     return !server.clip || server.clip.clips.some((c) => c.words.length);
@@ -238,7 +239,7 @@ export function createShell(context, studio) {
     askNote.hidden = !askText;
     ui.syncComposer?.();
     board.root.inert = !!ui.busy;
-    previewDraft.hidden = savedChip.hidden = !loaded || !isDirtyNow;
+    previewDraft.hidden = !loaded || !isDirtyNow;
     editSaved.hidden = !loaded || isDirtyNow;
     addNote.hidden = !server.clip?.frames || !server.clip.fps || isDirtyNow || server.clip.changed ||
       server.clip.replaced || !!server.clip.outside?.length;

@@ -236,6 +236,11 @@ async function longCut(browser,zh,width,colorScheme) {
   assert.ok(Math.abs((splitWidth+2)*72*1.02/b.width-2.5)<.01);
   await p.keyboard.press("Meta+z");
   assert.equal(await items.count(),6);
+  // Undo takes away the part that the playhead stands on.
+  for(const key of ["]","]","ArrowRight","s"]) await p.keyboard.press(key);
+  assert.equal(await items.count(),7);
+  await p.keyboard.press("Meta+z");
+  assert.equal(await items.count(),6);
   await p.getByRole("button",{name:zh?"适应时间轴":"Fit timeline"}).click();
   assert.ok(await scroller.evaluate(n=>n.scrollLeft===0 && n.scrollWidth<=n.clientWidth+1));
   console.log(zh?"zh":"en",width,colorScheme,"72 seconds, wheel, zoom, scrub, split, undo, fit");

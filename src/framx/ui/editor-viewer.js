@@ -18,7 +18,6 @@ export function createViewer(context, studio) {
         video.onclick = togglePlay;
         studio.stage.mount(video.parentElement);
       }
-      drawTime();
       return;
     }
     const working = server.run && ACTIVE.includes(server.run.status);

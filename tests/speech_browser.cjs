@@ -222,6 +222,17 @@ with tempfile.TemporaryDirectory() as root:
       await word("Say it.").waitFor();
       await button("Discard").click();
       await word("Say it., muted").waitFor();
+      // Take a passage out and save with the playhead behind it.
+      const passages=page.locator(".passage");
+      await page.evaluate(()=>document.activeElement.blur());
+      for (const key of ["[","ArrowRight","ArrowRight","s","ArrowRight","s"]) await page.keyboard.press(key);
+      assert.equal(await passages.count(),3);
+      await passages.nth(1).hover();
+      await passages.nth(1).getByRole("button",{name:"Remove",exact:true}).click();
+      await button("Save and render").click();
+      await button("Save and render").waitFor();
+      assert.ok(await button("Save and render").isDisabled());
+      assert.equal(await passages.count(),2);
       const home=await (await page.request.get(new URL("/api/home",url).href)).json();
       const retimed=home.clips.find(c=>c.name==="Retimed.mp4");
       assert.ok(retimed);
