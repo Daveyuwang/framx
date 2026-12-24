@@ -49,6 +49,9 @@ PROMPTS = {"zh": "以下是普通话的句子。"}  # without it Whisper writes 
 FULL_WIDTH = str.maketrans({",": "，", "?": "？", "!": "！", ":": "：", ";": "；"})
 CONTEXT = 1.0    # seconds of audio sent on each side of a disagreement
 MAX_CLIP = 10.0  # longest clip sent; a longer disagreement is a hallucination in one decode
+GUESSED = 0.5    # how sure Whisper is at most of the first word that it writes for music or noise
+# Makers of subtitles, whom it names there in other languages.
+CREDITS = ("dimatorzok", "amara.org", "点点栏目", "字幕志愿者", "sous-titrage st'", "untertitelung des zdf")
 NON_SPEECH = re.compile(r"^[\[(]?(laughter|applause|music|cheering)[\])]?[.,!]?$", re.I)
 DISCOURSE = {"uh", "um", "ah", "er", "mm", "hmm", "you", "know", "like", "i", "mean", "so", "and", "yeah", "right",
              "kind", "of", "sort", "well", "just", "really", "actually", "basically", "oh", "okay"}
@@ -186,6 +189,18 @@ def chunk_bounds(db: np.ndarray, total: float, offset: float = 0.0) -> list[floa
     return bounds + [total]
 
 
+def _sound(word) -> bool:
+    """Whether this names a sound, in brackets or by a guess. In "a round of applause" someone says the word."""
+    return bool(NON_SPEECH.match(word["w"])) and (word["w"][0] in "[(" or word.get("p", 1) < GUESSED)
+
+
+def _guessed(segment) -> bool:
+    """Whether this is what Whisper writes for music or noise: "Thank you." or "you", unsure of the first word, or a credit."""
+    words = segment.get("words") or []
+    unsure = len(words) < 3 and (not words or words[0]["probability"] < GUESSED)
+    return unsure or any(name in segment["text"].lower() for name in CREDITS)
+
+
 def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, report, lang: str = "en", cancel=None) -> list[dict]:
     """Whisper on each chunk, in the video's language. Saved after every chunk, so an interrupted build resumes
     where it stopped. Untimed words get times spread evenly over their segment."""
@@ -202,8 +217,10 @@ def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, repo
         a, b = bounds[i], bounds[i + 1]
         r = mlx_whisper.transcribe(audio[int(a * SR):int(b * SR)], path_or_hf_repo=model, language=lang,
                                    word_timestamps=timed, initial_prompt=PROMPTS.get(lang), **DECODE)
-        words = []
-        for seg in r["segments"]:
+        words, segments = [], r["segments"]
+        if timed and all(map(_guessed, segments)):  # nobody speaks here
+            segments = []
+        for seg in segments:
             if timed:
                 first = True
                 for w in seg.get("words", []):
@@ -350,7 +367,7 @@ def sound_edge(db: np.ndarray, t: float, limit: float, quiet: float) -> float:
 
 # what Whisper says over music, applause or silence in other languages (subtitle credits, "to be continued")
 HALLUCINATED = ("продолжение следует", "субтитр", "sous-titr", "applaudissements", "untertitel", "字幕", "ご視聴",
-                "amara.org", "subtítulos", "legendas", "napisy", "bedankt voor het kijken", "grazie per la visione")
+                *CREDITS, "subtítulos", "legendas", "napisy", "bedankt voor het kijken", "grazie per la visione")
 
 
 def other_languages(audio: np.ndarray, db: np.ndarray, words: list[dict], path: Path, scan, report, main: str = "en",
@@ -1032,14 +1049,14 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
                             use_cloud_eff, a_end = False, 0.95
                         a = decode(audio, chunk_bounds(db, duration), out / "pass_a.json", True, stage(0.02, a_end, "transcribing"),
                                    language, cancel)
-                        words = [w for w in a if not NON_SPEECH.match(w["w"])]
+                        words = [w for w in a if not _sound(w)]
                         check_cancel(cancel)
                         other, languages = other_languages(audio, db, words, out / "other_languages.json", other_langs,
                                                            stage(a_end, a_end + 0.03, "listening"), language, cancel)
                         if use_cloud_eff:
                             b = decode(audio, chunk_bounds(db, duration, CHUNK / 2), out / "pass_b.json", False,
                                        stage(a_end, 0.9, "second transcription"), language, cancel)
-                            b = [w for w in b if not NON_SPEECH.match(w["w"])]
+                            b = [w for w in b if not _sound(w)]
                     if use_cloud_eff:
                         report(0.9, f"checking disagreements with {cfg['model']}")
                         listen = _listener(cfg, audio, ", ".join(eff_names), out / "listens.json", cancel)

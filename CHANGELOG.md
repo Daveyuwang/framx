@@ -59,6 +59,7 @@ This release also contains everything under 0.9.3, which was not published on it
 - Colors come out as you chose them, on title cards, in captions and in logos. iPhone photos open as they are, in their own colors. Recordings from DV and HDV cameras keep their shape.
 - More files work as they are. Animated WebP and PNG pictures play. Recordings made in a browser, slow-motion footage at 240 frames a second and transparent HEVC from Apple’s apps can be edited. An HDR clip laid over the video shows its whole picture.
 - Recordings whose sound starts late or has a gap stay in sync, and so do their captions and cuts.
+- Transcripts and captions keep words such as “music” and “applause” when someone says them. A video with only music opens on its shots, without an invented “Thank you.”
 - One loud effect no longer lowers everything around it.
 
 ### Update for your safety

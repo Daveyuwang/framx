@@ -429,6 +429,7 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
         from . import sound
         if sound.silent_track(path, cancel=cancel):
             meta["silent_track"] = True
+    chosen = mode
     if mode == "auto":
         mode = "speech" if meta["audio"] and not meta.get("silent_track") else "shots"
     if mode not in ("speech", "shots", "timeline"):
@@ -471,6 +472,10 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
         from . import shot_sheet
         if mode == "speech":
             idx = _indexed(path, True, report, cancel)
+            if chosen == "auto" and meta["width"] and not idx.words and not words:  # only music or noise
+                mode = result["mode"] = "shots"
+                result["hint"] = "No speech found, so these are the shots."
+        if mode == "speech":
             result.update(_passages(idx, query.strip(), offset, limit, words))
             if fillers.named(query) and idx.words and fillers.hears(idx):
                 result["fillers"] = _fillers(path, version, False, report, cancel)

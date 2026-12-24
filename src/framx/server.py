@@ -286,7 +286,7 @@ async def prepare_edit(video: Video, ctx: Context, mode: contract.Mode = "auto",
                        query: str = "", purpose: str | None = None, offset: int = 0, limit: int = 24, words: bool = False,
                        pictures: bool = True, listen_from: float | Literal["match"] | None = None,
                        marks: dict | None = None) -> CallToolResult:
-    """Find moments to edit. Auto opens saved tracks, transcribes speech or shows shots on silent footage.
+    """Find moments to edit. Auto opens saved tracks, transcribes speech or shows shots where nobody speaks.
     Use words=true to cut inside a sentence. query finds passages or tagged shots. Shots skips transcription.
     Timeline returns fields and version. marks={"version":"…","frames":[{"frame":15,"point":[0.2,0.4]}]}
     identifies active layers at up to eight frames. Points are fractions from top left. Indices and offsets start at 0.
