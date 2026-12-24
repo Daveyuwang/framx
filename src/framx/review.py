@@ -10,7 +10,7 @@ from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
-from . import (captioning, drafts, edit, edit_log, follow, footage, habits, hand_edits, hide, layers, memory, records,
+from . import (auto_frame, captioning, drafts, edit, edit_log, follow, footage, habits, hand_edits, hide, layers, memory, records,
                reference_cuts, render, sequence, spoken_words, storage, subtitle_tracks, taste, timeline, timeline_diff)
 from .media import probe
 from .records import made_note
@@ -395,7 +395,7 @@ def state(out: str) -> dict:
             "replaced": not changed and Path(out).expanduser().resolve().stat().st_mtime_ns != rec["mtime"],
             "source_name": names[0] if len(names) == 1 else f"{len(names)} files" if names else "titles",
             "source_size": "x".join(map(str, source_size)) if source_size else None, "size": st["size"],
-            "other_fit": req.get("fit") or "auto",  # how a frame of another shape is filled unless the user chooses
+            "other_fit": "auto" if req.get("framed") else req.get("fit") or "auto",  # how a frame of another shape is filled unless the user chooses
             "settings": {**{k: st.get(k) for k in ("size", "fit", "focus", "captions", "length", "purpose", "caption_style")},
                          "focus": "follow" if st.get("reframe") == "follow" else st.get("focus"),
                          "caption_style": taste.kept_look(st.get("caption_style"), st.get("size"), whole=True),
@@ -791,6 +791,8 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
     for field in ("fit", "focus"):  # a change here is meant for the whole video: it replaces the clips' own
         prev = ("follow" if before.get("reframe") == "follow" else before.get("focus")) if field == "focus" else before.get(field)
         if st.get(field) and st[field] != prev:
+            if field == "fit":
+                auto_frame.reopen(tl)
             tl[field] = st[field]
             tl["video"] = video = [{k: v for k, v in c.items() if k != field} for c in video]
     length = float(st["length"]) if st.get("length") not in (None, "") else None
@@ -893,7 +895,7 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
 def laid_out(rec: dict, tl: dict, body: dict, cancel=None) -> dict:
     """The timeline of a draft as it is rendered. In another shape than the saved edit has, its shots, zooms and small layers are laid
     out as in chat. Then those that the user placed in that shape go there, which leaves the others where they are."""
-    from . import auto_frame, framing
+    from . import framing
     size = tl["size"]
     shape = "x".join(map(str, timeline.normalize(tl)["size"])) if size == "source" else size
     if not auto_frame.reshapes(shape, rec):

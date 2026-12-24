@@ -325,12 +325,24 @@ def reshapes(size, saved):
     return bool(w) and abs(w * oh - h * ow) >= .02 * w * oh
 
 
+def reopen(tl):
+    """Take back what `fill` chose for the frame that an edit has, so that another shape or a wish of the user's gets its own. This
+    changes `tl`."""
+    chosen = tl.pop("framed", None) or ()
+    for key in chosen:
+        tl.pop(key, None)
+    for clip in tl["video"] if chosen else ():
+        for key, value in (("fit", "auto"), ("focus", "follow")):
+            if clip.get(key) == value:
+                del clip[key]
+
+
 def fill(tl, size, graphics=(), *, finished=False, cancel=None):
     """Decide fit="auto" for a new layout: a crop fills a narrower frame, follows what each shot is about and widens over a
     blurred surround where it would cut that (follow.plan). The shots that keep their whole picture stay on "auto", and
     those under `graphics` (overlay, start, end) drawn across the picture go over blur. With `finished`, `tl` plays a file that
     can have many shots, and text in them that a crop leaves whole (film.split). The choice is saved with the edit, so an older
-    one opens as it was."""
+    one opens as it was. `framed` names the fields that it filled in (reopen)."""
     from . import film, follow, timeline
     counts = film.split(tl, cancel) if finished else [0] * len(tl["video"])
     try:
@@ -359,6 +371,7 @@ def fill(tl, size, graphics=(), *, finished=False, cancel=None):
     except (OSError, RuntimeError):  # nothing to read text with
         whole += [clip for clip, *_ in moving]
     if len(whole) < len(open_):
+        tl["framed"] = ["fit"] + ["background"] * (not tl.get("background"))
         tl["fit"] = "crop"
         for clip in tl["video"] if not tl.get("background") else ():
             if timeline.picture_fit(clip.get("fit")) == "pad" and not clip.get("background"):

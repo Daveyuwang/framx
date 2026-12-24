@@ -2013,7 +2013,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     if before:
         before = with_paths(before)
     if before and "crop_paths" not in tl:  # an older framx saved the edit, or the agent wrote the timeline out anew
-        tl = {**tl, "crop_paths": (before.get("request") or {}).get("crop_paths")}
+        saved = before.get("request") or {}
+        alike = all(tl.get(key) == saved.get(key) for key in ("fit", "background"))
+        tl = {**tl, "crop_paths": saved.get("crop_paths"), **({"framed": saved["framed"]} if alike and "framed" in saved else {})}
     require_copy = isinstance(tl, dict) and tl.get("codec") == "copy"
     if require_copy:
         # The guarantee is for this operation. Keep the encoding choice on later revisions.

@@ -15,7 +15,7 @@ from . import edit, media, subtitle_tracks, timeline
 TRACKS = ("video", "overlays", "audio", "subtitles")
 FILE = ("source", "image", "sequence")
 # Not settings of the movie. The purpose says who it is for.
-APART = (*TRACKS, "caption_words", "subtitle_tracks", "purpose", "crop_paths")
+APART = (*TRACKS, "caption_words", "subtitle_tracks", "purpose", "crop_paths", "framed")
 SHOWN = 12  # rows that travel with a reply and a saved revision
 NEAR = 6e-4  # what rounding to three decimals can move a time or a fraction of the frame
 

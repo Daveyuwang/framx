@@ -67,6 +67,8 @@ def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel
     tl = deepcopy(request)
     reshaped = bool(saved) and auto_frame.reshapes(size, saved)
     pushes = auto_frame.carry_framing(tl, saved, size, cancel) if reshaped else []
+    if fit or reshaped:
+        auto_frame.reopen(tl)
     tl["size"] = size
     if fit:
         tl["fit"] = fit = timeline.picture_fit(fit)

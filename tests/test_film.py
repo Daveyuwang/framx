@@ -195,6 +195,23 @@ class FilmTests(SessionTestCase):
             with mock.patch.object(memory, "defaults", return_value={"fit": "blur"}):
                 self.assertEqual(made(), (1, "blur", []))
 
+    def test_the_way_to_a_shape_makes_no_difference(self):
+        """The crop that framx chose for one shape does not cut the next one, in chat and in the app. One that the user chose does."""
+        path = self.film("square", (view(1, (180, 180)), 45), (view(2, (180, 180)), 45))
+        shown = lambda movie: {tuple(map(str, map(c.get, ("fit", "focus", "background")))) for c in review.record(movie)["timeline"]["video"]}
+        with (mock.patch.object(follow, "subjects", lambda *a, **k: [{"faces": [[.4, .3, .1, .2]]} for _ in range(12)]),
+              mock.patch.object(screen_text, "seen", lambda asks, cancel=None: [([], [])] * len(asks))):
+            straight = shown(self.edit("straight.mp4", video=str(path), size="320x180")[0]["output"])
+            tall = self.edit("tall.mp4", video=str(path), size="144x180")[0]["output"]
+            self.assertEqual({fit for fit, *_ in shown(tall)}, {"crop"})
+            self.assertNotIn("framed", str(self.agent("prepare_edit", video=tall, mode="timeline")))
+            self.assertEqual(shown(self.edit("on.mp4", video=tall, size="320x180")[0]["output"]), straight)
+            self.assertEqual(shown(self.edit("bars.mp4", video=tall, fit="pad")[0]["output"]), {("pad", "[0.5, 0.5]", "#000000")})
+            own = self.edit("own.mp4", video=tall, fit="crop")[0]["output"]
+            self.assertEqual({fit for fit, *_ in shown(self.edit("cut.mp4", video=own, size="320x180")[0]["output"])}, {"crop"})
+            self.studio(tall, settings={"size": "320x180", "fit": None})
+            self.assertEqual(shown(tall), straight)
+
     def test_a_small_change_before_makes_no_difference(self):
         """A film that got louder or a card at its end is framed as the file itself, from a wide version of a tall one and in the app too."""
         path = self.film("titled", (view(1), 45), (view(2), 45))
