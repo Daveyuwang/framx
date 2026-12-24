@@ -374,6 +374,9 @@ class LayersTest(SessionTestCase):
         tall = str(make_video(self.media_dir / "Tall.mp4", 2, "360x640", fps=24))
         wide = self.edit("Wide.mp4", timeline={"captions": False, "video": [{"source": self.shot, "out": 1}, {"source": tall, "out": 1}],
                                                "overlays": [{"image": self.plate, "start": 0, "end": 1, "box": [.05, .1, .3125, 60/360]}]})[0]["output"]
+        logo = lambda *order: self.page(wide, "/layout", {"clips": [{"i": i} for i in order], "overlays": [{"i": 0, "start": 0, "end": 1}],
+                                                         "settings": {"size": "360x640"}})["overlays"][0]["box"]
+        self.assertEqual(logo(1, 0), logo(0, 1))
         self.studio(wide, clips=[{"i": 1}], settings={"size": "640x360"})
         now = review.record(wide)["timeline"]
         self.assertEqual((now["size"], now["fps"]), ([640, 360], "30"))

@@ -871,7 +871,8 @@ def laid_out(rec: dict, tl: dict, body: dict, cancel=None) -> dict:
     shape = "x".join(map(str, timeline.normalize(tl)["size"])) if size == "source" else size
     if not auto_frame.reshapes(shape, rec):
         return tl
-    before = {**tl, **{key: rec["request"].get(key) for key in ("size", "fit", "caption_style")}}  # the draft in the saved shape
+    before = {**tl, **{key: rec["request"].get(key) for key in ("fit", "caption_style")},
+              "size": "x".join(map(str, rec["timeline"]["size"]))}  # the draft in the saved shape
     laid = framing.adapt(tl, shape, (body.get("settings") or {}).get("fit"),
                          saved={**rec, "request": {k: v for k, v in before.items() if v is not None}}, cancel=cancel)
     return {**_placed(laid, body), "size": size}
