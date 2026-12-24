@@ -55,9 +55,9 @@ def _window(c) -> tuple | None:
 
 
 def cut(c) -> tuple | None:
-    """The part of its file's picture that a shot or an overlay keeps, when cutting is all that its filters do."""
+    """The part of its file's picture that a shot or an overlay keeps, when cutting is all that its filters do and nothing steadies it."""
     names = re.findall(r"(?:^|[,;\]])\s*(\w+)", c.get("filters") or "")
-    return _window(c) if set(names) <= {"crop"} else None
+    return _window(c) if set(names) <= {"crop"} and not c.get("stabilize") else None
 
 
 def placement(c, n, k, first=0, block=None, cancel=None):

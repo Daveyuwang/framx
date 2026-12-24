@@ -176,7 +176,7 @@ def _direct_track(n):
     if len(n["video"]) != 1:
         return None
     clip = n["video"][0]
-    if any(clip.get(k) for k in ("transition", "camera", "look", "filters", "reverse", "j_cut", "l_cut")):
+    if any(clip.get(k) for k in ("transition", "camera", "look", "stabilize", "filters", "reverse", "j_cut", "l_cut")):
         return None
     inserts = [o for o in n["overlays"] if o["kind"] != "text"]
     if (inserts and not n["audio"] and clip["kind"] == "clip" and not clip["mute"] and clip["speed"] == 1

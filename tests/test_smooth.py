@@ -14,6 +14,7 @@ from PIL import Image, ImageFilter
 
 from framx import export, headless, hide, media, render, review, smooth, storage, timeline
 from tests.helpers import IsolatedTestCase, SessionTestCase
+from tests.test_stabilize import corners, film
 
 W, H, PACE = 320, 180, 120  # pixels, and pixels a second
 HELPER = []
@@ -156,6 +157,20 @@ class TestPicture(SmoothCase):
             seen = moments(self.frames(self.shot()))
         run.assert_called_once()
         np.testing.assert_allclose(np.diff(seen), 1 / 60, rtol=.1)
+
+    def test_a_steadied_shot_draws_no_shake(self):
+        """Each picture gets the correction of the moment that it stands for, also the last one, which goes on to a picture after the clip."""
+        shaken = str(film(self.media_dir / "shaken.mp4", shake=.6, pan=1))
+        for fallback in (False, True):
+            if fallback:
+                self.enterContext(mock.patch.object(smooth, "compile_swift", side_effect=RuntimeError("no compiler")))
+                self.enterContext(mock.patch.dict(os.environ, FRAMX_CACHE=str(self.root / "other")))
+            for reverse in (False, True):
+                with self.subTest(fallback=fallback, reverse=reverse):
+                    pixels = self.frames(self.shot(source=shaken, stabilize=True, reverse=reverse, **{"in": .3, "out": 1.3}))
+                    steps = np.linalg.norm(np.diff(corners(pixels, pixels[1:]), axis=0), axis=2).max(axis=1)
+                    self.assertLess(np.percentile(steps, 95), .3)  # 2.6 as recorded
+                    self.assertLess(max(*steps[:3], *steps[-3:]), .3)
 
     def test_a_hidden_area_never_shows_through(self):
         chess, times = np.kron(np.indices((5, 10)).sum(0) % 2, np.ones((12, 12))).astype(np.uint8) * 200 + 20, np.arange(90) / 30

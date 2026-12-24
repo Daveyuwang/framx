@@ -127,10 +127,13 @@ class ClipGrade(IsolatedTestCase):
         frames, after = motion(self.out)
         self.assertEqual((count,frames,result["frames"]),(45,45,45))
         self.assertGreater(before,3)
-        self.assertLess(after,.6*before)
+        self.assertLess(after,.15*before)
         request = headless.prepare_edit(self.out)["timeline"]
         self.assertTrue(request["video"][0]["stabilize"])
         self.assertNotIn("filters",request["video"][0])
-        self.assertEqual(timeline.normalize(request)["video"][0]["filters"].count("deshake="),1)
+        self.assertEqual(timeline.normalize(request)["video"][0]["stabilize"],[0,1.5,1])
         with self.assertRaisesRegex(ValueError,"stabilize"):
             timeline.normalize({"video":[{"source":str(self.movie),"at":0,"duration":1,"stabilize":True}]})
+        with self.assertRaisesRegex(ValueError,"stabilize"):
+            timeline.normalize({"video":[{"source":str(self.movie)}],
+                                "overlays":[{"source":str(self.movie),"start":0,"end":1,"stabilize":True}]})

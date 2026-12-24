@@ -576,10 +576,11 @@ def frames_later(path, old, new, rate):
     return int(near[0] if first is None else near[np.argmax(there == first)])
 
 
-def sampled_pictures(path, start, duration, rate, info=None):
-    """Timed frames for motion, subject tracking and search on the same clock as the render."""
+def sampled_pictures(path, start, duration, rate, info=None, steady=("", "")):
+    """Timed frames for motion, subject tracking and search on the same clock as the render. `steady` goes ahead of that clock
+    and after it (stabilize.filters)."""
     args, clock = picture_input(path, start, info)
-    return args, f"{clock},fps={rate}:start_time=0,trim=duration={duration:.9f}"
+    return args, f"{steady[0]}{clock}{steady[1]},fps={rate}:start_time=0,trim=duration={duration:.9f}"
 
 
 def held_frame(path, at, info=None, *, max_tail=None):

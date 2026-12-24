@@ -90,7 +90,7 @@ class TestCropPaths(SessionTestCase):
         self.assertTrue(known(size="180x320", speed=1.5, reverse=True, look={"saturation": .5}, out=12.03))
         self.assertTrue(known(**{"in": 14.5, "out": 16}))
         for changes in (dict(out=12.5), {"in": 1.5}, {"in": 11, "out": 15}, dict(size="160x160"), dict(size="128x160"),
-                        dict(filters="hue=s=0"), dict(focus=[.4, .5]), dict(fit="pad")):
+                        dict(filters="hue=s=0"), dict(stabilize=True), dict(focus=[.4, .5]), dict(fit="pad")):
             with self.subTest(changes):
                 self.assertFalse(known(**changes))
         other = make_recording(self.media_dir / "other.mp4", 25)
