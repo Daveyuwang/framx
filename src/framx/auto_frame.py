@@ -292,8 +292,8 @@ def picture_size(c, cancel=None):
 
 
 def _fills(c, size, chosen, cancel):
-    """Whether a crop should fill a narrower frame with a normalized shot. A held frame, a photo, a slide and a screen
-    recording keep their whole picture, and so does a product or a chart on a plain background without a `chosen` focus."""
+    """Whether a crop should fill a narrower frame with a normalized shot. A photo, a slide and a screen recording keep
+    their whole picture, and so does a product or a chart on a plain background without a `chosen` focus."""
     from . import follow
     if c["kind"] != "clip" or c.get("caption_safe"):
         return False
@@ -340,8 +340,9 @@ def fill(tl, size, graphics=(), *, finished=False, cancel=None):
         if (any(map(clip.get, PICTURES)) and not clip.get("camera") and not timeline.split(clip)
                 and any(start < b and a < end for _, a, b in graphics)):
             clip["fit"] = "blur"
-    open_ = [(clip, c) for clip, c in zip(tl["video"], shots) if any(map(clip.get, PICTURES))
-             and (clip.get("fit") or "auto") == "auto" and not clip.get("camera")]
+    lead = [k if (j := timeline.framed_with(tl, shots, k)) is None else j for k in range(len(shots))]  # a held frame goes along with its shot
+    open_ = [(clip, shots[j]) for clip, j in zip(tl["video"], lead) if any(map(clip.get, PICTURES))
+             and (tl["video"][j].get("fit") or "auto") == "auto" and not clip.get("camera")]
     with ThreadPoolExecutor(3) as pool:
         filled = list(pool.map(lambda pair: _fills(pair[1], _shape(size), pair[0].get("focus") or tl.get("focus"), cancel), open_))
     whole = [clip for (clip, _), fills in zip(open_, filled) if not fills]
@@ -397,15 +398,17 @@ def carry_framing(tl, saved, size, cancel=None):
     (nw, nh), (w, h) = _shape(size), saved["timeline"]["size"]
     was = timeline.normalize({**tl, "size": f"{w}x{h}", "fit": saved["request"].get("fit") or "crop"})
     pushes = []
-    for clip, c in zip(tl["video"], was["video"]):
+    for k, (clip, c) in enumerate(zip(tl["video"], was["video"])):
         point, zoom = c["focus"], c["zoom"] or [1, 1]
+        if c["kind"] == "freeze" and (j := timeline.taken_from(was["video"], k)) is not None and was["video"][j]["focus"] == point:
+            zoom = [*zoom, *(was["video"][j]["zoom"] or zoom)]  # it is a moment of that shot's zoom
         if (point == "follow" or timeline.split(c) or not any(map(clip.get, PICTURES))
                 or not (c["zoom"] or clip.get("focus"))):
             continue
         width, height = picture_size(c, cancel)
         if c["fit"] != "crop" and abs(w * height - h * width) > .02 * w * height:
             continue  # it had bars, and zoomed them too
-        steady, near = zoom[0] == zoom[1], min(zoom)
+        steady, near = min(zoom) == max(zoom), min(zoom)
         if near > 1:
             left, top, across, down = clip.get("region") or (0, 0, 1, 1)
             clip["region"] = [round(v, 6) for v in (left + across * point[0] * (1 - 1 / near), top + down * point[1] * (1 - 1 / near),
@@ -413,7 +416,7 @@ def carry_framing(tl, saved, size, cancel=None):
         if steady:
             clip.pop("zoom", None)
         else:
-            clip["zoom"] = [edge / near for edge in zoom]
+            clip["zoom"] = [edge / near for edge in zoom[:2]]
             pushes.append((clip, point, (width, height)))
         sides = nw * height / (nh * width)  # the share of the picture's width that a crop to the new frame keeps
         if sides < .98 < w * height / (h * width) and (steady and near > 1 or abs(point[0] - .5) < .05

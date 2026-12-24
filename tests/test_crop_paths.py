@@ -1,6 +1,7 @@
 """A crop that follows someone keeps its path as the edit goes on. Another title or a shorter cut leaves the framing alone."""
 import math
 import subprocess
+from fractions import Fraction
 from unittest import mock
 
 import numpy as np
@@ -80,6 +81,57 @@ class TestCropPaths(SessionTestCase):
         self.assertLessEqual(r["encoded"], 60)
         self.assertGreater(r["copied_frames"][1] - r["copied_frames"][0], 200)
 
+    def test_a_frame_held_in_a_shot_does_not_divide_its_path(self):
+        clip = lambda a, b, **more: {"source": str(self.talk), "in": a, "out": b, **more}
+        held = lambda t, **more: {"source": str(self.talk), "at": t, "duration": .5, **more}
+        place = lambda c, k: render.crop_window(c, (90, 160), (320, 240), k, 30)[0]
+        asked = lambda looks: [call.args[1:3] for call in looks.call_args_list if not call.kwargs.get("every")]
+        with mock.patch("framx.follow.subjects", side_effect=walking) as looks:
+            whole = timeline.normalize({**self.tall, "video": [clip(2, 14)]})["video"][0]
+            steps = [place(whole, k) for k in range(360)]
+            self.assertAlmostEqual(place(render.last_frame(whole, Fraction(30)), 0), steps[-1], delta=.002)  # under a blurred card
+            for name, rows, starts in (("two holds", [clip(2, 5), held(5), clip(5, 9), held(9), held(9), clip(9, 14)], [0, 90, 90, 210, 210, 210]),
+                                       ("a camera on the hold", [clip(2, 5), held(5, camera={"from": [.5, .5, 1], "to": [.5, .5, 2]}), clip(5, 14)], [0, None, 90]),
+                                       ("an earlier moment", [clip(2, 9), held(5), clip(9, 14)], [0, 90, 210])):
+                with self.subTest(name):
+                    render._plan.cache_clear()
+                    looks.reset_mock()
+                    for c, start in zip(timeline.normalize({**self.tall, "video": rows})["video"], starts):
+                        if start is not None:
+                            self.assertAlmostEqual(place(c, 0), steps[start], delta=.002)
+                            self.assertAlmostEqual(place(c, c["frames"] - 1), steps[start + (c["frames"] - 1 if c["kind"] == "clip" else 0)], delta=.002)
+                    self.assertEqual(asked(looks), [(2, 14)])
+            made = self.edit("held.mp4", timeline={**self.tall, "video": [clip(2, 5), held(5), clip(5, 9)]})[0]
+            again = {"base": made["output"], "version": made["version"]}
+            paths = lambda made: [(p["in"], p["out"]) for p in review.record(made["output"])["request"]["crop_paths"]]
+            self.assertEqual(paths(made), [(2, 9), (5, 5)])
+            longer = self.edit("longer.mp4", **again, replace={"/video/2/out": 11})[0]  # the whole shot is, so all of it is framed anew
+            self.assertEqual(paths(longer), [(2, 11), (5, 5)])
+        with self.still:
+            alone = self.edit("alone.mp4", **again, replace={"/video": [held(5), clip(7, 9)]})[0]  # it stays as it was without the shot around it
+        was, now = (review.record(edit["output"])["timeline"]["video"] for edit in (made, alone))
+        self.assertEqual(place(now[0], 0), place(was[1], 0))
+        self.assertAlmostEqual(place(was[1], 0), place(was[2], 0), delta=.002)
+
+    def test_a_saved_held_frame_stays_where_it_is(self):
+        clip = lambda a, b, **more: {"source": str(self.talk), "in": a, "out": b, **more}
+        held = lambda t: {"source": str(self.talk), "at": t, "duration": .5}
+        place = lambda n: render.crop_window(n["video"][-1], (90, 160), (320, 240), 0, 30)[0]
+        for name, rows, later in (("its shot ends earlier", [clip(2, 9), held(8.5)], [clip(2, 8), held(8.5)]),
+                                  ("its shot is framed by hand", [clip(2, 9), held(8.5)], [clip(2, 9, focus=[.7, .5]), held(8.5)]),
+                                  ("it was, beside one that follows", [clip(2, 5), clip(5, 9, focus=[.7, .5]), held(5)], None),
+                                  ("only a part is steadied", [clip(2, 5, stabilize=True), clip(5, 9), held(9)], None),
+                                  ("only a part around it is steadied", [clip(2, 5, stabilize=True), held(5), clip(5, 9), held(9)], None)):
+            with self.subTest(name):
+                render._plan.cache_clear()
+                with mock.patch("framx.follow.subjects", side_effect=walking):
+                    first = timeline.normalize(tl := {**self.tall, "overlays": [], "video": rows})
+                    was, saved = place(first), render.keep_paths(tl, first)
+                render._plan.cache_clear()
+                with self.still:
+                    self.assertEqual(place(timeline.normalize({**saved, "video": later or rows})), was)
+                    render.keep_paths(saved, timeline.normalize(saved))
+
     def test_other_footage_a_longer_shot_and_another_shape_are_framed_again(self):
         shot, kept = self.tall["video"][0], review.record(self.first["output"])["request"]["crop_paths"]
 
@@ -93,6 +145,12 @@ class TestCropPaths(SessionTestCase):
                         dict(filters="hue=s=0"), dict(stabilize=True), dict(focus=[.4, .5]), dict(fit="pad")):
             with self.subTest(changes):
                 self.assertFalse(known(**changes))
+        with mock.patch("framx.follow.subjects", side_effect=walking):
+            for filters, steady in (("hue=s=0", True), ("hue=H=t", False)):  # one of them counts time from the start of the shot
+                graded = render.keep_paths(tl := {**self.tall, "video": [{**shot, "filters": filters, "speed": 2}]}, timeline.normalize(tl))
+                for part in ({"in": 5}, {"speed": 1}):
+                    [c] = timeline.normalize({**graded, "video": [{**graded["video"][0], **part}]})["video"]
+                    self.assertEqual("crop_path" in c, steady, (filters, part))
         other = make_recording(self.media_dir / "other.mp4", 25)
         self.assertFalse(known(source=str(other)))
         with self.assertRaisesRegex(ValueError, "Leave crop_paths out"):

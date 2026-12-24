@@ -872,33 +872,100 @@ def _picture_filters(item, what):
 HELD = 1.0  # s. A frame of the source this close to what a clip plays shows the same scene
 
 
+def taken_from(video, k) -> int | None:
+    """The shot that a held frame is taken from: the nearest of those in the cut that show its moment, or the one that comes closest."""
+    source, at = video[k]["source"], video[k]["at"]
+    away = [(max(0, c["in"] - at, at - c["out"] + 1e-6), abs(j - k), j) for j, c in enumerate(video)
+            if c["kind"] == "clip" and c["source"] == source]
+    return min(away)[-1] if away and min(away)[0] <= HELD else None
+
+
+def framed_with(tl, video, k) -> int | None:
+    """The shot that a held frame is framed with: the one it is taken from, where framx frames that and the held frame asks for nothing else."""
+    from . import follow, footage
+    if video[k]["kind"] != "freeze" or (j := taken_from(video, k)) is None:
+        return None
+    (held, shot), (c, s) = ((rows[k], rows[j]) for rows in (tl["video"], video))
+    if s.get("auto_window") or s.get("slide_window"):  # framx cut to it
+        s = {**s, "filters": None}
+    open_ = lambda row, key: row.get(key) in (None, "auto", "follow")
+    fit = lambda row: row.get("fit") or tl.get("fit")
+    alike = ((fit(shot) == "auto" or s.get("caption_safe") or follow.moves(s)) and not (held.get("camera") or shot.get("camera"))
+             and (open_(held, "fit") or fit(held) in (fit(shot), s["fit"]))
+             and (open_(held, "focus") and open_(shot, "focus") or held.get("focus") == shot.get("focus"))
+             and (c["filters"] == s["filters"] or None is not footage.kept(c) == footage.kept(s)))
+    return j if alike else None
+
+
+def plays_on(a, b, fps) -> bool:
+    """Whether clip b goes on in its source where clip a, shown before it, stopped."""
+    return (all(a.get(key) == b.get(key) for key in ("source", "sequence", "reverse"))
+            and abs(a["in"] - b["out"] if b["reverse"] else b["in"] - a["out"]) <= 1.5 * a["speed"] / fps)
+
+
 def steadied(video, fps):
     """Give each stabilized clip the stretch of its source to plan the camera's path over, as [in, out, speed]. Clips that
     play on from one another share one stretch, so a split shows neither a jump nor a change of size. The last pictures
-    of smooth slow motion are on their way to the frame after the clip, so its stretch takes that in. A frame held before
-    or after such a clip belongs to its stretch as well, or the picture would change size where it stops."""
+    of smooth slow motion are on their way to the frame after the clip, so its stretch takes that in. A frame held from such
+    a clip belongs to its stretch as well, or the picture would change size where it stops."""
     last = {}
     for c in video:
         if c["kind"] == "freeze":
             continue
         if c.get("stabilize"):
             end = c["out"] + (1 / (probe(c["source"])["fps"] or 30) if c.get("smooth") else 0)
-            if (last.get("stabilize") and all(last.get(key) == c.get(key) for key in ("source", "sequence", "reverse"))
-                    and abs(last["in"] - c["out"] if c["reverse"] else c["in"] - last["out"]) <= 1.5 * last["speed"] / fps):
+            if last.get("stabilize") and plays_on(last, c, fps):
                 c["stabilize"] = shared = last["stabilize"]
                 shared[:] = min(shared[0], c["in"]), max(shared[1], end), max(shared[2], c["speed"])
             else:
                 c["stabilize"] = [c["in"], end, max(1.0, c["speed"])]
         last = c
     for k, c in enumerate(video):
-        if c["kind"] != "freeze":
+        if c["kind"] == "freeze" and (j := taken_from(video, k)) is not None and (shared := video[j].get("stabilize")):
+            c["stabilize"] = shared
+            shared[:2] = min(shared[0], c["at"]), max(shared[1], c["at"] + .001)
+
+
+def followed(video, paths, size, fps):
+    """Give each shot whose crop follows its subject the path that its edit keeps in `paths`. The parts of a shot around a held
+    frame without such paths are planned as one, so the picture neither jumps nor changes size there. A held frame stays where
+    it was saved, and goes by its shot when it is new or that shot is planned again."""
+    from . import follow, recut
+    shots, held = [], None
+    for c in video:
+        if c["kind"] == "freeze":
+            held = c["source"]
             continue
-        beside = [next((x for x in side if x["kind"] != "freeze"), {}) for side in (video[:k][::-1], video[k + 1:])]
-        shared = [x["stabilize"] for x in beside if x.get("stabilize") and x["source"] == c["source"]]
-        away = lambda stretch: max(0, stretch[0] - c["at"], c["at"] - stretch[1])
-        if shared and away(near := min(shared, key=away)) <= HELD:
-            c["stabilize"] = near
-            near[:2] = min(near[0], c["at"]), max(near[1], c["at"] + .001)
+        if follow.moves(c) and (path := follow.known(paths, c, size)):
+            c["crop_path"] = path
+        last = shots[-1][-1] if held and shots else {}
+        if (all(x.get("kind") == "clip" and x["source"] == held and follow.moves(x) for x in (last, c)) and plays_on(last, c, fps)
+                and all(last.get(key) == c.get(key) for key in ("filters", "stabilize")) and recut.steady(c["filters"])):
+            shots[-1].append(c)
+        else:
+            shots.append([c])
+        held = None
+    for parts in shots:
+        if len(parts) > 1 and not all("crop_path" in c for c in parts):
+            for c in parts:
+                c.pop("crop_path", None)
+            whole = {**parts[0], "in": min(c["in"] for c in parts), "out": max(c["out"] for c in parts)}
+            for c in parts:
+                c["crop_shot"] = whole
+    for k, c in enumerate(video):
+        if not follow.moves(c):
+            continue
+        shot = c.get("crop_shot")
+        if c["kind"] == "clip":
+            if "crop_path" not in c and (text := follow.text_in(paths, shot or c)) is not None:
+                (shot or c)["crop_text"] = text
+        elif not shot or "crop_path" in shot:
+            alone = not shot and taken_from(video, k) is None  # its shot has left the cut
+            if path := follow.known([path for path in paths if alone or path["in"] == path["out"] == c["at"]], c, size):
+                c["crop_path"] = path
+                c.pop("crop_shot", None)
+            elif not shot:
+                c["focus"] = [.5, .5]
 
 
 def loop_pass(info, start):
@@ -1391,7 +1458,18 @@ def normalize(tl: dict) -> dict:
     above_text = (w > h and not tl.get("filters") and
                   all(item.get("caption_safe") == "lower_third" for item in tl["video"]) and
                   all(map(same_frame, video)))
-    for k, c in enumerate(video, 1):  # with no focus given, a video cropped to a much narrower frame follows its subject
+    from . import follow
+    for k, c in sorted(enumerate(video, 1), key=lambda shot: shot[1]["kind"] == "freeze"):  # held frames last, as they go by their shots
+        if (j := framed_with(tl, video, k - 1)) is not None:
+            shot = video[j]
+            c.update({key: shot[key] for key in ("fit", "focus", "background", "auto_window", "auto_surround", "caption_safe", "slide_window", "slide_panels")
+                      if key in shot and not (key == "background" and tl["video"][k-1].get(key))})
+            if c.get("auto_window") or c.get("slide_window"):
+                c["filters"] = ",".join(filter(None, (c["filters"], shot["filters"])))
+            if follow.moves(c):
+                c["crop_shot"] = shot
+            continue
+        # with no focus given, a video cropped to a much narrower frame follows its subject
         if above_text:
             c["caption_safe"] = "lower_third"
         if (c.get("caption_safe") and h > w and
@@ -1420,7 +1498,7 @@ def normalize(tl: dict) -> dict:
                 except ValueError as e:
                     raise ValueError(f"video clip {k}: {e}") from None
             narrow = bool(pic) and (w / h) < 0.8 * (pic[0] / pic[1])
-            c["focus"] = "follow" if narrow and c["kind"] == "clip" and c["fit"] == "crop" else [0.5, 0.5]
+            c["focus"] = "follow" if c["fit"] == "crop" and (c["kind"] == "freeze" or narrow and c["kind"] == "clip") else [0.5, 0.5]
     def _split_room_ok(clip: dict, clip_frames: int, prev_l, next_j, left_tr: int, right_tr: int) -> bool:
         c_len = Fraction(clip_frames, 1) / fps
         c_sound = clip["kind"] == "clip" and not clip["mute"]
@@ -1948,16 +2026,10 @@ def normalize(tl: dict) -> dict:
             entry["lost"] = lost
             entry["anchor"] = anchor
         audio.append(entry)
-    if tl.get("crop_paths"):  # saved by render_timeline
-        from . import follow
-        for c in filter(follow.moves, video):
-            try:
-                if path := follow.known(tl["crop_paths"], c, (w, h)):
-                    c["crop_path"] = path
-                elif (text := follow.text_in(tl["crop_paths"], c)) is not None:
-                    c["crop_text"] = text
-            except (AttributeError, KeyError, TypeError):
-                raise ValueError("Leave crop_paths out. framx keeps them with a saved edit.") from None
+    try:
+        followed(video, tl.get("crop_paths") or (), (w, h), fps)
+    except (AttributeError, KeyError, TypeError):
+        raise ValueError("Leave crop_paths out. framx keeps them with a saved edit.") from None
     heard = {"video": video, "overlays": overlays, "audio": audio, "duration": duration}
     if has_voice(heard):  # without one, music keeps its own level
         for a, entry in zip(tl.get("audio") or [], audio):
@@ -2220,7 +2292,7 @@ def seamless(n: dict) -> set[int]:
         (z0, z1), (z2, _) = (c.get("zoom") or (1, 1) for c in (a, b))
         framed = framed and a.get("hide") == b.get("hide") and abs(z2 - z1) <= 1.5 * abs(z1 - z0) / max(1, a["frames"] - 1) + 1e-6
         if a["kind"] == b["kind"] == "clip" and not b["transition"] and all(a.get(x) == b.get(x) for x in same) and framed \
-                and abs((a["in"] - b["out"]) if a["reverse"] else (b["in"] - a["out"])) <= 1.5 * a["speed"] / f:
+                and plays_on(a, b, f):
             out.add(k)
     return out
 

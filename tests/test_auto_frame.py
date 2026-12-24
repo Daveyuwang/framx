@@ -251,6 +251,19 @@ class TestAutoFrame(IsolatedTestCase):
         clip["out"] = 2
         self.assertNotIn("slide_window", timeline.normalize(request)["video"][0])
 
+    def test_a_slide_that_is_held_stays_above_the_captions(self):
+        src = self.media_dir / "Slide.mp4"
+        media.capture([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=white:s=640x360:r=10:d=2,drawbox=60:40:500:280:navy:fill",
+                       "-pix_fmt", "yuv420p", str(src)], check=True)
+        shot, held = {"source": str(src), "in": 0, "out": 1, "caption_safe": True}, {"source": str(src), "at": 1, "duration": .5}
+        for fit in ("auto", "crop"):
+            with self.subTest(fit):
+                out = self.root / f"{fit}.mp4"
+                headless.edit_video(out, timeline={"size": "180x320", "fps": 10, "fit": fit, "video": [shot, held], "captions": False,
+                                                   "subtitles": [{"start": 0, "end": 1.4, "text": "Figure"}]}, check="media")
+                self.assertLess(abs(frame(out, .5).astype(int) - frame(out, 1.2)).mean(), 2)
+                self.assertLess(frame(out, 1.2)[-40:].mean(), 40)  # nothing of the slide lies under the captions
+
     def test_portrait_plot_enlarges_only_with_an_empty_gutter_throughout(self):
         src = self.media_dir / "plot.mp4"
         media.capture([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i",

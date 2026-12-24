@@ -153,7 +153,7 @@ class Stabilize(IsolatedTestCase):
         later = self.picture(first, held(75))  # half a second after the shot, as in a pause that was cut out
         self.assertGreater(np.ptp(corners(frames(self.movie)[75:76], later[-1:])[..., 0]), 5)  # enlarged as the shot is
         far = timeline.normalize({"video": [first, held(100), {"color": "#000000"}, held(60)]})["video"]
-        self.assertEqual([bool(c.get("stabilize")) for c in far], [True, False, False, False])
+        self.assertEqual([bool(c.get("stabilize")) for c in far], [True, False, False, True])  # also elsewhere in the cut
         notes = export.notes_for(timeline.normalize({"video": [first, held(60), rest]}), None, [])
         self.assertEqual([x for x in notes if x.startswith("Reapply")], ["Reapply stabilization to clip 1.", "Reapply stabilization to clip 3."])
 

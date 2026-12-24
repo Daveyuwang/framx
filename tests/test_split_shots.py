@@ -5,7 +5,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from framx import media, review, timeline
+from framx import framing, media, render, review, timeline
 from tests.helpers import SessionTestCase
 
 FPS, LONG, CUT, HELD = 10, 12, 5, 3  # frames of a shot, before the cut, and of the frame held there
@@ -18,6 +18,11 @@ SHOTS = {  # of a wide picture in a tall frame
     "camera": {"camera": {"from": [.3, .4, 1.2], "to": [.7, .6, 1.8], "ease": "linear"}},
     "followed": {"focus": "follow"},
     "followed push in": {"focus": "follow", "zoom": [1, 1.4]},
+    "followed, graded": {"filters": "eq=contrast=1.2"},
+    "followed, steadied": {"stabilize": True},
+    "a crowd": {"source": "Crowd.mp4"},
+    "a crowd, on a colour": {"source": "Crowd.mp4", "background": "#204060", "region": [.1, .1, .8, .8]},
+    "a crowd, blurred sides, push in": {"source": "Crowd.mp4", "background": "blur", "zoom": [1, 1.4]},
 }
 
 
@@ -27,11 +32,12 @@ class TestSplitShots(SessionTestCase):
         blocks = np.random.default_rng(5).integers(20, 235, (9, 16, 3), np.uint8)
         self.picture = str(self.media_dir / "Wall.png")
         Image.fromarray(blocks).resize((640, 360), Image.Resampling.BICUBIC).save(self.picture)
-        self.wall = str(self.media_dir / "Wall.mp4")  # it stands still, so only the framing moves
-        subprocess.run([media.ffmpeg(), "-v", "error", "-loop", "1", "-framerate", str(FPS), "-t", "2", "-i", self.picture,
-                        "-vf", "format=yuv420p", "-c:v", "libx264", "-crf", "8", self.wall], check=True)
-        for name, stand_in in (("subjects", lambda *args, **more: [{}]),
-                               ("plan", lambda rows, native, cuts=(): ([(0.0, .2), (1.2, .8)], native, 0.0))):
+        self.wall, self.crowd = (str(self.media_dir / f"{name}.mp4") for name in ("Wall", "Crowd"))
+        for movie in (self.wall, self.crowd):  # they stand still, so only the framing moves
+            subprocess.run([media.ffmpeg(), "-v", "error", "-loop", "1", "-framerate", str(FPS), "-t", "2", "-i", self.picture,
+                            "-vf", "format=yuv420p", "-c:v", "libx264", "-crf", "8", movie], check=True)
+        for name, stand_in in (("subjects", lambda movie, *args, **more: [{"crowd": str(movie) == self.crowd}]),  # it needs a wider crop
+                               ("plan", lambda rows, native, cuts=(): ([(0.0, .2), (1.2, .8)], native * (1.6 if rows[0]["crowd"] else 1), 0.0))):
             patch = mock.patch(f"framx.follow.{name}", stand_in)
             patch.start()
             self.addCleanup(patch.stop)
@@ -41,19 +47,27 @@ class TestSplitShots(SessionTestCase):
                               "-pix_fmt", "rgb24", "-"], capture_output=True, check=True).stdout
         return np.frombuffer(raw, np.uint8).reshape(-1, 160, 90, 3).astype(float)
 
+    def shot(self, more):
+        return {"in": .2, "out": .2 + LONG / FPS, **more, "source": str(self.media_dir / more.get("source", "Wall.mp4"))}
+
+    def parts(self, more, **held):
+        """A shot as an agent cuts it, with a frame held where it was cut."""
+        shot, cut, middle = self.shot(more), CUT / FPS, (CUT + .5) / FPS
+        if more.get("reverse"):
+            return [{**shot, "in": shot["out"] - cut}, {"source": shot["source"], "at": shot["out"] - middle, "duration": HELD / FPS, **held},
+                    {**shot, "out": shot["out"] - cut}]
+        return [{**shot, "out": .2 + cut}, {"source": shot["source"], "at": .2 + middle, "duration": HELD / FPS, **held},
+                {**shot, "in": .2 + cut}]
+
     def test_a_cut_and_a_held_frame_leave_every_picture_as_it_was(self):
-        shot = {"source": self.wall, "in": .2, "out": .2 + LONG / FPS}
         photo = {"image": self.picture, "duration": LONG / FPS, "zoom": [1, 1.6]}
         movie = self.edit("Wall.mp4", timeline={"size": "180x320", "fps": FPS, "captions": False,
-                                                "video": [*({**shot, **more} for more in SHOTS.values()), photo]})[0]["output"]
+                                                "video": [*map(self.shot, SHOTS.values()), photo]})[0]["output"]
         before, rows = self.frames(movie), []
         for i, more in enumerate(SHOTS.values()):
-            ends = [shot["out"] - CUT / FPS, shot["out"]] if more.get("reverse") else [shot["in"], shot["in"] + CUT / FPS]
-            rest = [shot["in"], ends[0]] if more.get("reverse") else [ends[1], shot["out"]]
-            middle = (CUT + .5) / FPS
-            rows += [{"i": i, "in": ends[0], "out": ends[1], "since": 0},
-                     {"source": self.wall, "at": shot["out"] - middle if more.get("reverse") else shot["in"] + middle, "duration": HELD / FPS},
-                     {"i": i, "in": rest[0], "out": rest[1], "since": CUT / FPS}]
+            first, held, rest = self.parts(more)
+            rows += [{"i": i, "in": first["in"], "out": first["out"], "since": 0}, held,
+                     {"i": i, "in": rest["in"], "out": rest["out"], "since": CUT / FPS}]
         rows += [{"i": len(SHOTS), "duration": CUT / FPS, "since": 0}, {"i": len(SHOTS), "duration": (LONG - CUT) / FPS, "since": CUT / FPS}]
         self.studio(movie, clips=rows, settings={"size": "180x320"})
         after, at = self.frames(movie), 0
@@ -65,6 +79,51 @@ class TestSplitShots(SessionTestCase):
             at += len(was)
         self.assertEqual(at, len(after))
         self.assertEqual(timeline.seamless(review.record(movie)["timeline"]), set())  # a held frame or a photo comes between
+
+    def test_a_frame_that_an_agent_holds_is_framed_like_its_shot(self):
+        looks = {"followed": {}, "backwards": {"reverse": True}, "steadied": {"stabilize": True}, "a crowd": {"source": "Crowd.mp4"},
+                 "a crowd on a colour": {"source": "Crowd.mp4", "background": "#204060"}, "automatic": {"fit": "auto"}}
+        edit = lambda name, rows: self.edit(name, timeline={"size": "180x320", "fps": FPS, "captions": False, "video": rows})[0]["output"]
+        whole = self.frames(edit("Whole.mp4", [*map(self.shot, looks.values())]))
+        cut = self.frames(edit("Cut.mp4", [row for more in looks.values() for row in self.parts(more)]))
+        was = [*range(CUT), *[CUT] * HELD, *range(CUT, LONG)]
+        for i, name in enumerate(looks):
+            with self.subTest(name):
+                self.assertLess(np.abs(cut[i * len(was):][:len(was)] - whole[i * LONG:][was]).mean(axis=(1, 2, 3)).max(), 4)
+
+        def framed(more, **held):
+            tl = {"size": "180x320", "fps": FPS, "captions": False, "video": self.parts(more, **held)}
+            return timeline.normalize(tl)["video"]
+        for name, more, held in (("in black and white", {}, {"filters": "hue=s=0"}), ("on its own ground", {"source": "Crowd.mp4"}, {"background": "blur"}),
+                                 ("a part of the picture", {"region": [.1, .1, .8, .8]}, {"filters": "hue=s=0,crop=iw*.8:ih*.8:iw*.1:ih*.1"})):
+            with self.subTest(name):
+                first, still, rest = framed(more, **held)
+                place = lambda c, k: render.crop_window(c, (180, 320), (640, 360), k, FPS)
+                np.testing.assert_allclose(place(still, 0), place(rest, 0))
+                self.assertLess(abs(place(still, 0)[0] - place(first, CUT - 1)[0]), .06)
+                self.assertEqual(still["background"], held.get("background", "#000000"))
+        self.assertEqual(framed({"fit": "auto", "source": "Crowd.mp4"}, fit="crop")[1]["fit"], "crop")  # as it asked
+        for more, held, focus in (({"focus": [.3, .5]}, {}, [.5, .5]), ({}, {"focus": [.3, .5]}, [.3, .5]), ({}, {"filters": "hflip"}, [.5, .5]),
+                                  ({"camera": {"from": [.3, .4, 1.2], "to": [.7, .6, 1.8]}}, {}, [.5, .5])):  # either was framed by hand
+            with self.subTest(shot=more, held=held):
+                self.assertEqual(framed(more, **held)[1]["focus"], focus)
+
+    def test_a_version_in_another_shape_frames_a_held_frame_like_its_shot(self):
+        looks = {"plain": {}, "push in": {"zoom": [1, 1.6], "focus": [.4, .5]}, "closer": {"zoom": [1.5, 1.5], "focus": [.3, .4]},
+                 "by hand": {"focus": [.3, .5]}, "a crowd": {"source": "Crowd.mp4"}}
+        with mock.patch("framx.follow.tool"):
+            for name, more in looks.items():
+                with self.subTest(name):
+                    rows = self.parts(more)
+                    movie = self.edit(f"{name}.mp4", timeline={"size": "320x180", "fps": FPS, "captions": False, "video": [self.shot(more)]})[0]["output"]
+                    self.studio(movie, settings={"size": "320x180"}, clips=[
+                        {"i": 0, "in": rows[0]["in"], "out": rows[0]["out"], "since": 0}, rows[1],
+                        {"i": 0, "in": rows[2]["in"], "out": rows[2]["out"], "since": CUT / FPS}])
+                    record, tall = review.record(movie), str(self.root / f"{name}, tall.mp4")
+                    render.render_timeline(framing.adapt(record["request"], "180x320", None, saved=record), tall)
+                    made = self.frames(tall)
+                    self.assertLess(np.abs(made[CUT:CUT + HELD] - made[CUT + HELD]).mean(axis=(1, 2, 3)).max(), 2)  # goes on from it
+                    self.assertEqual({c["fit"] for c in review.record(tall)["timeline"]["video"]}, {"crop"})  # none stands in a strip
 
     def test_a_held_frame_keeps_its_look_away_from_its_shot(self):
         movie = self.edit("Wall.mp4", timeline={"size": "180x320", "fps": FPS, "captions": False, "video": [

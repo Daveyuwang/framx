@@ -38,7 +38,7 @@ def file_of(c) -> str:
     return str(sequence.frame_path(c["sequence"], 0)) if "sequence" in c else c.get("image") or c.get("source") or c["path"]
 
 
-def _window(c) -> tuple | None:
+def kept(c) -> tuple | None:
     """The part of its file's picture that a shot or an overlay keeps, as (x, y, width, height) in shares. None when its filters could
     move things in another way."""
     info, (x, y, w, h) = probe(file_of(c)), (0, 0, 1, 1)
@@ -57,14 +57,14 @@ def _window(c) -> tuple | None:
 def cut(c) -> tuple | None:
     """The part of its file's picture that a shot or an overlay keeps, when cutting is all that its filters do and nothing steadies it."""
     names = re.findall(r"(?:^|[,;\]])\s*(\w+)", c.get("filters") or "")
-    return _window(c) if set(names) <= {"crop"} and not c.get("stabilize") else None
+    return kept(c) if set(names) <= {"crop"} and not c.get("stabilize") else None
 
 
 def placement(c, n, k, first=0, block=None, cancel=None):
     """Where the whole picture of its file lies in the frame at the k-th frame of a shot, or of an overlay that starts at frame
     `first`, and the part of the frame that shows it, both in pixels as (left, top, right, bottom)."""
     from . import auto_frame, layers, media, render, timeline
-    (w, h), shot, window = n["size"], {**c, "source": file_of(c), "zoom": None}, _window(c) or (0, 0, 1, 1)
+    (w, h), shot, window = n["size"], {**c, "source": file_of(c), "zoom": None}, kept(c) or (0, 0, 1, 1)
     if c["kind"] != "media":
         part, shown = layers.showing(shot, n, block, cancel, k)
         if c.get("auto_window"):  # a part of the file already
@@ -117,7 +117,7 @@ def _unclear(c, n) -> str | None:
         return "is a slide that framx laid out anew"
     if c.get("stabilize"):
         return "is stabilized"
-    if not _window(c) or _window({**c, "filters": n.get("filters")}) != (0, 0, 1, 1):
+    if not kept(c) or kept({**c, "filters": n.get("filters")}) != (0, 0, 1, 1):
         return "goes through ffmpeg filters that can move its picture"
 
 

@@ -218,7 +218,7 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
             f"overlay {k}, of the {o['waveform']}, {o['start']:.2f}-{o['end']:.2f} s" for k, o in waves)
             + "): draw them with the editor's own audio visualizer, or keep the render's picture.")
     card = lambda c: c["kind"] in ("title", "color") or c.get("motion")
-    moves = lambda c: not card(c) and (c.get("camera") or c.get("zoom") or c.get("focus") == "follow")
+    moves = lambda c: not card(c) and (c.get("camera") or c.get("zoom") or c["kind"] == "clip" and c.get("focus") == "follow")
     if any(map(moves, video)):
         out.append(f"The picture moves in {clips(moves)}. Both .fcpxml files have that as keys for its position and scale, the .otio does not.")
     if any(card(c) and c.get("zoom") for c in video):

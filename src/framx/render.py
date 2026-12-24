@@ -84,7 +84,8 @@ def _plays(path) -> bool:
 def last_frame(c: dict, fps: Fraction) -> dict:
     """A clip that holds the last frame another clip shows: what a blurred title background starts from. A clip
     with a camera holds the window it ends on, and a steadied one its correction, except that of a frame sequence."""
-    held = {"stabilize": None if c["kind"] == "sequence" else c.get("stabilize")}
+    held = {"stabilize": None if c["kind"] == "sequence" else c.get("stabilize"),
+            **({"crop_shot": c} if c["kind"] == "clip" and follow.moves(c) and "crop_path" not in c else {})}
     if c.get("camera"):
         held["camera"] = {**c["camera"], "windows": [list(timeline.camera_at(c, c["frames"] - 1))] * 2}
     if c["kind"] == "sequence":
@@ -131,11 +132,14 @@ def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int,
 
 def planned(c: dict, size) -> tuple[tuple, float, float, float]:
     """The path of a clip's crop: the one its edit keeps, or _plan on the picture its own filters make, run at its speed
-    and direction, with the text of a film whole."""
-    if path := c.get("crop_path"):
-        start = c["in"] - path["in"]
-        return tuple(follow.part(path["keys"], start, start + c["out"] - c["in"])), path["native"], path["window"], path["lost"]
-    left, _, across, _ = footage._window(c) or (0, 0, 1, 1)
+    and direction, with the text of a film whole. A part of a shot has its part of the path, and a held frame that of its shot,
+    where follow.on_frames finds its place."""
+    if whole := c.get("crop_path") or c.get("crop_shot"):
+        keys, *seen = [whole[key] for key in ("keys", "native", "window", "lost")] if "crop_path" in c else planned(whole, size)
+        if c["kind"] == "clip" or "crop_path" in c:
+            keys = tuple(follow.part(keys, *(at - whole["in"] for at in follow.stretch(c))))
+        return keys, *seen
+    left, _, across, _ = footage.kept(c) or (0, 0, 1, 1)
     text = tuple((start - c["in"], end - c["in"], (x0 - left) / across, (x1 - left) / across) for start, end, x0, x1 in c.get("crop_text") or ())
     return _plan(c["source"], c["in"], c["out"], tuple(size), Path(c["source"]).stat().st_mtime_ns, follow.own(c), text)
 
@@ -146,10 +150,17 @@ def keep_paths(tl: dict, n: dict) -> dict:
     paths = []
     for c in filter(follow.moves, n["video"]):
         if "crop_path" not in c:
-            keys, native, window, lost = planned(c, n["size"])
-            c["crop_path"] = {**follow.seen_in(c, n["size"]), "in": c["in"], "out": c["out"], "keys": [list(key) for key in keys],
-                              "native": native, "window": window, "lost": lost,
-                              **({"text": c.pop("crop_text")} if "crop_text" in c else {})}
+            shot = c.get("crop_shot", c) if c["kind"] == "clip" else c  # the parts of a shot share its path
+            if "crop_path" not in shot:
+                keys, native, window, lost = planned(shot, n["size"])
+                if c["kind"] == "freeze":
+                    keys = follow.on_frames(keys, c, float(timeline.rate(n)))
+                first, last = follow.stretch(shot)
+                shot["crop_path"] = {**follow.seen_in(shot, n["size"]), "in": first, "out": last, "keys": [list(key) for key in keys],
+                                     "native": native, "window": window, "lost": lost,
+                                     **({"text": shot.pop("crop_text")} if "crop_text" in shot else {})}
+            c["crop_path"] = shot["crop_path"]
+            c.pop("crop_shot", None)
         if c["crop_path"] not in paths:
             paths.append(c["crop_path"])
     return {**{k: v for k, v in tl.items() if k != "crop_paths"}, **({"crop_paths": paths} if paths else {})}
@@ -168,6 +179,8 @@ def widened(n: dict) -> list[str]:
     notes, fixed, smaller, shares = [], {}, {}, {}
     w, h = n["size"]
     for k, c in enumerate(n["video"], 1):
+        if c["kind"] == "freeze":  # it looks as its shot does
+            continue
         if c.get("slide_panels"):
             notes.append(f"Shot {k} can put notes below the plot on a phone. Use fit=pad to keep the columns side by side.")
         if slide := c.get("slide_window"):
@@ -783,8 +796,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         associated = bool(base.get("alpha") or "sequence" in base and c["filters"])  # it can be transparent
         # a picture placed over a colour or card of the agent's (fit pad, or a follow crop that widened) is graded and
         # brought to SDR on its own, so the background keeps its colours; a blurred copy of itself is graded with it
-        shows = base.get("fit") == "pad" or (associated and base.get("fit") == "crop") or (base.get("focus") == "follow" and base["kind"] == "clip" and base.get("fit") == "crop"
-                                             and (lambda _, native, window: window > native + 0.01)(*follow_expr(base, float(fps), (w, h))))
+        shows = base.get("fit") == "pad" or (associated and base.get("fit") == "crop") or (
+            follow.moves(base) and (lambda _, native, window: window > native + 0.01)(*follow_expr(base, float(fps), (w, h))))
         over = pic and shows and base.get("background") != "blur"
         own = "".join(f",{x}" for x in (c["filters"] if pic else "", grade if over else "") if x)  # before it is fitted
         to_sdr = sdr(base.get("hdr"), alpha=bool(base.get("alpha_decoder")))  # at the output size, unless the clip's own filters
@@ -1560,7 +1573,7 @@ def _blocks_captions(o: dict) -> bool:
 
 SLOW = 20.0  # s: after a full render this long, a render that changes a fifth of the frames or less suggests a preview
 LONG = 60.0  # s: a dry run of an edit this long to a file framx has not rendered says how to preview a part first
-PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "crop_path", "crop_text", "zoom", "camera", "look", "lut", "stabilize", "filters", "background", "hdr", "alpha", "alpha_decoder", "stored", "link", "hide", "smooth")  # clip fields no sound uses
+PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "crop_path", "crop_shot", "crop_text", "zoom", "camera", "look", "lut", "stabilize", "filters", "background", "hdr", "alpha", "alpha_decoder", "stored", "link", "hide", "smooth")  # clip fields no sound uses
 
 
 def _stamp(path) -> list | None:

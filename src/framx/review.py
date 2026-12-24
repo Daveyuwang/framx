@@ -469,7 +469,7 @@ LOOK = ("fit", "focus", "region", "filters", "look", "background")
 
 def _hold(rec: dict, tl: dict, base: dict, shots: list[tuple[int, dict]]):
     """Give a held frame the look that the shot it was taken from, the first of `shots` to show it, has at that moment."""
-    n, req, source = rec["timeline"], rec["request"], str(Path(base["source"]).expanduser().resolve())
+    n, source = rec["timeline"], str(Path(base["source"]).expanduser().resolve())
     fps = float(timeline.rate(n))
     for i, shot in shots:
         c = n["video"][i]
@@ -481,33 +481,9 @@ def _hold(rec: dict, tl: dict, base: dict, shots: list[tuple[int, dict]]):
             return
         k = int(((c["out"] - base["at"]) if c["reverse"] else (base["at"] - c["in"])) / c["speed"] * fps + .05)
         base.update(timeline.move_piece(c, k / fps, 1 / fps, 1, fps, n["size"]))
-        fit, focus = (shot.get(key) or tl.get(key) for key in ("fit", "focus"))
-        if fit == "auto" and c["fit"] == "pad" and not c.get("auto_window"):
+        if (shot.get("fit") or tl.get("fit")) == "auto" and c["fit"] == "pad" and not (c.get("auto_window") or c.get("caption_safe")):
             base.update(fit="pad", background=c["background"])  # what auto found there
-        if base.get("focus") == "follow":
-            del base["focus"]
-        if follow.moves(c) and focus == (req["video"][i].get("focus") or req.get("focus")):  # the crop as it stands there
-            _follow_still(rec, c, i, k, fps, base)
         return
-
-
-def _follow_still(rec: dict, c: dict, i: int, k: int, fps: float, base: dict):
-    from . import auto_frame
-    if path := rec.get("crop_paths", {}).get(str(i)):  # framx 0.9.3 kept it beside the edit
-        c = {"crop_path": path, **c}
-    size = rec["timeline"]["size"]
-    left, top, right, bottom = render.crop_window(c, size, auto_frame.picture_size(c), k, fps)
-    _, native, window = render.follow_plan(c, size)
-    if window > native + .01:  # wider than the frame, over a blur
-        x, y, w, h = base.get("region") or (0, 0, 1, 1)
-        base.update(fit="blur", region=[round(v, 6) for v in (x + left * w, y + top * h, (right - left) * w, (bottom - top) * h)])
-        return
-    point = [round((left + right) / 2, 6), round((top + bottom) / 2, 6)]
-    if zoom := base.pop("zoom", None):  # it goes about the middle of the frame, and about the focus in a still
-        base.pop("fit", None)
-        base["camera"] = {"from": [*point, zoom[0]], "to": [*point, zoom[0]]}
-    else:
-        base["focus"] = point
 
 
 def _splits(rec: dict, tl: dict, origins: list[dict]):
@@ -971,7 +947,7 @@ def _view(c: dict, n: dict, block: list | None, cancel) -> dict | None:
         view["within"] = list(within)
     if c.get("zoom"):
         view.update(zoom=c["zoom"], about=[.5, .5] if c["focus"] == "follow" else c["focus"])
-    if follow.moves(c):
+    if follow.moves(c) and c["kind"] == "clip":
         view["tracking"] = {"in": c["in"], **dict(zip(("keys", "native", "window"), render.follow_plan(c, (w, h))))}
     around = "blur" if c["fit"] == "blur" else c.get("background") or "#000000"
     lifted = c.get("caption_safe") and block and block[0] > .32  # a slide above the captions, always on black

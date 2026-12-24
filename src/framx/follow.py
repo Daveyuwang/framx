@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import stabilize
+from . import recut, stabilize
 from .edit import cache_dir
 from .media import added, ask, capture, compile_swift, ffmpeg, probe, sampled_pictures, sdr
 from .storage import write_json
@@ -38,12 +38,17 @@ def own(c: dict) -> tuple | None:
     """A timeline clip's own filters with the speed and direction they run at, and the stretch it is steadied over if it
     is, as subjects takes them; None without either."""
     steady = (tuple(c["stabilize"]),) if c.get("stabilize") else ()
-    return (c["filters"], c["speed"], c["reverse"], *steady) if c.get("filters") or steady else None
+    return (c["filters"], c.get("speed", 1), c.get("reverse", False), *steady) if c.get("filters") or steady else None
 
 
 def moves(c: dict) -> bool:
-    """Whether a timeline clip is drawn through a crop that follows its subject."""
-    return c["kind"] == "clip" and c["fit"] == "crop" and c["focus"] == "follow"
+    """Whether a timeline clip is drawn through a crop that follows its subject, or a held frame through that of its shot."""
+    return c["kind"] in ("clip", "freeze") and c["fit"] == "crop" and c["focus"] == "follow"
+
+
+def stretch(c: dict) -> tuple[float, float]:
+    """The part of its file that a clip or a held frame shows, in seconds."""
+    return (c["at"], c["at"]) if c["kind"] == "freeze" else (c["in"], c["out"])
 
 
 def seen_in(c: dict, size) -> dict:
@@ -54,14 +59,18 @@ def seen_in(c: dict, size) -> dict:
 
 def known(paths: list, c: dict, size) -> dict | None:
     """The path that an edit keeps for a clip, so a new title or a trim leaves its framing alone. It holds for the stretch
-    it was found in and any part of it, in a frame of the same shape."""
-    mine, shape = seen_in(c, size), size[0] / size[1]
+    it was found in and any part of it, in a frame of the same shape, and for a frame held there."""
+    mine, shape, still, (first, last) = seen_in(c, size), size[0] / size[1], c["kind"] == "freeze", stretch(c)
+    timed = not still and not recut.steady(c["filters"])  # filters can count time
+
+    def seen(own):  # its filters, with the stretch that a clip is steadied over
+        return own if timed else [(own or [None])[0], *(() if still else (own or ())[3:])]
 
     def holds(path):
-        early, late = c["in"] - path["in"], path["out"] - c["out"]
-        return ("keys" in path and path["footage"] == mine["footage"] and path["own"] == mine["own"]
+        early, late = first - path["in"], path["out"] - last
+        return ("keys" in path and path["footage"] == mine["footage"] and seen(path["own"]) == seen(mine["own"])
                 and abs(path["size"][0] / path["size"][1] - shape) < .005 * shape
-                and min(early, late) >= -SLACK and (not mine["own"] or max(early, late) <= SLACK))  # filters can count time
+                and min(early, late) >= -SLACK and not (timed and max(early, late) > SLACK))
     return min(filter(holds, paths), key=lambda path: path["out"] - path["in"], default=None)
 
 
@@ -226,7 +235,13 @@ def path(seen: list, shots: list[tuple], window: float) -> list[tuple[float, flo
 
 def on_frames(keys: list[tuple[float, float]], c: dict, fps: float) -> list[tuple[float, float]]:
     """A path in the seconds of its clip, at the clip's speed and direction. A jump falls between two frames of the movie: the
-    first one of a shot is the nearest to the shot's first picture."""
+    first one of a shot is the nearest to the shot's first picture. A held frame has one place, that of its shot there."""
+    if c["kind"] == "freeze":
+        at, shot = 0, c.get("crop_shot")
+        if shot:
+            into = (shot["out"] - c["at"] if shot["reverse"] else c["at"] - shot["in"]) / shot["speed"]
+            at, keys = max(0, int(into * fps + .05)) / fps, on_frames(keys, shot, fps)
+        return [(0.0, float(np.interp(at, *zip(*keys))))]
     times = [t / c["speed"] for t, _ in keys]
     for k in range(1, len(keys)):
         if keys[k][0] - keys[k-1][0] <= 1.5 * JUMP:

@@ -8,8 +8,9 @@ const livePicture = require("./live_picture.cjs");
 const app = spawn("python", ["-u", "-c", `
 import os, sys, json, tempfile
 from pathlib import Path
+import numpy as np
 from PIL import Image
-from framx import app, headless, local_cut, runs
+from framx import app, follow, headless, local_cut, runs
 with tempfile.TemporaryDirectory() as root:
     os.environ.update(FRAMX_CACHE=root+"/cache", FRAMX_DATA=root+"/data", FRAMX_NO_BROWSER="1")
     runs.statuses = lambda: []
@@ -43,6 +44,11 @@ with tempfile.TemporaryDirectory() as root:
     moves = Path(root)/"Moves.mp4"
     headless.edit_video(moves, timeline={"fps":30,"captions":False,"video":[{"source":src,"in":8,"out":10,"mute":True,"zoom":[1,1.6],"focus":[.3,.6]},
         {"source":src,"in":1,"out":3,"mute":True,"camera":{"from":[.4,.5,1.1],"to":[.6,.5,1.7],"ease":"linear"},"look":{"saturation":.2,"contrast":1.3,"brightness":-.1}}]})
+    # As if two people walked through the picture, too far apart for a tall crop, so the picture stands smaller on black.
+    follow.subjects = lambda movie, start, end, every=None, **_: [{"faces":[[x+.2*(t-8),.3,.1,.15] for x in (.05,.45)],"people":[]}
+        for t in np.arange(start,end,every or 1/follow.FPS)]
+    tall = Path(root)/"Tall.mp4"
+    headless.edit_video(tall, timeline={"size":"360x640","fps":30,"captions":False,"video":[{"source":src,"in":8,"out":10,"mute":True}]})
     mixes = Path(root)/"Mixes.mp4"
     kinds = ["dissolve","fadeblack","fadewhite","wipeup","slideleft","smoothright","circleclose","radial","zoomin"]
     headless.edit_video(mixes, timeline={"fps":30,"captions":False,"video":[{"source":src,"in":.5,"out":1.5,"mute":True},
@@ -51,14 +57,14 @@ with tempfile.TemporaryDirectory() as root:
     headless.edit_video(fast, timeline={"fps":30,"captions":False,"video":[{"source":src,"in":1,"out":6,"speed":2}],
         "overlays":[{"source":src,"in":3,"box":[.6,.6,.4,.4],"start":.4,"end":2.4,"mute":True}]})
     server = app.App()
-    print(json.dumps([server.clip_url(path) for path in (photo,frames,still,cuts,moves,mixes,fast)]))
+    print(json.dumps([server.clip_url(path) for path in (photo,frames,still,cuts,moves,tall,mixes,fast)]))
     sys.stdin.read()
     server.server.shutdown()
 `], {stdio:["pipe","pipe","inherit"]});
 
 (async () => {
   const [raw] = await Promise.race([once(app.stdout,"data"),once(app,"exit").then(()=>{throw Error("App exited");})]);
-  const [photo, frames, still, cuts, moves, mixes, fast] = JSON.parse(raw.toString());
+  const [photo, frames, still, cuts, moves, tall, mixes, fast] = JSON.parse(raw.toString());
   const browser = await chromium.launch({channel:"chrome"});
   const errors = [];
   try {
@@ -200,6 +206,17 @@ with tempfile.TemporaryDirectory() as root:
     await alike("moves-held",[10,40,55],[whole[0],whole[1],whole[1]]);
     await store();
     await alike("moves-held-saved",[10,40,55],[whole[0],whole[1],whole[1]]);
+    // So does one whose crop follows people in a tall frame, and it goes on from there.
+    await page.goto(tall);
+    await page.locator(".clip.v").first().waitFor();
+    const [early,later,middle] = await views("tall",[10,45,30]), beside = [10,87,105], walked = [early,middle,later]; // held for two seconds
+    await press("Hold the frame at the playhead");
+    await drafted();
+    await alike("tall-held",beside,walked);
+    await store();
+    await alike("tall-held-saved",beside,walked);
+    await change();
+    await alike("tall-held-live",beside,walked);
     // Transitions look as in the movie, five frames after they begin.
     await page.goto(mixes);
     await page.locator(".clip.v").nth(1).waitFor();
