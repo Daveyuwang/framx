@@ -176,7 +176,7 @@ async function workflow(browser,width,colorScheme,zh) {
     assert.ok(!await smooth.isChecked());
     await smooth.check();
     await capture("smooth");
-    const slowed=page.waitForResponse(r=>r.url().endsWith("/save"));
+    const slowed=page.waitForResponse(r=>r.url().endsWith("/save"),{timeout:60000}); // the first smooth shot of a size alone takes 10 s
     await page.keyboard.press("Meta+s");
     assert.deepEqual((await (await slowed).json()).state.clips.map(c=>c.smooth),[undefined,true]);
     assert.equal((await request("read")).frames,204);
