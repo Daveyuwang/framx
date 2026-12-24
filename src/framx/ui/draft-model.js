@@ -646,6 +646,9 @@ function sentPlace(place) {
   return { layout };
 }
 
+// Whether a saved track still has no end of its own, so that it plays on when the movie gets longer.
+export const playsOn = (st, a) => Boolean(a.plays_on) && a.end === st.audio[a.i]?.end;
+
 export function buildSaveBody(st, draft) {
   const set = draft.set;
   const was = (i) => st.clips[i];
@@ -724,7 +727,7 @@ export function buildSaveBody(st, draft) {
             : !orig.lost && a.start == null && a.end == null
               ? { start: 0, ...(a.in != null && Math.abs(a.in - origReqIn) > 1e-4 ? { in: a.in } : {}) }
               : {}),
-        } : trimmed ? { start: a.start, end: a.end, ...(a.in != null ? { in: a.in } : {}) } : {}),
+        } : trimmed ? { start: a.start, ...(playsOn(st, a) ? {} : { end: a.end }), ...(a.in != null ? { in: a.in } : {}) } : {}),
         ...(!orig && a.role ? { role: a.role } : {}),
       };
     }),

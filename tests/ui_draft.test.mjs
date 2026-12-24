@@ -1463,6 +1463,21 @@ test("An area stays inside the picture, and each corner moves on its own", () =>
   }
 });
 
+test("Music without an end of its own plays on in a draft that got longer", () => {
+  const st = threeShots(undefined, { card: null });
+  Object.assign(st.audio[0], { plays_on: true, source_duration: 15 });
+  const d = createDraft(st), end = () => deriveTimeline(st, d).audio[0].end;
+  assert.equal(end(), 12);
+  d.clips[2].out = 25.5;
+  assert.equal(end(), 13.5);
+  d.clips[2].out = 29;
+  assert.equal(end(), 15); // as long as its file
+  Object.assign(d.audio[0], { start: 1, in: 1 });
+  assert.deepEqual([end(), buildSaveBody(st, d).audio[0].end], [15, undefined]);
+  d.audio[0].end = 11; // the user ended it
+  assert.deepEqual([end(), buildSaveBody(st, d).audio[0].end], [11, 11]);
+});
+
 test("Unsaved changes are stored as differences and come back whole, one Undo from the saved cut", () => {
   const st = { ...sampleClip(), timeline_id: "a1", history: [] };
   const d = createDraft(st);

@@ -1,7 +1,7 @@
 // Preview clocks, source positions and track geometry. Pure functions, no DOM.
 import {
   aspect, buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, hasSourceRange, hideChanged, isDirty, isPart, joinWords, lead,
-  nameOf, normClipStory, overhangs, overlayChanged, placedHere, reshapes, round3, said, sameCamera, silenceChanged, sourceRange,
+  nameOf, normClipStory, overhangs, overlayChanged, placedHere, playsOn, reshapes, round3, said, sameCamera, silenceChanged, sourceRange,
   speechClipsUnchanged, subtitleChanged, subtitleProblem, titleChanged,
 } from "./draft-model.js";
 export * from "./draft-model.js";
@@ -243,10 +243,11 @@ export function deriveTimeline(st, draft) {
       const unpinned = Boolean(orig?.pin);
       const hasRange = a.start != null && a.end != null && a.end > a.start;
       const start = hasRange ? a.start : (a.start ?? 0);
+      const on = total > st.duration && playsOn(st, a);
       let end;
-      if (isNew) {
+      if (isNew || on) {
         const available = a.source_duration && !a.loop ? (a.source_duration - (a.in || 0)) / (a.speed || 1) : total;
-        end = Math.min(a.end ?? total, start + available, total);
+        end = Math.min((on ? null : a.end) ?? total, start + available, total);
       } else if (unpinned && !hasRange) {
         const srcDur = a.source_duration ?? orig.source_duration ?? a.anchor?.duration ?? null;
         const rawIn = a.request_in ?? orig.request_in ?? a.anchor?.in ?? a.in ?? 0;

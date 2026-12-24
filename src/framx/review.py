@@ -313,6 +313,7 @@ def state(out: str) -> dict:
             "speed": a["speed"], "source_duration": source_duration(a["source"]),
             "under": note["under"], "duck": a["duck"]["by"] if a["duck"] else 0, "ducks": note["ducks"],
             **({"mute_at": a["mute_at"]} if "mute_at" in a else {}),
+            **({"plays_on": True} if not a.get("anchor") and req_audio[k].get("end") is None else {}),  # until the movie or its file ends
             "wave": waves["audio"][k], "beats": place(m["beats"]) if m else [], "bars": place(m["bars"]) if m else [],
             "tempo": m["tempo"] if m else None, "parts": parts_in(m, a) if m else []}
         if a.get("anchor"):

@@ -68,6 +68,17 @@ class TestReviewAndFeedback(IsolatedTestCase):
         self.assertEqual(spoken(0), (18, 0))
         self.assertEqual(spoken(-6, 0), (None, 0))  # a level the user set stays, also this one
 
+    def test_music_without_an_end_plays_on_when_a_save_makes_the_movie_longer(self):
+        talk, song = str(make_video(self.media_dir / "talk.mp4")), str(make_music(self.media_dir / "song.wav"))
+        out = str(self.root / "clip.mp4")
+        render.render_timeline({"size": "320x180", "captions": False, "video": [{"source": talk, "in": 0, "out": 2}],
+                                "audio": [{"source": song}, {"source": song, "end": 1}]}, out)
+        ends = lambda state: [(track["end"], track.get("plays_on")) for track in state["audio"]]
+        self.assertEqual(ends(review.state(out)), [(2, True), (1, None)])  # so that Studio plays it on as well
+        saved = review.save(out, {"clips": [{"i": 0, "in": 0, "out": 3}],
+                                  "audio": [{"i": 0, "start": .5, "in": .5}, {"i": 1}]}, threading.Lock())["state"]
+        self.assertEqual(ends(saved), [(3, True), (1, None)])
+
     def test_review_save_preserves_text_overlay_position(self):
         """review.save keeps an edited text overlay position instead of dropping it."""
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
