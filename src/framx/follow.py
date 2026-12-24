@@ -103,6 +103,14 @@ def hold(rows: list[dict], text, native: float) -> list[dict]:
     return out
 
 
+def halved(line, keys, window: float) -> bool:
+    """Whether a crop cuts a line of text in two for half a second: (from, to, left, right), as hold takes them."""
+    start, end, left, right = line
+    cams = np.clip(np.interp(np.arange(start, end, .25), *zip(*keys)), window / 2, 1 - window / 2)
+    lost = (np.maximum(0, cams - window / 2 - left) + np.maximum(0, right - cams - window / 2)) / (right - left)
+    return np.count_nonzero((lost > .02) & (lost < .98)) >= 2
+
+
 def subjects(video, start: float, end: float, every: float | None = None, region: tuple | None = None,
              own: tuple | None = None, cancel=None) -> list[dict]:
     """What Vision sees in video[start:end], cached per file and span: FPS frames a second, with what a crop has to leave

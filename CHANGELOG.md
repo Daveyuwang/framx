@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.5 (2026-12-24)
+
+- **Name plates.** A name plate or a caption that is part of the footage stays whole when a single shot becomes vertical or square. The crop could cut it in two before. Whole films already kept theirs.
+
 ## 0.10.4 (2026-12-24)
 
 - **Vertical versions.** More names, titles and pages stay whole when a single shot fills a narrower frame. The crop goes as far to the side as the name on a product needs, for small letters too, as long as it shows as much of the product. Title cards with words to the left and right, and pages full of text such as a team list or a letter, show their whole picture.

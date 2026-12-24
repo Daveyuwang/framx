@@ -14,11 +14,13 @@ from .storage import cache_dir, write_json
 BLOCK = 2     # seconds of a video that are read and kept together
 GROUP = 20    # seconds of footage, from one shot or several, that are read in one go
 WHOLE = 0, 1  # the picture from top to bottom
+LOWER = .5, 1  # and its lower half, where name plates stand
 STEP = 28     # of 255 levels between neighbouring pixels: the edge of a letter
 GAP = .02     # of the frame's height, between a caption and what it keeps clear of
 APART = 3     # seconds. Captions that cover text and are closer together than this move as one, with those between them
 HIGHEST = .4  # of the frame's height: a caption over a line of text starts no higher. The top of the frame is another place
 LOWEST = .95  # where captions can end when they go below a line of text
+PLATE = .12   # of the picture's height: how high a line of a name plate is at most
 
 
 # --- what the footage shows ---
@@ -92,6 +94,13 @@ def _standing(edges, k, box) -> list[tuple]:
     return [(max(gone[gone < k], default=-1) + 1, min(gone[gone > k], default=len(edges)) - 1, box)] if share[k] >= .4 else []
 
 
+def plate(line) -> bool:
+    """Whether a line that seen gives is part of a name plate, or of another caption that was put on the footage: level, not large, and
+    in the lower half of the picture. A sign there that looks so is rare."""
+    top, bottom, level = line[2][1], line[2][3], line[5]
+    return level and top + bottom >= 1 and bottom - top <= PLATE
+
+
 def _same(one, other) -> bool:
     """Whether two boxes are around the same line."""
     across, down = min(one[2], other[2]) - max(one[0], other[0]), min(one[3], other[3]) - max(one[1], other[1])
@@ -101,10 +110,10 @@ def _same(one, other) -> bool:
 
 def _read(jobs, cancel) -> list[tuple]:
     """What stretches of videos show, each (path, start, end, part): the lines of text that stand still, as [from, to, box, first,
-    last], and the faces, as [seconds, box]. Boxes are (left, top, right, bottom) in shares of the picture. The line was seen from
-    `first` to `last`, and can have stood there from `from` to `to`. Titles stand still, and signs do when the camera does. While no
-    text shows in `part`, from top to bottom, text elsewhere can be missing, and faces are. The last value says which part is
-    complete."""
+    last, level], and the faces, as [seconds, box]. Boxes are (left, top, right, bottom) in shares of the picture. The line was seen
+    from `first` to `last`, and can have stood there from `from` to `to`. Titles stand still, and signs do when the camera does. Text
+    that was put on the footage is `level` too, and sure to be text. While no text shows in `part`, from top to bottom, text elsewhere
+    can be missing, and faces are. The last value says which part is complete."""
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(3) as pool:
         looks = list(pool.map(lambda i: _looks(*jobs[i][:3], Path(folder) / str(i), cancel), range(len(jobs))))
         parts, lines, done, left = [job[3] for job in jobs], [[] for _ in jobs], [[] for _ in jobs], range(len(jobs))
@@ -112,11 +121,11 @@ def _read(jobs, cancel) -> list[tuple]:
             asked = [(i, k) for i in left for times, _, edges in [looks[i]] if times for k in _moments(edges, times, parts[i], done[i])]
             for (i, k), boxes in zip(asked, _find("text", [looks[i][1][k] for i, k in asked], cancel)):
                 done[i].append(k)
-                for x, y, w, h in boxes:
+                for x, y, w, h, level in boxes:
                     box = max(0, x), max(0, y), min(1, x + w), min(1, y + h)
-                    if .018 <= h <= .45 and w >= .06 and not any(a <= k <= b and _same(box, other) for a, b, other in lines[i]):
-                        lines[i] += _standing(looks[i][2], k, box)
-            left = [i for i in left if parts[i] != WHOLE and any(box[1] < parts[i][1] and box[3] > parts[i][0] for *_, box in lines[i])]
+                    if .018 <= h <= .45 and w >= .06 and not any(a <= k <= b and _same(box, other) for a, b, other, _ in lines[i]):
+                        lines[i] += [(*stands, bool(level)) for stands in _standing(looks[i][2], k, box)]
+            left = [i for i in left if parts[i] != WHOLE and any(box[1] < parts[i][1] and box[3] > parts[i][0] for _, _, box, _ in lines[i])]
             for i in left:
                 parts[i] = WHOLE
         shown = [(i, k) for i, (times, *_) in enumerate(looks) if lines[i] and parts[i] == WHOLE for k in range(len(times))]
@@ -126,7 +135,7 @@ def _read(jobs, cancel) -> list[tuple]:
     out = []
     for i, (_, start, end, _) in enumerate(jobs):
         around = [start, *looks[i][0], end]  # a line can come and go at any moment between two looks
-        out.append(([[around[a], around[b + 2], box, around[a + 1], around[b + 1]] for a, b, box in lines[i]], faces[i], parts[i]))
+        out.append(([[around[a], around[b + 2], box, around[a + 1], around[b + 1], level] for a, b, box, level in lines[i]], faces[i], parts[i]))
     return out
 
 
@@ -137,7 +146,7 @@ def seen(wanted, cancel=None, report=lambda share: None) -> list[tuple[list, lis
     for path, start, end, part in wanted:
         if (path := Path(path).expanduser().resolve()) not in files:
             stat = path.stat()
-            store = cache_dir() / "text" / (hashlib.sha1(f"2|{path}|{stat.st_size}|{stat.st_mtime_ns}".encode()).hexdigest()[:16] + ".json")
+            store = cache_dir() / "text" / (hashlib.sha1(f"3|{path}|{stat.st_size}|{stat.st_mtime_ns}".encode()).hexdigest()[:16] + ".json")
             try:
                 kept = {int(k): block for k, block in json.loads(store.read_text()).items()}
             except (OSError, ValueError):
@@ -176,15 +185,22 @@ def seen(wanted, cancel=None, report=lambda share: None) -> list[tuple[list, lis
     out = []
     for kept, blocks, start, end in stretches:
         lines, ends = [], {}
-        for s, e, box, first, last in (line for k in blocks for line in kept[k]["lines"]):  # one line again where a block ends
+        for s, e, box, first, last, level in (line for k in blocks for line in kept[k]["lines"]):  # one line again where a block ends
             if row := next((row for row in ends.get(s, []) if _same(row[2], box)), None):
-                row[1], row[4] = e, last
+                row[1], row[4], row[5] = e, last, row[5] or level
             else:
-                lines.append(row := [s, e, box, first, last])
+                lines.append(row := [s, e, box, first, last, level])
             ends.setdefault(e, []).append(row)
         out.append(([row for row in lines if row[0] < end and row[1] > start],
                     [face for k in blocks for face in kept[k]["faces"] if start - .5 <= face[0] <= end + .5]))
     return out
+
+
+def plates(path, start, end, cancel=None) -> list[tuple]:
+    """The lines of name plates, and of other captions that were put on the footage, in a stretch of a video: (from, to, left, right)."""
+    [(lines, _)] = seen([(path, start, end, LOWER)], cancel)
+    return [(line[0], line[1], line[2][0], line[2][2]) for line in lines
+            if plate(line) and line[3] < end - .01 and line[4] > start + .01]  # and not just in the shot before or after
 
 
 # --- where it shows in a movie ---

@@ -25,7 +25,7 @@ from .edit import index_of
 from .storage import cache_dir, link, locked, read_json, record_path, write_json
 from .media import (alone, attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, plain, plays,
                     probe, sdr, square, video_input)
-from . import auto_frame, captioning, film, follow, footage, hide, smooth, spoken_words, subtitle_tracks, timeline_checks
+from . import auto_frame, captioning, film, follow, footage, hide, screen_text, smooth, spoken_words, subtitle_tracks, timeline_checks
 
 
 def rendered_here(out: Path) -> bool:
@@ -113,19 +113,30 @@ def _title_base(video: list[dict], k: int, fps: Fraction) -> dict:
     return last_frame(video[j], fps)
 
 
+SHORT = 30  # s. Name plates are read beside the people in a clip of this length. A longer one first shows whether its picture is cropped
+
+
 @functools.lru_cache(maxsize=64)
 def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int,
-          own: tuple | None = None, text: tuple = ()) -> tuple[tuple, float, float, float]:
+          own: tuple | None = None, text: tuple = (), kept: tuple | None = None) -> tuple[tuple, float, float, float]:
+    """follow.plan for a clip, with `text` as follow.hold takes it. A name plate that the crop would cut in two stays whole too, where the
+    clip shows a known part of the file's picture (footage.kept)."""
     if own and own[0]:  # the picture the clip's own filters make: what graph fits to the frame and follows in
         pw, ph = filtered_size(source, own[0], a)
     else:
         src = probe(source)
         pw, ph = src["width"], src["height"]
     native = min(1.0, (size[0] / size[1]) / (pw / ph)) if pw else 0.5
-    with ThreadPoolExecutor(1) as pool:
-        cuts = pool.submit(film.cuts, source, a, b)
+    with ThreadPoolExecutor(2) as pool:
+        cuts, plates = pool.submit(film.cuts, source, a, b), pool.submit(screen_text.plates, source, a, b) if kept and b - a <= SHORT else None
         looks = follow.hold(follow.subjects(source, a, b, own=own), text, native)
-    keys, window, lost = follow.plan(looks, native, [t - a for t in cuts.result()])
+    shots, held = [t - a for t in cuts.result()], []
+    keys, window, lost = follow.plan(looks, native, shots)
+    found = plates.result() if plates else screen_text.plates(source, a, b) if kept and window < 1 else ()
+    lines = [(max(start, a) - a, min(end, b) - a, (left - kept[0]) / kept[2], (right - kept[0]) / kept[2]) for start, end, left, right in found]
+    while cut := [line for line in lines if line not in held and follow.halved(line, keys, window)]:
+        held += cut
+        keys, window, lost = follow.plan(follow.hold(looks, held, native), native, shots)
     return tuple(keys), native, window, lost
 
 
@@ -138,9 +149,11 @@ def planned(c: dict, size) -> tuple[tuple, float, float, float]:
         if c["kind"] == "clip" or "crop_path" in c:
             keys = tuple(follow.part(keys, *(at - whole["in"] for at in follow.stretch(c))))
         return keys, *seen
-    left, _, across, _ = footage.kept(c) or (0, 0, 1, 1)
+    kept = footage.kept(c)
+    left, _, across, _ = kept or (0, 0, 1, 1)
     text = tuple((start - c["in"], end - c["in"], (x0 - left) / across, (x1 - left) / across) for start, end, x0, x1 in c.get("crop_text") or ())
-    return _plan(c["source"], c["in"], c["out"], tuple(size), Path(c["source"]).stat().st_mtime_ns, follow.own(c), text)
+    return _plan(c["source"], c["in"], c["out"], tuple(size), Path(c["source"]).stat().st_mtime_ns, follow.own(c), text,
+                 None if c.get("stabilize") else kept)
 
 
 def with_paths(rec: dict) -> dict:
@@ -238,13 +251,13 @@ def widened(n: dict) -> list[str]:
                 shares[k] = native / window
                 smaller[k] = (f"Shot {k} shows " + ("the whole picture" if window >= 0.999 else f"{window:.0%} of the picture's width")
                               + f" at {shares[k]:.0%} of the frame's height, on {on} (its \"background\"). A {w}x{h} crop would "
-                                'cut its people, a title or caption in it, or a slide or screen. To fill the frame, give it a fixed '
+                                'cut its people, a title, caption or name plate in it, or a slide or screen. To fill the frame, give it a fixed '
                                 '"focus", or split it and give each part its own.')
     if len(fixed) > 3:
         fixed = {0: f"Shots {_numbers(fixed)} use a fixed window with extended edges. Check the subject at both ends."}
     if len(smaller) > 3:
         smaller = {0: f"Shots {_numbers(smaller)} stand on their \"background\", at {min(shares.values()):.0%} to {max(shares.values()):.0%} "
-                      f"of the frame's height. A {w}x{h} crop would cut their people, a title or caption in them, or a slide or screen. To "
+                      f"of the frame's height. A {w}x{h} crop would cut their people, a title, caption or name plate in them, or a slide or screen. To "
                       'fill the frame with one, give it a fixed "focus", or split it and give each part its own.'}
     return [*notes, *fixed.values(), *smaller.values()]
 

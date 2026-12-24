@@ -1361,6 +1361,7 @@ for line in sys.stdin:
 
     def test_versions_that_share_a_cache_keep_their_own_helpers(self):
         """An older framx can build its helper after a newer one was installed, and the two do not speak alike."""
+        (media.cache_dir() / "bin").unlink()  # the tests share their helpers there
         old = media.cache_dir() / "bin" / "look"
         old.parent.mkdir(parents=True)
         old.write_text("old")

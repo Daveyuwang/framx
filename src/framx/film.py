@@ -184,7 +184,7 @@ def texts(rows, cancel=None) -> list[dict]:
         return round(max(0, left), 4), round(min(1, right), 4)
     return [{"footage": follow.seen_in(c, ())["footage"], "in": c["in"], "out": c["out"], "text": [
         [round(max(start, c["in"]), 3), round(min(end, c["out"]), 3), *sides(course, (x0, y0, x1, y1), start, end)]
-        for start, end, (x0, y0, x1, y1), first, last in lines
+        for start, end, (x0, y0, x1, y1), first, last, _ in lines
         if first < c["out"] - .01 and last > c["in"] - .01  # and not just in the shot before or after
         and (count > 1 or start > c["in"] + .6 or end < c["out"] - .6 or (x0 < .15 or x1 > .85) and (y1 < .2 or y0 > .8))]}
         for (c, count), (lines, _), course in zip(rows, found, courses)]

@@ -6,7 +6,9 @@
 
 The [three-turn Codex study](../eval/codex_rounds/README.md) measures spontaneous use in ordinary requests with GPT-6.3. It includes an initial delivery, a revision and a new conversation in the same project. It reports every development round, the first attempts on new requests, repeated runs, decoded media checks and token use.
 
-The studies below describe their own releases, prompts and agents. They predate the current interface and did not measure spontaneous selection.
+**The latest comparison found no advantage over Codex alone.** On [twelve new three-turn requests](../eval/results/0.9.3/agents/README.md), Codex alone delivered all 36 turns and framx 0.9.3 delivered 35. framx was slower on every request, by a median 30%. A blind reviewer working from frames and measurements preferred Codex alone in eight pairs and framx in one. framx kept 31 of its 50 movies as timelines that can be reopened, which the other setups do not do. Version 0.10 changed framing, captions and sound that the reviewer had marked down. It has not been compared yet.
+
+The studies below are older. They describe their own releases, prompts and agents. They predate the current interface and did not measure spontaneous selection.
 
 In the [Claude Code benchmark][agent-bench], Sonnet 5.5 edited eight held-out briefs. With framx, it finished faster and used fewer input tokens in **15 of 18 pairs**.
 
