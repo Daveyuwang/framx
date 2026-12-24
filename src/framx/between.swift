@@ -70,7 +70,8 @@ final class Between {
         let frames = shares.map { VTFrameProcessorFrame(buffer: fresh(results), presentationTimeStamp: CMTimeMultiplyByFloat64(
             next.presentationTimeStamp - first.presentationTimeStamp, multiplier: Float64($0)) + first.presentationTimeStamp)! }
         guard let parameters = VTFrameRateConversionParameters(sourceFrame: first, nextFrame: next, opticalFlow: nil, interpolationPhase: shares,
-                                                               submissionMode: .sequential, destinationFrames: frames) else { throw CocoaError(.featureUnsupported) }
+                                                               submissionMode: .random,  // or it goes on from the last pair, also past a pause or a cut
+                                                               destinationFrames: frames) else { throw CocoaError(.featureUnsupported) }
         let done = DispatchSemaphore(value: 0)
         var failed: Error?
         processor.process(parameters: parameters) { _, error in

@@ -152,16 +152,16 @@ class TestPicture(SmoothCase):
     def test_apple_draws_them_where_it_can(self):
         if not HELPER:
             self.skipTest("This Mac has no Swift compiler.")
-        (plan := self.root / "plan.json").write_text("[[0, 0.5]]")
-        two = b"".join((np.pad(picture(t), ((0, H // 2), (0, 0)), constant_values=128).astype("<u2") << 8).tobytes() for t in (0, 1 / 30))
-        drawn = subprocess.run([*HELPER, str(W), str(H), str(plan)], input=two, capture_output=True)
+        (plan := self.root / "plan.json").write_text("[[0, 0.5], [1, 0], [2, 0.5]]")  # nothing is drawn across a pause
+        pictures = b"".join((np.pad(picture(t / 30), ((0, H // 2), (0, 0)), constant_values=128).astype("<u2") << 8).tobytes() for t in (0, 1, 10, 11))
+        drawn = subprocess.run([*HELPER, str(W), str(H), str(plan)], input=pictures, capture_output=True)
         if drawn.returncode == 3:
             self.skipTest("This Mac has no frame rate conversion.")
         virtual = subprocess.run(["sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True).stdout.strip() == "1"
         if drawn.returncode and virtual:  # as on GitHub's runners
             self.skipTest(f"This virtual Mac offers frame rate conversion and fails at it: {drawn.stderr.decode()[-300:]}")
-        between = (np.frombuffer(drawn.stdout, "<u2").reshape(-1, W)[None, :H] >> 8).astype(np.uint8)
-        np.testing.assert_allclose(moments(between), 1 / 60, atol=.002)
+        between = (np.frombuffer(drawn.stdout, "<u2").reshape(3, -1, W)[:, :H] >> 8).astype(np.uint8)
+        np.testing.assert_allclose(moments(between), np.array([.5, 1, 10.5]) / 30, atol=.002)
         with mock.patch.object(smooth, "piped", wraps=smooth.piped) as run:
             seen = moments(self.frames(self.shot()))
         run.assert_called_once()

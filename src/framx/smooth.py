@@ -20,7 +20,7 @@ STEPS = 20         # new pictures in a second. With fewer, a movement looks like
 NEAR = .05         # of the way to the next picture. This close to a recorded one, that one shows itself
 HELD = 3           # pictures long. One that stays this long was meant to stay
 ROOM = 4e9         # bytes of drawn pictures kept
-VERSION = 3        # of the drawing
+VERSION = 4        # of the drawing
 
 
 def _lacking(info, speed, fps) -> bool:
