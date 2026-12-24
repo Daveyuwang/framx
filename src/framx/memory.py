@@ -657,14 +657,25 @@ def describe(item: dict) -> str:
     return text if not purpose or text.endswith(purpose) else f"{text} (for {purpose})"
 
 
+def _drop_defaults(prof, ids):
+    """Forget settings, and take that as the answer No to the edits that suggested them. They are still in the log, and
+    would suggest the same again."""
+    from . import habits
+    offered = {s["key"] for s in habits.suggestions()}
+    prof["defaults"] = [d for d in prof["defaults"] if d["id"] not in ids]
+    write_json(data_dir() / "profile.json", prof)
+    for s in habits.suggestions():
+        if s["key"] not in offered:
+            dismiss(s["key"])
+
+
 def forget_defaults(ids):
     """Remove one displayed setting, including grouped length observations, in one write."""
     with locked():
         prof = profile()
         if not any(row["ids"] == ids for row in display_defaults(prof)):
             raise ValueError("This setting changed. Refresh Memory before removing it.")
-        prof["defaults"] = [d for d in prof["defaults"] if d["id"] not in ids]
-        write_json(data_dir() / "profile.json", prof)
+        _drop_defaults(prof, ids)
 
 
 def forget(item_id: str) -> str:
@@ -675,6 +686,9 @@ def forget(item_id: str) -> str:
         for kind in ("defaults", "rules", "glossary", "examples"):
             hit = [x for x in prof[kind] if x["id"] == item_id]
             if hit:
+                if kind == "defaults":
+                    _drop_defaults(prof, [item_id])
+                    return f"forgot [{item_id}] {describe(hit[0])}"
                 if kind == "rules":
                     _stop_relearning(prof, hit[0])
                 prof[kind] = [x for x in prof[kind] if x["id"] != item_id]

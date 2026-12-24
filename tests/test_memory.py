@@ -114,6 +114,30 @@ class TestRepeatedChoices(SessionTestCase):
         look("g", 1.8)
         self.assertEqual(habits.repeated()[0]["settings"], {"caption_style": {"size": 1.8}})
 
+    def test_a_setting_the_user_forgets_is_not_suggested_again(self):
+        def save(source, fade):
+            edit_log.log(dict(output=f"/clips/{source}.mp4", source=f"/library/{source}.mp4", purpose="LinkedIn demo",
+                              before={"fade_out": 0}, seconds={"before": 50, "after": 30}, cost={"total": 1},
+                              ops=[dict(op="set", field="fade_out", **{"from": 0, "to": fade})]))
+
+        def offers():
+            return {s["kind"]: s.get("seconds") or s["item"]["value"] for s in habits.suggestions()}
+        for source in "ab":
+            save(source, 1)
+        self.assertEqual(offers(), {"default": 1, "length": 30})
+        memory.set_defaults("LinkedIn demo", {"fade_out": 1})
+        memory.answer("LinkedIn demo", None, seconds=30)
+        self.assertEqual(offers(), {})
+        ids = {d["field"]: d["id"] for d in memory.profile()["defaults"]}
+        self.agent("forget", item=ids["fade_out"])
+        memory.forget_defaults([ids["length"]])  # as Studio does
+        self.assertEqual(offers(), {})
+        self.assertNotIn("repeated", self.agent("profile", purpose="LinkedIn demo")[1])
+        for source in "cde":  # another value is another question
+            save(source, 3)
+        self.assertEqual(offers(), {"default": 3})
+
+
 
 class TestMemory(IsolatedTestCase):
     def vote(self, source, value="blur", *, to=30, purpose="LinkedIn demo", **extra):
