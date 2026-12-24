@@ -140,6 +140,7 @@ def review_card_payload(video: str | None, editor_url: str | None = None, eid: s
     active_rules, tentative_rules = memory.rules_for(clip_row.get("purpose"), sources)
     rules = [{"id": r["id"], "text": r["text"], "active": True} for r in active_rules[:4]] + \
             [{"id": r["id"], "text": r["text"], "active": False} for r in tentative_rules[:2]]
+    found = sorted(chk["findings"], key=lambda f: float("inf") if f.get("at") is None else f["at"]) if chk else []
     payload = {
         "clip": {
             "output": clip_row["output"],
@@ -155,8 +156,8 @@ def review_card_payload(video: str | None, editor_url: str | None = None, eid: s
         "segments": segments,
         "editor_url": editor_url,
         "eid": eid,
-        "check": {"ready": len(chk["findings"]) == 0,
-                  "findings": [{k: f.get(k) for k in ("kind", "title", "at", "end", "facts")} for f in chk["findings"][:10]]} if chk else None,
+        "check": {"ready": not found, "total": len(found),
+                  "findings": [{k: f.get(k) for k in ("kind", "title", "at", "end", "facts")} for f in found[:10]]} if chk else None,
         "rules": rules,
         "language": language,
     }

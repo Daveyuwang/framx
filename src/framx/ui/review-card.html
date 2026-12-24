@@ -552,7 +552,7 @@
   }
 
   function state() {
-    const found = data.check?.findings || [];
+    const found = data.check?.findings || [], total = data.check?.total ?? found.length; // it gets the first ten
     if (!data.check) return [h("p", { class: "state" }, h("i", { class: "dot" }), tx("card.notChecked"))];
     if (!found.length) return [h("p", { class: "state" }, statusIcon(), tx("ui.checksPassed"))];
     const rows = [...found].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity)).slice(0, 3).map((f) => {
@@ -566,9 +566,9 @@
       }, h("span", { class: "at num" }, timed ? clock(time) : ""), h("span", {}, title)));
     });
     return [
-      h("p", { class: "state" }, h("i", { class: "dot warn" }), tx("ui.toReview", plural(found.length, tx("ui.issue")))),
+      h("p", { class: "state" }, h("i", { class: "dot warn" }), tx("ui.toReview", plural(total, tx("ui.issue")))),
       h("ul", { class: "issues" }, rows),
-      found.length > 3 ? h("p", { class: "more" }, tx("card.moreInEditor", found.length - 3)) : null,
+      total > 3 ? h("p", { class: "more" }, tx("card.moreInEditor", total - 3)) : null,
     ];
   }
 

@@ -150,7 +150,7 @@ The app offers **System**, **Light** and **Dark** in Settings. System follows th
 
 After a render the agent shows a card in its chat ([`review-card.html`](../src/framx/ui/review-card.html), an MCP App).
 
-- **One clip per card.** It answers three questions in order: what was made (picture, name, purpose, length, shape), whether it is ready (checks passed, or up to three issues with their times), and what to do next.
+- **One clip per card.** It answers three questions in order: what was made (picture, name, purpose, length, shape), whether it is ready (checks passed, or how many issues there are and the first three with their times), and what to do next.
 - **Two actions.** **Open in editor** is the primary one and **Done reviewing** ends the review. The card never edits. Editing happens in the app.
 - **Speak the user’s language.** The language chosen in Settings goes first, then the chat’s, then the browser’s. The words come from `en.json` and `zh.json`, and problems read as they do under **Checks**.
 - **Follow the host theme.** Use the host's surface, text, border, radius and font variables when available. Reverse the text and surface colours for the primary action. Keep the stage dark and mark the playhead in orange.

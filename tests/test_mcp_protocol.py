@@ -870,6 +870,10 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertEqual(sel.structured_content["clip"]["name"], "card.mp4")
                 self.assertEqual(sel.structured_content["language"], "zh")
                 self.assertNotIn("frames", sel.structured_content)
+                found = [{"kind": "flash", "title": "One-frame flash", "at": 14 - k} for k in range(14)]
+                with mock.patch("framx.checks.latest", return_value={"findings": found}):
+                    check = (await client.call_tool("framx_app_action", {"action": "select", "video": str(clip)})).structured_content["check"]
+                self.assertEqual((check["total"], [f["at"] for f in check["findings"]]), (14, list(range(1, 11))))
                 for ok in (True, False):
                     def signal(url):
                         from urllib.parse import parse_qs, urlsplit

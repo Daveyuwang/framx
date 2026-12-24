@@ -120,6 +120,8 @@ async function words(browser, width, theme) {
   await page.evaluate(() => window.show("en"));
   await card.getByRole("button", { name: "Open in editor" }).waitFor({ timeout: 3000 });
   assert.match(await shown(), /4 issues to review.*Cut interrupts “tide”.*and 1 more in the editor 1 rule applied, 1 rule to confirm.*2 clips/);
+  await page.evaluate(() => window.show("en", { check: { total: 14, findings: [1, 2, 3, 4].map((at) => ({ title: "Flash", at })) } }));
+  assert.match(await shown(), /14 issues to review.*and 11 more in the editor/);
   await page.evaluate(() => { window.show(null, { check: { findings: [] } }); window.chat("zh-TW"); });
   assert.match(await shown(), /Checks passed/); // the choice made in framx stays
   assert.deepEqual(errors, []);
