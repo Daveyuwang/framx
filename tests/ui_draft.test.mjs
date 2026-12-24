@@ -1535,7 +1535,7 @@ test("Unsaved changes are stored as differences and come back whole, one Undo fr
 });
 
 test("Unsaved cuts and corrections stay on their words when the recording is transcribed again", () => {
-  const st = sampleClip(), d = createDraft(st);
+  const st = { ...sampleClip(), subtitles: [] }, d = createDraft(st);
   Object.assign(d.clips[0], { last: 0 });
   d.fixes["/tmp/talk.mp4|1"] = { source: "/tmp/talk.mp4", k: 1, on: 1.6, text: "word." };
   const changes = JSON.parse(JSON.stringify(packDraft(st, d)));
@@ -1549,6 +1549,10 @@ test("Unsaved cuts and corrections stay on their words when the recording is tra
   assert.deepEqual([again.clips[0].first, again.clips[0].last, Object.keys(again.fixes)], [1, 1, ["/tmp/talk.mp4|2"]]);
   assert.deepEqual(buildSaveBody(heard, again).fixes, [{ source: "/tmp/talk.mp4", k: 2, on: 1.6, text: "word." }]);
   assert.deepEqual(unpackDraft(st, changes), JSON.parse(JSON.stringify(d))); // the same transcript
+
+  // The agent made a new version with it.
+  const { draft, lost } = carried(st, heard, (mine) => Object.assign(mine, { clips: d.clips, fixes: d.fixes }));
+  assert.deepEqual([draft.clips[0].first, draft.clips[0].last, Object.keys(draft.fixes), lost], [1, 1, ["/tmp/talk.mp4|2"], []]);
 });
 
 // Three takes of 4 s, a title over each, a line of subtitles, music and a card. `cuts` are the ranges that play now.

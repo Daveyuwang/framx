@@ -689,7 +689,7 @@ def _recount(req: dict, body: dict, index):
         if 0 <= k < len(words) and abs(words[k]["on"] - on) < .001:
             return k
         return min(range(len(words)), key=lambda i: abs(words[i]["on"] - on), default=k)
-    for row in body["clips"]:
+    for row in body.get("clips") or ():
         if None not in (row.get("on") or [None]):
             source = row.get("source") or req["video"][int(row["i"])]["source"]
             row["first"], row["last"] = (number(source, int(row[key]), on) for key, on in zip(("first", "last"), row["on"]))
@@ -1112,6 +1112,7 @@ def _validate_fixes(body: dict, index):
 
 
 def apply_fixes(body: dict, index=edit.Index) -> list:
+    _recount({}, {"fixes": body.get("fixes")}, index)  # a proposal can wait for hours
     fixes = []
     for f in body.get("fixes") or []:
         idx, k, text = index(f["source"]), int(f["k"]), " ".join(str(f["text"]).split())

@@ -1,6 +1,6 @@
 // Unsaved changes are stored with the project as the user works, so closing the page, or the agent session that
 // serves it, loses none. Only what differs from the saved version is stored.
-import { carryDraft, shotTimes } from "./carry-draft.js";
+import { carryDraft, fixesNow, numberNow, shotTimes } from "./carry-draft.js";
 import { buildSaveBody, createDraft, createHistory, deriveTimeline, isDirty, pushHistory, wordStarts } from "./draft.js";
 
 const TRACKS = ["clips", "audio", "overlays", "subtitles"];
@@ -24,12 +24,6 @@ function unpack({ set, gone = [], on = [] }, saved = {}) {
   return row;
 }
 
-// The number of the word that starts at `on`. It was `k` before the recording was transcribed again.
-function numberNow(words, k, on) {
-  const far = (w) => Math.abs(w.s - on), same = words.find((w) => w.k === k);
-  return same && far(same) < .001 ? k : words.reduce((best, w) => (best && far(best) <= far(w) ? best : w), null)?.k ?? k;
-}
-
 // The parts of a split clip share the saved clip's number. A new item has none and is stored whole.
 function eachRow(convert, saved, from) {
   const tracks = TRACKS.map((name) => [name, from[name].map((row) => convert(row, saved[name].find((x) => x.i === row.i)))]);
@@ -42,11 +36,7 @@ export function packDraft(st, draft) {
 }
 
 export function unpackDraft(st, { shots, was, ...changes }) {
-  const fixes = Object.values(changes.fixes).map((fix) => {
-    const words = st.clips.flatMap((c) => (c.source === fix.source ? c.words : []));
-    return { ...fix, k: fix.on == null ? fix.k : numberNow(words, fix.k, fix.on) };
-  });
-  return eachRow(unpack, createDraft(st), { ...changes, fixes: Object.fromEntries(fixes.map((fix) => [`${fix.source}|${fix.k}`, fix])) });
+  return eachRow(unpack, createDraft(st), { ...changes, fixes: fixesNow(st, changes.fixes) });
 }
 
 // Unsaved changes come back as one step, so Undo shows the saved cut.
