@@ -517,14 +517,14 @@ def _drawn(c) -> list[str]:
     shapes and harder colours, a look, which used to be slightly green, a camera move, whose colours used to be converted last, a
     steadied shot, by the version that planned its path, smooth motion, by the version that drew it, an HDR recording with
     transparency or on top, whose lower part used to be missing, a card over a blurred shot, which used to be nearly grey and
-    without the shot's own filters, look and zoom, a movie in other primaries, which used to be paler, and an animated WebP or PNG,
-    which used to stand still. Frames from then are not used again beside new ones."""
+    without the shot's own filters, look and zoom, a picture on top, which used to be slightly darker, a movie in other primaries,
+    which used to be paler, and an animated WebP or PNG, which used to stand still. Frames from then are not used again beside new ones."""
     blurred = c.get("fit") == "blur" or c.get("background") == "blur"
     clear = blurred and (c.get("alpha") or c.get("image") and probe(c["image"])["alpha"])
     return (["defocus-v5"] * blurred + ["straight"] * bool(clear) + ["tones"] * bool(c.get("look"))
             + ["move-v2"] * bool(c.get("camera")) + [f"steady-v{stabilize.VERSION}"] * bool(c.get("stabilize"))
             + [f"smooth-v{smooth.VERSION}"] * bool(c.get("smooth")) + ["whole"] * bool(c.get("hdr") and (c["kind"] == "media" or c.get("alpha")))
-            + ["card-v2"] * (c["kind"] == "title" and blurred)
+            + ["card-v2"] * (c["kind"] == "title" and blurred) + ["layer-v2"] * (c["kind"] == "media")
             + ["plays"] * any(_again(p, "")[1] for p in (c.get("image"), c.get("background"), c.get("still") and c["path"]))
             + ["p3" if told == "smpte432" else told for told in (
                 c["kind"] in ("clip", "freeze", "media") and "sequence" not in c and probe(footage.file_of(c)).get("primaries"),) if told])
@@ -1081,13 +1081,16 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         local = ["setpts=PTS-STARTPTS"] if resized else []
         mode = o.get("blend", "normal")
         opaque_normal = whole or mode == "normal" and not (o.get("alpha", True) or o["filters"])
+        # A video keeps its own kind of colours. The way through RGB would make it two levels darker than a shot.
+        coded = opaque_normal and (whole or "sequence" not in o and probe(o["path"]).get("matrix"))
+        clear = "format=yuva420p:color_spaces=bt709:color_ranges=tv" if coded else "format=rgba"
         if whole:
-            f.append("format=rgba")
+            f.append(clear)
         elif opaque_normal:
             if resized and o.get("hdr"):  # zscale keeps the size it starts with: bring the picture to SDR, then resize it
-                f += [sdr(o["hdr"], alpha=True).lstrip(","), *local, scale, "format=rgba"]
+                f += [sdr(o["hdr"], alpha=True).lstrip(","), *local, scale, clear]
             else:
-                f += [*local, scale + sdr(o.get("hdr"), alpha=True), "format=rgba"]
+                f += [*local, scale + sdr(o.get("hdr"), alpha=True), clear]
         else:
             # Resize associated colour and coverage together so invisible source RGB cannot tint a visible edge.
             if o.get("hdr"):
@@ -1099,7 +1102,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             fx, fy = o.get("focus") or (.5, .5)
             f.append(f"crop={sw}:{sh}:'max(0,min(iw-ow,{fx}*iw-ow/2))':'max(0,min(ih-oh,{fy}*ih-oh/2))'")
         if o["opacity"] < 1:
-            f.append(f"colorchannelmixer=aa={o['opacity']:g}")
+            f.append(f"lutyuv=a=val*{o['opacity']:g}" if coded else f"colorchannelmixer=aa={o['opacity']:g}")
         if once:
             f.append(repeat)
         f.extend(_alpha_fades(o, dur))

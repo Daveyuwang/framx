@@ -83,6 +83,17 @@ class TestColours(SessionTestCase):
         for colour in self.shown(out, *((k, .5, .5) for k in (7, 22, 37, 52, 70))):
             self.assertRed(colour)
 
+    def test_a_video_on_top_is_as_light_as_a_shot(self):
+        for matrix, near in (("bt709", 1), ("smpte170m", 4)):  # a resized picture in the other matrix is a few levels off
+            shot = self.video(matrix, "640x360", matrix, colour="808080")
+            layer = {"source": shot["source"], "box": [0, 0, .25, .25]}
+            out = self.render(f"grey {matrix}.mp4", [shot, {"color": "#000000", "duration": 1}], overlays=[
+                {**layer, "start": .5, "end": 1}, {**layer, "start": 1, "end": 1.5, "opacity": .5}])
+            below, above, half = (np.array(colour) for colour in self.shown(out, (7, .1, .1), (22, .1, .1), (37, .1, .1)))
+            with self.subTest(matrix):
+                self.assertLessEqual(abs(below - above).max(), near)
+                np.testing.assert_allclose(half, below / 2, atol=3)
+
     def test_a_recording_in_the_primaries_of_pal_shows_the_same_green(self):
         """As in QuickTime and Chrome. Both take those of NTSC differently, so they stay as they are."""
         for primaries, off in (("bt470bg", True), ("smpte170m", False)):
