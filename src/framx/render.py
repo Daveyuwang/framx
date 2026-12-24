@@ -709,6 +709,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             # Keep placement on the delivery grid, but composite coverage before subsampling colour.
             x, y = f"2*trunc(({x})/2)", f"2*trunc(({y})/2)"
             options = ":format=yuv444,scale=flags=area,format=yuv420p"
+        elif bg == "blur" and c.get("hdr"):  # it is brought to SDR with its background, from all ten bits
+            options = ":format=yuv420p10"
         if bg.startswith("#"):  # a colour source rather than pad, so the colour shows through a transparent picture too
             pic = source({"kind": "color", "color": bg})
             parts.append(f"{pic}{held(c['frames'])},setsar=1[{tag}bg];{label}{f}[{tag}fg]")

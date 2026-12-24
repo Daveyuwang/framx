@@ -849,6 +849,20 @@ for line in sys.stdin:
         for got, want in zip(margin, (32, 96, 192)):
             self.assertLess(abs(got - want), 8, margin)
 
+    def test_hdr_keeps_its_shades_on_a_blurred_copy_of_itself(self):
+        src = self.media_dir / "ramp.mov"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=1280x720:r=15:d=0.4,format=yuv420p10le,"
+                        "geq=lum='80+720*X/W':cb=540:cr=520,setparams=colorspace=bt2020nc:color_primaries=bt2020:"
+                        "color_trc=arib-std-b67:range=tv", "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p10le", str(src)], check=True)
+        shown = {}
+        for fit, size in (("crop", "1280x720"), ("blur", "1280x1600")):
+            out = self.root / f"{fit}.mp4"
+            render.render_timeline({"size": size, "fps": 15, "captions": False, "fit": fit, "video": [{"source": str(src)}]}, out)
+            shown[fit] = subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(out), "-frames:v", "1", "-vf", "format=gray,crop=1280:720",
+                                         "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+        crop, blur = (np.median(np.frombuffer(shown[fit], np.uint8).reshape(720, 1280), axis=0) for fit in ("crop", "blur"))
+        self.assertLess(np.abs(crop - blur).mean(), .1)
+
     def test_split_passage_is_not_a_cut_inside_a_word(self):
         from framx import timeline
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
