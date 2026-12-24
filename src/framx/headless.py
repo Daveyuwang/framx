@@ -1683,9 +1683,9 @@ def summary(result, *, mcp=False):
                 else:
                     lines.append(f"Mix before encoding {audio['loudness']} LUFS, peak {audio['peak']} dBFS.")
                     if source and source["audio"] and not result.get("resumed") and audio.get("target") is None:
-                        change = audio.get("change", 0)
-                        gain = f"Peak protection {change:g} dB" if change else "No gain adjustment"
-                        lines.append(f"Source audio re-encoded. {gain}.")
+                        change, limited = audio.get("change"), audio.get("limited")
+                        gain = " and ".join([f"Loudest peaks limited by up to {limited:g} dB"] * bool(limited) + [f"Peak protection {change:g} dB"] * bool(change))
+                        lines.append(f"Source audio re-encoded. {gain or 'No gain adjustment'}.")
             if runs := result.get("clip_audio"):
                 weakest = min(row["min_correlation"] for row in runs)
                 sources = ", ".join(f"{q['file']} at {q['source_in']:g}s" for q in runs[:6])

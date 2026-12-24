@@ -335,7 +335,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
             if r.get(key):
                 result[key] = r[key]
         if r.get("sound"):
-            result["audio"] = {k: r["sound"][k] for k in ("loudness", "peak", "change", "target") if k in r["sound"]}
+            result["audio"] = {k: r["sound"][k] for k in ("loudness", "peak", "change", "limited", "target") if k in r["sound"]}
         if limit and result["media"]["bytes"] > max_bytes:
             raise ValueError(f"Movie exceeds the {max_bytes:,} byte limit. No movie was published.")
         if max_duration is not None and result["media"]["duration"] > max_duration + 1e-9:

@@ -106,6 +106,20 @@ class AcousticEdits(IsolatedTestCase):
         np.testing.assert_allclose(stems["Clean voice"], voice, atol=1e-6)
         np.testing.assert_allclose(stems["Music"], bed[:len(stems["Music"])], atol=1e-6)
 
+    def test_a_loud_effect_lowers_only_the_moment_it_plays(self):
+        seconds = np.arange(6 * sound.RATE) / sound.RATE
+        voice = (.3 * np.sin(2 * np.pi * 220 * seconds)).astype("f").repeat(2).reshape(-1, 2)
+        for loudest, change, limited in ((1., 0, 3.3), (2.5, -4, 6)):
+            thump = np.zeros_like(voice)
+            thump[3 * sound.RATE:][:4800] = loudest
+            mixed = voice + thump
+            stats = {}
+            out = sound.master(mixed.copy(), None, stats)
+            self.assertAlmostEqual(stats["change"], change, delta=.6)
+            self.assertAlmostEqual(stats["limited"], limited, delta=.3)
+            self.assertLessEqual(stats["peak"], sound.CEILING)
+            np.testing.assert_allclose(out[:2 * sound.RATE], voice[:2 * sound.RATE] * sound.gain(stats["change"]), atol=1e-4)
+
     def test_audio_opposite_channels_are_audible_and_edits_are_non_destructive(self):
         self.source(phase=-1, video=False)
         original = self.original.read_bytes()

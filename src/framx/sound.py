@@ -425,37 +425,32 @@ def clean_voice(samples, *, cancel=None):
 
 
 def master(out, target, stats, *, cancel=None, curve_out=None):
-    """Master stereo PCM at the requested loudness, using the same peak guard for audio and video."""
+    """Master stereo PCM at the requested loudness, or at its own without one. The same guard keeps the peaks of audio and video."""
     loud, peak = measure(out, cancel=cancel)
     stats.update(loudness=loud, peak=peak, target=target, change=0.0, held_back=0.0, limited=0.0)
     if loud is not None and peak is not None:
         room = CEILING - peak  # what the peaks leave before the ceiling
-        if target is None:
-            change = min(0.0, room)
-            out *= gain(change)
-            stats.update(change=round(change, 2), loudness=round(loud + change, 1), peak=round(peak + change, 1))
-        else:  # to the target; where the peaks are in the way, a limiter takes up to LIMIT dB off them
-            change = min(target - loud, room + LIMIT)
-            out *= gain(change)
-            if change > room:
-                out, stats["limited"] = limit(out, CEILING, curve_out=curve_out)
-                loud2, peak2 = measure(out, cancel=cancel)
-                if loud2 is not None and peak2 is not None:
-                    again = min(target - loud2, LIMIT - stats["limited"]) if stats["limited"] < LIMIT else 0.0
-                    if again > 0.2:  # the limiter took some loudness with it: once more
-                        out *= gain(again)
-                        out, more = limit(out, CEILING, curve_out=curve_out)
-                        change, stats["limited"] = change + again, round(stats["limited"] + more, 1)
-                        loud2, peak2 = measure(out, cancel=cancel)
-                    if loud2 is not None and peak2 is not None and peak2 > CEILING:  # peaks between the samples, which the limiter does not see
-                        out *= gain(CEILING - peak2)
-                        change, loud2, peak2 = change + CEILING - peak2, loud2 + CEILING - peak2, CEILING
-            else:
-                loud2, peak2 = loud + change, peak + change
-            stats.update(change=round(change, 2),
-                         held_back=round(target - loud2, 2) if loud2 is not None else 0.0,
-                         loudness=round(loud2, 1) if loud2 is not None else None,
-                         peak=round(peak2, 1) if peak2 is not None else None)
+        # where the peaks are in the way, a limiter takes up to LIMIT dB off them, so that one loud moment lowers nothing else
+        change = min(0.0 if target is None else target - loud, room + LIMIT)
+        out *= gain(change)
+        loud2, peak2 = loud + change, peak + change
+        if change > room:
+            out, stats["limited"] = limit(out, CEILING, curve_out=curve_out)
+            loud2, peak2 = measure(out, cancel=cancel)
+            if target is not None and loud2 is not None and peak2 is not None:
+                again = min(target - loud2, LIMIT - stats["limited"]) if stats["limited"] < LIMIT else 0.0
+                if again > 0.2:  # the limiter took some loudness with it: once more
+                    out *= gain(again)
+                    out, more = limit(out, CEILING, curve_out=curve_out)
+                    change, stats["limited"] = change + again, round(stats["limited"] + more, 1)
+                    loud2, peak2 = measure(out, cancel=cancel)
+            if loud2 is not None and peak2 is not None and peak2 > CEILING:  # peaks between the samples, which the limiter does not see
+                out *= gain(CEILING - peak2)
+                change, loud2, peak2 = change + CEILING - peak2, loud2 + CEILING - peak2, CEILING
+        stats.update(change=round(change, 2),
+                     held_back=round(target - loud2, 2) if None not in (target, loud2) else 0.0,
+                     loudness=round(loud2, 1) if loud2 is not None else None,
+                     peak=round(peak2, 1) if peak2 is not None else None)
         if curve_out is not None:
             curve_out *= gain(change)
     return out
