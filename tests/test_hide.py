@@ -12,6 +12,7 @@ from PIL import Image
 
 from framx import capcheck, export, hide, media, render, timeline
 from tests.helpers import IsolatedTestCase, SessionTestCase
+from tests.test_stabilize import film
 
 CUT, SIDE = 2.0, 60  # s, when the shot changes, and the pixels of the tile in a picture of 640x360
 
@@ -146,6 +147,24 @@ class TestPicture(HideCase):
         plain, covered = self.frames(edit), self.frames({"video": [{"source": walk, "out": 1, "hide": [0, .35, 1, .4]}]})
         self.assertEqual(tile(covered).max(), 0)
         np.testing.assert_array_equal(plain[:, :110], covered[:, :110])
+
+    def test_a_blur_goes_along_with_a_steadied_picture(self):
+        """A face or an area has its place in the file's own picture, which steadying moves, turns and enlarges."""
+        self.recording()  # draws the tile
+        shaken, (x, y) = self.media_dir / "shaken.mp4", (540, 30)
+        ffmpeg("-i", film(self.media_dir / "film.mp4", shake=2), "-i", self.media_dir / "tile.png", "-filter_complex",
+               f"[0]scale=640:360[a];[a][1]overlay={x}:{y}", "-crf", 8, "-pix_fmt", "yuv420p", shaken)
+        box = [x / 640, y / 360, SIDE / 640, SIDE / 360]
+        self.look.side_effect = lambda path, start, length, cancel, rate=hide.RATE: ([[box]] * round(length * rate), [])
+        for fields in ({}, {"speed": .5, "out": 1}, {"reverse": True, "in": .5}, {"region": [.2, 0, .8, .9]}):
+            shot = {"source": str(shaken), "stabilize": True, **fields}
+            plain = self.frames({"video": [shot]})
+            self.assertGreater(tile(plain).min(), 1000)
+            for what in ("faces", [{"box": box}]):
+                with self.subTest(fields, hide=what):
+                    covered = self.frames({"video": [{**shot, "hide": what}]})
+                    self.assertEqual(tile(covered).max(), 0)
+                    np.testing.assert_array_equal(plain[:, 200:], covered[:, 200:])
 
     def test_wrong_values_say_what_to_write(self):
         walk = self.recording()

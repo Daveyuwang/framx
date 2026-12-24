@@ -230,7 +230,7 @@ def state(out: str) -> dict:
             clip["background"] = c["background"]
         if c.get("motion"):
             clip.update(motion=dict(c["motion"]), background=c["background"])
-        if c.get("filters") or c.get("slide_panels") or c.get("auto_window"):
+        if c.get("filters") or c.get("stabilize") or c.get("slide_panels") or c.get("auto_window"):
             clip["filtered"] = True
         if view := _saved_view({**c, "crop_path": path} if path else c, n, caption_box):
             clip["view"] = view
@@ -959,7 +959,7 @@ def _view(c: dict, n: dict, block: list | None, cancel) -> dict | None:
     path of a crop that moves, and what is drawn around the picture: a colour, its own edges drawn out ("edges"), a blurred copy
     ("blur"), mostly in the colours of its `outer` sides where the render mixes those in, or its colours alone ("field"). A shot of a
     `region` has the part of its file `within` which all of this lies, and a zoom enlarges the whole frame `about` a point. For a shot
-    with a camera that moves, only its move. None for a shot that shows two crops or goes through other filters."""
+    with a camera that moves, only its move. None for a shot that shows two crops, is steadied or goes through other filters."""
     if (cam := c.get("camera")) and cam["windows"][0] != cam["windows"][1]:
         return {"camera": {key: cam[key] for key in timeline.CAMERA_KEYS if key in cam}}
     if timeline.split(c) or not (c.get("source") or c.get("image")) or not (within := footage.cut(c)):

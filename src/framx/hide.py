@@ -15,7 +15,7 @@ import tempfile
 
 import numpy as np
 
-from . import footage, smooth
+from . import footage, smooth, stabilize
 from .media import check_cancel, compile_swift, ffmpeg, named, picture_input, piped, probe, sdr
 from .storage import cache_dir, read_json, write_json
 
@@ -328,8 +328,9 @@ def left(movie, n, checked=(), cancel=None) -> list[tuple]:
     return out
 
 
-def _shapes(c, path, info, fps, count, cancel) -> list[tuple]:
-    """What to cover on each frame, as (whether it is a face, left, top, right, bottom)."""
+def _shapes(c, path, info, fps, count, cancel, course=None) -> list[tuple]:
+    """What to cover on each frame, as (whether it is a face, left, top, right, bottom). With the `course` of a steadied shot, where
+    that lies once its picture has moved."""
     if c.get("smooth"):  # a frame between two recorded pictures shows something of both
         times, due = smooth.moments(c, fps, count, cancel)
     else:
@@ -348,6 +349,8 @@ def _shapes(c, path, info, fps, count, cancel) -> list[tuple]:
         stop = np.inf if last is None or last > whole - CLOSE else last
         for k in np.flatnonzero((due > (first or 0) - CLOSE) & (times < stop - CLOSE)):
             out[k] += (False, x, y, x + w, y + h),
+    if course:
+        out = [tuple((face, *stabilize.carried(course, box, a - CLOSE, b + CLOSE)) for face, *box in row) for row, a, b in zip(out, times, due)]
     return out
 
 
@@ -405,12 +408,15 @@ def _write(rows, w, h, k, rate, target, cancel):
             raise RuntimeError("framx could not draw what to hide. " + log.read().decode(errors="replace")[-300:])
 
 
-def cover(parts: list, picture: str, c: dict, fps, count: int, folder: Path, tag: str, cancel=None) -> str:
+def cover(parts: list, picture: str, c: dict, fps, count: int, folder: Path, tag: str, cancel=None, course=None) -> str:
     """Blur what a shot or an overlay hides, on the first `count` frames it shows. `picture` is what FFmpeg reads it with,
-    one picture per frame. Each mask is a small movie, or one picture when nothing moves. Returns the filters to go on with."""
+    one picture per frame, steadied along `course` if there is one. Each mask is a small movie, or one picture when nothing
+    moves. Returns the filters to go on with."""
     path = footage.file_of(c)
     info = probe(path, cancel=cancel)
-    rows = _shapes(c, path, info, fps, count, cancel)
+    rows = _shapes(c, path, info, fps, count, cancel, course)
+    if course:
+        info = {**info, "matrix": course.matrix}
     if all(row == rows[0] for row in rows):
         rows = rows[:1]
     share = min(1, MASK / max(info["width"], info["height"]))

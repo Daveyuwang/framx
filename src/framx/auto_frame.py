@@ -116,7 +116,7 @@ def _slide_edges(path, stamp, start, end):
 def slide_window(clip, src):
     """Enlarge slides on phones without changing the diagram or moving any labels."""
     if (not src or clip["kind"] != "clip" or clip["out"] - clip["in"] > 40
-            or any(clip.get(key) for key in ("filters", "hdr", "link", "reverse"))):
+            or any(clip.get(key) for key in ("stabilize", "filters", "hdr", "link", "reverse"))):
         return None
     width, height = src["width"], src["height"]
     if width < 320 or height < 120 or width < height * 1.25:
@@ -487,7 +487,7 @@ def _bounds_across(path, stamp, start, end, sideways):
 
 def window(clip, src, output):
     """An even source window, a stable canvas colour, or None to keep the entire frame over blur."""
-    if not src or clip["kind"] != "clip" or any(clip.get(key) for key in ("filters", "camera", "zoom", "link", "hdr")):
+    if not src or clip["kind"] != "clip" or any(clip.get(key) for key in ("stabilize", "filters", "camera", "zoom", "link", "hdr")):
         return None
     w, h = src["width"], src["height"]
     ratio = output[0] / output[1]

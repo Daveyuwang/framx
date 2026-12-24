@@ -855,12 +855,8 @@ def _picture_filters(item, what):
     if "stabilize" in item:
         if type(item["stabilize"]) is not bool:
             raise ValueError(f"{what}: use stabilize=true on a moving clip.")
-        if item["stabilize"]:
-            if "at" in item or not (item.get("source") or item.get("sequence")):
-                raise ValueError(f"{what}: stabilize needs a moving source or sequence.")
-            # Compute motion on the original canvas, then crop and frame.
-            motion = "deshake=rx=16:ry=16:edge=mirror:contrast=64:search=less"
-            filters = f"{motion},{filters}" if filters else motion
+        if item["stabilize"] and ("at" in item or not (item.get("source") or item.get("sequence"))):
+            raise ValueError(f"{what}: stabilize needs a moving source or sequence.")
     if "region" not in item:
         return filters
     if not any(k in item for k in ("source", "image", "sequence")) or "text" in item or "waveform" in item:
@@ -871,6 +867,23 @@ def _picture_filters(item, what):
     # any user-supplied filters and before fit, camera windows or overlay placement.
     crop = f"crop=iw*{w:.8f}:ih*{h:.8f}:iw*{x:.8f}:ih*{y:.8f}"
     return f"{filters},{crop}" if filters else crop
+
+
+def steadied(video, fps):
+    """Give each stabilized clip the stretch of its source to plan the camera's path over, as [in, out, speed]. Clips that
+    play on from one another share one stretch, so a split shows neither a jump nor a change of size. The last pictures
+    of smooth slow motion are on their way to the frame after the clip, so its stretch takes that in."""
+    last = {}
+    for c in video:
+        if c.get("stabilize"):
+            end = c["out"] + (1 / (probe(c["source"])["fps"] or 30) if c.get("smooth") else 0)
+            if (last.get("stabilize") and all(last.get(key) == c.get(key) for key in ("source", "sequence", "reverse"))
+                    and abs(last["in"] - c["out"] if c["reverse"] else c["in"] - last["out"]) <= 1.5 * last["speed"] / fps):
+                c["stabilize"] = shared = last["stabilize"]
+                shared[:] = min(shared[0], c["in"]), max(shared[1], end), max(shared[2], c["speed"])
+            else:
+                c["stabilize"] = [c["in"], end, max(1.0, c["speed"])]
+        last = c
 
 
 def loop_pass(info, start):
@@ -1181,6 +1194,8 @@ def normalize(tl: dict) -> dict:
                 out.update(kind="clip", speed=speed, reverse=bool(c.get("reverse")), exact=exact((b - a) / speed),
                            gain=num(c.get("gain", 0), f"{what} gain", -60, 24), mute=bool(c.get("mute")) or not src["audio"],
                            have=src["duration"])
+                if c.get("stabilize"):
+                    out["stabilize"] = True  # steadied sets its stretch once the cuts are final
                 # At 48 kHz, rounding a frame-aligned cut to milliseconds moves up
                 # to 24 samples. Keep the same precision as a pinned sound cue.
                 out["in"], out["out"] = round(a, 6), round(b, 6)
@@ -1356,7 +1371,7 @@ def normalize(tl: dict) -> dict:
     # or reframing can invalidate it. The usual reservation below the picture still works.
     def same_frame(c):
         info = seen.get(c.get("source"))
-        return info and not c.get("filters") and info["width"] * h == info["height"] * w
+        return info and not (c.get("filters") or c.get("stabilize")) and info["width"] * h == info["height"] * w
 
     above_text = (w > h and not tl.get("filters") and
                   all(item.get("caption_safe") == "lower_third" for item in tl["video"]) and
@@ -1479,6 +1494,7 @@ def normalize(tl: dict) -> dict:
         room = min(video[n - 1]["frames"] - (video[n - 1]["transition"]["frames"] if video[n - 1]["transition"] else 0), c["frames"]) if n else 0
         if t and t >= room:
             raise ValueError(f"video clip {n + 1}: its {t / fps:.2f} s transition needs both clips to be longer than that")
+    steadied(video, fps)
     total, secs = video[-1]["start"] + video[-1]["frames"], lambda f: float(f / fps)
     duration = secs(total)
 
@@ -1662,6 +1678,8 @@ def normalize(tl: dict) -> dict:
             blend = o.get("blend", "normal")
             if blend not in ("normal", "multiply", "screen", "add"):
                 raise ValueError(f'{what}: blend: give "normal", "multiply", "screen" or "add"')
+            if o.get("stabilize"):
+                raise ValueError(f"{what}: stabilize works on clips of the video track.")
             filters = _picture_filters(o, what)
             path = o["box"] if isinstance(o.get("box"), dict) else None
             if path is not None and (set(path) - {"from", "to", "ease", "during"} or "from" not in path or "to" not in path):
@@ -2179,7 +2197,7 @@ def seamless(n: dict) -> set[int]:
     with a camera frame alike when the window the first ends on is the one the second starts on, and two with a zoom
     when the second goes on from there."""
     f, out = float(rate(n)), set()
-    same = ("source", "speed", "reverse", "fit", "focus", "background", "look", "filters")
+    same = ("source", "speed", "reverse", "fit", "focus", "background", "look", "stabilize", "filters")
     for k in range(1, len(n["video"])):
         a, b = n["video"][k - 1], n["video"][k]
         framed = not (a.get("camera") or b.get("camera")) or (bool(a.get("camera") and b.get("camera")) and all(

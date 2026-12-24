@@ -228,7 +228,7 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
     for k,c in enumerate(video, 1):
         if table := (c.get("look") or {}).get("lut"):
             out.append(f"Reapply {Path(table).name} to clip {k}.")
-        if (c.get("filters") or "").startswith("deshake="):
+        if c.get("stabilize"):
             out.append(f"Reapply stabilization to clip {k}.")
     if any(c.get("look") or c.get("filters") for c in video) or n.get("filters"):
         out.append("Colour looks and ffmpeg filters are left out: grade in the editor.")

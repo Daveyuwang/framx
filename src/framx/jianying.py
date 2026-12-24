@@ -218,8 +218,9 @@ class Draft:
             self.notes.append("Transitions become cuts at their midpoints. Audio keeps its crossfades.")
         if any(c.get("motion") for c in n["video"]) or stills:
             self.notes.append("Cards and held frames use rendered media. Edit their contents in framx.")
-        if any(c.get("filters") or c.get("look") or c.get("reverse") or c.get("background") == "blur" for c in n["video"]) or n.get("filters"):
-            self.notes.append("Check reverse playback. Recreate colour, filters and blurred backgrounds.")
+        if any(c.get("stabilize") or c.get("filters") or c.get("look") or c.get("reverse") or c.get("background") == "blur" for c in n["video"]) \
+                or n.get("filters"):
+            self.notes.append("Check reverse playback. Recreate stabilization, colour, filters and blurred backgrounds.")
         if any(track["common_keyframes"] for tracks in self.tracks for track in tracks["segments"]):
             self.notes.append("Moves of a picture are keyframes for its position and scale. Check them against the movie.")
         if beside := cut_away(n):

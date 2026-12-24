@@ -112,7 +112,7 @@ def plan(times, cuts, usual, step, count) -> tuple[np.ndarray, np.ndarray, float
 
 def _draw(path, start, length, speed, count, fps, target, cancel) -> list[list[float]]:
     """Write a movie with one picture for each of `count` frames of a part of a file. Returns when the recorded pictures that each
-    one starts from are due in the file, and those that it goes on to."""
+    one starts from are due in the file, those that it goes on to, and the moment between them that it stands for."""
     info = probe(path)
     usual = 1 / (info["fps"] or 30)
     times, cuts = _recorded(path, start, length + HELD * usual, cancel)  # the last frames are on their way to the picture after them
@@ -149,7 +149,7 @@ def _draw(path, start, length, speed, count, fps, target, cancel) -> list[list[f
         said = done.stderr.decode(errors="replace")
     if drawn or done.returncode:
         raise RuntimeError(f"framx could not draw the slow motion of {Path(path).name}. {said[-300:]}")
-    return [(start + times[side]).round(6).tolist() for side in (shown, after)]
+    return [(start + due).round(6).tolist() for due in (times[shown], times[after], times[shown] + share * (times[after] - times[shown]))]
 
 
 def _part(c, fps) -> tuple:
@@ -165,7 +165,7 @@ def _part(c, fps) -> tuple:
 def _kept(c, fps) -> Path:
     path, *part = _part(c, fps)
     st = Path(path).stat()
-    key = json.dumps([path, st.st_size, st.st_mtime_ns, str(fps), *part, 1, *probe(path).get("stored", ())])
+    key = json.dumps([path, st.st_size, st.st_mtime_ns, str(fps), *part, 2, *probe(path).get("stored", ())])
     return cache_dir() / "smooth" / f"{hashlib.sha1(key.encode()).hexdigest()[:20]}.mp4"
 
 
@@ -175,10 +175,19 @@ def movie(c, fps, cancel=None) -> Path:
     return made(target, lambda path: write_json(target.with_suffix(".json"), _draw(*_part(c, fps), fps, path, cancel), compact=True), ROOM)
 
 
+def _rows(c, fps, cancel) -> np.ndarray:
+    return np.array(read_json(movie(c, fps, cancel).with_suffix(".json")))
+
+
 def moments(c, fps, count, cancel=None) -> np.ndarray:
     """The seconds of its file from which and up to which a shot or an overlay shows something on its first frames."""
-    rows = np.array(read_json(movie(c, fps, cancel).with_suffix(".json")))
+    rows = _rows(c, fps, cancel)[:2]
     return (rows[:, ::-1] if c.get("reverse") else rows)[:, :count]
+
+
+def drawn(c, fps, cancel=None) -> np.ndarray:
+    """The second of its file that each picture drawn for a shot stands for, in the order of the file."""
+    return _rows(c, fps, cancel)[2]
 
 
 def reading(c, fps, cancel=None) -> tuple[list[str], str]:

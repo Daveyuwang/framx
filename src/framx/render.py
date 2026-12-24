@@ -20,7 +20,7 @@ from pathlib import Path
 import numpy as np
 
 from . import (__version__, caption_presets, edit, file_size, grade as colour_grade, kinetic, memory, records, sequence,
-               sound, taste, timeline, usage)
+               sound, stabilize, taste, timeline, usage)
 from .edit import index_of
 from .storage import cache_dir, locked, record_path, write_json
 from .media import attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, probe, sdr, square, video_input
@@ -84,7 +84,9 @@ def _plays(path) -> bool:
 def last_frame(c: dict, fps: Fraction) -> dict:
     """A clip that holds the last frame another clip shows: what a blurred title background starts from. A clip
     with a camera holds the window it ends on."""
-    held = {"camera": {**c["camera"], "windows": [list(timeline.camera_at(c, c["frames"] - 1))] * 2}} if c.get("camera") else {}
+    held = {"stabilize": None}
+    if c.get("camera"):
+        held["camera"] = {**c["camera"], "windows": [list(timeline.camera_at(c, c["frames"] - 1))] * 2}
     if c["kind"] == "sequence":
         seq = c["sequence"]
         first, stop = sequence.source_range(c)
@@ -114,7 +116,7 @@ def _title_base(video: list[dict], k: int, fps: Fraction) -> dict:
 @functools.lru_cache(maxsize=64)
 def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int,
           own: tuple | None = None, text: tuple = ()) -> tuple[tuple, float, float, float]:
-    if own:  # the picture the clip's own filters make: what graph fits to the frame and follows in
+    if own and own[0]:  # the picture the clip's own filters make: what graph fits to the frame and follows in
         pw, ph = filtered_size(source, own[0], a)
     else:
         src = probe(source)
@@ -450,12 +452,12 @@ OVER = "overlay=alpha=straight"
 
 def _drawn(c) -> list[str]:
     """How this version draws what an older one drew in another way: the blurred surround of a picture, which used to keep sharper
-    shapes and harder colours, a look, which used to be slightly green, and a camera move, whose colours used to be converted last.
-    Frames from then are not used again beside new ones."""
+    shapes and harder colours, a look, which used to be slightly green, a camera move, whose colours used to be converted last, and
+    a steadied shot, by the version that planned its path. Frames from then are not used again beside new ones."""
     blurred = c.get("fit") == "blur" or c.get("background") == "blur"
     clear = blurred and (c.get("alpha") or c.get("image") and probe(c["image"])["alpha"])
     return (["defocus-v5"] * blurred + ["straight"] * bool(clear) + ["tones"] * bool(c.get("look"))
-            + ["move-v2"] * bool(c.get("camera")))
+            + ["move-v2"] * bool(c.get("camera")) + [f"steady-v{stabilize.VERSION}"] * bool(c.get("stabilize")))
 
 
 def _defocus(tag, w, h, edges):
@@ -572,7 +574,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
     single = "loop=-1:1,trim=end_frame=1"
     ins, parts, count = [], [], [0]
 
-    def source(c: dict) -> str:
+    def source(c: dict, course=None) -> str:
         k = count[0]
         count[0] += 1
         if c["kind"] == "title" and c.get("motion"):
@@ -586,11 +588,15 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         elif c["kind"] == "sequence":
             first, stop = sequence.source_range(c)
             ins.extend(sequence.inputs(c["sequence"], first, stop - first, c["speed"]))
+            if course:
+                return f"[{k}:v:0]null{stabilize.filters(c, course, tmp)[1]},"
         elif c["kind"] == "clip":
             args, clock_filter = smooth.reading(c, fps, cancel) if c.get("smooth") else \
                 picture_input(c["source"], c["in"], c, near=c.get("seek"), speed=c["speed"])
             ins.extend(args)
-            return f"[{k}:v:0]{clock_filter},"
+            ahead, after = stabilize.filters(c, course, tmp, smooth.drawn(c, fps, cancel) if c.get("smooth") else None) \
+                if course else ("", "")
+            return f"[{k}:v:0]{ahead}{clock_filter}{after},"
         elif c["kind"] == "freeze":
             args, hold = held_frame(c["source"], c["at"], c)
             ins.extend(args)
@@ -746,7 +752,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         tag, frames = f"c{k}", c["frames"]
         base = {**(c.get("title_base") or _title_base(n["video"], k, fps)), "frames": frames} if c["kind"] == "title" and c["background"] == "blur" \
             else {**c, "kind": "color", "color": c["background"]} if c["kind"] == "title" else c
-        label = source(c if c.get("motion") else base)
+        course = stabilize.course(base, cancel) if base.get("stabilize") else None
+        label = source(c if c.get("motion") else base, course)
         if base["kind"] == "sequence":
             # The selected source frames already have their playback rate. Extend the last one before fps
             # so even a selection shorter than half an output frame has a picture to show.
@@ -782,13 +789,15 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         own = "".join(f",{x}" for x in (c["filters"] if pic else "", grade if over else "") if x)  # before it is fitted
         to_sdr = sdr(base.get("hdr"), alpha=bool(base.get("alpha_decoder")))  # at the output size, unless the clip's own filters
         # need the SDR picture, or a background would be read as HDR with it, or a camera reads 8-bit pictures
+        if course:  # steadied in SDR
+            to_sdr = ""
         early = to_sdr if own or over or base.get("camera") else ""
         # a camera counts the clip's frames as they reach it: after filters of the clip's own, one picture per frame
         steady = f",fps={rate},tpad=stop_mode=clone:stop=-1,tpad=stop={frames},trim=end_frame={frames},setpts=N" \
             if base.get("camera") and pic and c["filters"] else ""
         if base.get("hide"):  # before anything else changes the picture
             count_shown = frames if c["filters"] else min(frames, n["frames"] + origin - max(origin, c["start"]))
-            label, head = hide.cover(parts, f"{label}{head},", base, fps, count_shown, Path(tmp), tag, cancel), "null"
+            label, head = hide.cover(parts, f"{label}{head},", base, fps, count_shown, Path(tmp), tag, cancel, course), "null"
         parts.append(f"{label}{head}{early},setpts=PTS-STARTPTS{own}{steady}[{tag}h]")
         label = fitted(f"[{tag}h]", base, tag, associated, f"{held(frames)}," if still and moving else "") if pic else f"[{tag}h]"
         tail = [to_sdr[1:]] if to_sdr and not early else []
@@ -1551,7 +1560,7 @@ def _blocks_captions(o: dict) -> bool:
 
 SLOW = 20.0  # s: after a full render this long, a render that changes a fifth of the frames or less suggests a preview
 LONG = 60.0  # s: a dry run of an edit this long to a file framx has not rendered says how to preview a part first
-PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "crop_path", "crop_text", "zoom", "camera", "look", "lut", "filters", "background", "hdr", "alpha", "alpha_decoder", "stored", "link", "hide", "smooth")  # clip fields no sound uses
+PICTURE_ONLY = ("fit", "slide_window", "slide_panels", "auto_window", "auto_surround", "blur_edges", "caption_safe", "focus", "crop_path", "crop_text", "zoom", "camera", "look", "lut", "stabilize", "filters", "background", "hdr", "alpha", "alpha_decoder", "stored", "link", "hide", "smooth")  # clip fields no sound uses
 
 
 def _stamp(path) -> list | None:
@@ -1679,7 +1688,7 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
         streams["mix"] = _digest([common, mixed])
     visual = n["video"] + n["overlays"]
     if not (waves or own or n["filters"] or any(kinetic.reactive(c) for c in n["video"]) or
-            any(c.get("filters") or c.get("sequence") or c.get("focus") == "follow" for c in visual)):
+            any(c.get("filters") or c.get("stabilize") or c.get("sequence") or c.get("focus") == "follow" for c in visual)):
         files = [_stamp(c.get(key)) for c in visual for key in ("source", "image", "path", "background")]
         picture = [{k: v for k, v in c.items() if k not in timeline.SOUND} for c in visual]
         if revisions := [v for c in n["video"] if (v := kinetic.art_version(c))]:
@@ -1788,7 +1797,7 @@ def _narrow_linked_clip(old_c: dict, new_c: dict, fps: Fraction) -> list[list[in
         return None
     if str(Path(base["pattern"]).resolve()) != str(Path(old_seq["pattern"]).resolve()):
         return None
-    if new_c.get("reverse") or new_c.get("filters"):
+    if new_c.get("reverse") or new_c.get("stabilize") or new_c.get("filters"):
         return None
     skip = ("sequence", "link", "source")
     if {k: v for k, v in old_c.items() if k not in skip} != {k: v for k, v in new_c.items() if k not in skip}:
