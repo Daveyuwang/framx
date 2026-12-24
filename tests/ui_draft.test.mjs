@@ -1810,6 +1810,20 @@ test("New times stay on their picture when an agent has cut before, inside or un
   assert.deepEqual([none.start, none.end], [7, 8]); // no card any more, so the last second
 });
 
+test("A shot cut in two keeps its one push-in on the newer version, and a new move ends with its shot", () => {
+  const camera = { from: [.5, .5, 1], to: [.5, .5, 2], start: 0, land: 4, ease: "linear" }, st = threeShots();
+  st.clips[0].camera = camera;
+  const { draft } = carried(st, structuredClone(st), (d) => {
+    const { index, parts } = splitAt(st, d, deriveTimeline(st, d), 2.5);
+    d.clips.splice(index, 1, ...parts);
+  });
+  assert.deepEqual(buildSaveBody(st, draft).clips.slice(0, 2).map((c) => [c.since, c.camera]), [[0, undefined], [2.5, undefined]]);
+  const short = threeShots([["a", 0, 3], ["b", 10, 14], ["c", 20, 24]]);
+  short.clips[0].camera = { ...camera, land: 3 };
+  const [first] = carried(st, short, (d) => { d.clips[0].camera = { ...camera, to: [.5, .4, 1.5] }; }).draft.clips;
+  assert.deepEqual([first.camera.to, first.camera.land], [[.5, .4, 1.5], null]);
+});
+
 test("The end card follows the last shot that is left", () => {
   const st = threeShots(), d = createDraft(st);
   d.clips[2].removed = true;

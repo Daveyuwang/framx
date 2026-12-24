@@ -79,7 +79,7 @@ function layClip(st, row, change, first, last, lose) {
     else [next[head], next[tail]] = ends;
     if (spoken ? next.first > next.last : (next.out - next.in) / (next.speed || 1) * parseFps(st.fps) < .5) return null;
   }
-  if (next.camera?.land > clipDuration(next, st.clips[row.i])) next.camera.land = null; // it ends with the shot
+  if (change.set.camera?.land > clipDuration(next, st.clips[row.i])) next.camera.land = null; // a new move ends with the shot
   return next;
 }
 
