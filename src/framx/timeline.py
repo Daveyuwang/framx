@@ -2324,7 +2324,7 @@ def name_of(c: dict) -> str:
     """A video clip in a few words."""
     name = lambda p: Path(p).name
     if c["kind"] in ("clip", "sequence"):
-        return f"{name(c['source'])} [{c['in']:g}-{c['out']:g}]" + (f" at {c['speed']:g}x" if c["speed"] != 1 else "") \
+        return f"{name(c['source'])} [{round(c['in'], 3):g}-{round(c['out'], 3):g}]" + (f" at {c['speed']:g}x" if c["speed"] != 1 else "") \
             + (" reversed" if c["reverse"] else "")
     if c["kind"] == "freeze":
         return f"{name(c['source'])} held at {c['at']:g}"
