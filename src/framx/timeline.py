@@ -1495,8 +1495,8 @@ def normalize(tl: dict) -> dict:
             c["caption_safe"] = "lower_third"
         if c["fit"] == "auto" or c.get("caption_safe") is True and h > w and (tl["video"][k-1].get("fit") or tl.get("fit")) == "auto":
             # Persist the request, then lower its per-shot choice to the same geometry in previews and exports.
-            info = seen.get(c.get("source")) if c["kind"] == "clip" and not split(c) else None
-            c.update(_kept_whole(c, tl, (w, h)) or _whole(c, info, (w, h)))
+            src = seen.get(c.get("source")) if c["kind"] == "clip" and not split(c) else None
+            c.update(_kept_whole(c, tl, (w, h)) or _whole(c, src, (w, h)))
         elif c["fit"] == "blur" and c["kind"] in ("clip", "freeze") and not c.get("filters"):
             # The defocused border should borrow colour from the edges it extends.
             geometry = seen[c["source"]]
