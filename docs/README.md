@@ -256,7 +256,7 @@ Choose **Export project** under **Inspector** in the editor. From the terminal, 
 framx export clip.mp4
 ```
 
-The resulting `clip project/` folder points back to the original source files. Keep those files in place.
+The resulting `clip project/` folder points back to the original source files. Keep those files in place. A later export of the same movie updates that folder. If the folder is yours, holds the project of another movie such as `clip.mov`, or has a file that you saved there from Final Cut Pro, framx leaves it alone and writes `clip project 2/`.
 
 | Output | Use |
 | --- | --- |

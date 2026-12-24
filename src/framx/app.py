@@ -360,7 +360,7 @@ def known_path(path: str) -> bool:
     clips_root = Path(settings()["clips"]).expanduser().resolve()
     outputs = [Path(c["output"]).expanduser().resolve() for c in clips()]
     return (any(ps == str(Path(v["path"]).expanduser().resolve()) for v in videos())
-            or any(p == o or p.is_relative_to(o.with_name(f"{o.stem} project")) for o in outputs)
+            or any(p == o or re.match(re.escape(f"{o.with_suffix('')} project") + r"( \d+)?(/|$)", ps) for o in outputs)
             or p.is_relative_to(data_root)
             or p == clips_root)
 

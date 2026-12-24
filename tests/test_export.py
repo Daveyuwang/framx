@@ -202,6 +202,43 @@ class TestExport(IsolatedTestCase):
         self.assertIsNotNone(voice.find("adjust-volume"))
         self.assertEqual(root.find(f".//asset[@id='{voice.get('ref')}']").get("hasVideo"), "1")
 
+    def test_an_export_leaves_alone_what_framx_did_not_write(self):
+        def make(name, shot):
+            render.render_timeline({"size": "160x120", "fps": 15, "captions": False, "video": [shot]}, self.root / name)
+            return self.root / name
+        card, shot = {"title": ["Hi"], "duration": 0.5}, {"source": str(self.talk), "in": 0, "out": 0.5}
+        own = self.root / "card project"
+        (own / "stills").mkdir(parents=True)
+        mine = [own / "stills" / "beach.png", own / "card.fcpxml"]
+        for path in mine:
+            path.write_text("mine")
+        first = Path(export(make("card.mp4", card))["folder"])
+        other = Path(export(make("card.mov", card))["folder"])  # another movie of the same name
+        self.assertEqual([first.name, other.name], ["card project 2", "card project 3"])
+        self.assertEqual(sorted(p for p in own.rglob("*") if p.is_file()), sorted(mine))
+
+        # The next version goes into the folder of the first. Only the card that framx itself put there goes.
+        mine += [first / "stills" / "beach.png", first / "stills" / ".DS_Store"]
+        for path in mine:
+            path.write_text("mine")
+        self.assertEqual(export(make("card.mp4", shot))["folder"], str(first))
+        self.assertEqual(sorted(p.name for p in (first / "stills").iterdir()), [".DS_Store", "beach.png"])
+        self.assertEqual({path.read_text() for path in mine}, {"mine"})
+
+        # A Final Cut Pro user saved over framx's file. That app gives each event an ID.
+        xml = first / "card.fcpxml"
+        xml.write_text(xml.read_text().replace('<event name="framx">', '<event name="framx" uid="1">'))
+        saved = xml.read_text()
+        self.assertEqual(Path(export(self.root / "card.mp4")["folder"]).name, "card project 4")
+        self.assertEqual(xml.read_text(), saved)
+
+    def test_a_failed_export_can_be_repeated_in_the_same_folder(self):
+        gone = self.talk.rename(self.root / "elsewhere.mp4")
+        with self.assertRaises((OSError, ValueError, subprocess.CalledProcessError)):
+            export(self.out)
+        gone.rename(self.talk)
+        self.assertEqual(Path(export(self.out)["folder"]).name, "clip project")
+
     def test_an_older_render_without_track_levels_gets_them_again(self):
         rec_path = render.record_path(self.out)
         rec = json.loads(rec_path.read_text())

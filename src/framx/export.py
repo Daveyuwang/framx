@@ -7,6 +7,7 @@ left out and named in the notes."""
 import itertools
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -351,13 +352,37 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
     return out
 
 
+def project_folder(out: Path) -> Path:
+    """The folder that framx made for this movie, or the next free name. A folder of the user's, the project of clip.mov
+    beside clip.mp4 and one that Final Cut Pro has saved into stay as they are."""
+    for k in itertools.count(1):
+        folder = out.with_name(f"{out.stem} project{f' {k}' if k > 1 else ''}")
+        if not folder.exists():
+            return folder
+        try:
+            made = json.loads((folder / f"{out.stem}.otio").read_text())["metadata"]["framx"]
+            saved = [path.read_text() for name in ("fcpxml", "resolve.fcpxml") if (path := folder / f"{out.stem}.{name}").exists()]
+            # Final Cut Pro gives the event an ID. Older projects do not name their movie.
+            if made.get("movie", out.name) == out.name and all('<event name="framx">' in xml for xml in saved):
+                return folder
+        except (OSError, ValueError, LookupError):
+            continue
+
+
 def export(output, *, format="project") -> dict:
     """Write a conventional project or an independent local Jianying draft."""
     from .review import record
     out = Path(output).expanduser().resolve()
     rec = record(out)
     if format == "project":
-        return _project(out, rec, out.with_name(f"{out.stem} project"))
+        folder = project_folder(out)
+        new = not folder.exists()
+        try:
+            return _project(out, rec, folder)
+        except BaseException:
+            if new:
+                shutil.rmtree(folder, ignore_errors=True)
+            raise
     if format != "jianying":
         raise ValueError("Choose project (FCPXML, OTIO) or jianying.")
     # An imported draft may already contain changes made in the other editor.
@@ -473,9 +498,10 @@ def _project(out, rec, folder, *, draft=False):
             stills_dir.mkdir(exist_ok=True)
             for path in stills.values():
                 (Path(tmp) / path.name).replace(path)
-    for old in set(stills_dir.glob("[!.]*.png")) - set(stills.values()):
-        old.unlink()
-    if not stills and stills_dir.is_dir():
+    for old in set(stills_dir.glob("*.png")) - set(stills.values()):
+        if re.fullmatch(r"\d+ (held frame|title|colour)\.png", old.name):  # the user may keep pictures here too
+            old.unlink()
+    if not stills and stills_dir.is_dir() and not any(stills_dir.iterdir()):
         stills_dir.rmdir()
     lines = captioning.subtitle_lines(n, rec.get("cues") or [])
     # The renderer reserves the configured caption rows even when a particular cue only uses one.
@@ -501,7 +527,9 @@ def _project(out, rec, folder, *, draft=False):
     req = rec.get("request")
     for app in ("fcpxml", "resolve"):
         paths[app].write_text(fcpxml(n, items, stills, levels, ducks, out.stem, files, block, req=req, resolve=app == "resolve"))
-    paths["otio"].write_text(json.dumps(otio(n, items, stills, levels, out.stem, files, req=req, original=original), indent=1))
+    project = otio(n, items, stills, levels, out.stem, files, req=req, original=original)
+    project["metadata"]["framx"]["movie"] = out.name
+    paths["otio"].write_text(json.dumps(project, indent=1))
     return {"folder": str(folder), **{kind: str(path) for kind, path in paths.items()},
             "srt": str(srt) if srt else None, **({"subtitle_tracks": [str(path) for path in switched]} if switched else {}),
             "stills": len(stills), "notes": notes_for(n, srt, levels, rec.get("outside"), req=req, ai_files=ai_files,

@@ -716,6 +716,11 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertIsNone(r["srt"])
         self.assertTrue(app.known_path(r["fcpxml"]) and app.known_path(r["folder"]))
         self.assertFalse(app.known_path(str(self.root / "elsewhere" / "x.fcpxml")))
+        Path(r["fcpxml"]).write_text("mine")
+        again = self.post_json(f"/api/clips/{runs.uid(out)}/export", {})[1]
+        self.assertTrue(again["fcpxml"].endswith("clip project 2/clip.fcpxml"))
+        self.assertTrue(app.known_path(again["folder"]) and app.known_path(r["folder"]))
+        self.assertFalse(app.known_path(r["folder"] + " notes"))
 
     def test_source_sentence_audio_ends_at_the_word_cut(self):
         src = make_video(self.media_dir / "speech.mp4")
