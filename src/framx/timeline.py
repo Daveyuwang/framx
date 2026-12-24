@@ -826,7 +826,7 @@ def check_area(box, name):
 def _kept_whole(c, tl, size) -> dict | None:
     """How a shot with fit="auto" stands in its edit as it was saved, so a part of it stays as it was."""
     from . import follow
-    if c["kind"] not in ("clip", "freeze") or c.get("camera") or c.get("zoom") or c.get("link"):
+    if c["kind"] not in ("clip", "freeze") or any(map(c.get, ("camera", "zoom", "link", "stabilize"))):
         return None
     try:
         path = follow.known([path for path in tl.get("crop_paths") or () if "whole" in path

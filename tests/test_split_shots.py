@@ -15,6 +15,7 @@ SHOTS = {  # of a wide picture in a tall frame
     "graded, on a colour": {"look": {"brightness": .15, "saturation": .3}, "fit": "pad", "background": "#204060"},
     "blurred sides": {"fit": "blur"},
     "automatic": {"fit": "auto"},
+    "automatic, steadied": {"fit": "auto", "stabilize": True},
     "camera": {"camera": {"from": [.3, .4, 1.2], "to": [.7, .6, 1.8], "ease": "linear"}},
     "followed": {"focus": "follow"},
     "followed push in": {"focus": "follow", "zoom": [1, 1.4]},
