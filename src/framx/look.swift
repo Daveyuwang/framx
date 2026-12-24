@@ -2,7 +2,8 @@
 // a JSON line: {"people": [[x, y, w, h, confidence]], "faces": [[x, y, w, h]], "salient": [[x, y, w, h]]}, boxes
 // normalized with the origin at the top left. A blank line starts the images of another clip. After --whole each line
 // also says what a crop has to leave whole, looked for in every fourth image of a clip: "screen", true for a slide, a
-// document or a screen recording, and "text", the left and right edge of the titles and captions in the picture.
+// document or a screen recording, and "text", the left and right edge of the titles and captions in the picture. Every
+// other image with neither these nor people has "names", the boxes of the lines on signs and things.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -57,6 +58,25 @@ func titles(_ handler: VNImageRequestHandler) throws -> [Double] {
     return half.map { [0.5 - $0, 0.5 + $0] } ?? []
 }
 
+/// The boxes of the lines of text in an image, such as a sign or the name on a product, each around its words and numbers. A
+/// single letter beside them can be a lamp or a screw.
+func names(_ handler: VNImageRequestHandler) throws -> [[Double]] {
+    let read = VNRecognizeTextRequest()
+    read.usesLanguageCorrection = false
+    read.minimumTextHeight = 0.05
+    read.automaticallyDetectsLanguage = true  // it is surer of slanted letters than with a list of languages
+    try handler.perform([read])
+    return (read.results ?? []).compactMap { line in
+        guard let text = line.topCandidates(1).first, text.confidence >= 0.5 else { return nil }
+        var around = CGRect.null
+        text.string.enumerateSubstrings(in: text.string.startIndex..., options: .byWords) { word, range, _, _ in
+            if let word, word.count > 1 || word.unicodeScalars.allSatisfy({ $0.value >= 0x2E80 || "1"..."9" ~= $0 }),
+               let part = try? text.boundingBox(for: range)?.boundingBox { around = around.union(part) }
+        }
+        return around.isNull ? nil : box(around)
+    }
+}
+
 let whole = CommandLine.arguments.contains("--whole")
 setvbuf(stdout, nil, _IOLBF, 0)
 var k = -1, screen = false, text: [Double] = []
@@ -82,6 +102,9 @@ while let path = readLine() {
                 text = screen ? [] : try titles(handler)
             }
             if whole { out.merge(["screen": screen, "text": text]) { $1 } }
+            if whole && k % 2 == 0 && !screen && text.isEmpty && (people.results ?? []).isEmpty && (faces.results ?? []).isEmpty {
+                out["names"] = try names(handler)
+            }
         } catch {
             out["error"] = "\(error)"
         }

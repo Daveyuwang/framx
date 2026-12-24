@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2 (2026-12-24)
+
+- **Vertical versions.** The crop stands a little to the side when that leaves a large name on a product whole, also while the product turns. It used to stay in the middle and could cut the name in half.
+
 ## 0.10.1 (2026-12-24)
 
 - **Sizes.** Bring a video to another size in steps, and each shot is framed from its original picture every time. A square video that became 4:5 and then 16:9 used to lose its top and bottom. Bars that you ask for after an automatic crop are black again. A crop that has to widen, such as for a long title, stands on a blurred background and not on black.

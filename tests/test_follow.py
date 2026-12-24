@@ -91,6 +91,23 @@ class TestFilling(unittest.TestCase):
         self.assertTrue(np.allclose(at, [.2] * 8 + [.8] * 8, atol=.01))
         self.assertGreater(plan(*sides * 3)[1], FILLS)  # without cuts, too fast to follow
 
+    def test_the_name_on_a_product_stays_whole(self):
+        def turning(left, right, sides=(.15, .8), height=.1, **more):
+            """A product with a name on it that goes across the picture, read twice a second beside smaller print."""
+            thing = {"salient": [[sides[0], .1, sides[1] - sides[0], .85]], **more}
+            return [{**thing, **({"names": [[x, .7, .14, height], [.2, .82, .05, .04]]} if k % 2 == 0 else {})}
+                    for k, x in enumerate(np.linspace(left, right, 13))]
+
+        self.assertEqual(self.assert_shows(turning(.46, .6), [(.46, .74)] * 13), FILLS)
+        self.assertEqual(np.ptp(plan(*turning(.46, .6))[0]), 0)  # one place for the whole shot
+        for why, centre, looks in (("whole already", .475, turning(.4, .45)), ("out of reach", .475, turning(.62, .66)), ("goes too far", .475, turning(.35, .6)),
+                                   ("small print", .475, turning(.46, .6, height=.05)), ("beside the product", .3, turning(.44, .45, (.1, .5))),
+                                   ("behind someone", .3, turning(.46, .6, faces=[face(.3)]))):
+            with self.subTest(why):
+                self.assertTrue(np.allclose(plan(*looks)[0], centre), plan(*looks)[0])
+        sign = [{**look, "names": look.get("names", [])[:k < 2]} for k, look in enumerate(turning(.46, .6))]
+        self.assertTrue(np.allclose(plan(*sign)[0], .475))  # seen for a moment
+
 
 class TestFilledMovies(IsolatedTestCase):
 
@@ -123,6 +140,21 @@ class TestFilledMovies(IsolatedTestCase):
         told = [x for x in made["notes"] if "of the frame's height" in x]
         self.assertEqual([x[:x.index(" at ")] for x in told],
                          ["Shot 1 shows the whole picture", f"Shot 3 shows {windows[2]:.0%} of the picture's width"])
+
+    def test_the_name_on_a_product_is_read_without_the_lamp_beside_it(self):
+        rng = np.random.default_rng(3)
+        colours = lambda *ends: Image.fromarray((np.linspace(*ends, 720)[:, None] + rng.normal(0, 12, (720, 1280, 3))).clip(0, 255).astype(np.uint8))
+        radio, body, font = colours((40, 60, 90), (150, 120, 80)), Image.new("L", (1280, 720)), ImageFont.load_default(90)
+        ImageDraw.Draw(body).rounded_rectangle((180, 90, 1120, 660), 60, fill=255)
+        radio.paste(colours((236, 120, 60), (180, 60, 20)), mask=body)
+        pen = ImageDraw.Draw(radio)
+        pen.text((700, 480), "mono", fill="white", font=font)
+        end = 700 + pen.textlength("mono", font)
+        pen.ellipse((end + 34, 508, end + 84, 558), outline="white", width=10)  # Vision reads it as an o
+        looks = follow.subjects(self.still("radio.mp4", radio), 0, 2)
+        [[left, _, across, _]] = looks[0]["names"]
+        np.testing.assert_allclose([left, left + across], [700 / 1280, end / 1280], atol=.015)
+        self.assertEqual(["names" in look for look in looks], [True, False] * 4)
 
     def test_the_check_names_a_subject_that_a_followed_crop_loses(self):
         talk = make_recording(self.media_dir / "talk.mp4")
