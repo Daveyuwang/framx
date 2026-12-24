@@ -351,7 +351,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const tag = activeEl?.tagName;
     const inTextField = tag === "TEXTAREA" || (tag === "INPUT" && !["checkbox", "radio", "range", "button", "submit"].includes(activeEl.type));
     const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(tag);
-    if (session.listening && (e.key === "Escape" || (e.key === " " && !inField && tag !== "BUTTON"))) {
+    const presses = ["BUTTON", "SUMMARY"].includes(tag); // Space presses a button and opens a section
+    if (session.listening && (e.key === "Escape" || (e.key === " " && !inField && !presses))) {
       e.preventDefault();
       studio.script.stopListening();
       return;
@@ -399,7 +400,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       jumpCut(e.key === "]");
       return;
     }
-    if (e.key === " " && tag !== "BUTTON") {
+    if (e.key === " " && !presses) {
       e.preventDefault();
       togglePlay();
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {

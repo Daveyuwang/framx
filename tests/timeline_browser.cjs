@@ -121,7 +121,7 @@ async function workflow(browser,width,colorScheme,zh) {
     }
     const shape=page.getByLabel(zh?"画幅":"Shape",{exact:true}), first=await shape.inputValue();
     await page.locator('[data-sec="format"] summary').focus();
-    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space"); // on a heading it opens the section and does not play
     await page.waitForFunction(()=>JSON.parse(localStorage.getItem("framx.inspector"))?.format);
     await page.keyboard.press("Tab");
     await shape.selectOption("1080x1080");
