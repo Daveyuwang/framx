@@ -360,6 +360,9 @@ class TestEdits(SessionTestCase, HideCase):
             self.assertEqual(tile(self.picture(cut["output"])).max(), 0)
             self.studio(cut["output"], clips=[{"i": 0, "in": 1.5, "out": 3}])
             self.assertEqual(tile(self.picture(cut["output"])).tolist(), [0] * 45)
+            with mock.patch.object(hide, "left", side_effect=RuntimeError("Vision stopped.")):
+                saved = self.studio(cut["output"], clips=[{"i": 0, "in": 1.5, "out": 2.5}])
+            self.assertIn("could not look for faces that still show. Vision stopped.", saved["warning"])
             titled, _ = self.edit("c.mp4", video=made["output"], add_text={"text": "Hi", "end": .5})
             self.assertEqual(titled["copied_frames"][1], 120)  # the blurred frames after the title are the same ones
             shown, _ = self.edit("d.mp4", video=made["output"], hide=[])

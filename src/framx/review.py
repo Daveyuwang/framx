@@ -1124,7 +1124,7 @@ def _save(out: str, body: dict) -> dict:
         try:
             out_res["problems"] += capcheck.faces_left(out, r["timeline"], r.get("copied_ranges") or ())
         except (OSError, RuntimeError, ValueError) as err:
-            notes.append(f"framx could not look for faces that still show. {err}")
+            warning = " ".join(filter(None, (warning, f"Saved the clip, but framx could not look for faces that still show. {err}")))
     if notes:
         out_res["notes"] = notes
     if warning:
