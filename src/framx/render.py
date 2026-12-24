@@ -524,7 +524,8 @@ def _drawn(c) -> list[str]:
     return (["defocus-v5"] * blurred + ["straight"] * bool(clear) + ["tones"] * bool(c.get("look"))
             + ["move-v2"] * bool(c.get("camera")) + [f"steady-v{stabilize.VERSION}"] * bool(c.get("stabilize"))
             + [f"smooth-v{smooth.VERSION}"] * bool(c.get("smooth")) + ["whole"] * bool(c.get("hdr") and (c["kind"] == "media" or c.get("alpha")))
-            + ["card-v2"] * (c["kind"] == "title" and blurred) + ["layer-v2"] * (c["kind"] == "media")
+            + ["card-v2"] * (c["kind"] == "title" and blurred) + ["layer-v2"] * bool(
+                c["kind"] == "media" and "sequence" not in c and probe(footage.file_of(c)).get("matrix"))
             + ["plays"] * any(_again(p, "")[1] for p in (c.get("image"), c.get("background"), c.get("still") and c["path"]))
             + ["p3" if told == "smpte432" else told for told in (
                 c["kind"] in ("clip", "freeze", "media") and "sequence" not in c and probe(footage.file_of(c)).get("primaries"),) if told])
