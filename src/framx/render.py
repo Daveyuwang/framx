@@ -95,8 +95,9 @@ def last_frame(c: dict, fps: Fraction) -> dict:
         frame = min(stop - 1, first + math.ceil(boundary) - 1)
         return {**c, "kind": "image", "image": str(sequence.frame_path(seq, frame)), "at": float(frame / Fraction(seq["fps"])),
                 **held}
-    if c["kind"] == "clip":
-        return {**c, "kind": "freeze", "at": c["in"] if c["reverse"] else max(c["in"], c["out"] - float(Fraction(str(c["speed"])) / fps)), **held}
+    if c["kind"] == "clip":  # one with filters of its own ends on what these make of all of it
+        return {**c, "kind": "freeze", "at": c["in"] if c["reverse"] else max(c["in"], c["out"] - float(Fraction(str(c["speed"])) / fps)), **held,
+                **({"whole": c} if c["filters"] else {})}
     return {**c, **held}
 
 
@@ -825,13 +826,23 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         parts.append(f"{joined}concat=n={len(segments)}:v=1:a=0,{clock},setpts=N+{origin}[joined{k}]")
         return f"joined{k}"
 
+    def playing(c) -> str:
+        """A clip's pictures at the rate of the movie. One extra source frame lets fps emit a picture even for a cut in the held tail."""
+        timing = f"tpad=stop_mode=clone:stop=1,fps={rate}"
+        if "seek" in c:
+            timing += f",tpad=stop_mode=clone:stop=-1,trim=start_pts={c['skip_frames']},setpts=PTS-STARTPTS"
+        else:
+            timing += ":start_time=0,tpad=stop_mode=clone:stop=-1"
+        return f"{timing},trim=end_frame={c['frames']}" + (",reverse" if c["reverse"] else "")
+
     labels = []
     for k, c in enumerate(n["video"]):
         tag, frames = f"c{k}", c["frames"]
         shot = c.get("title_base") or _title_base(n["video"], k, fps) if c["kind"] == "title" and c["background"] == "blur" else None
         base = {**shot, "frames": frames} if shot else {**c, "kind": "color", "color": c["background"]} if c["kind"] == "title" else c
         course = stabilize.course(base, cancel) if base.get("stabilize") else None
-        label = source(c if c.get("motion") else shot or base, course)
+        whole = (shot or {}).get("whole")
+        label = source(c if c.get("motion") else whole or shot or base, course)
         if ended := shot and plays(shot.get("image")):  # the card holds the picture that a GIF ended on
             label += f"fps={rate},tpad=stop_mode=clone:stop={shot['frames']},trim=start_frame={shot['frames'] - 1},"
         if base["kind"] == "sequence":
@@ -839,13 +850,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             # so even a selection shorter than half an output frame has a picture to show.
             head = f"tpad=stop_mode=clone:stop=-1,fps={rate},trim=end_frame={frames}" + (",reverse" if base["reverse"] else "")
         elif base["kind"] == "clip":
-            # One extra source frame lets fps emit a picture even for a cut in the held tail.
-            timing = f"tpad=stop_mode=clone:stop=1,fps={rate}"
-            if "seek" in base:
-                timing += f",tpad=stop_mode=clone:stop=-1,trim=start_pts={base['skip_frames']},setpts=PTS-STARTPTS"
-            else:
-                timing += ":start_time=0,tpad=stop_mode=clone:stop=-1"
-            head = f"{timing},trim=end_frame={frames}" + (",reverse" if base["reverse"] else "")
+            head = playing(base)
         elif base["kind"] == "image" and plays(base["image"]) and not ended:
             head = f"fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}"
         else:  # a motion title comes as a movie of its own
@@ -872,7 +877,11 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         if shot:
             look = colour_grade.filters(shot, tmp)
             own = [look if over else "", *own]
-            if pic and shot["filters"]:  # they draw the shot's last picture at its time there, and some wait for a few more
+            if whole:  # as in the shot itself, which holds the last picture that they give
+                head, last = playing(whole), whole["frames"]
+                own = [f"{clock},{shot['filters']},fps={rate},tpad=stop_mode=clone:stop=-1,tpad=stop={last},"
+                       f"trim=start_frame={last - 1}:end_frame={last},{held(1 if still else frames)}", *own]
+            elif pic and shot["filters"]:  # they draw the shot's last picture at its time there, and some wait for a few more
                 head = "loop=-1:1,trim=end_frame=4"
                 own = [f"{clock},setpts=N+{shot['frames'] - 1},{shot['filters']},tpad=stop=1,{held(1 if still else frames)}", *own]
         own = "".join(f",{x}" for x in own if x)
@@ -886,7 +895,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             if base.get("camera") and pic and c["filters"] else ""
         if base.get("hide"):  # before anything else changes the picture
             count_shown = frames if c["filters"] else min(frames, n["frames"] + origin - max(origin, c["start"]))
-            label, head = hide.cover(parts, f"{label}{head},", base, fps, count_shown, Path(tmp), tag, cancel, course), "null"
+            label, head = hide.cover(parts, f"{label}{head},", whole or base, fps, whole["frames"] if whole else count_shown, Path(tmp), tag,
+                                     cancel, course), "null"
         parts.append(f"{label}{head}{early},setpts=PTS-STARTPTS{own}{steady}[{tag}h]")
         label = fitted(f"[{tag}h]", base, tag, associated, f"{held(frames)}," if still and moving else "") if pic else f"[{tag}h]"
         tail = [to_sdr[1:]] if to_sdr and not early else []
