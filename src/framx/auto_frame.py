@@ -347,6 +347,9 @@ def fill(tl, size, graphics=(), *, finished=False, cancel=None):
     with ThreadPoolExecutor(3) as pool:
         fills = dict(zip(asked, pool.map(lambda key: _fills(asked[key], _shape(size), key[1], cancel), asked)))
     whole = [clip for clip, c, chosen in open_ if not fills[id(c), chosen]]
+    near = [(clip, c) for clip, c, chosen in open_ if fills[id(c), chosen] and not chosen and c["focus"] != "follow"]
+    for clip, c in near:  # by itself a crop to a frame almost as wide as the picture keeps the middle
+        clip["focus"] = c["focus"] = "follow"
     moving = [(clip, c, count) for clip, c, count in zip(tl["video"], shots, counts) if count and follow.moves(c) and clip not in whole]
     try:
         if moving:

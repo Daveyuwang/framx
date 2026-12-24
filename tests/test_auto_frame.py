@@ -45,6 +45,15 @@ class TestAutoFrame(IsolatedTestCase):
             headless.edit_video(self.root / "revision.mp4", video=child, replace_text=["Demo", "Live"], check="media")
             self.assertEqual(review.record(self.root / "revision.mp4")["request"]["crop_paths"], review.record(child)["request"]["crop_paths"])
 
+    def test_a_frame_nearly_as_wide_as_the_picture_keeps_who_is_at_its_side(self):
+        source = self.media_dir / "Square.mp4"
+        media.capture([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=navy:s=360x360:r=30:d=1,drawbox=0:120:50:50:white:fill",
+                       "-pix_fmt", "yuv420p", str(source)], check=True)
+        with mock.patch("framx.follow.subjects", return_value=[{"faces": [[0, .33, .14, .14]]}] * 8):
+            versions.deliver_versions(source, self.root / "cuts", ["288x360"], check="media", sidecars="none")
+        [tall] = (self.root / "cuts").glob("*.mp4")
+        self.assertGreater((frame(tall, .5)[160].min(axis=1) > 160).sum(), 50)  # of 320 columns: a crop of the middle shows 15
+
     def test_a_shot_takes_its_zoom_along_into_another_shape(self):
         shot = {"source": str(make_video(self.media_dir / "page.mp4")), "in": 0, "out": 2}
         page, face = [{"screen": True, "faces": []}] * 8, [{"faces": [[.3, .1, .1, .2]]}] * 8
