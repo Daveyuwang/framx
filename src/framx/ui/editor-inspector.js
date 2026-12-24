@@ -55,7 +55,7 @@ export function createInspector(context, studio) {
     const reshaped = set.size !== "source" && set.size !== st.source_size;
     const follows = followsCrop(st, set);
     const widened = follows && set.size === st.size && d.clips.some(c =>
-      !c.removed && !c.camera && !c.own_fit && !c.own_focus && widenedFollow(c.tracking));
+      !c.removed && !c.camera && !c.own_fit && !Array.isArray(c.own_focus) && widenedFollow(c.tracking));
     const crop = follows ? tx("ui.follow") + (widened ? ", " + tx("format.bars") : "") : tx("format.cropped");
     const fill = { crop, pad: tx("format.bars"), blur: tx("format.blurred"), auto: tx("format.automatic") }[shownFit(st, set)];
     const tracks = d.audio.filter((a) => !a.removed);
