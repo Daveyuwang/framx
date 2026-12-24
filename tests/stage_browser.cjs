@@ -219,7 +219,7 @@ async function workflow(browser,width,colorScheme,zh) {
     await now.getByText("#FFD60A",{exact:true}).waitFor();
     const listed=await now.locator(".saves").innerText();
     assert.match(listed,zh?/字幕 1 文字\s+One dial\.\s+Turn it up\./:/Subtitles 1 text\s+One dial\.\s+Turn it up\./);
-    assert.match(listed,zh?/镜头 1 运镜\s+无\s+从 0\.\d+, 0\.5, 1; 到 /:/Shot 1 camera move\s+None\s+from 0\.\d+, 0\.5, 1; to /);
+    assert.match(listed,zh?/镜头 1 运镜\s+无\s+固定画面, \d+%, 50%\s/:/Shot 1 camera move\s+None\s+Fixed frame, \d+%, 50%\s/);
     assert.equal(await versions.locator('[data-save="v1"] .saves').count(),0);
     await capture("versions");
     // Reuse the live player to annotate an exact location. Only the explicit handoff shares it.

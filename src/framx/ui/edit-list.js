@@ -1,6 +1,7 @@
 // What an edit changed and what framx can keep from it, in the page's words.
 import { tx } from "./i18n.js";
 import { clock, facts, h, plural, shape } from "./api.js";
+import { TEXT_POSITIONS, cameraHolds, describeCameraMove } from "./draft-model.js";
 
 const TRACKS = { video: tx("compare.shot"), overlays: tx("ui.overlay"), audio: tx("ui.audio"), subtitles: tx("ui.subtitles"),
   caption_words: tx("compare.captionWord"), subtitle_tracks: tx("ui.subtitleTrack") };
@@ -16,17 +17,29 @@ const FIELDS = {
   voice_clean: tx("layers.cleanVoice"), stabilize: tx("clips.stabilize"), smooth: tx("clips.smooth"), hide: tx("blur.title"), from: tx("ui.from"), to: tx("layers.to"),
 };
 const FITS = { crop: tx("inspector.crop"), cover: tx("inspector.crop"), contain: tx("editList.wholePicture"), pad: tx("inspector.bars"), blur: tx("inspector.blur"), auto: tx("ui.auto") };
+const SECONDS = new Set(["in", "out", "start", "end", "land", "duration", "fade_in", "fade_out", "j_cut", "l_cut"]);
+const SHARES = new Set(["focus", "position", "box", "region", "from", "to"]); // of the picture
+const UNITS = { speed: "x", zoom: "x", gain: " dB" };
 const named = key => FIELDS[key]?.toLowerCase() || (/^\d+$/.test(key) ? String(+key + 1) : key.replaceAll("_", " "));
 const joined = (parts, mark) => parts.flatMap((part, i) => (i ? [mark, part] : [part]));
 
 function shown(value, key) {
   if (key === "loudness") return value ? `${value} LUFS` : tx("editList.asRecorded");
   if (typeof value === "boolean") return value ? tx("ui.on") : tx("ui.off");
-  if (value == null) return tx("ui.none");
-  if (Array.isArray(value)) return joined(value.map(part => shown(part)), ", ");
+  if (value == null || value === "none") return tx("ui.none");
+  if (typeof value === "number") {
+    return SECONDS.has(key) ? tx("ui.secondsValue", +value.toFixed(3)) : SHARES.has(key) ? `${Math.round(value * 100)}%` : value + (UNITS[key] || "");
+  }
+  // A camera's place is x, y and its zoom.
+  if (Array.isArray(value)) return joined(value.map((part, i) => shown(part, value.length === 3 && i === 2 ? "zoom" : key)), ", ");
+  if (key === "camera" && value.from) { // else a text about a long value
+    const { from, to } = value;
+    return [describeCameraMove(value), ", ", shown(cameraHolds(value) ? from.slice(0, 2) : { from, to }, "from")];
+  }
   if (typeof value === "object") return joined(Object.entries(value).map(([name, part]) => [`${named(name)} `, shown(part, name)]), "; ");
   if (/^#[\da-f]{6}/i.test(value)) return [h("i", { class: "swatch", style: { background: value } }), value];
-  return key === "fit" && FITS[value] || String(value);
+  if (key === "focus" && value === "follow") return tx("editList.followTheSubject");
+  return key === "fit" && FITS[value] || key === "position" && TEXT_POSITIONS.find(([id]) => id === value)?.[1] || String(value);
 }
 
 const stretches = (value) => (!value ? tx("ui.none") : typeof value === "string" ? value
