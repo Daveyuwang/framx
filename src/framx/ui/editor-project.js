@@ -258,6 +258,13 @@ export function createProject(context, studio) {
     card.scrollIntoView({ block: "start" });
   }
 
+  // What is selected, by its place among the rows that a save keeps.
+  function selection() {
+    const place = (rows, i) => (rows?.[i] && !rows[i].removed ? rows.slice(0, i).filter((row) => !row.removed).length : null);
+    const { clips, audio, overlays } = draft();
+    return { selected: place(clips, ui.selected), selectedAudio: place(audio, ui.selectedAudio), selectedOverlay: place(overlays, ui.selectedOverlay) };
+  }
+
   async function saveEdit(andCheck = false) {
     if (ui.busy || !dirty() || !studio.layers.validLayers()) return;
     let offer = false;
@@ -267,7 +274,7 @@ export function createProject(context, studio) {
     el.script.inert = el.side.inert = true;
     studio.shell.drawTop(); studio.assistant.drawSide();
     try {
-      const body = buildSaveBody(server.clip, draft());
+      const body = buildSaveBody(server.clip, draft()), chosen = selection();
       const r = await api(`clips/${server.clipId}/save`, { ...body, version: server.clip.version, check: andCheck, eid: window.__framxEid || null });
       if (!shell.isConnected) return;
       server.clip = r.state;
@@ -281,6 +288,7 @@ export function createProject(context, studio) {
       ui.changesFirst = true;
       ui.checkError = r.check_error ? { version: r.state.version, message: tx("project.savedTheCheckFailed", r.check_error) } : null;
       studio.checks.loadPreview(r.state);
+      if (Object.values(chosen).some((i) => i != null)) Object.assign(ui, chosen);
       const sent = r.notified ? tx("project.reviewSentBackToYourAgent") : "";
       if (r.notified) server.reviewing = false;
       if (r.warning) toast(r.warning + sent, true);

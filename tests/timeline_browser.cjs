@@ -180,6 +180,8 @@ async function workflow(browser,width,colorScheme,zh) {
     await page.keyboard.press("Meta+s");
     assert.deepEqual((await (await slowed).json()).state.clips.map(c=>c.smooth),[undefined,true]);
     assert.equal((await request("read")).frames,204);
+    await page.getByText(zh?"已渲染":"Rendered").first().waitFor();
+    assert.ok(await smooth.isChecked()); // the second shot is still selected
   }
   assert.deepEqual(errors,[]);
   console.log(width,colorScheme,"one undo, 132 decoded frames, reload");
