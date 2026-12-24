@@ -424,9 +424,26 @@ def state(out: str) -> dict:
             "profile": memory.profile()}
 
 
+SAVING = set()  # what stops each save that is going on
+
+
 def save(out: str, body: dict, lock: threading.Lock) -> dict:
-    with lock:
-        return _save(out, body)
+    SAVING.add(cancel := threading.Event())
+    try:
+        with lock:
+            return _save(out, body, cancel)
+    finally:
+        SAVING.discard(cancel)
+
+
+def stop_saving(patience=5):
+    """End the saves that are going on, before framx itself ends, and give them time to take their unfinished files away. The movies
+    stay as they were, and the changes stay unsaved."""
+    for cancel in list(SAVING):
+        cancel.set()
+    end = time.monotonic() + patience
+    while SAVING and time.monotonic() < end:
+        time.sleep(.05)
 
 
 CHANGED = ("This video changed outside framx after it was rendered, and rendering it here would replace that change. "
@@ -1097,14 +1114,14 @@ def _problems(n: dict, found: list[dict]) -> list[dict]:
                     for k, (s, e) in enumerate(cuts[1]) for j, (a, b) in enumerate(cuts[1][:k]) if a < e and s < b]
 
 
-def _save(out: str, body: dict) -> dict:
+def _save(out: str, body: dict, cancel=None) -> dict:
     rec = _current_render(out, body)
     index = cache(edit.Index)
     _validate_fixes(body, index)
     notes: list[str] = []
     own = _edited_timeline(rec, body, index, notes=notes)
     tl = laid_out(rec, own, body)
-    r = render_timeline(tl, out, by="user", use_defaults=False, fixes=body.get("fixes") or [])
+    r = render_timeline(tl, out, by="user", use_defaults=False, fixes=body.get("fixes") or [], cancel=cancel)
     drafts.keep(rec, drafts.timeline_id(rec), None)  # saved now
     warning = None
     try:

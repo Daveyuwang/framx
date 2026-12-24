@@ -244,6 +244,7 @@ async def stoppable(work, *args, **kwargs):
 def stop_working(signum, frame):
     """End the server as its host asks, but let the work in progress stop first and take its unfinished files away. The
     main thread cannot wait for it, because the work reports its progress there."""
+    from .review import stop_saving
     signal.signal(signum, signal.SIG_DFL)
     for cancel in list(WORKING):
         cancel.set()
@@ -252,6 +253,7 @@ def stop_working(signum, frame):
         end = time.monotonic() + 5
         while WORKING and time.monotonic() < end:
             time.sleep(.05)
+        stop_saving(max(0, end - time.monotonic()))
         os.kill(os.getpid(), signum)
     threading.Thread(target=leave, daemon=True).start()
 

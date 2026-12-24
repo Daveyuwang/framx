@@ -803,7 +803,9 @@ def main():
             except KeyboardInterrupt:
                 pass
             finally:
+                from .review import stop_saving
                 page.unpublish()
+                stop_saving()
         elif a.cmd == "usage":
             from . import usage
             if a.static or a.without:
