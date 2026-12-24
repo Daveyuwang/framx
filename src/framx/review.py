@@ -26,7 +26,9 @@ def record(output) -> dict:
     path = record_path(out)
     if moved := render.moved_record(out):  # a copy, or another export now has this name
         return moved
-    if not out.exists() or not path.exists():
+    if not out.exists():
+        raise LookupError(f"{output}: no such file")
+    if not path.exists():
         raise LookupError(f"{output} was not rendered by framx: render it first")
     rec = json.loads(path.read_text())
     if "timeline" not in rec:

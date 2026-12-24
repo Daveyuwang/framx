@@ -303,8 +303,9 @@ class TestChatLayers(IsolatedTestCase):
                     r = await client.call_tool("edit_video", {"output": str(self.out), **bad})
                     self.assertTrue(r.is_error)
                     self.assertIn(hint, r.content[0].text)
-                r = await client.call_tool("frames", {"video": str(self.root / "moved.mp4"), "times": [1]})
-                self.assertIn("moved.mp4: no such file", r.content[0].text)
+                for tool, more in (("frames", {"times": [1]}), ("review", {})):
+                    r = await client.call_tool(tool, {"video": str(self.root / "moved.mp4"), **more})
+                    self.assertIn("moved.mp4: no such file", r.content[0].text)
                 reply = await client.call_tool("edit_video", {"video": self.clip, "output": str(self.out),
                                                             "overlays": {"text": "Lunch"}, "pictures": False})
                 self.assertFalse(reply.is_error, reply.content[0])

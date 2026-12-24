@@ -20,7 +20,7 @@ Open a saved clip and select **Settings → Export project**. Or run the command
 framx export clip.mp4
 ```
 
-Look for `clip project/` beside the movie. The project points back to the originals, so keep your source files in place. Share those files too when moving to another Mac.
+Look for `clip project/` beside the movie. If a folder of yours already has that name, framx leaves it alone and writes `clip project 2/`. The project points back to the originals, so keep your source files in place. Share those files too when moving to another Mac.
 
 ## Choose a format {#format}
 
