@@ -20,6 +20,7 @@ STEPS = 20         # new pictures in a second. With fewer, a movement looks like
 NEAR = .05         # of the way to the next picture. This close to a recorded one, that one shows itself
 HELD = 3           # pictures long. One that stays this long was meant to stay
 ROOM = 4e9         # bytes of drawn pictures kept
+VERSION = 3        # of the drawing
 
 
 def _lacking(info, speed, fps) -> bool:
@@ -165,7 +166,7 @@ def _part(c, fps) -> tuple:
 def _kept(c, fps) -> Path:
     path, *part = _part(c, fps)
     st = Path(path).stat()
-    key = json.dumps([path, st.st_size, st.st_mtime_ns, str(fps), *part, 2, *probe(path).get("stored", ())])
+    key = json.dumps([path, st.st_size, st.st_mtime_ns, str(fps), *part, VERSION, *probe(path).get("stored", ())])
     return cache_dir() / "smooth" / f"{hashlib.sha1(key.encode()).hexdigest()[:20]}.mp4"
 
 

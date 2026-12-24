@@ -144,6 +144,11 @@ class TestPicture(SmoothCase):
                 self.assertLess(off.mean(), .75)
                 self.assertLess(off.max(), 16)
 
+    def test_an_upright_shot_does_not_flicker(self):
+        upright = self.recording("upright.mp4", encoder=("-vf", "transpose", "-c:v", "libx264", "-crf", 8, "-pix_fmt", "yuv420p"))
+        levels = self.frames({"size": f"{H}x{W}", **self.shot(source=upright)}).mean((1, 2))
+        self.assertLess(abs(np.diff(levels)).max(), 1)
+
     def test_apple_draws_them_where_it_can(self):
         if not HELPER:
             self.skipTest("This Mac has no Swift compiler.")

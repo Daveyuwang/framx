@@ -477,13 +477,13 @@ OVER = "overlay=alpha=straight"
 def _drawn(c) -> list[str]:
     """How this version draws what an older one drew in another way: the blurred surround of a picture, which used to keep sharper
     shapes and harder colours, a look, which used to be slightly green, a camera move, whose colours used to be converted last, a
-    steadied shot, by the version that planned its path, and an HDR recording with transparency or on top, whose lower part used to
-    be missing. Frames from then are not used again beside new ones."""
+    steadied shot, by the version that planned its path, smooth motion, by the version that drew it, and an HDR recording with
+    transparency or on top, whose lower part used to be missing. Frames from then are not used again beside new ones."""
     blurred = c.get("fit") == "blur" or c.get("background") == "blur"
     clear = blurred and (c.get("alpha") or c.get("image") and probe(c["image"])["alpha"])
     return (["defocus-v5"] * blurred + ["straight"] * bool(clear) + ["tones"] * bool(c.get("look"))
             + ["move-v2"] * bool(c.get("camera")) + [f"steady-v{stabilize.VERSION}"] * bool(c.get("stabilize"))
-            + ["whole"] * bool(c.get("hdr") and (c["kind"] == "media" or c.get("alpha"))))
+            + [f"smooth-v{smooth.VERSION}"] * bool(c.get("smooth")) + ["whole"] * bool(c.get("hdr") and (c["kind"] == "media" or c.get("alpha"))))
 
 
 def _defocus(tag, w, h, edges):
