@@ -452,7 +452,7 @@ framx deliver-versions v2.mp4 Posts --size 9:16 --size 1:1 \
   --sidecars none --sheet auto --at 1 --at 3
 ```
 
-In the default check, framx reads each written subtitle from the encoded picture in each size. A line it cannot read sets that version to `needs_review` and names the frame to look at. Check the reported scope before relying on the result. A plain MP4 or an explicitly adopted external edit can also supply several sizes. Its picture stays a single clip, including any burned-in words. A changed native source still stops the export.
+In the default check, framx reads each written subtitle from the encoded picture in each size. A line it cannot read sets that version to `needs_review` and names the frame to look at. Check the reported scope before relying on the result. A plain MP4 or an explicitly adopted external edit can also supply several sizes. It is [framed shot by shot](#deliver-several-sizes), and burned-in words stay part of its picture. A changed native source still stops the export.
 
 ## Read the result
 
