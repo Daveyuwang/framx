@@ -76,7 +76,7 @@ def _is_small(across, down):
 def lay_out(request, saved, keep=(), graphics=(), *, cancel=None):
     """Place the small layers of a `saved` edit for the new size in `request`. Their boxes are shares of the frame, so a
     narrower one would draw a name plate at half its size. A layer keeps its size against the short side and its margin to
-    the edge it is near, and layers drawn on one another move together. They stay clear of captions, of the edge of a
+    the edge it is near. Layers drawn on one another move together, and so do pictures side by side. They stay clear of captions, of the edge of a
     padded picture, of a product on a plain background that they stood beside, of a phone app's buttons and of the layers
     in `keep`, or placed anew by the caller, which stay. `graphics` from full_frame go exactly over the shot they are on."""
     if not saved["request"].get("overlays"):
@@ -245,6 +245,13 @@ def _hit(one, other, gap=0):
             and one[1] < other[3] + gap and other[1] < one[3] + gap)
 
 
+def _paired(one, other):
+    """Whether two pictures stand side by side or one above the other, as before and after do: in line, with less than one of them between."""
+    return any(abs(one[i] - other[i]) + abs(one[i + 2] - other[i + 2]) < .1 * (one[i + 2] - one[i])
+               and max(one[j], other[j]) - min(one[j + 2], other[j + 2]) < min(one[j + 2] - one[j], other[j + 2] - other[j])
+               for i, j in ((0, 1), (1, 0)))
+
+
 def _moved(rect, step):
     k, dx, dy = step
     return rect[0] * k + dx, rect[1] * k + dy, rect[2] * k + dx, rect[3] * k + dy
@@ -255,7 +262,7 @@ def _around(rects):
 
 
 def _groups(layers, w, h):
-    """The layers to move, those drawn on one another as one group and those nearest to the top or bottom first. A split
+    """The layers to move, those drawn on one another or paired as one group and those nearest to the top or bottom first. A split
     screen, a cutaway and a band from side to side keep their share of the frame, and so does what is drawn on them."""
     share = lambda layer: max((r[2] - r[0]) * (r[3] - r[1]) for r in layer.was) / (w * h)
     layers = [layer for layer in layers if not layer.picture or share(layer) < .9]
@@ -264,7 +271,8 @@ def _groups(layers, w, h):
         and all(_is_small((r[2] - r[0]) / w, (r[3] - r[1]) / h) for r in layer.was))
     groups = []
     for layer in layers:
-        meets = lambda other: _together(layer.now, other.now) and any(_hit(a, b) for a in layer.was for b in other.was)
+        meets = lambda other: _together(layer.now, other.now) and any(
+            _hit(a, b) or layer.picture and other.picture and _paired(a, b) for a in layer.was for b in other.was)
         near = [group for group in groups if any(map(meets, group))]
         groups = [group for group in groups if group not in near] + [[*(other for group in near for other in group), layer]]
     groups = [group for group in groups if all(map(small, group)) and not all(layer.named for layer in group)]

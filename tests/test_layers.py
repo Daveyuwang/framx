@@ -114,6 +114,22 @@ class LayersTest(SessionTestCase):
                                 {"text": "Rae", "position": [.2, .8], "size": .06, "start": 1})
         self.assertGreater(name["position"][1] * 640, self.pixels(plate)[1] + 40)
 
+    def test_pictures_side_by_side_stay_a_pair(self):
+        """In every shape, also where captions leave little room. Two logos in opposite corners have nothing to do with each other."""
+        row, column = ([{"image": self.plate, "box": box} for box in boxes] for boxes in (
+            ([.255, .15, .22, .29], [.525, .15, .22, .29]), ([.3, .15, .4, .17], [.3, .34, .4, .17])))
+        words = {"subtitles": [{"start": 0, "end": 2, "text": "We left before dawn and drove along the empty coast road"}]}
+        for pair, frame, along in ((row, "640x360", 0), (column, "360x640", 1)):
+            for size in ((360, 640), (360, 360), (360, 450), (640, 360)):
+                for options in ({}, words):
+                    first, second = (self.pixels(o, size) for o in self.laid(*pair, size="%dx%d" % size, frame=frame, **options))
+                    with self.subTest(size=size, frame=frame, **options):
+                        self.assertLess(first[along + 2], second[along])
+                        self.assertAlmostEqual(first[1 - along], second[1 - along], delta=1)
+                        self.assertAlmostEqual(first[2] - first[0], second[2] - second[0], delta=1)
+        logos = self.laid(*({"image": self.plate, "box": [x, .05, .15, .08]} for x in (.05, .8)))
+        self.assertEqual([right - left for left, _, right, _ in map(self.pixels, logos)], [96, 96])
+
     def test_the_part_that_shows_of_a_transparent_picture(self):
         label = self.picture("label.png", (640, 360), (0, 0, 255, 255), (200, 300, 439, 329))
         [o] = self.laid({"image": label, "box": [0, 0, 1, 1]})
