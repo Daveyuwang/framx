@@ -1595,6 +1595,13 @@ def remember_movie(rec, data, folder=None):
         pass  # Auxiliary cache failure must not roll back the movie or its history.
 
 
+def keep_versions(rec):
+    """File a movie's record with its versions, before another movie takes the name. A backup of it that is put back has them again."""
+    data = read_json(rec) or {}
+    for filed in _movies().glob(f"*-{data['movie_hash'][:16]}.json") if data.get("movie_hash") and data.get("history") else ():
+        write_json(filed, data)
+
+
 def moved_record(path):
     """The edit behind a renamed, moved or copied movie, found by its exact bytes. A copy of an earlier version finds
     that version. The original's record stays as it is, and this gives no right to render over the file."""

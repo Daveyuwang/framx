@@ -49,9 +49,11 @@ def reopen(output) -> dict:
     can be saved where it is. The original's record stays."""
     out = Path(output).expanduser().resolve()
     if moved := render.moved_record(out):
+        if not (same := _earlier_cut(record_path(out), moved)):  # another movie had this name
+            render.keep_versions(record_path(out))
         if old := moved.pop("renamed", None):
-            if not _earlier_cut(record_path(out), moved):
-                record_path(out).unlink(missing_ok=True)  # the versions of another movie that had this name are not its own
+            if not same:
+                record_path(out).unlink(missing_ok=True)  # its versions are not the ones of this movie
             render.save_record(record_path(out), moved, own=moved.get("history") or ())
             drafts.follow(old, moved)
             edit_log.follow(old, out)

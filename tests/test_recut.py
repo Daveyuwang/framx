@@ -126,6 +126,15 @@ class TestRecut(IsolatedTestCase):
         self.assertEqual(back["request"], self.saved["request"])
         self.assertEqual([(save["id"], save["by"]) for save in back["history"]], [("v1", "agent"), ("v2", "user")])
 
+    def test_a_movie_that_another_replaced_has_its_versions_again_when_it_is_put_back(self):
+        other, saves = self.root / "Other.mp4", lambda movie: [save["by"] for save in review.reopen(movie)["history"]]
+        render.render_timeline({"size": "320x180", "video": [{"color": "#204060", "duration": 1}], "captions": False}, other)
+        render.render_timeline({**self.saved["request"], "overlays": []}, self.out, by="user", use_defaults=False)
+        backup = Path(shutil.copy2(self.out, self.root / "Backup.mp4"))
+        other.replace(self.out)
+        self.assertEqual(saves(self.out), [])
+        self.assertEqual(saves(backup.replace(self.root / "Back.mp4")), ["agent"])
+
     def test_a_renamed_mov_continues_its_edit_and_becomes_an_mp4(self):
         movie = self.root / "Two.mov"
         headless.edit_video(movie, video=self.out, trim=[0, .5], sidecars="none", check="media")
