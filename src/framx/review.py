@@ -439,6 +439,8 @@ def _moves(rec: dict, tl: dict, origins: list[dict]):
             if "at" in base:  # of the nearest shot that shows this moment, also when that one was taken out
                 near = sorted((j for j, other in enumerate(origins) if other.get("i") is not None), key=lambda j: abs(j - k))
                 _hold(rec, tl, base, [*((int(origins[j]["i"]), video[j]) for j in near), *enumerate(rec["request"]["video"])])
+            if base.get("camera"):
+                _land(base, float(base["duration"]) if "duration" in base else (base["out"] - base["in"]) / float(base.get("speed", 1)), fps)
             continue
         c = n["video"][int(row["i"])]
         ranged = c["kind"] in ("clip", "sequence")
@@ -454,15 +456,20 @@ def _moves(rec: dict, tl: dict, origins: list[dict]):
             if base.get("zoom") or base.get("camera"):
                 base.update(timeline.move_piece(c, t0, lasts, c["speed"] / speed if ranged else 1, fps, n["size"]))
             continue
-        if not (cam := base.get("camera")) or length >= float(c["frames"] / fps) - 1e-6:
-            continue
-        begins, land = float(cam.get("start") or 0), None if cam.get("land") is None else min(float(cam["land"]), length)
-        if land is not None and float(cam["land"]) <= begins:
-            continue  # not a move, which timeline.normalize explains
-        start = min(begins, max(0.0, (length if land is None else land) - 2 / fps))
-        if start != begins or land is not None and land != cam["land"]:
-            base["camera"] = {**cam, **({"land": round(land, 3)} if land is not None else {}),
-                              **({"start": round(start, 3)} if "start" in cam or start else {})}
+        if base.get("camera") and length < float(c["frames"] / fps) - 1e-6:
+            _land(base, length, fps)
+
+
+def _land(base: dict, length: float, fps: float):
+    """Bring the start and the land of a shot's camera move inside its length."""
+    cam = base["camera"]
+    begins, land = float(cam.get("start") or 0), None if cam.get("land") is None else min(float(cam["land"]), length)
+    if land is not None and float(cam["land"]) <= begins:
+        return  # not a move, which timeline.normalize explains
+    start = min(begins, max(0.0, (length if land is None else land) - 2 / fps))
+    if start != begins or land is not None and land != cam["land"]:
+        base["camera"] = {**cam, **({"land": round(land, 3)} if land is not None else {}),
+                          **({"start": round(start, 3)} if "start" in cam or start else {})}
 
 
 # What a shot shows of its file and how, apart from its zoom or camera.

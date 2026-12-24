@@ -443,6 +443,8 @@ class TestCameraReports(CameraMedia):
         # a trim keeps the move and its timing inside the new length
         self.assertEqual(edited({"i": 0, "in": 0, "out": 1.2}, {"i": 1})["video"][0]["camera"], {**MOVE, "land": 1.2})
         self.assertEqual(edited({"i": 0, "in": 1.7, "out": 2}, {"i": 1})["video"][0]["camera"], {**MOVE, "start": 0.167, "land": 0.3})
+        added = edited({"i": 0}, {"image": self.picture, "duration": 1, "camera": MOVE})["video"][1]  # as in a photo that is new
+        self.assertEqual(added["camera"], {**MOVE, "land": 1})
         # split at 1 s with 0.5 s of the frame there held between the parts: each part shows the windows the clip showed
         # at its frames, and the hold the window at 1 s, in the same cropped picture
         tl2 = edited({"i": 0, "in": 0, "out": 1}, {"source": self.video, "at": 1, "duration": 0.5}, {"i": 0, "in": 1, "out": 2}, {"i": 1})

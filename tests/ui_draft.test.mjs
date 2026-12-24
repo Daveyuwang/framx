@@ -1271,6 +1271,8 @@ test("stage uses visible pixels, saved camera tracks and the same editable coord
   assert.ok(Math.abs(x+w/2-.5)<.0001 && Math.abs(y+h/2-.5)<.0001);
   assert.ok(Math.abs(h-.75)<.0001); // each edge moves as in the movie
   assert.deepEqual(cameraBox(row,[540,960],1.9,2,{fps:10}),cameraBox(row,[540,960],0,2,{key:"to"})); // the last frame has landed
+  Object.assign(row.camera,{start:1.9,land:3}); // of a shot that is now shorter: framx saves both inside its length
+  assert.deepEqual([1.8,1.9].map(t=>cameraBox(row,[540,960],t,2,{fps:10})),["from","to"].map(key=>cameraBox(row,[540,960],0,2,{key})));
   const layer = focus => focusPosition({picture:[1600,900],focus,box:[0,0,1,1]},[900,1600]);
   assert.equal(layer(undefined),"");
   assert.deepEqual([layer([.5,.5]),layer([0,.5]),layer([1,.5])],["50% 50%","0% 50%","100% 50%"]);

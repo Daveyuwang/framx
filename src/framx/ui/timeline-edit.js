@@ -1,6 +1,6 @@
 // All time coordinates are output seconds. Convert once, at the selected source boundary.
 import { clipDuration, clipSourceRange, hasSourceRange, parseFps, said, sameCamera } from "./draft.js";
-import { cameraBox, shapeOf } from "./stage-geometry.js";
+import { cameraBox, cameraTimes, shapeOf } from "./stage-geometry.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const seconds = v => Math.round(v * 1e6) / 1e6;
@@ -164,14 +164,14 @@ export function applyDrag(d, { kind, index }, result) {
 
 // The part of a shot's camera move that its frames from `begins` up to `ends` show, as timeline.camera_piece in framx divides it.
 function cameraPiece(row, frame, fps, length, begins, ends) {
-  const { start = 0, land, ease, part: [p0, p1] = [0, 1] } = row.camera, still = { start: 0, land: null, ease };
+  const { ease, part: [p0, p1] = [0, 1] } = row.camera, still = { start: 0, land: null, ease };
   const due = (t) => (Math.abs(t * fps - Math.round(t * fps)) < 6e-4 * fps ? Math.round(t * fps) : Math.ceil(t * fps));
-  const first = due(start), last = land == null ? length - 1 : due(land) - 1; // the frames that start and land the move
+  const [first, end] = cameraTimes(row.camera, length / fps, fps).map(due), last = end - 1; // the frames that start and land the move
   const [from, to] = [first, last].map((k) => clamp(k, begins, ends - 1));
   const whole = { picture: row.picture, camera: { ...row.camera, start: first / fps, land: (last + 1) / fps } };
   const widest = cameraBox({ picture: row.picture }, frame)[2];
   const at = (k) => {
-    const [x, y, w, h] = cameraBox(whole, frame, k / fps, 0, { fps });
+    const [x, y, w, h] = cameraBox(whole, frame, k / fps, length / fps, { fps });
     return [x + w / 2, y + h / 2, widest / w];
   };
   if (from === to) return { from: at(from), to: at(from), ...still };

@@ -203,13 +203,19 @@ export function viewPoint(view, at, share) {
   return [left+across*(.5-x)/wide,top+down*(.5-y)/high,view.zoom ? wide/view.place[2] : 1];
 }
 
+// When a shot's camera move starts and lands, in seconds of the shot: a shot that became shorter still shows where it lands.
+export function cameraTimes({ start = 0, land }, length, fps) {
+  const end = Math.min(land ?? length,length);
+  return [Math.min(start,Math.max(0,end-2/fps)),end];
+}
+
 export function cameraBox(row, frame, elapsed, length, { focus, key, fps = Infinity } = {}) {
   if (!row.picture) return [0,0,1,1];
   const window = (point) => cameraWindow(row.picture,frame,point);
   let box;
   if (row.camera && !key) { // each edge moves, and the last frame shows where it lands
-    const { from, to, start = 0, land, ease, part } = row.camera, end = window(to);
-    const t = eased((elapsed-start) / Math.max(.001,(land ?? length)-1/fps-start),ease,part);
+    const { from, to, ease, part } = row.camera, end = window(to), [start,land] = cameraTimes(row.camera,length,fps);
+    const t = eased((elapsed-start) / Math.max(.001,land-1/fps-start),ease,part);
     box = window(from).map((v,i)=>v+(end[i]-v)*t);
   } else box = window(key ? row.camera[key] : Array.isArray(focus) && typeof focus[0] === "number" ? [...focus,1].slice(0,3) : [.5,.5,1]);
   const [x,y,r,b] = box;
