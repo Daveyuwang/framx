@@ -133,12 +133,12 @@ export function createMedia(root, invalidate, failed) {
   let wanted = [], visible = [], behind = 0;
 
   function listen(node, deck) {
-    node.addEventListener("error",()=>{ if (deck.node === node && wanted.includes(deck)) failed(); });
+    node.addEventListener("error",()=>{ if (deck.node === node && wanted.includes(deck)) failed(node); });
     for (const event of ["load","loadeddata","loadedmetadata","seeked"]) node.addEventListener(event,invalidate);
   }
   function sound() {
     const node = h("audio", { preload:"metadata" });
-    node.addEventListener("error",()=>{ if ([...audio.values()].includes(node)) failed(); });
+    node.addEventListener("error",()=>{ if ([...audio.values()].includes(node)) failed(node); });
     return node;
   }
   function silence(id) {
@@ -311,7 +311,8 @@ export function createMedia(root, invalidate, failed) {
     const shots = done < .999 ? [tl.segs[k-1],seg] : [seg];
     wanted = [];
     for (const s of shots) wanted.push(load(d.clips[s.draftIndex],s.draftIndex));
-    if (wanted.some(({node})=>node?.error)) { failed(); return; }
+    const lost = wanted.find(({node})=>node?.error);
+    if (lost) { failed(lost.node); return; }
     const late = shots.map((s,i)=>drawShot(wanted[i],st,d,s,t,frame,playing,crop,s === seg ? Math.min(1,done) : 1-done,s === seg)).at(-1);
     behind = Math.min(late,t-seg.t);
     // The last decoded picture stays on screen until every shot has its own, and no shot shows what comes before its first picture.

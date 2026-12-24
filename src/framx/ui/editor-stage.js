@@ -5,7 +5,7 @@ import { clipSourceRange, frameAt, inFrame, reshapes } from "./draft.js";
 import { clamp, parseSize, round3 } from "./editor-utils.js";
 import { GUIDES, cameraBox, frameIn, shapeOf, viewPoint } from "./stage-geometry.js";
 import { createLayers } from "./stage-layers.js";
-import { canCompose, createMedia } from "./stage-media.js";
+import { canCompose, createMedia, mediaURL } from "./stage-media.js";
 
 export function createStage(context, studio) {
   const { draft, savedChip, server, shell, togglePlay, ui, video } = context;
@@ -23,7 +23,8 @@ export function createStage(context, studio) {
   const layers = createLayers(edit,context,studio,{ pause,transient,failed });
   const observer = new ResizeObserver(resize);
   let screen, owner, timeline, frame, dims, bounds;
-  let live = false, playing = false, available = false, blocked = false, dragging = false;
+  let live = false, playing = false, available = false, dragging = false;
+  let unplayable = null; // the address of a file that the browser cannot play
   let cropping = null, at = 0, start = 0, raf = 0, pending = 0;
 
   const time = () => live ? at : video.currentTime || 0;
@@ -31,6 +32,7 @@ export function createStage(context, studio) {
   // A playhead that stands still is where the movie's frame under it starts.
   const now = () => paused() && owner ? round3(frameAt(time(),owner.fps)/owner.fps) : time();
   const moment = () => clamp(now(),0,Math.max(0,timeline.total-1/owner.fps));
+  const uses = url => [draft().clips,draft().overlays,draft().audio].flat().some(row=>!row.removed && mediaURL(row) === url);
   const span = () => timeline.segs.findLast(s=>s.t <= moment()+.0006) || timeline.segs[0];
 
   function mount(parent) {
@@ -47,14 +49,15 @@ export function createStage(context, studio) {
       owner = server.clip;
       timeline = null;
       stop();
-      live = blocked = dragging = false;
-      cropping = null;
+      live = dragging = false;
+      cropping = unplayable = null;
       layers.clear();
       media.clear();
     }
     if (timeline !== ui.timeline) {
       timeline = ui.timeline;
-      available = !blocked && canCompose(owner,draft(),timeline);
+      if (unplayable && !uses(unplayable)) unplayable = null; // the edit goes on without it
+      available = !unplayable && canCompose(owner,draft(),timeline);
     }
     if (cropping && (!available || span()?.draftIndex !== cropping.index)) cropping = null;
     const shouldPlayDraft = !!(available && (timeline.dirty || dragging || cropping));
@@ -77,9 +80,9 @@ export function createStage(context, studio) {
     resize();
   }
 
-  function failed() {
-    if (!live || blocked || !shell.isConnected) return;
-    blocked = true;
+  function failed(node) {
+    if (!live || unplayable || !shell.isConnected) return;
+    unplayable = node.getAttribute("src");
     queueMicrotask(()=>{
       timeline = null;
       sync();

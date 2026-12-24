@@ -99,6 +99,15 @@ async function run(browser,width,colorScheme,zh) {
     assert.ok(await angle.evaluate(n=>n.draggable));
     const save=ask("Save and render","保存并渲染");
     assert.ok(await save.isDisabled(),"import alone changed the movie");
+    if(!mobile && !zh && colorScheme==="light") {
+      // A file that the browser cannot play turns the live picture off only while the edit has it.
+      const file="**/api/source/"+await angle.getAttribute("data-media");
+      await page.route(file,route=>route.abort());
+      await ask("Insert Angle B.mp4").click();
+      await page.getByText("This source needs a rendered preview. Use Preview changes.").waitFor();
+      await page.unroute(file);
+      await ask("Undo").click();
+    }
     await act(ask("Overlay 徽标.png","叠加 徽标.png"));
     await page.locator(".clip.t").first().waitFor();
     await act(ask("Undo","撤销"));
