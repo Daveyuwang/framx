@@ -391,7 +391,8 @@ def _inspect(path, exe, cancel):
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
     if not m and "Duration: N/A" not in err:
         raise ValueError(f"{path}: " + ("ffmpeg cannot read it as a video, a picture or a sound" if path.exists() else "no such file"))
-    info = {"duration": round(int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]), 3) if m else 0.0,  # a still has none
+    info = {"duration": round(int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]), 3) if m
+            else 0.0 if kind in IMAGES else _length(path, exe, cancel),  # a still has none
             "audio": bool(re.search(r"^\s*Stream #[^\n]*?: Audio: ", err, re.M)), "width": None, "height": None, "fps": None,
             "alpha": False, "starts": {}}
     v = re.search(r"^\s*Stream (?:group )?#[^\n]*?: (?:Video|Tile Grid): (?!.*attached pic).*?(\d{2,5})x(\d{2,5})(?:.*?([\d.]+) fps)?", err, re.M)
@@ -434,6 +435,17 @@ def _inspect(path, exe, cancel):
         info["starts"][kind] = max(0, round(float(late[1]) - float(began[1]), 6)) if late else 0
     info["own_times"] = bool(re.search(r"^Input #0, mpeg(ts)?,", err, re.M))
     return info
+
+
+def _length(path, exe, cancel) -> float:
+    """How many seconds a recording has whose file does not say, as browsers and interrupted recorders leave it: up to where its
+    last packet ends."""
+    rows = capture([exe, "-v", "error", "-i", str(path), "-map", "0:V:0?", "-map", "0:a:0?", "-c", "copy", "-f", "framecrc", "-"],
+                   cancel=cancel).stdout.decode().splitlines()
+    tick = dict(re.findall(r"^#tb (\d): (\S+)", "\n".join(rows[:20]), re.M))
+    ends = [(int(due) + int(long)) * Fraction(tick[track]) for track, due, long in
+            re.findall(r"^(\d),\s*-?\d+,\s*(-?\d+),\s*(\d+),", "\n".join(rows[-999:]), re.M)]
+    return round(float(max([0, *ends])), 3)
 
 
 def alone(path, track, seek=0) -> list[str]:
