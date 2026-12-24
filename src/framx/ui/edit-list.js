@@ -1,7 +1,7 @@
 // What an edit changed and what framx can keep from it, in the page's words.
 import { tx } from "./i18n.js";
 import { clock, facts, h, plural, shape } from "./api.js";
-import { TEXT_POSITIONS, cameraHolds, describeCameraMove } from "./draft-model.js";
+import { EASE_LABELS, TEXT_POSITIONS, cameraHolds, describeCameraMove } from "./draft-model.js";
 
 const TRACKS = { video: tx("compare.shot"), overlays: tx("ui.overlay"), audio: tx("ui.audio"), subtitles: tx("ui.subtitles"),
   caption_words: tx("compare.captionWord"), subtitle_tracks: tx("ui.subtitleTrack") };
@@ -28,7 +28,7 @@ function shown(value, key) {
   if (typeof value === "boolean") return value ? tx("ui.on") : tx("ui.off");
   if (value == null || value === "none") return tx("ui.none");
   if (typeof value === "number") {
-    return SECONDS.has(key) ? tx("ui.secondsValue", +value.toFixed(3)) : SHARES.has(key) ? `${Math.round(value * 100)}%` : value + (UNITS[key] || "");
+    return SECONDS.has(key) ? tx("ui.secondsValue", +value.toFixed(3)) : SHARES.has(key) ? `${Math.round(value * 100)}%` : +value.toFixed(key === "zoom" ? 2 : 3) + (UNITS[key] || "");
   }
   // A camera's place is x, y and its zoom.
   if (Array.isArray(value)) return joined(value.map((part, i) => shown(part, value.length === 3 && i === 2 ? "zoom" : key)), ", ");
@@ -39,6 +39,7 @@ function shown(value, key) {
   if (typeof value === "object") return joined(Object.entries(value).map(([name, part]) => [`${named(name)} `, shown(part, name)]), "; ");
   if (/^#[\da-f]{6}/i.test(value)) return [h("i", { class: "swatch", style: { background: value } }), value];
   if (key === "focus" && value === "follow") return tx("editList.followTheSubject");
+  if (key === "ease") return EASE_LABELS[value] || String(value);
   return key === "fit" && FITS[value] || key === "position" && TEXT_POSITIONS.find(([id]) => id === value)?.[1] || String(value);
 }
 
@@ -56,6 +57,9 @@ function hidden(value, key) {
 
 // An item by its path in the timeline, such as "shot 2" for /video/1.
 export const place = path => { const [, track, index] = path.split("/"); return `${TRACKS[track].toLowerCase()} ${+index + 1}`; };
+
+// Which stretch of its ease a part of a camera move takes says nothing to the user, nor does a start at 0 that was left out.
+const tells = ({ path, before, after }) => !path.endsWith("/camera/part") && !(path.endsWith("/camera/start") && !before && !after);
 
 function editLine(edit) {
   const parts = edit.path.split("/").slice(1);
@@ -93,7 +97,7 @@ const saidLine = op => h("li", {}, typeof op === "string" ? op
 
 // What changed: first in what is said, then on the timeline.
 export function editLines({ changes: said = [], edits = [], total_edits = 0 }) {
-  return [said.length || edits.length ? h("ul", { class: "edit-lines" }, said.map(saidLine), edits.map(editLine)) : null,
+  return [said.length || edits.length ? h("ul", { class: "edit-lines" }, said.map(saidLine), edits.filter(tells).map(editLine)) : null,
     total_edits > edits.length ? h("p", { class: "hint" }, tx("compare.showingTheFirst") + edits.length + tx("compare.changes")) : null];
 }
 
