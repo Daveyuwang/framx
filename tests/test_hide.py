@@ -378,6 +378,21 @@ class TestEdits(SessionTestCase, HideCase):
         self.assertEqual(covered["check"].get("findings"), None)  # it hides no faces, so none are looked for
         self.look.assert_not_called()
 
+    def test_an_area_counts_wherever_its_seconds_show(self):
+        """On a frame held from the shot and in a layer, unless they say otherwise. Another part of the file is named once."""
+        walk, area = self.recording(), {"box": [0, .35, 1, .4]}
+        first, held, second = {"source": walk, "out": .5, "hide": [area]}, {"source": walk, "at": .5, "duration": .5}, {"source": walk, "in": .5, "out": 1}
+        layer = {"source": walk, "in": .2, "start": 0, "end": .4, "box": [0, 0, .5, .5]}
+        made, _ = self.edit("a.mp4", timeline={"captions": False, "video": [first, held], "overlays": [layer]})
+        self.assertEqual((tile(self.picture(made["output"])).max(), made["notes"]), (0, []))
+        longer, _ = self.edit("b.mp4", video=made["output"], version=made["version"], replace={"/video": [first, {**held, "hide": []}, second]})
+        self.assertEqual((tile(self.picture(longer["output"])) > 0).tolist(), [False] * 15 + [True] * 30)
+        named = "video clip 3 shows another part of walk.mp4 with no area blurred. Check that what video clip 1 hides does not show there."
+        self.assertIn(named, longer["notes"])
+        titled, _ = self.edit("c.mp4", video=longer["output"], add_text={"text": "Hi", "end": .5})
+        self.assertNotIn(named, titled["notes"])
+        self.look.assert_not_called()
+
     def test_a_chat_names_a_place_in_the_movie_it_sees(self):
         walk = self.recording()
         band = {"box": [0, .35, 1, .4]}
@@ -430,13 +445,13 @@ class TestEdits(SessionTestCase, HideCase):
             self.assertEqual(save(area, None, None)[1], [None, [{"box": [0, .35, 1, .4], "in": .5}], None, None])
             pixels = tile(self.picture(movie))
             self.assertGreater(pixels[:15].min(), 1000)  # the whole tile
-            self.assertLess(pixels[15:30].max(), 500)    # only the small one in the layer
+            self.assertEqual(pixels[15:30].max(), 0)     # also in the layer with the same seconds
             self.assertEqual(save(None, faces, None)[1], [None, [{"box": [0, .35, 1, .4], "in": .5}], ["faces"], None])
             # Once every picture hides its faces the edit says so for all of it, also for what comes later.
             self.assertEqual(save({**area, "faces": True}, None, faces)[1], ["faces", [{"box": [0, .35, 1, .4], "in": .5}], None, None])
             self.assertEqual(tile(self.picture(movie)).max(), 0)
             self.assertTrue(self.page(movie)["hide_faces"])
-            self.assertEqual(save(None, shown, None)[1], [None, ["faces", {"box": [0, .35, 1, .4], "in": .5}], None, ["faces"]])
+            self.assertEqual(save(None, shown, None)[1], [None, ["faces", {"box": [0, .35, 1, .4], "in": .5}], [], ["faces"]])
         with mock.patch.object(hide, "left", return_value=[(.5, 1)]):
             saved, _ = save(None, faces, None)
         self.assertEqual([(x["kind"], x["at"], x["end"]) for x in saved["problems"]], [("face_shows", .5, 1)])

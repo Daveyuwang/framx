@@ -85,12 +85,12 @@ def placed(saved: dict, areas: list, cancel=None) -> tuple[dict, list[str]]:
     request, n = saved["request"], saved["timeline"]
     if any(len(n.get(track) or []) != len(request.get(track) or []) for track in ("video", "overlays")):
         raise ValueError("The saved record does not list the same shots and layers as its timeline.")
-    look, everywhere = captioning.caption_look(n), read(request.get("hide"), "timeline")
+    look = captioning.caption_look(n)
     block = captioning.caption_box(n, look, look["rows"]) if saved.get("cues") or n.get("subtitles") else None
     shown, notes = {track: [None] * len(request.get(track) or []) for track in ("video", "overlays")}, []
     for box, start, end in areas:
         for track, i, area, moves in footage.under(n, box, start, end, block, cancel):
-            now = shown[track][i] or of(request[track][i], everywhere, track) or {"faces": False, "areas": []}
+            now = shown[track][i] or n[track][i].get("hide") or {"faces": False, "areas": []}
             shown[track][i] = {**now, "areas": [*now["areas"], area]}
             if moves:
                 notes.append(f"The picture moves under an area in {'video clip' if track == 'video' else 'overlay'} {i + 1}. The blur is on what "
@@ -130,6 +130,7 @@ def changed(request: dict, shown: dict) -> dict:
               for track, rows in shown.items() if request.get(track)}
     faces = [now["faces"] for items in tracks.values() for item, now in items if "source" in item or "image" in item]
     every, out = bool(faces) and all(faces), {k: v for k, v in request.items() if k != "hide"}
+    hiding = {item.get("source") or item.get("image") for items in tracks.values() for item, now in items if now["faces"] or now["areas"]}
     for track, items in tracks.items():
         out[track] = []
         for row, (item, now) in zip(shown[track] or [None] * len(items), items):
@@ -138,7 +139,9 @@ def changed(request: dict, shown: dict) -> dict:
                 continue
             own = ["faces"] * (now["faces"] and not every) + [
                 {"box": box, **{k: v for k, v in (("in", first), ("out", last)) if v is not None}} for *box, first, last in now["areas"]]
-            out[track].append({**{k: v for k, v in item.items() if k != "hide"}, **({"hide": own} if own or every and "sequence" in item else {})})
+            shows = row is not None and not now["faces"] and (item.get("source") or item.get("image")) in hiding  # though another hides it
+            out[track].append({**{k: v for k, v in item.items() if k != "hide"},
+                               **({"hide": own} if own or shows or every and "sequence" in item else {})})
     return {**out, **({"hide": "faces"} if every else {})}
 
 
@@ -255,12 +258,13 @@ def _faceless(item) -> bool:
     return bool((item.get("hide") or {}).get("faces"))
 
 
-def _parts(n) -> list[tuple]:
-    """What a timeline shows with hidden faces, as (name, file, start, end) for each shot and overlay."""
+def _shown(n) -> list[tuple]:
+    """The shots and overlays of a timeline that show a video or a picture, as (name, track, index, item, file, start, end). The last
+    two are the seconds of the file that show."""
     out = []
     for name, track in (("video clip", "video"), ("overlay", "overlays")):
-        for k, c in enumerate(n.get(track) or [], 1):  # an old edit may have been saved without them
-            if not _faceless(c):
+        for k, c in enumerate(n.get(track) or []):  # an old edit may have been saved without them
+            if c["kind"] not in ("clip", "freeze", "image", "media") or "sequence" in c:
                 continue
             path = footage.file_of(c)
             whole = probe(path)["duration"]
@@ -272,8 +276,48 @@ def _parts(n) -> list[tuple]:
                 part = 0, whole
             else:
                 part = c["in"], whole if c.get("loop") else min(whole, c["in"] + (c["end"] - c["start"]) * c.get("speed", 1))
-            out.append((f"{name} {k}", path, *part))
+            out.append((f"{name} {k + 1}", track, k, c, path, *part))
     return out
+
+
+def _parts(n) -> list[tuple]:
+    """What a timeline shows with hidden faces, as (name, file, start, end) for each shot and overlay."""
+    return [(name, path, start, end) for name, _, _, c, path, start, end in _shown(n) if _faceless(c)]
+
+
+def share(tl: dict, n: dict):
+    """What one shot or overlay hides in some seconds of a file, hide in every other that shows them, such as a frame held from the
+    shot. One with a `hide` of its own decides for itself. This changes `n`, which plays the edit `tl`."""
+    from .timeline import HELD
+    rows = [(tl[track][k].get("hide"), c, *part) for _, track, k, c, *part in _shown(n)] if any(
+        item.get("hide") for track in ("video", "overlays") for item in tl.get(track) or []) else []
+    for own, c, path, start, end in rows:
+        beside, edge = (HELD, CLOSE) if start == end else (0, -CLOSE)
+        faces, areas = bool(c.get("hide")), []
+        for theirs, other, file, a, b in rows if own is None else ():
+            meets = lambda first=None, last=None: ((a - beside if first is None else first) < end + edge
+                                                   and (b + beside if last is None else last) > start - edge)
+            if theirs and file == path:
+                faces = faces or other["hide"]["faces"] and meets()
+                areas += [area for area in other["hide"]["areas"] if meets(*area[4:]) and area not in areas]
+        if own is None and (faces or areas):
+            c["hide"] = {"faces": faces, "areas": areas}
+
+
+def elsewhere(tl: dict, n: dict, before: dict | None = None) -> list[str]:
+    """Where an edit shows other seconds of a file in which it hides an area, and hides none. What the record `before` had is not
+    named again."""
+    def bare(tl, n):
+        rows = [(name, path, round(start, 1), round(end, 1), (c.get("hide") or {}).get("areas"), tl[track][k].get("hide"))
+                for name, track, k, c, path, start, end in _shown(n) if k < len(tl.get(track) or [])]
+        hiding = {path: name for name, path, _, _, areas, _ in reversed(rows) if areas}
+        return {(path, *part): (name, hiding[path]) for name, path, *part, areas, own in rows if path in hiding and not areas and own is None}
+    known, told = bare(*((before or {}).get(key) or {} for key in ("request", "timeline"))), {}
+    for (path, *part), (name, hiding) in bare(tl, n).items():
+        if (path, *part) not in known:
+            told.setdefault((path, hiding), []).append(name)
+    return [f"{', '.join(names)} show{'s' * (len(names) == 1)} another part of {Path(path).name} with no area blurred. Check that what "
+            f"{hiding} hides does not show there." for (path, hiding), names in told.items()]
 
 
 def find(n, report=lambda share: None, cancel=None) -> bool:

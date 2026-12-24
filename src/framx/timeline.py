@@ -2042,6 +2042,7 @@ def normalize(tl: dict) -> dict:
         followed(video, tl.get("crop_paths") or (), (w, h), fps)
     except (AttributeError, KeyError, TypeError):
         raise ValueError(OWN_PATHS) from None
+    hide.share(tl, {"video": video, "overlays": overlays})
     heard = {"video": video, "overlays": overlays, "audio": audio, "duration": duration}
     if has_voice(heard):  # without one, music keeps its own level
         for a, entry in zip(tl.get("audio") or [], audio):
