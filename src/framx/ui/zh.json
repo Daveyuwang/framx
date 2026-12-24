@@ -1448,6 +1448,7 @@
   "layers.startsAfterTheVideoEnds": "“{0}”在视频结束后才开始。请把开始时间提前，或者移除它。",
   "editList.highlight": "高亮",
   "editList.font": "字体",
+  "editList.ease": "缓动",
   "editList.removedWords": "删掉“{0}”",
   "editList.addedWords": "加入“{0}”",
   "editList.cutWords": "从“{1}”中剪掉“{0}”",

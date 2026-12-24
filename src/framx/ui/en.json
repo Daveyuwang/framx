@@ -1448,6 +1448,7 @@
   "layers.startsAfterTheVideoEnds": "“{0}” starts after the video ends. Give it an earlier start or remove it.",
   "editList.highlight": "Highlight",
   "editList.font": "Font",
+  "editList.ease": "Ease",
   "editList.removedWords": "Removed “{0}”",
   "editList.addedWords": "Added “{0}”",
   "editList.cutWords": "Cut “{0}” from “{1}”",

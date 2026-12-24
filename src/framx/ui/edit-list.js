@@ -15,6 +15,8 @@ const FIELDS = {
   transition: tx("clips.transition"), fade_in: tx("compare.fadeIn"), fade_out: tx("layers.fadeOut"),
   captions: tx("ui.captions"), caption_style: tx("inspector.captionPreset"), loudness: tx("compare.loudness"),
   voice_clean: tx("layers.cleanVoice"), stabilize: tx("clips.stabilize"), smooth: tx("clips.smooth"), hide: tx("blur.title"), from: tx("ui.from"), to: tx("layers.to"),
+  zoom: tx("framing.zoom"), land: tx("framing.land"), ease: tx("editList.ease"), j_cut: tx("clips.jCut"), l_cut: tx("clips.lCut"),
+  reverse: tx("timeline.reversed"), blend: tx("layers.blend"),
 };
 const FITS = { crop: tx("inspector.crop"), cover: tx("inspector.crop"), contain: tx("editList.wholePicture"), pad: tx("inspector.bars"), blur: tx("inspector.blur"), auto: tx("ui.auto") };
 const SECONDS = new Set(["in", "out", "start", "end", "land", "duration", "fade_in", "fade_out", "j_cut", "l_cut"]);
@@ -58,8 +60,12 @@ function hidden(value, key) {
 // An item by its path in the timeline, such as "shot 2" for /video/1.
 export const place = path => { const [, track, index] = path.split("/"); return `${TRACKS[track].toLowerCase()} ${+index + 1}`; };
 
-// Which stretch of its ease a part of a camera move takes says nothing to the user, nor does a start at 0 that was left out.
-const tells = ({ path, before, after }) => !path.endsWith("/camera/part") && !(path.endsWith("/camera/start") && !before && !after);
+// A camera move that is cut in two writes out what went without saying: its usual start and ease, and which part of the ease it takes.
+const USUAL = { start: 0, ease: "ease_in_out" };
+function tells({ path, before, after }) {
+  const key = path.match(/\/camera\/(start|ease|part)$/)?.[1];
+  return !key || key !== "part" && (before ?? USUAL[key]) !== (after ?? USUAL[key]);
+}
 
 function editLine(edit) {
   const parts = edit.path.split("/").slice(1);

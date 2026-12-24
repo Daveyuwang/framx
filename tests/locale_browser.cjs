@@ -156,10 +156,15 @@ const reply = async () => JSON.parse((await Promise.race([once(fixture.stdout, "
     await openAll();
     assert.equal(await english("",editor,"body"),null);
     await editor.getByLabel("画幅",{exact:true}).first().selectOption("1080x1920");
+    await editor.locator(".screen video").first().evaluate(n=>{n.currentTime=.8;});
+    await editor.locator(".tl-scroll").press("s"); // the camera move goes on in the second part
+    await editor.getByRole("button",{name:/^3 镜头/}).waitFor();
     await button(editor,"保存并渲染").click();
     await editor.getByText("下次也这样做？",{exact:true}).waitFor({timeout:40000});
     await editor.locator(".changes").getByText("音乐在小节中间结束").waitFor();
     assert.equal(await english("",editor,".changes"),null);
+    const moved=(await editor.locator(".changes .edit-lines li").allInnerTexts()).filter(line=>line.includes("运镜"));
+    assert.ok(moved.length&&moved.every(line=>/运镜 [从到]\s/.test(line)),moved.join("; ")); // nothing about the ease, which stays the same
     if (process.env.FRAMX_TEST_CAPTURE) await editor.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/editor-zh.png"});
     // What a check found, in Checks and in Memory.
     fixture.stdin.write("report\n");
