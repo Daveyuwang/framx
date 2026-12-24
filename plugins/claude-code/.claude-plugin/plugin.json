@@ -1,6 +1,6 @@
 {
   "name": "framx",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "description": "Create and edit videos from chat on your Mac. Cut by exact dialogue, caption clips, assemble footage and music, or revise a saved edit with picture and sound checks. Open the editor when you want direct control.",
   "author": {"name": "framx"},
   "license": "Apache-2.0",
