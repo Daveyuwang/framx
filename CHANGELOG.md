@@ -32,7 +32,7 @@ This release also contains everything under 0.9.3, which was not published on it
 
 ### Make vertical and square versions
 
-- Name the new size, and each shot fills the frame around the person speaking or around what draws the eye. Slides, screen recordings and text in the picture stay whole. Of 109 shots from real recordings, 106 now fill a 9:16 frame, up from 7. A finished video that framx did not make is framed shot by shot too.
+- Name the new size, and each shot fills the frame around the person speaking or around what draws the eye. Slides, screen recordings, titles and captions in the picture stay whole. Of 109 shots from real recordings, 106 now fill a 9:16 frame, up from 7. A finished video that framx did not make is framed shot by shot too.
 - Titles, name plates and logos stay readable. They keep their size, and move clear of captions and of the buttons in phone apps.
 - Studio shows the new layout before you save. Drag anything, and it stays there. What you set for a shot stays in every size too, such as black bars or a crop of your own.
 

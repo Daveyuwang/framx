@@ -194,7 +194,7 @@ def _sound(word) -> bool:
     return bool(NON_SPEECH.match(word["w"])) and (word["w"][0] in "[(" or word.get("p", 1) < GUESSED)
 
 
-def _guessed(segment) -> bool:
+def guessed(segment) -> bool:
     """Whether this is what Whisper writes for music or noise: "Thank you." or "you", unsure of the first word, or a credit."""
     words = segment.get("words") or []
     unsure = len(words) < 3 and (not words or words[0]["probability"] < GUESSED)
@@ -218,7 +218,7 @@ def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, repo
         r = mlx_whisper.transcribe(audio[int(a * SR):int(b * SR)], path_or_hf_repo=model, language=lang,
                                    word_timestamps=timed, initial_prompt=PROMPTS.get(lang), **DECODE)
         words, segments = [], r["segments"]
-        if timed and all(map(_guessed, segments)):  # nobody speaks here
+        if timed and all(map(guessed, segments)):  # nobody speaks here
             segments = []
         for seg in segments:
             if timed:

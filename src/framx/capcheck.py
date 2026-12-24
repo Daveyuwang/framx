@@ -60,6 +60,8 @@ def asr_words(audio, report, lang: str = "en", cancel=None) -> list[dict]:
         check_cancel(cancel)
         r = mlx_whisper.transcribe(audio, path_or_hf_repo=model, word_timestamps=True, language=lang,
                                    initial_prompt=PROMPTS.get(lang), **DECODE)
+    if all(map(index.guessed, r["segments"])):  # only music or noise
+        return []
     fix = (lambda t: t.translate(FULL_WIDTH)) if lang in TIGHT else (lambda t: t)
     return [{"w": fix(w["word"].strip()), "s": w["start"], "e": w["end"], "p": w["probability"]}
             for seg in r["segments"] for w in seg.get("words", []) if w["word"].strip()]

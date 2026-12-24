@@ -31,6 +31,13 @@ def checked(**r) -> dict:
 
 
 class TestCaptionCheck(IsolatedTestCase):
+    def test_music_has_no_words_to_compare(self):
+        words = [{"word": " Thank", "start": 0, "end": .5, "probability": .1}, {"word": " you.", "start": .5, "end": 1, "probability": .99}]
+        with patch.object(capcheck.index, "asr_lock", return_value=self.root / "asr.lock"), \
+                patch.object(capcheck.index, "asr_model", return_value="stand-in"), \
+                patch("mlx_whisper.transcribe", return_value={"segments": [{"text": " Thank you.", "words": words}]}):
+            self.assertEqual(capcheck.asr_words(None, lambda *a: None), [])
+
     def test_author_timing_needs_every_word_in_order_and_keeps_a_real_lag(self):
         heard = [{"w":word,"s":t} for word,t in [("The",.25), ("song",.55), ("is",1.00), ("here",1.3)]]
         script = [[.20,1,"The song"], [1.1,2,"is here."]]
