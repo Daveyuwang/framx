@@ -7,7 +7,7 @@
 - **Muted words.** If your agent uses a muted moment a second time, such as in a teaser, framx names the clip in which it can be heard.
 - **Colors.** An HD video on top is as bright as a shot. It used to be slightly darker. Recordings in PAL show their true greens.
 - **Films.** A finished video that plays backwards is framed shot by shot too. A title card over a shot with FFmpeg filters shows how that shot ends.
-- **Studio.** Shorten a shot, and the transition beside it gets shorter with it. What you selected stays selected after a save, and Delete removes the end card too. The list of changes says in plain words how a camera move changed. If Studio is stopped during a save, it leaves no unfinished video behind.
+- **Studio.** Shorten a shot, and the transition beside it gets shorter with it. What you selected stays selected after a save, and Delete removes the end card too. The list of changes says in plain words how a camera move changed. Unsaved cuts and corrections stay on their words when your agent transcribes the recording again. If Studio is stopped during a save, it leaves no unfinished video behind.
 - **Files.** A MOV or M4V file from an earlier version keeps its edit when you rename it. A movie that another one replaced has its versions again when you put a backup back.
 
 After you update, the next change to an edit with an HD video on top draws those parts once more.
