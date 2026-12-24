@@ -1596,10 +1596,10 @@ def saved_movies(likely):
             continue  # the movie moved, or a much older framx made it
 
 
-def save_record(rec: Path, data: dict) -> list | None:
-    """Write a render's record, keeping the one it replaces in its history. Returns the changes made outside framx
-    that the replaced version had (adopt), read under the same lock as the write, so an adopt that landed while
-    this render was encoding is reported too."""
+def save_record(rec: Path, data: dict, *, own=()) -> list | None:
+    """Write a render's record, keeping the one it replaces in its history. A movie that takes this name from an earlier
+    cut brings its ``own`` versions along. Returns the changes made outside framx that the replaced version had (adopt),
+    read under the same lock as the write, so an adopt that landed while this render was encoding is reported too."""
     prev = None
     with locked():  # before or after an adopt of the record it replaces, never in the middle of one
         history, next_ver = list(data.get("history") or []), int(data.get("next_version") or 1)
@@ -1611,6 +1611,10 @@ def save_record(rec: Path, data: dict) -> list | None:
                 if prev.get("request") and prev.get("timeline"):
                     history = (history + [_snapshot(prev, next_ver)])[-HISTORY_LIMIT:]
                     next_ver += 1
+                for save in own:
+                    if save not in history:  # a copy shares the versions from before
+                        history = (history + [{**save, "id": f"v{next_ver}"}])[-HISTORY_LIMIT:]
+                        next_ver += 1
             except (OSError, ValueError, KeyError):
                 history, next_ver = [], 1
         if isinstance(prev, dict) and prev.get("first_version"):

@@ -165,6 +165,25 @@ class TestDrafts(SessionTestCase):
         self.assertEqual(self.open(renamed)["draft"]["changes"], self.changes)
         self.assertIsNone(self.open(shutil.copy2(renamed, self.root / "Copy.mp4"))["draft"])
 
+    def test_a_movie_that_takes_the_name_of_another_keeps_its_own_changes_and_versions(self):
+        """Those of an earlier cut stay before them."""
+        def renamed_to_trip(name, text, **how):
+            made = self.edit(name, **how)[0]["output"]
+            self.studio(made, overlays=[{"i": 0, "text": text, "start": 0, "end": 1, "position": "top"}])
+            self.page(made, "/draft", {"start": self.page(made)["timeline_id"], "changes": {**self.changes, "note": text}})
+            now = self.open(Path(made).replace(self.trip))
+            self.assertEqual(now["draft"]["changes"]["note"], text)
+            return [(save["id"], save["by"]) for save in now["history"]]
+
+        self.keep(self.page(self.trip), self.changes)
+        other = {"size": "320x180", "video": [{"source": self.shots[2], "in": 0, "out": 2}], "overlays": [{"text": "Sea", "start": 0, "end": 1}]}
+        self.assertEqual(renamed_to_trip("Other.mp4", "The sea", timeline=other), [("v1", "agent")])
+        self.assertIn('text Sea → "The sea"', self.agent("prepare_edit", video=self.trip, pictures=False)[1])
+        self.assertEqual(renamed_to_trip("Newer.mp4", "At sea", video=self.trip, trim=[0, .5]), [("v3", "agent"), ("v2", "user"), ("v1", "agent")])
+
+        newest = self.edit("Newest.mp4", video=self.trip, trim=[0, .1])[0]["output"]
+        self.assertEqual(self.open(Path(newest).replace(self.trip))["waiting"]["changes"]["note"], "At sea")
+
     def test_undoing_the_changes_drops_them_and_an_unknown_version_is_refused(self):
         first = self.page(self.trip)
         self.keep(first, self.changes)

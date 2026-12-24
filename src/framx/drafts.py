@@ -114,7 +114,9 @@ def of(rec: dict) -> dict:
 
 
 def follow(old: str, rec: dict):
-    """A renamed movie takes its drafts along. A copy leaves them with the original."""
-    folder = _folder({"output": old})
-    if folder.is_dir() and not Path(old).exists() and not _folder(rec).exists():
-        folder.rename(_folder(rec))
+    """A renamed movie takes its drafts along, also to the name of an earlier one. A copy leaves them with the original."""
+    if not Path(old).exists():
+        for draft in _folder({"output": old}).glob("[!.]*.json"):
+            to = _folder(rec) / draft.name
+            to.parent.mkdir(parents=True, exist_ok=True)
+            draft.replace(to)

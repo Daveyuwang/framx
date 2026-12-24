@@ -10,8 +10,8 @@ from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
-from . import (captioning, drafts, edit, edit_log, follow, footage, habits, hide, layers, memory, records, reference_cuts,
-               render, sequence, spoken_words, storage, subtitle_tracks, taste, timeline, timeline_diff)
+from . import (captioning, drafts, edit, edit_log, follow, footage, habits, hand_edits, hide, layers, memory, records,
+               reference_cuts, render, sequence, spoken_words, storage, subtitle_tracks, taste, timeline, timeline_diff)
 from .media import probe
 from .records import made_note
 from .edit import index_of
@@ -36,13 +36,23 @@ def record(output) -> dict:
     return rec
 
 
+def _earlier_cut(path, rec) -> bool:
+    """Whether the record at `path` is of an earlier cut of the same movie."""
+    try:
+        return timeline_diff.shared(json.loads(path.read_text())["timeline"], rec["timeline"]) >= hand_edits.SAME_MOVIE
+    except (OSError, ValueError, KeyError):
+        return False
+
+
 def reopen(output) -> dict:
     """The record of a movie the app opens. One that was renamed, moved or copied first gets a record of its own, so it
     can be saved where it is. The original's record stays."""
     out = Path(output).expanduser().resolve()
     if moved := render.moved_record(out):
         if old := moved.pop("renamed", None):
-            render.save_record(record_path(out), moved)
+            if not _earlier_cut(record_path(out), moved):
+                record_path(out).unlink(missing_ok=True)  # the versions of another movie that had this name are not its own
+            render.save_record(record_path(out), moved, own=moved.get("history") or ())
             drafts.follow(old, moved)
             edit_log.follow(old, out)
         else:  # the same movie with a new date
