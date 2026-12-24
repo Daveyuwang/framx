@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.4 (2026-12-24)
+
+- **Vertical versions.** More names, titles and pages stay whole when a single shot fills a narrower frame. The crop goes as far to the side as the name on a product needs, for small letters too, as long as it shows as much of the product. Title cards with words to the left and right, and pages full of text such as a team list or a letter, show their whole picture.
+- **Projects for other editors.** The notes tell you which clips to reverse in the editor, since a project plays them forward.
+
 ## 0.10.3 (2026-12-24)
 
 - **Blurred areas.** Studio shows a new blur at once in every place that plays the same moment, such as a teaser at the start, a held frame or a picture in picture. Before, it appeared there only after a save.

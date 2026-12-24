@@ -94,14 +94,16 @@ class TestFilling(unittest.TestCase):
     def test_the_name_on_a_product_stays_whole(self):
         def turning(left, right, sides=(.15, .8), height=.1, **more):
             """A product with a name on it that goes across the picture, read twice a second beside smaller print."""
-            thing = {"salient": [[sides[0], .1, sides[1] - sides[0], .85]], **more}
+            thing = {"salient": [[sides[0], .1, sides[1] - sides[0], .85]] if sides else [], **more}
             return [{**thing, **({"names": [[x, .7, .14, height], [.2, .82, .05, .04]]} if k % 2 == 0 else {})}
                     for k, x in enumerate(np.linspace(left, right, 13))]
 
-        self.assertEqual(self.assert_shows(turning(.46, .6), [(.46, .74)] * 13), FILLS)
+        for left, right, more in ((.46, .6, {}), (.62, .66, {}), (.46, .6, {"height": .05}), (.55, .58, {"sides": None})):  # nothing else there
+            self.assertEqual(self.assert_shows(turning(left, right, **more), [(left, right + .14)] * 13), FILLS)
         self.assertEqual(np.ptp(plan(*turning(.46, .6))[0]), 0)  # one place for the whole shot
-        for why, centre, looks in (("whole already", .475, turning(.4, .45)), ("out of reach", .475, turning(.62, .66)), ("goes too far", .475, turning(.35, .6)),
-                                   ("small print", .475, turning(.46, .6, height=.05)), ("beside the product", .3, turning(.44, .45, (.1, .5))),
+        for why, centre, looks in (("whole already", .475, turning(.4, .45)), ("goes too far", .475, turning(.35, .6)),
+                                   ("beside the product", .3, turning(.44, .45, (.1, .5))), ("at the cost of the product", .3, turning(.41, .42, (.1, .5))),
+                                   ("a sign in a view", .5, turning(.55, .6, (.02, .97))),
                                    ("behind someone", .3, turning(.46, .6, faces=[face(.3)]))):
             with self.subTest(why):
                 self.assertTrue(np.allclose(plan(*looks)[0], centre), plan(*looks)[0])
@@ -140,6 +142,20 @@ class TestFilledMovies(IsolatedTestCase):
         told = [x for x in made["notes"] if "of the frame's height" in x]
         self.assertEqual([x[:x.index(" at ")] for x in told],
                          ["Shot 1 shows the whole picture", f"Shot 3 shows {windows[2]:.0%} of the picture's width"])
+        card, sign, page, font = Image.new("RGB", (1280, 720)), view.copy(), view.copy(), ImageFont.load_default(80)
+        ImageDraw.Draw(card).ellipse((480, 200, 800, 520), fill=(230, 225, 200))  # the moon at night
+        for x, y in rng.integers(0, (1280, 720), (160, 2)).tolist():
+            ImageDraw.Draw(card).ellipse((x - 2, y - 2, x + 2, y + 2), fill="white")
+        for picture in (card, sign):  # two lines that are more than half as wide as the picture, one to the left and one to the right
+            ImageDraw.Draw(picture).text((50, 110), "The long way home", fill="white", font=font)
+            ImageDraw.Draw(picture).text((1230, 460), "Seven days by the sea", fill="white", font=font, anchor="ra")
+        for k in range(10):
+            ImageDraw.Draw(page).text((90, 60 + 60 * k), f"{k + 11} Harbor street", fill="white", font=small)
+        [title], [other], [lines] = (follow.subjects(self.still(f"{name}.mp4", picture), 0, .3)[:1] for name, picture in
+                                     (("card", card), ("sign", sign), ("page", page)))
+        self.assertEqual([look["screen"] for look in (title, other, lines)], [False, False, True])
+        np.testing.assert_allclose(title["text"], [50 / 1280 - .01, 1230 / 1280 + .01], atol=.015)
+        self.assertEqual(other["text"], [])
 
     def test_the_name_on_a_product_is_read_without_the_lamp_beside_it(self):
         rng = np.random.default_rng(3)

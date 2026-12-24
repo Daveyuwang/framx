@@ -2,7 +2,7 @@
 // a JSON line: {"people": [[x, y, w, h, confidence]], "faces": [[x, y, w, h]], "salient": [[x, y, w, h]]}, boxes
 // normalized with the origin at the top left. A blank line starts the images of another clip. After --whole each line
 // also says what a crop has to leave whole, looked for in every fourth image of a clip: "screen", true for a slide, a
-// document or a screen recording, and "text", the left and right edge of the titles and captions in the picture. Every
+// page of text or a screen recording, and "text", the left and right edge of the titles and captions in the picture. Every
 // other image with neither these nor people has "names", the boxes of the lines on signs and things.
 import CoreGraphics
 import Foundation
@@ -36,16 +36,20 @@ func isScreen(_ handler: VNImageRequestHandler) throws -> Bool {
     return sure(true) > sure(false) / 2
 }
 
-/// The left and right edge of the titles and captions in an image, with a little air: wide lines in the middle, unlike
-/// signs and logos.
-func titles(_ handler: VNImageRequestHandler) throws -> [Double] {
+/// The text in an image, in the parts that Vision reads it in.
+func parts(_ handler: VNImageRequestHandler) throws -> [CGRect] {
     let read = VNRecognizeTextRequest()
     read.usesLanguageCorrection = false
     read.minimumTextHeight = 0.04
     read.recognitionLanguages = ["zh-Hans", "en-US"]  // in this order it finds lines of either
     try handler.perform([read])
+    return (read.results ?? []).map { $0.boundingBox }
+}
+
+/// The lines of text that these parts belong to. Vision can miss a word between two of them.
+func lines(_ parts: [CGRect]) -> [CGRect] {
     var lines: [CGRect] = []
-    for part in (read.results ?? []).map({ $0.boundingBox }) {  // a line can come in parts, without a word between them
+    for part in parts {
         if let k = lines.firstIndex(where: { abs($0.midY - part.midY) < min($0.height, part.height) / 2
                                              && max($0.minX, part.minX) - min($0.maxX, part.maxX) < 0.25 }) {
             lines[k] = lines[k].union(part)
@@ -53,9 +57,16 @@ func titles(_ handler: VNImageRequestHandler) throws -> [Double] {
             lines.append(part)
         }
     }
-    let half = lines.filter { $0.width >= 0.2 && abs($0.midX - 0.5) <= 0.08 }.map { max(0.5 - $0.minX, $0.maxX - 0.5) }.max()
-        .map { min(0.5, Double($0) + 0.01) }
-    return half.map { [0.5 - $0, 0.5 + $0] } ?? []
+    return lines
+}
+
+/// The left and right edge of the titles and captions in an image, with a little air: wide lines in the middle, unlike signs and
+/// logos, and on a plain ground any that Vision reads in one piece and that takes up half the picture.
+func titles(_ parts: [CGRect], plain: Bool) -> [Double] {
+    let half = lines(parts).filter { $0.width >= 0.2 && abs($0.midX - 0.5) <= 0.08 }.map { max(0.5 - $0.minX, $0.maxX - 0.5) }.max()
+    let wide = plain ? parts.filter { $0.width >= 0.5 } : []
+    let edges = wide.flatMap { [$0.minX, $0.maxX] } + (half.map { [0.5 - $0, 0.5 + $0] } ?? [])
+    return edges.isEmpty ? [] : [max(0, Double(edges.min()!) - 0.01), min(1, Double(edges.max()!) + 0.01)]
 }
 
 /// The boxes of the lines of text in an image, such as a sign or the name on a product, each around its words and numbers. A
@@ -98,8 +109,11 @@ while let path = readLine() {
             out["salient"] = (attention.results?.first?.salientObjects ?? []).map { box($0.boundingBox) }
             if whole && k % 4 == 0, let file = CGImageSourceCreateWithURL(url as CFURL, nil),
                let image = CGImageSourceCreateImageAtIndex(file, 0, nil) {
-                screen = background(image) >= 0.25 ? try isScreen(handler) : false
-                text = screen ? [] : try titles(handler)
+                let plain = background(image) >= 0.25
+                screen = plain ? try isScreen(handler) : false
+                let read = screen ? [] : try parts(handler)
+                screen = screen || lines(read.filter { $0.width >= 0.1 }).count >= 8  // a page, and not the keys of a keyboard
+                text = screen ? [] : titles(read, plain: plain)
             }
             if whole { out.merge(["screen": screen, "text": text]) { $1 } }
             if whole && k % 2 == 0 && !screen && text.isEmpty && (people.results ?? []).isEmpty && (faces.results ?? []).isEmpty {
