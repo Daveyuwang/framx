@@ -1335,7 +1335,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if layout is not None or reshaped or raw and size and auto_frame.reshapes(size, {"timeline": _whole(src)}):
         if not size or not isinstance(size, str):
             raise ValueError("Give the destination size with layout, e.g. 9:16.")
-        fit = request.get("fit") or "auto" if raw else fit or (None if layout is None else "auto")
+        same = layout is None or reshaped and not auto_frame.reshapes(size, reshaped)  # the other shots stay as they are
+        fit = request.get("fit") or "auto" if raw else fit or (None if same else "auto")
         framed = film.NOTES.get(fit or request.get("fit") or "auto")
         request = framing.adapt(request, size, fit, layout, saved=reshaped, finished=raw or bool(reshaped), cancel=cancel)
     elif any(item.get("fit") == "auto" for item in (request, *(request.get("overlays") or []))):

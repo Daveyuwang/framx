@@ -267,6 +267,8 @@ class TestVersions(IsolatedTestCase):
         square, same = versions.deliver_versions(first["output"], self.dir, ["240x240", "320x180"], sidecars="none")["versions"]
         self.assertEqual(look(square["output"])[2:], look(first["output"])[2:])
         self.assertEqual(look(same["output"]), look(first["output"]))
+        moved = headless.edit_video(self.root / "Moved.mp4", video=first["output"], size="320x180", layout={"video": {"0": {"focus": [.3, .5]}}})
+        self.assertEqual(look(moved["output"]), [("crop", [.3, .5], "#000000"), *look(first["output"])[1:]])
         image, _ = framing.preview(first["output"], "16:9", "auto", first["version"], None, .75)
         small = lambda data: np.asarray(Image.open(io.BytesIO(data)).convert("L").resize((64, 36)), float)
         self.assertLess(np.abs(small(image) - small(media.frames(first["output"], [.75])[0][1])).mean(), 6)
