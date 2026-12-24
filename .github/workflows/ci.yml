@@ -14,6 +14,10 @@ jobs:
     # framx needs Apple silicon: MLX for speech, Swift and Apple Vision and Speech (macOS 26) for checks, tags and subject tracking
     runs-on: macos-26
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]  # each runs a third of the Python test files, which take about 36 minutes together
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
@@ -25,8 +29,10 @@ jobs:
           uv venv --python 3.12
           uv pip install -e .
       - name: Lint
+        if: matrix.part == 0
         run: uvx ruff check src tests eval
       - name: Check packaged skills, media and code
+        if: matrix.part == 0
         run: |
           uv build --out-dir "$RUNNER_TEMP/framx-dist"
           .venv/bin/python tests/check_distribution.py "$RUNNER_TEMP/framx-dist"
@@ -39,15 +45,18 @@ jobs:
         # the checks transcribe with Whisper: fetch it once here (about 1.6 GB) rather than inside a test's request
         run: .venv/bin/python -c "from framx.index import ASR_MODEL; from huggingface_hub import snapshot_download; print(snapshot_download(ASR_MODEL))"
       - name: Python tests
-        run: .venv/bin/python -m unittest discover -s tests -t . -v
+        run: .venv/bin/python -m unittest -v $(ls tests/test_*.py | awk 'NR % 3 == ${{ matrix.part }}' | sed 's|/|.|; s|\.py$||')
       - name: Editor tests
+        if: matrix.part == 0
         run: node --test tests/ui_draft.test.mjs
       - name: Picture model cache
+        if: matrix.part == 0
         uses: actions/cache@v6
         with:
           path: ~/.cache/huggingface/hub/models--google--siglip2-base-patch16-256
           key: siglip2-base-patch16-256-3f9f96cb
       - name: Picture model parity
+        if: matrix.part == 0
         # the optional extra visual, after the tests above ran without it: fetch its model once (about 1.5 GB),
         # then compare its vectors with the publisher's and search with it
         run: |
