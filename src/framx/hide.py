@@ -337,7 +337,7 @@ def _shapes(c, path, info, fps, count, cancel, course=None) -> list[tuple]:
         times = footage.moments(c, path, info, float(fps), count)
         due = times + (abs(float(times[1] - times[0])) / 2 if len(times) > 1 else 0)  # a frame can show what is due half a frame later
     out = [() for _ in times]
-    whole = (c["sequence"] if "sequence" in c else info)["duration"]  # an overlay that goes on longer holds the last picture
+    whole = footage.length(c, info)  # an overlay that goes on longer holds the last picture
     times, due = np.minimum(times, whole), np.minimum(due, whole)
     found = faces(path, float(times.min()), float(due.max()), cancel) if c["hide"]["faces"] else []
     for first, last, at, edges in found:

@@ -95,7 +95,8 @@ def last_frame(c: dict, fps: Fraction) -> dict:
         # fps keeps the last input whose timestamp rounds to this output tick or earlier.
         boundary = (output + Fraction(1, 2)) * sequence.playback_rate(seq, c["speed"]) / fps
         frame = min(stop - 1, first + math.ceil(boundary) - 1)
-        return {**c, "kind": "image", "image": str(sequence.frame_path(seq, frame)), "zoom": None, **held}
+        return {**c, "kind": "image", "image": str(sequence.frame_path(seq, frame)), "at": float(frame / Fraction(seq["fps"])),
+                "zoom": None, **held}
     if c["kind"] == "clip":
         return {**c, "kind": "freeze", "at": c["in"] if c["reverse"] else max(c["in"], c["out"] - float(1 / fps)), "zoom": None,
                 **held}

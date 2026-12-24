@@ -148,6 +148,17 @@ class TestPicture(HideCase):
         self.assertEqual(tile(covered).max(), 0)
         np.testing.assert_array_equal(plain[:, :110], covered[:, :110])
 
+    def test_an_area_stays_on_its_frames_of_a_sequence(self):
+        ffmpeg("-i", self.recording(), "-frames:v", 30, self.media_dir / "walk-%d.png")
+        walk, late = {"sequence": {"pattern": str(self.media_dir / "walk-%d.png"), "start_number": 1, "count": 30, "fps": 30}}, {"box": [0, 0, 1, 1], "in": .5}
+        shown = lambda edit: (tile(self.frames(edit)) > 0).tolist()
+        self.assertEqual(shown({"video": [{**walk, "hide": late}]}), [True] * 15 + [False] * 15)
+        self.assertEqual(shown({"video": [{**walk, "hide": late, "reverse": True}]}), [False] * 15 + [True] * 15)
+        layer = {**walk, "hide": late, "box": [0, 0, 1, 1], "start": 0, "end": 2, "loop": True}
+        self.assertEqual(shown({"size": "640x360", "video": [{"color": "#404040", "duration": 2}], "overlays": [layer]}), ([True] * 15 + [False] * 15) * 2)
+        card = lambda area: self.frames({"video": [{**walk, "hide": area}, {"title": "End", "duration": .5}]})[-1]
+        np.testing.assert_array_equal(card(late), card([0, 0, 1, 1]))  # its blurred background covers the area too
+
     def test_a_blur_goes_along_with_a_steadied_picture(self):
         """A face or an area has its place in the file's own picture, which steadying moves, turns and enlarges."""
         self.recording()  # draws the tile

@@ -2,6 +2,7 @@
 points at on the screen can so be kept with the recording, where later cuts, crops and moves do not lose it."""
 import math
 import re
+from fractions import Fraction
 
 import numpy as np
 
@@ -16,9 +17,14 @@ IN_PLACE = set("""boxblur cas colorbalance colorchannelmixer colorcontrast color
     selectivecolor setsar smartblur unsharp vibrance vignette""".split())
 
 
+def length(c, info) -> float:
+    """How many seconds the file of a shot or an overlay runs, or its frame sequence."""
+    return float(c["sequence"]["count"] / Fraction(c["sequence"]["fps"])) if "sequence" in c else info["duration"]
+
+
 def moments(c, path, info, fps, count) -> np.ndarray:
     """The seconds of its file that a shot or an overlay shows on its first frames in a render. A still picture has one."""
-    if c["kind"] == "freeze":
+    if "at" in c:  # a held frame
         return np.array([c["at"]])
     if path.lower().endswith(".gif"):
         return np.arange(count) / fps % info["duration"]
@@ -29,7 +35,7 @@ def moments(c, path, info, fps, count) -> np.ndarray:
         played = c["frames"] - 1 - played
     played = played / fps * c.get("speed", 1)
     if c.get("loop"):
-        played = played % ((c["sequence"] if "sequence" in c else info)["duration"] - c["in"])
+        played = played % (length(c, info) - c["in"])
     return c["in"] + played
 
 
