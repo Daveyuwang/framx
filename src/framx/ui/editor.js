@@ -418,6 +418,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   timelineSize.observe(tlBody);
   const onLeave = (e) => { if (!keeper.safe(true)) e.preventDefault(); };
   const onHide = () => { if (document.hidden) keeper.flush(true); };
+  const findNewest = () => { if (server.clip && !ui.busy) studio.project.findNewest().catch(() => {}); };
+  video.addEventListener("error", findNewest); // the player cannot read on in a movie that was replaced
 
   function teardown() {
     studio.assets.dispose();
@@ -434,6 +436,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     clearTimeout(ui.revealTimer);
     if (ui.es) { ui.es.close(); ui.es = null; }
     removeEventListener("keydown", onKey);
+    removeEventListener("focus", findNewest);
     removeEventListener("beforeunload", onLeave);
     document.removeEventListener("visibilitychange", onHide);
     cancelAnimationFrame(raf);
@@ -506,6 +509,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     throw err;
   }
   addEventListener("keydown", onKey);
+  addEventListener("focus", findNewest);
   addEventListener("beforeunload", onLeave);
   document.addEventListener("visibilitychange", onHide);
   if (!server.clip && server.videoId) studio.project.loadTranscript();
@@ -531,7 +535,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       const started = performance.now();
       peers.onmessage = ({ data }) => {
         if (!isCurrent() || !shell.isConnected || server.clipId !== id) return;
-        if (data.saved) (dirty() ? studio.project.findNewest() : studio.project.loadClip(id)).catch(() => {});
+        if (data.saved) findNewest();
         else if (data.request) {
           // A different review can have its own waiting agent. Never redirect its Done action.
           const matches = data.eid === window.__framxEid && data.version === server.clip.version;

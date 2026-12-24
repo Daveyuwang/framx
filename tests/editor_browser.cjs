@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     headless.edit_video(Path(folder)/"next.mp4", video=out, unsaved=True, add_text={"text":"Next", "end":1}, check="media")
     made = review.record(Path(folder)/"next.mp4")["timeline"]
     print(json.dumps([told["total_edits"], [c["in"] for c in made["video"]], [o["text"] for o in made["overlays"]]]))
-    for text in ("Ready", "Set", "Go"):
+    for text in ("Ready", "Set", "Go", "Done"):
         sys.stdin.readline()
         render.render_timeline(dict(size="640x360", fps=24, captions=False,
             video=[{"source":str(src), "in":t, "out":t+2} for t in (0,2,4)], overlays=[{"text":text, "end":2}]), out)
@@ -303,18 +303,32 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await other.waitForFunction(() => document.querySelectorAll("button.clip.v").length === 2); // without changes of its own it follows
     await other.close();
 
-    // Without the changes, the newest version opens as the agent made it.
+    // The user comes back from the chat, where the agent made a new version. The page says so before a save does.
+    const comeBack = async () => {
+      const asked = page.waitForResponse(r => r.url().endsWith("/api/clips/" + clip.split("/").at(-1)));
+      await page.evaluate(() => dispatchEvent(new Event("focus")));
+      await asked;
+    };
     await clips.first().focus();
     await page.keyboard.press("Delete");
+    await comeBack();
+    assert.deepEqual([await clips.count(), await note.isVisible()], [1, false]);
     await agentRenders();
-    await button("Save and render").click();
+    await comeBack();
     await note.getByText("This video got a new version while you were editing. Your changes are not in it.").waitFor();
+    // Without the changes, the newest version opens as the agent made it.
     await button("Discard").click();
     await titles.getByText("Go").waitFor();
     assert.deepEqual([await clips.count(), await note.isVisible()], [3, false]);
+    // A page without changes goes on with the new version where it stands.
+    await button("Next cut").click();
+    await agentRenders();
+    await comeBack();
+    await titles.getByText("Done").waitFor();
+    await page.waitForFunction(() => document.querySelector(".screen video").currentTime.toFixed(1) === "2.0");
 
     const versions = page.locator('[data-sec="versions"]');
-    await versions.getByText("5, unsaved changes").waitFor();
+    await versions.getByText("6, unsaved changes").waitFor();
     await versions.locator("summary").click();
     await versions.locator('[data-save="v1"]').getByText(/^Unsaved changes here. Last edited: Today/).waitFor();
     await sizes();

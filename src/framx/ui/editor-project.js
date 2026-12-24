@@ -191,10 +191,13 @@ export function createProject(context, studio) {
     else studio.shell.drawAll();
   }
 
-  // A save is refused when the page shows an older version.
+  // An agent or another tab can replace the version on show. The page goes on with the new one, or says so when that would
+  // drop unsaved changes.
   async function findNewest() {
-    const { version } = await api(`clips/${server.clipId}`);
-    ui.newer = version !== server.clip.version;
+    const shown = server.clip, { version } = await api(`clips/${server.clipId}`);
+    if (server.clip !== shown) return;
+    if (version !== shown.version && !dirty()) { await loadClip(server.clipId); return; }
+    ui.newer = version !== shown.version;
     if (ui.newer) await keeper.again();
     studio.shell.updateStageNote();
   }
