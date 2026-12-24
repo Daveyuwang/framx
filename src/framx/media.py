@@ -657,7 +657,8 @@ def sdr(hdr: str | None, *, alpha: bool = False, rgb: bool = False) -> str:
         return ""
     matrix, primaries, transfer = hdr.split("/")
     npl, curve = TONEMAP[transfer]
-    linear, output = ("gbrapf32le", "yuva420p") if alpha else ("gbrpf32le", "yuv420p")
+    # Where it halves the colours, zscale leaves the lower rows of the transparency empty.
+    linear, output = ("gbrapf32le", "yuva444p") if alpha else ("gbrpf32le", "yuv420p")
     encoding = "m=gbr:r=full" if rgb else "m=bt709:r=tv"
     if rgb:
         output = "gbrap16le" if alpha else "gbrp16le"

@@ -98,20 +98,23 @@ for line in sys.stdin:
         self.assertTrue(tracks[1]["beats"])
         self.assertEqual(tracks[2]["beats"], [])
 
-    def test_hdr_overlay_covers_box_that_scales_to_an_odd_width(self):
+    def test_hdr_overlay_covers_its_whole_box(self):
+        """Also where it scales to an odd width, and where the box is high enough for FFmpeg to convert the picture in parts."""
         src = self.media_dir / "hlg.mp4"
         subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=red:s=160x90:r=8:d=1",
                         "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-x265-params",
                         "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", str(src)], check=True)
         self.assertTrue(media.probe(src)["hdr"])
-        out = self.root / "covered.mp4"
-        render.render_timeline({"size": "160x120", "fps": 8, "video": [{"color": "#0000ff", "duration": 1}],
-                                "overlays": [{"source": str(src), "fit": "cover", "box": [0.1, 0.1, 0.8, 0.7]}]}, out)
-        frame = frame_rgb(out, 4, 160, 120)
-        # The 128x84 box begins at (16, 12) and ends just before (144, 96).
-        np.testing.assert_allclose(frame[[8, 100, 50, 50], [80, 80, 12, 148]], [[0, 0, 255]] * 4, atol=12)
-        for r, g, b in frame[[14, 92], [20, 140]].tolist():
-            self.assertGreater(r, max(g, b) + 50)
+        for k in (1, 2):
+            with self.subTest(k):
+                out = self.root / f"covered{k}.mp4"
+                render.render_timeline({"size": f"{160 * k}x{120 * k}", "fps": 8, "video": [{"color": "#0000ff", "duration": 1}],
+                                        "overlays": [{"source": str(src), "fit": "cover", "box": [0.1, 0.1, 0.8, 0.7]}]}, out)
+                frame = frame_rgb(out, 4, 160 * k, 120 * k)[::k, ::k]
+                # The 128x84 box begins at (16, 12) and ends just before (144, 96).
+                np.testing.assert_allclose(frame[[8, 100, 50, 50], [80, 80, 12, 148]], [[0, 0, 255]] * 4, atol=12)
+                for r, g, b in frame[[14, 92], [20, 140]].tolist():
+                    self.assertGreater(r, max(g, b) + 50)
 
     def test_track_filters_run_across_loops_and_keep_their_slot_at_extreme_speeds(self):
         tone = self.media_dir / "tone.wav"
