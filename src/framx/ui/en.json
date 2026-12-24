@@ -33,6 +33,7 @@
   "api.filmGrain": "Film grain",
   "api.thisPageHasExpiredOpenFramx": "This page has expired: open framx again with `framx app`.",
   "api.framxAnswered": "framx answered {0}",
+  "api.framxStopped": "framx stopped responding. Open it again to continue.",
   "ui.secondsValue": "{0} s",
   "api.today": "Today {0}",
   "api.yesterday": "Yesterday {0}",

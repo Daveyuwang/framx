@@ -1,5 +1,5 @@
 import { tx } from "./i18n.js";
-import { $, clock, closePop, h, icon, KIND, mins, plural, secs, setPopClose, SPEEDS, toast, TRANSITIONS } from "./api.js";
+import { $, clock, closePop, h, icon, KIND, mins, plural, request, secs, setPopClose, SPEEDS, toast, TRANSITIONS } from "./api.js";
 import {
   alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, canSmooth, clipChanged, clipPreviewFrames,
   cameraHolds, cloneDraft, deriveTimeline, describeCameraMove, EASE_LABELS, hasSourceRange, hidesAny, isSilent, joinWords, motionChanged, mutedParts, nameOf,
@@ -426,7 +426,7 @@ export function createClips(context, studio) {
       const limit = Math.round((st.fps || 30) * Math.min(3, spec.duration));
       const first = span?.[0] || 0;
       const bounds = [first, Math.min(span?.[1] ?? Infinity, first + limit)];
-      const response = await fetch(`/api/clips/${st.id}/preview`, {
+      const response = await request(`/api/clips/${st.id}/preview`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...buildSaveBody(st, next), version: st.version, preview_frames: bounds }), signal,
       });

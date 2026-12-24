@@ -1,5 +1,5 @@
 import { tx } from "./i18n.js";
-import { clock, h } from "./api.js";
+import { clock, h, request } from "./api.js";
 import { previewRangeOffset, previewRangeWindow, previewSeekTime } from "./draft.js";
 
 const MAX_CACHE = 4;
@@ -152,7 +152,7 @@ export function createDraftPreview(shell, onEdit) {
         notesEl.hidden = true;
         status.hidden = false;
         status.textContent = tx("draftPreview.renderingPreview");
-        const response = await fetch(`/api/clips/${id}/preview`, {
+        const response = await request(`/api/clips/${id}/preview`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: key,

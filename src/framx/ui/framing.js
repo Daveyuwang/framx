@@ -1,6 +1,6 @@
 // Keep each destination independent and preview the same layout the encoder receives.
 import { tx } from "./i18n.js";
-import { h, clock, icon } from "./api.js";
+import { h, clock, icon, request } from "./api.js";
 import { TEXT_POSITIONS, cameraWindow, nameOf } from "./draft.js";
 
 const fitLabel = { auto: tx("framing.fitAutomatically"), pad: tx("ui.fitWithPadding"), blur: tx("framing.fitOverBlur"), crop: tx("framing.autoCrop") };
@@ -219,7 +219,7 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
       try {
         refreshSource?.();
         controller = new AbortController();
-        const res = await fetch(`/api/clips/${clip.id}/framing`, {
+        const res = await request(`/api/clips/${clip.id}/framing`, {
           method:"POST", headers:{"Content-Type":"application/json"}, signal:controller.signal,
           body:JSON.stringify({version:clip.version,size:ratio,layout:draft[ratio],fit,at:at()}),
         });

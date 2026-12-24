@@ -172,7 +172,7 @@ export function createAssets(context,studio) {
       if (signal.aborted || server.clip?.id!==projectId) return [];
       const r=await fetch("/api/import?name="+encodeURIComponent(file.name),{
         method:"POST", signal, headers:{"X-Framx-Import":"local"},body:file,
-      });
+      }).catch(e=>{ throw e instanceof TypeError ? new Error(tx("assets.couldNotCopy")+file.name) : e; }); // framx or the file is gone
       const f=await r.json().catch(()=>({}));
       if (!r.ok || !f.media_id) throw new Error(f.error || tx("assets.couldNotCopy")+file.name);
       result.push(f);

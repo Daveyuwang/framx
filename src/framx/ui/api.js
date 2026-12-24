@@ -126,8 +126,13 @@ export function icon(name, label) {
   return s;
 }
 
+// A browser only says "Failed to fetch" or "Load failed" when framx does not answer.
+export const request = (url, options) => fetch(url, options).catch((err) => {
+  throw err instanceof TypeError ? new Error(tx("api.framxStopped")) : err;
+});
+
 export async function api(path, body, signal) {
-  const r = await fetch(`/api/${path}`, body === undefined ? {} : {
+  const r = await request(`/api/${path}`, body === undefined ? {} : {
     method: "POST", signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

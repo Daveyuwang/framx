@@ -347,6 +347,9 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     assert.deepEqual(asked, ["framx could not store your latest changes. Leave this clip and discard them?"]);
     await page.unroute("**/api/clips/*/draft");
     await button("Redo").click();
+    await page.route("**/api/clips/*/save", r => r.abort());
+    await button("Save and render").click();
+    await page.getByText("framx stopped responding. Open it again to continue.").waitFor();
     await button("Discard").click();
     assert.equal(await page.locator("button.clip.v").count(), 3);
     await page.close();

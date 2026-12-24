@@ -1,6 +1,6 @@
 // One local composer for a first title or any title on the editing timeline.
 import { tx } from "./i18n.js";
-import { RATIO, SHAPES, api, go, h, icon } from "./api.js";
+import { RATIO, SHAPES, api, go, h, icon, request } from "./api.js";
 
 export function motionTitle({ clip, size, onSave, hasMix, previewMix, isCurrent = () => true } = {}) {
   const fresh = !onSave;
@@ -194,7 +194,7 @@ export function motionTitle({ clip, size, onSave, hasMix, previewMix, isCurrent 
         if (!fresh && spec.motion.sync) {
           blob = await previewMix(spec, controller.signal);
         } else {
-          const response = await fetch("/api/motion-title/preview", {
+          const response = await request("/api/motion-title/preview", {
             method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(spec), signal: controller.signal,
           });
           if (!response.ok) throw Error((await response.json()).error);

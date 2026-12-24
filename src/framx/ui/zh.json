@@ -33,6 +33,7 @@
   "api.filmGrain": "胶片颗粒",
   "api.thisPageHasExpiredOpenFramx": "页面已过期。请用 `framx app` 重新打开。",
   "api.framxAnswered": "framx 返回 {0}",
+  "api.framxStopped": "framx 没有响应。请重新打开后再继续。",
   "ui.secondsValue": "{0} 秒",
   "api.today": "今天 {0}",
   "api.yesterday": "昨天 {0}",
