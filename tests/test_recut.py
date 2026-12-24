@@ -119,6 +119,15 @@ class TestRecut(IsolatedTestCase):
             self.assertEqual(row["name"], "For Anna.mp4")
             self.assertEqual(len(review.record(renamed)["history"]), 1)
 
+    def test_a_backup_put_back_keeps_the_versions_saved_since(self):
+        import shutil
+
+        backup = Path(shutil.copy2(self.out, self.root / "Backup.mp4"))
+        render.render_timeline({**self.saved["request"], "overlays": []}, self.out, by="user", use_defaults=False)
+        back = review.reopen(backup.replace(self.out))
+        self.assertEqual(back["request"], self.saved["request"])
+        self.assertEqual([(save["id"], save["by"]) for save in back["history"]], [("v1", "agent"), ("v2", "user")])
+
     def test_a_renamed_mov_continues_its_edit_and_becomes_an_mp4(self):
         movie = self.root / "Two.mov"
         headless.edit_video(movie, video=self.out, trim=[0, .5], sidecars="none", check="media")

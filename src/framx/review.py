@@ -55,8 +55,10 @@ def reopen(output) -> dict:
             render.save_record(record_path(out), moved, own=moved.get("history") or ())
             drafts.follow(old, moved)
             edit_log.follow(old, out)
-        else:  # the same movie with a new date
+        elif "history" in moved:  # the same movie with a new date
             storage.write_json(record_path(out), moved)
+        else:  # a backup of an earlier version, put back
+            render.save_record(record_path(out), moved)
     return record(out)
 
 
