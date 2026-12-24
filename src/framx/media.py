@@ -33,10 +33,15 @@ FONT = "/System/Library/Fonts/Supplemental/Arial.ttf"
 TONEMAP = {"arib-std-b67": (250, "hable:desat=0:peak=5"), "smpte2084": (203, "mobius:desat=0:peak=3:param=0.5")}
 
 
+def swift_binary(source: str, binary: str) -> Path:
+    """Where a compiled Swift helper is kept. Two versions of framx that share a cache each have their own."""
+    return cache_dir() / "bin" / hashlib.sha1(Path(__file__).with_name(source).read_bytes()).hexdigest()[:12] / binary
+
+
 def compile_swift(source: str, binary: str, needed_for: str, flags: tuple[str, ...] = (), *, cancel=None) -> str:
     """Compile a bundled Apple Vision Swift helper on first use (or after source edits) into the cache."""
-    src, exe = Path(__file__).with_name(source), cache_dir() / "bin" / binary
-    if not exe.exists() or exe.stat().st_mtime < src.stat().st_mtime:
+    src, exe = Path(__file__).with_name(source), swift_binary(source, binary)
+    if not exe.exists():
         exe.parent.mkdir(parents=True, exist_ok=True)
         tmp = exe.with_name(f".{binary}.{os.getpid()}.{threading.get_ident()}.tmp")
         try:

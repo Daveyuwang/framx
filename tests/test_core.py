@@ -6,6 +6,7 @@ import sys
 import threading
 import unittest
 from concurrent.futures import CancelledError
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
@@ -1337,6 +1338,20 @@ for line in sys.stdin:
         self.assertEqual(cut_side({"people": [[0.0, 0.1, 0.35, 0.9, 0.9]], "faces": [[0.03, 0.2, 0.2, 0.25]]}), "left")
         # small faces in a crowd and weak detections do not count
         self.assertIsNone(cut_side({"people": [[0.0, 0.2, 0.3, 0.7, 0.3]], "faces": [[0.0, 0.1, 0.05, 0.08]]}))
+
+    def test_versions_that_share_a_cache_keep_their_own_helpers(self):
+        """An older framx can build its helper after a newer one was installed, and the two do not speak alike."""
+        old = media.cache_dir() / "bin" / "look"
+        old.parent.mkdir(parents=True)
+        old.write_text("old")
+
+        def build(args, **_):
+            Path(args[-1]).write_text("new")
+            return subprocess.CompletedProcess(args, 0)
+        with mock.patch.object(media, "capture", side_effect=build) as compiled:
+            for _ in range(2):
+                self.assertEqual(Path(media.compile_swift("look.swift", "look", "follow")).read_text(), "new")
+        self.assertEqual(compiled.call_count, 1)
 
     def test_media_follow_sound_index_capcheck_lessons_edge_cases(self):
         import subprocess
