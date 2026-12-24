@@ -89,7 +89,7 @@ def _takes(shot, fps):
     """A shot as stretches [first, end) of its frames, each with the frame it counts from and what it shows. An ordinary shot
     that plays its video picture by picture counts from the video's first one."""
     alone, count = _alone(shot), shot["frames"]
-    plain = shot["kind"] == "clip" and "out" not in alone and shot["speed"] == 1 and not str(shot["background"]).lower().endswith(".gif")
+    plain = shot["kind"] == "clip" and "out" not in alone and shot["speed"] == 1 and not media.plays(shot["background"])
     if plain and (seen := media.shown(shot["source"], shot["in"], np.arange(count), fps)) is not None:
         starts = np.flatnonzero(np.diff(seen, prepend=seen[0] - 2) != 1)  # where a picture is held or left out
         if len(starts) <= 1 + count / fps:

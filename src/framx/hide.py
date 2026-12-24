@@ -16,7 +16,7 @@ import tempfile
 import numpy as np
 
 from . import footage, smooth, stabilize
-from .media import check_cancel, compile_swift, ffmpeg, named, picture_input, piped, probe, sdr
+from .media import check_cancel, compile_swift, ffmpeg, named, picture_input, piped, plays, probe, sdr
 from .storage import cache_dir, read_json, write_json
 
 RATE = 10        # pictures looked at in a second
@@ -112,8 +112,8 @@ def of(item: dict, everywhere: dict | None, what: str) -> dict | None:
     from .timeline import IMAGES
     if item.get("hide") in ([], False):
         return None
-    file = str(item.get("source") or item.get("image") or "").lower()
-    own = read(item.get("hide"), what, still=file.endswith(IMAGES) and not file.endswith(".gif"))
+    file = str(item.get("source") or item.get("image") or "")
+    own = read(item.get("hide"), what, still=file.lower().endswith(IMAGES) and not plays(file))
     if "sequence" in item and (own["faces"] if own else everywhere):
         raise ValueError(f'{what}: framx looks for faces in videos and pictures. In a frame sequence, give the areas to hide, or '
                          '"hide": [] to show all of it.')
@@ -269,7 +269,7 @@ def _parts(n) -> list[tuple]:
             elif c["kind"] == "freeze":
                 part = c["at"], c["at"]
             elif c["kind"] == "image" or c["still"]:
-                part = 0, whole if path.lower().endswith(".gif") else 0
+                part = 0, whole
             else:
                 part = c["in"], whole if c.get("loop") else min(whole, c["in"] + (c["end"] - c["start"]) * c.get("speed", 1))
             out.append((f"{name} {k}", path, *part))

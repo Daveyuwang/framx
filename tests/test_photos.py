@@ -88,6 +88,20 @@ class TestPhotos(SessionTestCase):
             self.assertGreater(apart(start + .1, start + .6).max(), 60, name)
         self.assertGreater(apart(5.55, 5.95).max(), 60, "a dissolve")
 
+    def test_animated_webp_and_png_play_over_and_over(self):
+        moving = {}
+        for kind in ("webp", "png"):
+            moving[kind] = str(self.root / f"moving.{kind}")
+            Image.new("RGB", (320, 180), RED).save(moving[kind], save_all=True, append_images=[Image.new("RGB", (320, 180), BLUE)], duration=300, loop=0)
+        shots = [part for path in moving.values() for part in ({"image": path, "duration": 1}, {"title": ["Next"], "duration": .5, "background": "blur"})]
+        layers = [{"image": path, "start": 3 + k, "end": 4 + k, "box": [0, 0, 1, 1]} for k, path in enumerate(moving.values())]
+        out = self.edit("Moving.mp4", timeline={"size": "320x180", "fps": 20, "captions": False, "video": [*shots, {"color": "#000000", "duration": 2}],
+                                                "overlays": layers}, check="media")[0]["output"]
+        shown = lambda *times: [Image.open(io.BytesIO(data)).convert("RGB").getpixel((20, 20)) for _, data in media.frames(out, list(times))]
+        for start in (0, 1.5, 3, 4):
+            for colour, wanted in zip(shown(*(start + t for t in (.15, .45, .75, .93))), (RED, BLUE, RED, BLUE)):
+                self.assertColour(colour, wanted, 8)
+
     def test_a_photo_is_converted_once_and_an_ordinary_picture_never(self):
         path, plain = self.photo("screenshot.png"), self.root / "plain.png"
         Image.new("RGB", (30, 40), RED).save(plain)

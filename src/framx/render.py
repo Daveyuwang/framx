@@ -23,7 +23,8 @@ from . import (__version__, caption_presets, edit, file_size, grade as colour_gr
                sound, stabilize, taste, timeline, usage)
 from .edit import index_of
 from .storage import cache_dir, link, locked, record_path, write_json
-from .media import alone, attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, plain, probe, sdr, square, video_input
+from .media import (alone, attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, plain, plays,
+                    probe, sdr, square, video_input)
 from . import auto_frame, captioning, film, follow, footage, hide, smooth, spoken_words, subtitle_tracks, timeline_checks
 
 
@@ -75,11 +76,6 @@ def changed_after(out: Path) -> dict | None:
 XFADE = {"dissolve": "fade", "grain": "dissolve"}
 
 # --- the picture ---
-
-def _plays(path) -> bool:
-    """Whether a picture file changes by itself."""
-    return str(path).lower().endswith(".gif")
-
 
 def last_frame(c: dict, fps: Fraction) -> dict:
     """A clip that holds the last frame another clip shows: what a blurred title background starts from. A clip with a
@@ -472,7 +468,7 @@ def picture_window(n, first, end):
     origin = head["start"]
     skip = min(first, video[1]["start"] if len(video) > 1 else first) - origin
     base = head.get("title_base", head)
-    animated = _plays(base.get("image")) or _plays(base.get("background"))
+    animated = plays(base.get("image")) or plays(base.get("background"))
     still = head["kind"] in ("color", "title", "image")
     numbered = head["kind"] == "sequence" and head["speed"] == 1 and not head["reverse"] and Fraction(head["sequence"]["fps"]) == fps
     placed = head["focus"] != "follow" or "crop_path" in head
@@ -506,19 +502,28 @@ UNPREMULTIPLY = "format=gbrap16le,unpremultiply=inplace=1:planes=7,format=rgba"
 OVER = "overlay=alpha=straight"
 
 
+def _again(path, seconds) -> tuple[list[str], str]:
+    """What makes FFmpeg play a picture file over and over for so many seconds: options before the file and a filter behind it. It
+    hangs when it is told to read an animated WebP or PNG again."""
+    if not plays(path):
+        return [], ""
+    return (["-stream_loop", "-1", "-t", seconds], "") if str(path).lower().endswith(".gif") else ([], "loop=-1:32767,")
+
+
 def _drawn(c) -> list[str]:
     """How this version draws what an older one drew in another way: the blurred surround of a picture, which used to keep sharper
     shapes and harder colours, a look, which used to be slightly green, a camera move, whose colours used to be converted last, a
     steadied shot, by the version that planned its path, smooth motion, by the version that drew it, an HDR recording with
     transparency or on top, whose lower part used to be missing, a card over a blurred shot, which used to be nearly grey and
-    without the shot's own filters, look and zoom, and a movie in Display P3, which used to be paler. Frames from then are not
-    used again beside new ones."""
+    without the shot's own filters, look and zoom, a movie in Display P3, which used to be paler, and an animated WebP or PNG,
+    which used to stand still. Frames from then are not used again beside new ones."""
     blurred = c.get("fit") == "blur" or c.get("background") == "blur"
     clear = blurred and (c.get("alpha") or c.get("image") and probe(c["image"])["alpha"])
     return (["defocus-v5"] * blurred + ["straight"] * bool(clear) + ["tones"] * bool(c.get("look"))
             + ["move-v2"] * bool(c.get("camera")) + [f"steady-v{stabilize.VERSION}"] * bool(c.get("stabilize"))
             + [f"smooth-v{smooth.VERSION}"] * bool(c.get("smooth")) + ["whole"] * bool(c.get("hdr") and (c["kind"] == "media" or c.get("alpha")))
             + ["card-v2"] * (c["kind"] == "title" and blurred)
+            + ["plays"] * any(_again(p, "")[1] for p in (c.get("image"), c.get("background"), c.get("still") and c["path"]))
             + ["p3"] * bool(c["kind"] in ("clip", "freeze", "media") and "sequence" not in c and probe(footage.file_of(c)).get("p3")))
 
 
@@ -664,8 +669,9 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             ins.extend(args)
             return f"[{k}:v:0]{hold},"
         elif c["kind"] == "image":
-            again = ["-stream_loop", "-1", "-t", sec(c["frames"] + 2)] if _plays(c["image"]) else []
+            again, loop = _again(c["image"], sec(c["frames"] + 2))
             ins.extend([*again, "-i", photo(c["image"], cancel=cancel)])
+            return f"[{k}:v:0]{loop}"
         else:
             # one frame, converted from RGB for its exact colour
             ins.extend(["-f", "lavfi", "-i", f"color=c=0x{c['color'].lstrip('#')[:6]}:s={w}x{h}:r={rate},trim=end_frame=1,format=gbrp,{bt709()}"])
@@ -716,7 +722,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             parts.append(f"{label}split[{tag}a][{tag}b];[{tag}a]{field}[{tag}bg];[{tag}b]{f}[{tag}fg]")
         else:
             pic, fill = source({"kind": "image", "image": bg, "frames": c["frames"]}), f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},setsar=1"
-            fill = f"fps={rate},trim=end_frame={c['frames']},{fill}" if _plays(bg) else f"{fill},{held(c['frames'])}"
+            fill = f"fps={rate},trim=end_frame={c['frames']},{fill}" if plays(bg) else f"{fill},{held(c['frames'])}"
             parts.append(f"{pic}{fill}[{tag}bg];{label}{f}[{tag}fg]")
         parts.append(f"[{tag}bg][{tag}fg]{OVER}:x='{x}':y='{y}'{options}[{tag}f]")
         return f"[{tag}f]"
@@ -835,7 +841,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             else:
                 timing += ":start_time=0,tpad=stop_mode=clone:stop=-1"
             head = f"{timing},trim=end_frame={frames}" + (",reverse" if base["reverse"] else "")
-        elif base["kind"] == "image" and _plays(base["image"]):
+        elif base["kind"] == "image" and plays(base["image"]):
             head = f"fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}"
         else:  # a motion title comes as a movie of its own
             head = f"fps={rate},trim=end_frame={frames}" if c.get("motion") else held(frames)
@@ -843,7 +849,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         cam = base.get("camera")
         moving = bool(cam) and cam["windows"][0] != cam["windows"][1]
         still = base["kind"] in ("image", "freeze") and not (
-            _plays(base.get("image")) or _plays(base.get("background")) or c["filters"] or base.get("hide")
+            plays(base.get("image")) or plays(base.get("background")) or c["filters"] or base.get("hide")
             or moving and base.get("background") == "blur" or timeline.split(base) and base["zoom"])
         if still:
             head, base = single, base if moving else {**base, "frames": 1}
@@ -991,7 +997,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
                     skip = min(stop - offset - 1, max(0, origin - first - 1))
                 ins.extend(sequence.inputs(seq, offset + skip, stop - offset - skip, speed))
         elif o["still"]:
-            again = ["-stream_loop", "-1", "-t", f"{dur + 0.5:.3f}"] if _plays(o["path"]) else []
+            again, relative = _again(o["path"], f"{dur + 0.5:.3f}")
             ins.extend([*again, "-i", photo(o["path"], cancel=cancel)])
         elif loop and not o["in"]:  # ffmpeg reads the file again from its start each time it ends
             ins.extend(["-stream_loop", "-1", "-t", f"{played + 0.5:.3f}", *video_input(o["path"], o)])
@@ -1019,12 +1025,12 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         moves = track(o, first, end) if o.get("move") else None  # over all its frames: a preview cuts the same patch
         sizes = {box[2:] for _, box in moves} if moves else {(bw, bh)}
         resized = len(sizes) > 1
-        still = o["still"] and not _plays(o["path"])
-        repeat, once = held(math.ceil((dur + 0.5) * fps)), still and not (resized or o.get("hide") or o["filters"] or _plays(o.get("background")))
+        still = o["still"] and not plays(o["path"])
+        repeat, once = held(math.ceil((dur + 0.5) * fps)), still and not (resized or o.get("hide") or o["filters"] or plays(o.get("background")))
         if still:
             f = [single if once else repeat]
         elif o["still"]:
-            f += [f"tpad=stop_mode=clone:stop_duration={dur + 0.5:.3f}", f"trim=duration={dur + 0.5:.3f}"]
+            f = [f"{relative}fps={rate}", f"tpad=stop_mode=clone:stop_duration={dur + 0.5:.3f}", f"trim=duration={dur + 0.5:.3f}"]
         input_label = f"[{i}:v:0]"
         if o.get("hide"):
             count_shown = (end if o["filters"] else min(end, n["frames"] + origin)) - first - skip

@@ -323,6 +323,12 @@ def _opaque(path, revision) -> bool:
         return False
 
 
+def plays(path) -> bool:
+    """Whether a picture file changes by itself: a GIF, or an animated WebP or PNG."""
+    kind = Path(str(path)).suffix.lower()
+    return kind == ".gif" or kind in (".webp", ".png") and probe(path)["duration"] > 0
+
+
 def photo(path, *, cancel=None) -> str:
     """The file to read for a still picture: its own, or a copy in the cache with the colours of video that FFmpeg and browsers can read."""
     p = Path(path).expanduser()
@@ -392,7 +398,7 @@ def _inspect(path, exe, cancel):
     if not m and "Duration: N/A" not in err:
         raise ValueError(f"{path}: " + ("ffmpeg cannot read it as a video, a picture or a sound" if path.exists() else "no such file"))
     info = {"duration": round(int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]), 3) if m
-            else 0.0 if kind in IMAGES else _length(path, exe, cancel),  # a still has none
+            else 0.0 if kind in IMAGES and not re.search(r": Video: (?:webp_anim|apng)\b", err) else _length(path, exe, cancel),  # a still has none
             "audio": bool(re.search(r"^\s*Stream #[^\n]*?: Audio: ", err, re.M)), "width": None, "height": None, "fps": None,
             "alpha": False, "starts": {}}
     v = re.search(r"^\s*Stream (?:group )?#[^\n]*?: (?:Video|Tile Grid): (?!.*attached pic).*?(\d{2,5})x(\d{2,5})(?:.*?([\d.]+) fps)?", err, re.M)

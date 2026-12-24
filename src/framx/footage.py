@@ -7,7 +7,7 @@ from fractions import Fraction
 import numpy as np
 
 from . import sequence
-from .media import probe
+from .media import plays, probe
 
 LOOKS = 240  # frames of a shot looked at, and a few more
 WIDER = 2    # times its size an area can grow to hold every place that a moving crop gives it
@@ -26,7 +26,7 @@ def moments(c, path, info, fps, count) -> np.ndarray:
     """The seconds of its file that a shot or an overlay shows on its first frames in a render. A still picture has one."""
     if "at" in c:  # a held frame
         return np.array([c["at"]])
-    if path.lower().endswith(".gif"):
+    if plays(path):
         return np.arange(count) / fps % info["duration"]
     if c["kind"] == "image" or c.get("still"):
         return np.zeros(1)
@@ -188,7 +188,7 @@ def _seconds(c, on, count, fps) -> list[float | None]:
     """From when to when a shot or an overlay shows its frames `on`, in seconds of its file. None at an end that is its own."""
     path = file_of(c)
     seconds = moments(c, path, probe(path), fps, count)
-    if len(seconds) == 1 or c.get("loop") or path.lower().endswith(".gif"):
+    if len(seconds) == 1 or c.get("loop") or plays(path):
         return [None, None]
     ends = [(float(seconds[on[0]]), on[0] == 0), (float(seconds[on[-1]]), on[-1] == count - 1)]
     (low, whole), (high, all_) = ends[::-1] if c.get("reverse") else ends
