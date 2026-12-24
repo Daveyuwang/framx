@@ -135,7 +135,8 @@ class TestAutoFrame(IsolatedTestCase):
         self.assertEqual(framed(shot, {"source": str(source)}, {"source": str(tall)}, {**shot, "at": 1, "duration": 1},
                                 {**shot, "caption_safe": True}, {**shot, "region": [0, 0, .3, 1]}, {**shot, "filters": "crop=200:360"},
                                 {"title": ["End"], "duration": 1}), ("crop", None, *["auto"] * 6, None))
-        self.assertEqual(framed({"source": str(source)}, {"title": ["End"], "duration": 1}), ("auto", None, None))
+        for change in ({}, {"zoom": [1, 1.2]}, {"filters": "hue=s=0"}, {"region": [0, 0, .9, .9]}, {"stabilize": True}):  # on a plain ground
+            self.assertEqual(framed({"source": str(source), **change}, {"title": ["End"], "duration": 1}), ("auto", None, None), change)
         self.assertEqual(framed({"source": str(tall)}, size="640x360"), ("auto", None))
         self.assertEqual(framed(shot, finished=True), ("crop", None))  # its shots and its text have tests of their own
         self.assertEqual(framed(shot, shot, layout={"video": {"0": {"focus": [.8, .4]}, "1": {"fit": "pad"}}}), ("auto", "crop", "pad"))

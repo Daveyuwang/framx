@@ -307,7 +307,8 @@ def _fills(c, size, chosen, cancel):
         looks = look(own=follow.own(c))
         if most(looks, "screen") or c["filters"] and most(look(), "screen"):  # a part of a page can look like a photo
             return False
-        return bool(chosen) or most(looks, "faces") or not window(c, media.probe(c["source"]), size)
+        bare = {**c, "zoom": None, "filters": None, "stabilize": None, "hdr": False}  # a ground stays plain under all of these
+        return bool(chosen) or most(looks, "faces") or not window(bare, media.probe(c["source"]), size)
     except (OSError, ValueError, RuntimeError):
         return False  # without Apple's compiler the picture stays whole
 
