@@ -119,6 +119,18 @@ class TestRecut(IsolatedTestCase):
             self.assertEqual(row["name"], "For Anna.mp4")
             self.assertEqual(len(review.record(renamed)["history"]), 1)
 
+    def test_a_renamed_mov_continues_its_edit_and_becomes_an_mp4(self):
+        movie = self.root / "Two.mov"
+        headless.edit_video(movie, video=self.out, trim=[0, .5], sidecars="none", check="media")
+        movie = movie.rename(self.root / "For Anna.mov")
+        self.assertTrue(headless.prepare_edit(movie)["renamed"])
+        self.assertEqual([len(review.reopen(movie)["timeline"][track]) for track in ("video", "overlays")], [3, 1])
+        for name, change in (("Web.mp4", {}), ("Sun.mp4", {"replace_text": ["Rain", "Sun"]})):
+            made = self.root / name
+            headless.edit_video(made, video=movie, sidecars="none", check="media", **change)
+            self.assertEqual([Path(c["source"]).name for c in review.record(made)["request"]["video"]], ["Rain.mp4"] * 3)
+            self.assertNotEqual(made.read_bytes()[4:12], b"ftypqt  ", "a QuickTime file with the name of an MP4")
+
     def test_changed_sources_or_bytes_never_continue_a_saved_edit(self):
         import os
 

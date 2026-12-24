@@ -1781,8 +1781,8 @@ def _movie_hash(path):
 
 
 def reusable_stream(previous, path, layout, *, whole=False):
-    """Only copy from a verified, full-quality delivery. Never chain from adopted or legacy renders."""
-    if not previous or previous.get("outside") or not previous.get("movie_hash"):
+    """Only copy from a verified, full-quality MP4. Never chain from adopted or legacy renders."""
+    if not previous or previous.get("outside") or not previous.get("movie_hash") or Path(path).suffix.lower() != ".mp4":
         return None
     keys = previous.get("layout", {}).get("streams", {})
     same = [k for k, v in layout["streams"].items() if keys.get(k) == v]
@@ -2317,7 +2317,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         captioning.caption_box(n, look, captioning.rows_high(n, look, captioned[0]))
         if cues or n["subtitles"] else None,
         **({"patched_title": True} if title_regions or (reused in ("picture", "movie") and baseline.get("patched_title")) else {}),
-        "movie_hash": _movie_hash(out) if not draft and out.suffix.lower() == ".mp4" else None, "reused": result["reused"],
+        "movie_hash": None if draft else _movie_hash(out), "reused": result["reused"],
         "sound": stats, "settings": settings, "layout": layout, "took": round(time.monotonic() - began, 2)})
     result.update(duration=info["duration"], sound=stats, replaced=None if private_record else replaced)
     report(1.0, "done")
