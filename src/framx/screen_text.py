@@ -206,7 +206,7 @@ def _in_frame(n, spans, block, band=None, cancel=None, report=lambda share: None
         on = np.flatnonzero(np.any([(now >= s) & (now < e) for s, e in spans], axis=0))
         path = footage.file_of(c)
         info = media.probe(path, cancel=cancel)
-        if not len(on) or min(info["width"], info["height"]) < 240 or footage._unclear(c, c, n):  # too small to read, or somewhere else
+        if not len(on) or min(info["width"], info["height"]) < 240 or footage._unclear(c, n):  # too small to read, or somewhere else
             continue
         part = WHOLE
         if band:  # the rows of the file that show there, and one of text around them

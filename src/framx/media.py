@@ -583,11 +583,12 @@ def sampled_pictures(path, start, duration, rate, info=None, steady=("", "")):
     return args, f"{steady[0]}{clock}{steady[1]},fps={rate}:start_time=0,trim=duration={duration:.9f}"
 
 
-def held_frame(path, at, info=None, *, max_tail=None):
-    """Read the frame displayed at a given time. Search can limit how far to extend an audio-only tail."""
+def held_frame(path, at, info=None, *, max_tail=None, steady=("", "")):
+    """Read the frame displayed at a given time. Search can limit how far to extend an audio-only tail. `steady` goes around the
+    clock as in sampled_pictures."""
     if max_tail is None:
         args, clock = picture_input(path, at, info)
-        clock += ",tpad=stop_mode=clone:stop=1"
+        clock = f"{steady[0]}{clock}{steady[1]},tpad=stop_mode=clone:stop=1"
     else:
         args, pts, colours = _picture_clock(path, at, info)
         clock = f"tpad=stop_mode=clone:stop_duration={max_tail:g},setpts={pts}{colours}"

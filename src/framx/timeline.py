@@ -869,12 +869,18 @@ def _picture_filters(item, what):
     return f"{filters},{crop}" if filters else crop
 
 
+HELD = 1.0  # s. A frame of the source this close to what a clip plays shows the same scene
+
+
 def steadied(video, fps):
     """Give each stabilized clip the stretch of its source to plan the camera's path over, as [in, out, speed]. Clips that
     play on from one another share one stretch, so a split shows neither a jump nor a change of size. The last pictures
-    of smooth slow motion are on their way to the frame after the clip, so its stretch takes that in."""
+    of smooth slow motion are on their way to the frame after the clip, so its stretch takes that in. A frame held before
+    or after such a clip belongs to its stretch as well, or the picture would change size where it stops."""
     last = {}
     for c in video:
+        if c["kind"] == "freeze":
+            continue
         if c.get("stabilize"):
             end = c["out"] + (1 / (probe(c["source"])["fps"] or 30) if c.get("smooth") else 0)
             if (last.get("stabilize") and all(last.get(key) == c.get(key) for key in ("source", "sequence", "reverse"))
@@ -884,6 +890,15 @@ def steadied(video, fps):
             else:
                 c["stabilize"] = [c["in"], end, max(1.0, c["speed"])]
         last = c
+    for k, c in enumerate(video):
+        if c["kind"] != "freeze":
+            continue
+        beside = [next((x for x in side if x["kind"] != "freeze"), {}) for side in (video[:k][::-1], video[k + 1:])]
+        shared = [x["stabilize"] for x in beside if x.get("stabilize") and x["source"] == c["source"]]
+        away = lambda stretch: max(0, stretch[0] - c["at"], c["at"] - stretch[1])
+        if shared and away(near := min(shared, key=away)) <= HELD:
+            c["stabilize"] = near
+            near[:2] = min(near[0], c["at"]), max(near[1], c["at"] + .001)
 
 
 def loop_pass(info, start):

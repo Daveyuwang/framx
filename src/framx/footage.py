@@ -108,20 +108,20 @@ def _part(c, n, box, k, first, block, cancel):
     return [(v - whole[i % 2]) / (whole[i % 2 + 2] - whole[i % 2]) for i, v in enumerate(seen)], fills
 
 
-def _unclear(c, raw, n) -> str | None:
+def _unclear(c, n) -> str | None:
     """Why a place in the frame does not tell where it is in the file of a shot or an overlay."""
     from . import timeline
     if timeline.split(c):
         return "shows two crops of its picture"
     if c.get("slide_panels"):
         return "is a slide that framx laid out anew"
-    if raw.get("stabilize"):
+    if c.get("stabilize"):
         return "is stabilized"
     if not _window(c) or _window({**c, "filters": n.get("filters")}) != (0, 0, 1, 1):
         return "goes through ffmpeg filters that can move its picture"
 
 
-def under(n, request, box, start, end, block=None, cancel=None) -> list[tuple]:
+def under(n, box, start, end, block=None, cancel=None) -> list[tuple]:
     """The pictures that show in a `box` of the frame from `start` to `end`, the upper ones first, as (track, index, area, moves).
     `area` is [x, y, width, height, first, last] in shares of the file's own picture and its seconds, where None goes on to the end
     of the shot. A crop that moves gets an area for all the places it gives the box. When that is much larger than the box, the
@@ -134,10 +134,10 @@ def under(n, request, box, start, end, block=None, cancel=None) -> list[tuple]:
     rows += [("video", i, c, c["start"], c["start"] + c["frames"]) for i, c in enumerate(n["video"])]
     open_, out = np.arange(first, max(first, last)), []  # the frames in which no picture above fills the box
     for track, i, c, a, b in rows:
-        on, raw = open_[(open_ >= a) & (open_ < b)], request[track][i]
+        on = open_[(open_ >= a) & (open_ < b)]
         if not len(on) or c["kind"] in ("text", "waveform", "title", "color"):
             continue
-        why = _unclear(c, raw, n)
+        why = _unclear(c, n)
         if not timeline.split(c):
             looks = sorted({*on[::max(1, len(on) // LOOKS)].tolist(), int(on[-1])})
             seen = [_part(c, n, box, f - a, a, block, cancel) for f in looks]

@@ -1,11 +1,12 @@
 """Steadied clips lose their shake and keep their course, and each output frame shows the source frame it showed before."""
 import subprocess
+from fractions import Fraction
 from unittest import mock
 
 import cv2
 import numpy as np
 
-from framx import export, follow, headless, media, render, stabilize, timeline
+from framx import crop_checks, export, follow, headless, media, render, stabilize, timeline
 from tests.helpers import IsolatedTestCase
 
 W, H, FRAMES = 320, 180, 60
@@ -133,6 +134,40 @@ class Stabilize(IsolatedTestCase):
         for part in ([40, 44], [90, 100]):  # the second is so late in the shot that the render starts reading there
             np.testing.assert_array_equal(self.picture({**clip, "in": .2, "out": 3.8}, part=part), whole[slice(*part)])
 
+    def test_a_frame_held_beside_a_steadied_shot_looks_as_it_does_there(self):
+        film(self.movie, shake=1, pan=1, count=120)
+        shot, held = {"source": str(self.movie), "stabilize": True}, lambda k: {"source": str(self.movie), "at": k / 30 + .015, "duration": .1}
+        whole = self.picture({**shot, "in": .2, "out": 3.8})
+        still = lambda k: [whole[k]] * 3  # the picture that the shot shows at its frame k, for the three frames of the hold
+        first, rest = {**shot, "in": .2, "out": 2}, {**shot, "in": 2, "out": 3.8}
+        early = {**shot, "in": .2, "out": 1.2}
+        parts = self.picture(early), self.picture(rest)
+        cases = {"where it is cut": ([first, held(60), rest], [*whole[:54], *still(54), *whole[54:]]),
+                 "the start of a later part": ([early, held(60), rest], [*parts[0], *parts[1][[0, 0, 0]], *parts[1]]),
+                 "twice": ([first, held(59), held(60), rest], [*whole[:54], *still(53), *still(54), *whole[54:]]),
+                 "before and after": ([held(6), {**shot, "in": .2, "out": 3.8}, held(113)], [*still(0), *whole, *still(107)]),
+                 "backwards": ([{**shot, "in": .2, "out": 3.8, "reverse": True}, held(6)], [*whole[::-1], *still(0)])}
+        for name, (clips, expected) in cases.items():
+            with self.subTest(name):
+                np.testing.assert_array_equal(self.picture(*clips), expected)
+        later = self.picture(first, held(75))  # half a second after the shot, as in a pause that was cut out
+        self.assertGreater(np.ptp(corners(frames(self.movie)[75:76], later[-1:])[..., 0]), 5)  # enlarged as the shot is
+        far = timeline.normalize({"video": [first, held(100), {"color": "#000000"}, held(60)]})["video"]
+        self.assertEqual([bool(c.get("stabilize")) for c in far], [True, False, False, False])
+        notes = export.notes_for(timeline.normalize({"video": [first, held(60), rest]}), None, [])
+        self.assertEqual([x for x in notes if x.startswith("Reapply")], ["Reapply stabilization to clip 1.", "Reapply stabilization to clip 3."])
+
+    def test_a_blurred_card_goes_on_from_the_steadied_picture(self):
+        film(self.movie, shake=1, pan=1)
+        shot, card = {"source": str(self.movie), "in": .2, "out": 1.2, "stabilize": True}, {"title": ".", "duration": .5, "background": "blur"}
+        done = self.root / "steadied.mov"
+        for before in ([shot], [shot, {"source": str(self.movie), "at": 1.18, "duration": .1}]):
+            with self.subTest(clips=len(before)):
+                after = self.picture(*before, card)[-1]
+                self.picture(*before)
+                (self.root / "picture.mov").replace(done)
+                np.testing.assert_allclose(after, self.picture({"source": str(done)}, card)[-1], atol=2)
+
     def test_an_edit_that_draws_a_part_again_shows_what_a_whole_render_shows(self):
         """The camera's path is planned over the whole shot. Frames of it that are drawn again have to lie on that path too, and a
         shot whose path has changed has to be drawn again from end to end."""
@@ -173,6 +208,11 @@ class Stabilize(IsolatedTestCase):
         for k, view in enumerate(seen):  # one of the frames up to the next look
             now = shown[int(k * 30 / follow.FPS):int((k + 1) * 30 / follow.FPS)]
             self.assertLess(min(np.abs(corners(now, [view] * len(now))).max((1, 2))), .3)
+        still, camera = {"source": str(self.movie), "at": 1.01, "duration": .5}, {"camera": {"from": [.5, .5, 1.2], "to": [.5, .5, 1.2]}}
+        held, looks = timeline.normalize({"video": [shot, {**still, **camera}]})["video"][1], len(seen)
+        with mock.patch.object(follow, "ask", side_effect=look), mock.patch.object(follow, "tool"):
+            crop_checks.camera_looks(held, Fraction(30))
+        self.assertLess(np.abs(corners(self.picture(shot, still)[-1:], seen[looks:])).max(), .3)  # the first is what it looks for
 
     def test_a_still_camera_is_left_alone(self):
         film(self.movie)

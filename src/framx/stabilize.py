@@ -123,7 +123,7 @@ def motion(c: dict, cancel=None) -> np.ndarray:
             raise RuntimeError(f"ffmpeg could not read the camera's motion in {Path(c['source']).name}: "
                                + errors.read_text(errors="replace").strip()[-300:])
     since = [times[0] - 1, *((a + b) / 2 for a, b in pairwise(times))]
-    begin = max(0, sum(t <= lo for t in times) - 1) if c["kind"] == "clip" else 0  # the frame on screen at lo
+    begin = 0 if c["kind"] == "sequence" else max(0, sum(t <= lo for t in times) - 1)  # the frame on screen at lo
     rows = np.column_stack([since, moves, times])[begin:]
     cache.parent.mkdir(parents=True, exist_ok=True)
     fresh = cache.with_name(f".{cache.name}.{os.getpid()}.{threading.get_ident()}.tmp")

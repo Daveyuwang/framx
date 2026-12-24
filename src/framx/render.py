@@ -83,8 +83,8 @@ def _plays(path) -> bool:
 
 def last_frame(c: dict, fps: Fraction) -> dict:
     """A clip that holds the last frame another clip shows: what a blurred title background starts from. A clip
-    with a camera holds the window it ends on."""
-    held = {"stabilize": None}
+    with a camera holds the window it ends on, and a steadied one its correction, except that of a frame sequence."""
+    held = {"stabilize": None if c["kind"] == "sequence" else c.get("stabilize")}
     if c.get("camera"):
         held["camera"] = {**c["camera"], "windows": [list(timeline.camera_at(c, c["frames"] - 1))] * 2}
     if c["kind"] == "sequence":
@@ -598,7 +598,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
                 if course else ("", "")
             return f"[{k}:v:0]{ahead}{clock_filter}{after},"
         elif c["kind"] == "freeze":
-            args, hold = held_frame(c["source"], c["at"], c)
+            args, hold = held_frame(c["source"], c["at"], c, steady=stabilize.filters({**c, "in": c["at"]}, course, tmp) if course else ("", ""))
             ins.extend(args)
             return f"[{k}:v:0]{hold},"
         elif c["kind"] == "image":

@@ -157,12 +157,12 @@ class TestPicture(HideCase):
         box = [x / 640, y / 360, SIDE / 640, SIDE / 360]
         self.look.side_effect = lambda path, start, length, cancel, rate=hide.RATE: ([[box]] * round(length * rate), [])
         for fields in ({}, {"speed": .5, "out": 1}, {"reverse": True, "in": .5}, {"region": [.2, 0, .8, .9]}):
-            shot = {"source": str(shaken), "stabilize": True, **fields}
-            plain = self.frames({"video": [shot]})
+            shots = [{"source": str(shaken), "stabilize": True, **fields}, {"source": str(shaken), "at": .71, "duration": .1}]
+            plain = self.frames({"video": shots})
             self.assertGreater(tile(plain).min(), 1000)
             for what in ("faces", [{"box": box}]):
                 with self.subTest(fields, hide=what):
-                    covered = self.frames({"video": [{**shot, "hide": what}]})
+                    covered = self.frames({"video": [{**shot, "hide": what} for shot in shots]})
                     self.assertEqual(tile(covered).max(), 0)
                     np.testing.assert_array_equal(plain[:, 200:], covered[:, 200:])
 
@@ -268,7 +268,9 @@ class TestOnScreen(HideCase):
                             (tall(focus=[[.3, .5], [.7, .5]]), "Video clip 1 shows two crops"),
                             (tall(filters="hflip"), r'Video clip 1 goes through ffmpeg filters.*"/video/0/hide"'),
                             ({**tall(), "filters": "vignette,hflip"}, "Video clip 1 goes through ffmpeg filters"),
-                            (tall(stabilize=True), "is stabilized")):
+                            (tall(stabilize=True), "is stabilized"),
+                            ({**tall(), "video": [{"source": movie, "at": 0, "duration": .5}, {"source": movie, "out": 1, "stabilize": True}]},
+                             "Video clip 1 is stabilized")):
             with self.subTest(words), self.assertRaisesRegex(ValueError, words):
                 self.hidden(edit, ([.1, .02, .5, .1], 0, 9))
         made, _ = self.hidden(tall(filters="eq=contrast=1.1,unsharp"), ([.1, .02, .5, .1], 0, 9))

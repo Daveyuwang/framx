@@ -89,7 +89,7 @@ def placed(saved: dict, areas: list, cancel=None) -> tuple[dict, list[str]]:
     block = captioning.caption_box(n, look, look["rows"]) if saved.get("cues") or n.get("subtitles") else None
     shown, notes = {track: [None] * len(request.get(track) or []) for track in ("video", "overlays")}, []
     for box, start, end in areas:
-        for track, i, area, moves in footage.under(n, request, box, start, end, block, cancel):
+        for track, i, area, moves in footage.under(n, box, start, end, block, cancel):
             now = shown[track][i] or of(request[track][i], everywhere, track) or {"faces": False, "areas": []}
             shown[track][i] = {**now, "areas": [*now["areas"], area]}
             if moves:

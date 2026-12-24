@@ -140,7 +140,7 @@ def camera_looks(c: dict, fps: Fraction, cancel=None) -> list[tuple[str, int, di
             (("start", 0), ("move", a), ("landing", b - 1), ("end", c["frames"] - 1)):
         moments.setdefault(f, name)
     # each look is at one moment, and at a frame of a sequence as it was recorded
-    own = follow.own({**c, "speed": 1, "reverse": False, "stabilize": c.get("stabilize") if c["kind"] == "clip" else None})
+    own = follow.own({**c, "speed": 1, "reverse": False, "stabilize": None if c["kind"] == "sequence" else c.get("stabilize")})
     out = []
     for f, name in moments.items():
         j = c["frames"] - 1 - f if c.get("reverse") else f  # the frame playing forward shows, as render.last_frame has it
