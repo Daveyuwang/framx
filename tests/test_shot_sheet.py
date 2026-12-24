@@ -65,6 +65,9 @@ class TestShots(IsolatedTestCase):
             self.assertEqual((page["mode"], len(page["shots"])), ("shots", 1), line)
             self.assertIn("No speech found", headless.summary(page))
         self.assertEqual(self.listen(source, words=True)["passages"], [])
+        sound = self.media_dir / "Music.wav"
+        media.capture([media.ffmpeg(), "-v", "error", "-i", str(source), "-vn", str(sound)], check=True)
+        self.assertNotIn("shots", self.listen(sound, line)["hint"])  # it has no pictures
 
     def test_words_that_name_a_sound_stay_in_speech(self):
         source = make_video(self.media_dir / "Host.mp4")

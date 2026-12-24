@@ -341,7 +341,7 @@ def _passages(idx, query, offset, limit, words=False):
                 **({"words": passages.word_list(idx, s)} if words else {})} for n, s in rows]
     if not results and offset == 0:
         page["hint"] = ("No matching passages. Try another query or omit it to read the transcript."
-                        if idx.words else "No speech found. Try mode shots or index_video with the spoken language.")
+                        if idx.words else f"No speech found. Try {'mode shots or ' if idx.shots else ''}index_video with the spoken language.")
     return {**page, "transcript": passages.identity(idx), "passages": results, "language": idx.meta.get("language")}
 
 
