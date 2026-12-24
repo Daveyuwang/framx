@@ -316,7 +316,8 @@ def elsewhere(tl: dict, n: dict, before: dict | None = None) -> list[str]:
     for (path, *part), (name, hiding) in bare(tl, n).items():
         if (path, *part) not in known:
             told.setdefault((path, hiding), []).append(name)
-    return [f"{', '.join(names)} show{'s' * (len(names) == 1)} another part of {Path(path).name} with no area blurred. Check that what "
+    several = lambda names: ", ".join(names) if len(names) < 4 else f"{len(names)} other clips"
+    return [f"{several(names)} show{'s' * (len(names) == 1)} another part of {Path(path).name} with no area blurred. Check that what "
             f"{hiding} hides does not show there." for (path, hiding), names in told.items()]
 
 

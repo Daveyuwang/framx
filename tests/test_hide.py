@@ -391,6 +391,8 @@ class TestEdits(SessionTestCase, HideCase):
         self.assertIn(named, longer["notes"])
         titled, _ = self.edit("c.mp4", video=longer["output"], add_text={"text": "Hi", "end": .5})
         self.assertNotIn(named, titled["notes"])
+        request = {"video": [first, *({"source": walk, "in": k / 2, "out": k / 2 + .5} for k in range(1, 6))]}
+        self.assertEqual(hide.elsewhere(request, timeline.normalize(request)), [named.replace("video clip 3 shows", "5 other clips show")])
         self.look.assert_not_called()
 
     def test_a_chat_names_a_place_in_the_movie_it_sees(self):
