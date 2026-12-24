@@ -2108,6 +2108,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     if ground := flat_grounds(n, cancel):  # an opaque overlay on a flat ground may have lost its transparency
         notes.append(ground)
     notes += smooth.advice(tl, n, before)
+    notes += kinetic.letters_note(n)
     if before and any(follow.moves(c) and "crop_path" not in c for c in (before.get("timeline") or {}).get("video", [])):
         notes.append("An older framx saved this edit. Its shots that follow a subject are framed again, so look at them.")
     if names := _reshaped(n, tl, before):

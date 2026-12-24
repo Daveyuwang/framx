@@ -245,6 +245,16 @@ class TestKinetic(IsolatedTestCase):
         self.assertEqual(shot["title"], ["CITY LIGHTS", "SUNDAY"])
         self.assertEqual(shot["motion"]["style"], "marquee")
 
+    def test_letters_that_a_typeface_lacks(self):
+        title = lambda *words, style="marquee": {"title": [*words], "motion": {"style": style}, "duration": .5}
+        # Impact has neither of these Vietnamese letters, so both cities used to show the same empty box.
+        done = headless.edit_video(self.out, timeline={"size": "480x270", "fps": 10, "video": [title("Huế"), title("Huệ")]}, check="media")
+        one, other = decoded(self.out)[[4, 9]].astype(int)
+        self.assertGreater(np.abs(one - other).max(), 100)
+        self.assertNotIn("empty boxes", str(done["notes"]))
+        plan = headless.edit_video(self.root / "Next.mp4", timeline={"size": "480x270", "video": [title("Opening", "ก้าวแรก", style="orbit")]}, dry_run=True)
+        self.assertIn("Motion titles cannot draw ก้าวแรก and show empty boxes", str(plan["notes"]))
+
     def test_automatic_layout_and_early_validation(self):
         for text in ["Sound in orbit", "让声音流动", "ふたつの音", "음악과 소리", "Mix 2026 / 节奏"]:
             for w, h in ((1280, 720), (720, 1280), (880, 880), (864, 1080)):
