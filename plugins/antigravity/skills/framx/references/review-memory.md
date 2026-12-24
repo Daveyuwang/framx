@@ -34,4 +34,4 @@ When visual review is enabled and the user has agreed to send sampled frames to 
 ## Finishing in another editor (`export`)
 
 - When the user wants to finish grading, titles or editing in Final Cut Pro, DaVinci Resolve or Premiere Pro, call `export` on the rendered video.
-- `export` writes `<clip> project/` next to the clip containing `.fcpxml` for Final Cut Pro, `.resolve.fcpxml` for DaVinci Resolve, `.otio` for Premiere Pro, `.srt` when the edit has captions, and any required stills, pointing back to the original source recordings. Name the file for the user's editor. Pass on what `export` reports differs from the render (such as text overlays exported as markers).
+- `export` writes `<clip> project/` next to the clip, or a numbered one if other work is in that folder, containing `.fcpxml` for Final Cut Pro, `.resolve.fcpxml` for DaVinci Resolve, `.otio` for Premiere Pro, `.srt` when the edit has captions, and any required stills, pointing back to the original source recordings. Name the file for the user's editor. Pass on what `export` reports differs from the render (such as text overlays exported as markers).
