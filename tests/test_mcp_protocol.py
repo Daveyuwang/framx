@@ -10,6 +10,7 @@ import subprocess
 import sys
 import threading
 import unittest
+from concurrent.futures import CancelledError
 from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
@@ -24,7 +25,7 @@ from mcp.shared.exceptions import MCPError
 from tests.helpers import IsolatedTestCase, make_music
 from framx import app as app_mod
 from framx import briefing, edit_log, memory, storage
-from framx import checks, index, lessons, render, runs, server, skill
+from framx import capcheck, checks, headless, index, lessons, render, revision, runs, server, skill, versions
 from framx.jobs import JobManager
 
 
@@ -492,6 +493,38 @@ class TestMCPProtocol(IsolatedTestCase):
               mock.patch("mlx_whisper.transcribe", return_value={"segments": []}) as transcribe):
             asyncio.run(run())
             transcribe.assert_called_once()
+
+    @mock.patch.dict(os.environ, {"FRAMX_MCP_FULL": "1"})
+    def test_a_call_that_the_host_cancels_stops_its_work(self):
+        clip, new = str(_make_clip(self.root)), str(self.root / "new.mp4")
+        card = {"video": [{"title": ["Hi"], "duration": 1}]}
+        calls = [("edit_video", headless, "edit_video", {"video": clip, "output": new}),
+                 ("prepare_edit", headless, "prepare_edit", {"video": clip}),
+                 ("render", render, "render_timeline", {"timeline": card, "output": new}),
+                 ("deliver_versions", versions, "deliver_versions", {"video": clip, "directory": str(self.root), "sizes": ["1x1"]}),
+                 ("index_video", index, "build", {"video": clip}),
+                 ("check_video", capcheck, "check_text", {"video": clip}),
+                 ("diff_video", revision, "compare", {"before": clip, "after": clip}),
+                 ("search", server, "search", {"video": clip, "query": "boat"}),
+                 ("search", server, "ranged", {"video": clip, "query": "boat", "ranges": 1})]
+
+        async def run():
+            async with Client(server.mcp) as client:
+                for name, module, work, args in calls:
+                    started, ended, told = threading.Event(), threading.Event(), []
+
+                    def busy(*args, cancel=None, **kwargs):
+                        started.set()
+                        told.append(cancel is not None and cancel.wait(5))
+                        ended.set()
+                        raise CancelledError
+                    with self.subTest(work), mock.patch.object(module, work, busy):
+                        call = asyncio.create_task(client.call_tool(name, args))
+                        self.assertTrue(await asyncio.to_thread(started.wait, 10))
+                        call.cancel()
+                        self.assertTrue(await asyncio.to_thread(ended.wait, 10))
+                        self.assertEqual(told, [True])
+        asyncio.run(run())
 
     @mock.patch.dict(os.environ, {"FRAMX_MCP_FULL": "1"})
     def test_learn_rules_discovery_preview_save_and_reuse(self):

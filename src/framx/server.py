@@ -218,6 +218,17 @@ def tool(**kw):
     return deco
 
 
+async def stoppable(work, *args, **kwargs):
+    """Run work(..., cancel=event) in a thread. When the host cancels the call, the event tells it to stop: without that
+    it would go on and publish its file."""
+    cancel = current_cancel() or threading.Event()
+    try:
+        return await anyio.to_thread.run_sync(functools.partial(work, *args, cancel=cancel, **kwargs), abandon_on_cancel=True)
+    except anyio.get_cancelled_exc_class():
+        cancel.set()
+        raise
+
+
 def _edit_result(fn, pictures, listen_from, **kwargs):
     from . import headless
     selected = []
@@ -256,9 +267,9 @@ async def prepare_edit(video: Video, ctx: Context, mode: contract.Mode = "auto",
     from . import headless
     if not Path(video).is_absolute():
         raise ValueError("Use an absolute path for video.")
-    return await anyio.to_thread.run_sync(functools.partial(
+    return await stoppable(
         _edit_result, headless.prepare_edit, pictures, listen_from, video=video, mode=mode, query=query,
-        purpose=purpose, offset=offset, limit=limit, words=words, marks=marks, report=progress(ctx), cancel=current_cancel()))
+        purpose=purpose, offset=offset, limit=limit, words=words, marks=marks, report=progress(ctx))
 
 
 @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=False))
@@ -313,7 +324,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
     for field, path in (("output", output), ("video", video), ("base", base)):
         if path is not None and not Path(path).is_absolute():
             raise ValueError(f"Use an absolute path for {field}. Resolve the working directory first.")
-    return await anyio.to_thread.run_sync(functools.partial(
+    return await stoppable(
         _edit_result, headless.edit_video, pictures, listen_from, output=output, video=video, cuts=cuts, trim=trim, region=region, order=order, quotes=quotes,
         max_duration=max_duration, max_bytes=max_bytes, speed=speed, retime_to=retime_to, fps=fps,
         direction=direction, mute=mute, loudness=loudness, codec=codec, preview_times=preview_times,
@@ -322,7 +333,7 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
         layout=layout, flatten=flatten, base=base, version=version, unsaved=unsaved, replace=replace, replace_text=replace_text,
         rules=rules, timeline=timeline, panels=panels, overlays=overlays, audio=audio,
         captions=captions, subtitles=subtitles, subtitle_tracks=subtitle_tracks, size=size, fit=fit, purpose=purpose, dry_run=dry_run, check=check, sidecars=sidecars,
-        report=progress(ctx), cancel=current_cancel()))
+        report=progress(ctx))
 
 
 @tool(annotations=ToolAnnotations(idempotentHint=True))
@@ -347,9 +358,7 @@ async def index_video(
     Reuses the index unless names, cloud or speech change a stage. Captions use the detected main language.
     Other dialogue stays in the transcript and needs separate subtitles."""
     from .index import build, summary
-    rep = progress(ctx)
-    meta = await anyio.to_thread.run_sync(functools.partial(build, video, names, cloud, rep, speech, other_languages, language,
-                                                            cancel=current_cancel(), wait=False))
+    meta = await stoppable(build, video, names, cloud, progress(ctx), speech, other_languages, language, wait=False)
     if meta.get("width"):  # the app's library lists the videos an agent indexed, as it lists the ones the user added
         from .app import add_video
         try:
@@ -463,10 +472,9 @@ async def _mcp_search(
     order of their scores carries meaning. The extra's first use downloads its model (about 1.5 GB), and a video
     indexed before it was installed reads its pictures on its first search (up to about half a minute for ten
     minutes of 1080p H.264, longer for AV1)."""
-    rep, cancel = progress(ctx), current_cancel()
     if not ranges and not hold:
-        return await anyio.to_thread.run_sync(lambda: search(video, query, top, context, rep, cancel))
-    found = await anyio.to_thread.run_sync(lambda: ranged(video, query, ranges, hold, rep, cancel))
+        return await stoppable(search, video, query, top, context, progress(ctx))
+    found = await stoppable(ranged, video, query, ranges, hold, progress(ctx))
     return [found.text()] + ([Image(data=found.sheet, format="jpeg")] if found.sheet else [])
 
 
@@ -518,14 +526,7 @@ async def self_review(video: str, goal: str, agent: Literal["codex", "claude"], 
     from .self_review import review_copy
     if not Path(video).is_absolute() or not Path(output).is_absolute():
         raise ValueError("Give absolute paths for the original and the new preview.")
-    cancel = current_cancel() or threading.Event()
-    try:
-        result = await anyio.to_thread.run_sync(
-            functools.partial(review_copy, video, goal, agent, output, cancel=cancel, original_brief=original_brief),
-            abandon_on_cancel=True)
-    except anyio.get_cancelled_exc_class():
-        cancel.set()
-        raise
+    result = await stoppable(review_copy, video, goal, agent, output, original_brief=original_brief)
     result["calls"] = len(result.pop("turns"))
     return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
 
@@ -896,23 +897,19 @@ async def render(
     graphics from. It replaces an existing file only if framx rendered it, or adopt kept your change to it."""
     from .render import render as simple, render_timeline, report
     rep = progress(ctx)
-    cancel = current_cancel()
     if timeline:
         from .timeline import check_edit_fields
         check_edit_fields(timeline)
         tl = {**timeline, **{k: v for k, v in (("captions", captions), ("size", size), ("fit", fit), ("focus", focus),
                                                 ("purpose", purpose), ("caption_style", caption_style),
                                                 ("caption_file", caption_file)) if v is not None}}
-        res = await anyio.to_thread.run_sync(
-            functools.partial(render_timeline, tl, output, draft, dry_run, report=rep, cancel=cancel, preview_frames=preview_frames))
-        return report(res)
+        return report(await stoppable(render_timeline, tl, output, draft, dry_run, report=rep, preview_frames=preview_frames))
     if not video or not cuts:
         raise ValueError("give video and cuts, or a timeline")
-    res = await anyio.to_thread.run_sync(
-        functools.partial(simple, edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds,
-                          length, purpose, audio=audio, draft=draft, dry_run=dry_run, caption_style=caption_style,
-                          caption_file=caption_file, report=rep, cancel=cancel, preview_frames=preview_frames))
-    return report(res)
+    return report(await stoppable(
+        simple, edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds, length, purpose,
+        audio=audio, draft=draft, dry_run=dry_run, caption_style=caption_style, caption_file=caption_file, report=rep,
+        preview_frames=preview_frames))
 
 
 @tool(annotations=READ)
@@ -926,9 +923,8 @@ async def diff_video(before: str, after: str, ctx: Context, rules: dict | None =
         raise ValueError("pass two absolute paths")
     if not 1 <= limit <= 100 or offset < 0:
         raise ValueError("give a nonnegative offset and a limit between 1 and 100")
-    result = await anyio.to_thread.run_sync(functools.partial(
-        revision.compare, before, after, rules, report=progress(ctx), cancel=current_cancel(), focus=focus,
-        spans=saved_comparison.lined_up(before, after)))
+    result = await stoppable(revision.compare, before, after, rules, report=progress(ctx), focus=focus,
+                             spans=saved_comparison.lined_up(before, after))
     total = len(result["changes"])
     result.update(total_changes=total, offset=offset, changes=result["changes"][offset:offset+limit])
     return CallToolResult(content=[TextContent(type="text", text=revision.summary(result))], structured_content=result)
@@ -943,8 +939,7 @@ async def check_video(
     """Read burned captions, compare speech, check cuts, sound and frames. Returns READY or NOT READY
     and numbered issues. Fix or explain each issue. Reading text can take a minute per video minute."""
     from .capcheck import check_text
-    rep = progress(ctx)
-    return await anyio.to_thread.run_sync(functools.partial(check_text, video, source, rep, cancel=current_cancel()))
+    return await stoppable(check_text, video, source, progress(ctx))
 
 
 @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=False))
@@ -962,10 +957,10 @@ async def deliver_versions(video: str, directory: str, sizes: list[str], ctx: Co
     if not Path(video).is_absolute() or not Path(directory).is_absolute():
         raise ValueError("Give absolute paths for the saved movie and the new directory.")
     drafts = []
-    result = await anyio.to_thread.run_sync(functools.partial(
+    result = await stoppable(
         versions.deliver_versions, video, directory, sizes, version=version, fit=fit, dry_run=dry_run, check=check,
         max_bytes=max_bytes, layouts=layouts, sidecars=sidecars, preview_times=preview_times, preview=drafts.append if pictures else None,
-        report=progress(ctx), cancel=current_cancel()))
+        report=progress(ctx))
     content = [TextContent(type="text", text=versions.summary(result, mcp=True))]
     if drafts:
         content.append(Image(data=drafts[0], format="jpeg").to_image_content())
