@@ -144,8 +144,15 @@ def _draw(path, start, length, speed, count, fps, target, cancel) -> list[list[f
         except RuntimeError:  # no compiler, or one older than the frame processor
             drawn = 3
     if drawn:  # this Mac does not have it for such pictures, or fails at it, as virtual ones do
-        done, drawn = capture([*read("yuv420p", f",tpad=stop_mode=clone:stop=2,setpts='max(0,PTS-({begin:.6f})/TB)/{speed:.9g}',"
-                                     f"minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
+        slowed = lambda early=0: f"setpts='max(0,PTS-({begin + early:.6f})/TB)/{speed:.9g}',"
+        between = f"{slowed()}minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1"
+        # It shows the next picture early at a cut and halfway through a pause. The recorded one covers it there.
+        late = begin + speed / float(fps) * np.arange(count) - times[shown] >= NEAR * usual
+        if len(stays := np.flatnonzero((share == 0) & late & (shown < last))):
+            runs = np.split(stays, np.flatnonzero(np.diff(stays) > 1) + 1)
+            between = (f"split[a][b];[a]{between}[new];[b]{slowed(NEAR * usual)}fps={fps}:round=up[own];"
+                       f"[new][own]overlay=enable='{'+'.join(f'between(n,{run[0]},{run[-1]})' for run in runs)}'")
+        done, drawn = capture([*read("yuv420p", f",tpad=stop_mode=clone:stop=2,{between},"
                                      f"tpad=stop_mode=clone:stop=-1,trim=end_frame={count}"), *keep], cancel=cancel), 0
         said = done.stderr.decode(errors="replace")
     if drawn or done.returncode:

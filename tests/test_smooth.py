@@ -43,6 +43,11 @@ def picture(t):
     return np.asarray(Image.fromarray(pattern()).transform((W, H), Image.AFFINE, (1, 0, PACE * t, 0, 1, 0), Image.BICUBIC))
 
 
+def due_at(due):
+    """FFmpeg's filter that shows the pictures of a recording at these moments, in 1/30 s."""
+    return "settb=1/30,setpts='" + "+".join(f"eq(N,{k})*{at}" for k, at in enumerate(due)) + "'"
+
+
 def moments(pixels):
     """The second of the recording that each frame shows."""
     known = pattern()[20:160].astype(float).mean(0)
@@ -59,6 +64,11 @@ class SmoothCase(IsolatedTestCase):
     def setUp(self):
         super().setUp()
         self.enterContext(mock.patch.object(smooth, "compile_swift", side_effect=HELPER * 99 or RuntimeError("no compiler")))
+
+    def without_apple(self):
+        """From here on FFmpeg draws the pictures, into a cache of its own."""
+        self.enterContext(mock.patch.object(smooth, "compile_swift", side_effect=RuntimeError("no compiler")))
+        self.enterContext(mock.patch.dict(os.environ, FRAMX_CACHE=str(self.root / "other")))
 
     def recording(self, name="slide.mp4", rate=30, times=None, encoder=("-c:v", "libx264", "-crf", 8, "-pix_fmt", "yuv420p")):
         """Three seconds of the sliding pattern."""
@@ -116,8 +126,7 @@ class TestPicture(SmoothCase):
                 "source": self.recording(), "in": 1, "start": 0, "end": 2, "speed": .5, "smooth": True, "box": [0, 0, 1, 1]}]}}
         for fallback in (False, True):
             if fallback:
-                self.enterContext(mock.patch.object(smooth, "compile_swift", side_effect=RuntimeError("no compiler")))
-                self.enterContext(mock.patch.dict(os.environ, FRAMX_CACHE=str(self.root / "other")))
+                self.without_apple()
             for name, edit in cases.items():
                 with self.subTest(name, fallback=fallback):
                     item = (edit.get("overlays") or edit["video"])[0]
@@ -129,6 +138,20 @@ class TestPicture(SmoothCase):
                     self.assertGreater(abs(np.diff(seen)).min(), .3 * item["speed"] / 30)  # no frame repeats the one before
         plain = moments(self.frames(self.shot(smooth=False)))
         self.assertEqual((abs(np.diff(plain)) < .001).sum(), 30)
+
+    def test_a_picture_that_stays_does_not_move(self):
+        """The recording stands still from its 12th picture to the 13th, which shows a later moment, and ends with a white shot."""
+        due = [*range(12), *range(24, 48)]
+        source = self.recording("pause.mp4", times=np.array(due) / 30, encoder=(
+            "-vf", "drawbox=c=white:t=fill:enable='gte(n,24)'," + due_at(due), "-fps_mode", "passthrough", "-c:v", "libx264", "-crf", 8, "-pix_fmt", "yuv420p"))
+        at = np.arange(4 * 36) / 4
+        want = np.where((at > 11) & (at < 24), 11, at.clip(0, 35)) / 30
+        for fallback in (False, True):
+            if fallback:
+                self.without_apple()
+            with self.subTest(fallback=fallback):
+                seen = moments(self.frames(self.shot(source=source, speed=.25, **{"in": 0, "out": 1.6}))[:len(at)])
+                np.testing.assert_allclose(seen, want, atol=.012)
 
     def test_recorded_pictures_keep_their_values(self):
         kinds = {"slide.mp4": (), "hd.mp4": ("-colorspace", "bt709", "-c:v", "libx264", "-crf", 8, "-pix_fmt", "yuv420p"),
@@ -179,8 +202,7 @@ class TestPicture(SmoothCase):
         shaken = str(film(self.media_dir / "shaken.mp4", shake=.6, pan=1))
         for fallback in (False, True):
             if fallback:
-                self.enterContext(mock.patch.object(smooth, "compile_swift", side_effect=RuntimeError("no compiler")))
-                self.enterContext(mock.patch.dict(os.environ, FRAMX_CACHE=str(self.root / "other")))
+                self.without_apple()
             for reverse in (False, True):
                 with self.subTest(fallback=fallback, reverse=reverse):
                     pixels = self.frames(self.shot(source=shaken, stabilize=True, reverse=reverse, **{"in": .3, "out": 1.3}))
@@ -189,19 +211,26 @@ class TestPicture(SmoothCase):
                     self.assertLess(max(*steps[:3], *steps[-3:]), .3)
 
     def test_a_hidden_area_never_shows_through(self):
-        chess, times = np.kron(np.indices((5, 10)).sum(0) % 2, np.ones((12, 12))).astype(np.uint8) * 200 + 20, np.arange(90) / 30
-        pictures = np.stack([picture(t) // 8 + 80 for t in times])
-        pictures[40:50, 100:160, 180:300] = chess
-        clip = self.media_dir / "secret.mp4"
-        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{W}x{H}", "-r", "30", "-i", "-", "-c:v", "libx264",
-                        "-crf", "8", "-pix_fmt", "yuv420p", str(clip)], input=pictures.tobytes(), check=True)
-        area = [{"box": [180 / W, 100 / H, 120 / W, 60 / H], "in": 40 / 30, "out": 50 / 30}]
+        """What is hidden comes and goes with the next picture, or after the recording stood still."""
+        chess = np.kron(np.indices((5, 10)).sum(0) % 2, np.ones((12, 12))).astype(np.uint8) * 200 + 20
         edges = lambda edit: abs(np.diff(self.frames(edit)[:, 104:156, 184:296].astype(int), axis=2)).max((1, 2))
-        for how in ({}, {"reverse": True}, {"in": 1.01, "speed": .4}):
-            with self.subTest(how):
-                edit = self.shot(source=str(clip), **how)
-                self.assertGreater(edges(edit).max(), 100)
-                self.assertLess(edges({"video": [{**edit["video"][0], "hide": area}, {"title": "End", "duration": .5}]}).max(), 40)
+        clips = {"moving": [*range(90)], "paused": [*range(40), *range(52, 62), *range(74, 114)]}
+        for name, due in clips.items():
+            pictures = np.stack([picture(at / 30) // 8 + 80 for at in due])
+            pictures[40:50, 100:160, 180:300] = chess
+            subprocess.run([media.ffmpeg(), "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{W}x{H}", "-r", "30", "-i", "-", "-vf", due_at(due),
+                            "-fps_mode", "passthrough", "-c:v", "libx264", "-crf", "8", "-pix_fmt", "yuv420p", str(self.media_dir / f"{name}.mp4")],
+                           input=pictures.tobytes(), check=True)
+        for fallback in (False, True):
+            if fallback:
+                self.without_apple()
+            for name, due in clips.items():
+                area = [{"box": [180 / W, 100 / H, 120 / W, 60 / H], "in": due[40] / 30, "out": due[50] / 30}]
+                for how in ({}, {"reverse": True}, {"in": 1.01, "speed": .4}):
+                    with self.subTest(name, fallback=fallback, **how):
+                        edit = self.shot(**{"source": str(self.media_dir / f"{name}.mp4"), "out": due[55] / 30, **how})
+                        self.assertGreater(edges(edit).max(), 100)
+                        self.assertLess(edges({"video": [{**edit["video"][0], "hide": area}, {"title": "End", "duration": .5}]}).max(), 40)
 
     def test_a_part_drawn_alone_looks_like_the_same_part_of_the_whole(self):
         edit = self.shot(**{"in": 0, "out": 2.5})
