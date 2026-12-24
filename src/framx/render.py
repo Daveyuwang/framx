@@ -84,7 +84,7 @@ def _plays(path) -> bool:
 def last_frame(c: dict, fps: Fraction) -> dict:
     """A clip that holds the last frame another clip shows: what a blurred title background starts from. A clip
     with a camera holds the window it ends on, and a steadied one its correction, except that of a frame sequence."""
-    held = {"stabilize": None if c["kind"] == "sequence" else c.get("stabilize"),
+    held = {"smooth": False, "stabilize": None if c["kind"] == "sequence" else c.get("stabilize"),
             **({"crop_shot": c} if c["kind"] == "clip" and follow.moves(c) and "crop_path" not in c else {})}
     if c.get("camera"):
         held["camera"] = {**c["camera"], "windows": [list(timeline.camera_at(c, c["frames"] - 1))] * 2}

@@ -201,7 +201,7 @@ class TestPicture(SmoothCase):
             with self.subTest(how):
                 edit = self.shot(source=str(clip), **how)
                 self.assertGreater(edges(edit).max(), 100)
-                self.assertLess(edges({"video": [{**edit["video"][0], "hide": area}]}).max(), 40)
+                self.assertLess(edges({"video": [{**edit["video"][0], "hide": area}, {"title": "End", "duration": .5}]}).max(), 40)
 
     def test_a_part_drawn_alone_looks_like_the_same_part_of_the_whole(self):
         edit = self.shot(**{"in": 0, "out": 2.5})
