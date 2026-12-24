@@ -272,6 +272,7 @@
   "editor.anotherTabHasThisClipOpen": "另一个标签页也打开了此短片，且有未保存的改动。请只在其中一个里继续。",
   "editor.framxIsStillWorkingOnThis": "framx 还在处理短片。离开后仍会继续。现在离开？",
   "editor.framxCouldNotStoreYourLatest": "framx 未能存下最近的改动。放弃并离开短片？",
+  "editor.unsavedChangesCouldNotBeRestored": "未能恢复未保存的改动，现在显示的是已保存的版本。最后编辑于{0}。",
   "editor.framxStoppedYourLatestChange": "framx 没有响应，最近的改动只留在此页面。请重新打开 framx 再继续。",
   "utils.yourSave": "你保存的版本",
   "ui.revert": "还原",

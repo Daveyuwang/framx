@@ -272,6 +272,7 @@
   "editor.anotherTabHasThisClipOpen": "Another tab has this clip open with unsaved changes. Continue in one of them.",
   "editor.framxIsStillWorkingOnThis": "framx is still working on this clip, and it finishes whether you stay or not. Leave now?",
   "editor.framxCouldNotStoreYourLatest": "framx could not store your latest changes. Leave this clip and discard them?",
+  "editor.unsavedChangesCouldNotBeRestored": "Unsaved changes could not be restored, so this is the saved version. Last edited: {0}.",
   "editor.framxStoppedYourLatestChange": "framx stopped responding, so your latest change is only on this page. Open framx again to continue.",
   "utils.yourSave": "Your save",
   "ui.revert": "Revert",

@@ -38,7 +38,7 @@ export function unpackDraft(st, { shots, was, ...changes }) {
 }
 
 // Unsaved changes come back as one step, so Undo shows the saved cut.
-export function openHistory(st) {
+export function openHistory(st, onLost = () => {}) {
   const saved = createHistory(createDraft(st));
   if (!st.draft) return saved;
   try {
@@ -46,11 +46,12 @@ export function openHistory(st) {
     deriveTimeline(st, draft); // changes this version cannot draw must not keep the project from opening
     return isDirty(st, draft) ? pushHistory(saved, draft) : saved;
   } catch {
+    onLost(st.draft.time);
     return saved;
   }
 }
 
-export function createKeeper({ server, session }, onFail) {
+export function createKeeper({ server, session }, onFail, onLost) {
   let timer = 0, sent = "", stored = "", failed = false, last = Promise.resolve(true), offer = null;
 
   // `save` lets an agent build on the changes without the page.
@@ -59,7 +60,7 @@ export function createKeeper({ server, session }, onFail) {
 
   // Open the version just loaded. True when it came with unsaved changes.
   function open() {
-    session.hist = openHistory(server.clip);
+    session.hist = openHistory(server.clip, onLost);
     sent = stored = text();
     failed = false;
     offer = findWaiting(server.clip);

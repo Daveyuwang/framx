@@ -233,6 +233,18 @@ with tempfile.TemporaryDirectory() as root:
       await button("Save and render").waitFor();
       assert.ok(await button("Save and render").isDisabled());
       assert.equal(await passages.count(),2);
+      // An end card with only its second line is still there after a reload.
+      const line=page.locator('[data-card-line="2"]');
+      const card=page.locator('[data-sec="card"]');
+      if (!await card.evaluate(el=>el.open)) await card.locator("summary").click();
+      const kept=page.waitForResponse(r=>r.url().endsWith("/draft"));
+      await line.fill("Thank you");
+      await kept;
+      await page.reload();
+      await page.getByText(/^Unsaved changes restored/).waitFor();
+      await page.getByRole("tab",{name:"Inspector",exact:true}).click();
+      assert.equal(await line.inputValue(),"Thank you");
+      await button("Discard").click();
       const home=await (await page.request.get(new URL("/api/home",url).href)).json();
       const retimed=home.clips.find(c=>c.name==="Retimed.mp4");
       assert.ok(retimed);

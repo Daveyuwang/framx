@@ -307,7 +307,10 @@ export function createInspector(context, studio) {
     const cardInputs = [0, 1, 2].map((i) => h("input", {
       type: "text", "data-card-line": i + 1, "aria-label": tx("inspector.endCardLine", i + 1),
       placeholder: i === 0 ? tx("inspector.titleSuchAsTheSpeakerS") : tx("inspector.anotherLineOptional"),
-      ...draftField(d.card[i] || "", (n, v) => { n.card[i] = v; }),
+      ...draftField(d.card[i] || "", (n, v) => {
+        while (n.card.length < i) n.card.push(""); // a gap would come back from a stored draft as null
+        n.card[i] = v;
+      }),
     }));
 
     const addSubtitle = h("button", { type: "button", onclick: studio.layers.addSubtitleHere, "data-add-subtitle": true },

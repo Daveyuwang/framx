@@ -1463,8 +1463,10 @@ test("Unsaved changes are stored as differences and come back whole, one Undo fr
   const open = openHistory({ ...st, draft: { time: 1, changes: stored } });
   assert.deepEqual(open.present, JSON.parse(JSON.stringify(d)));
   assert.deepEqual(undoHistory(open).present, createDraft(st));
-  for (const changes of [packDraft(st, createDraft(st)), { clips: "damaged" }]) {
-    assert.deepEqual(openHistory({ ...st, draft: { time: 1, changes } }).past, []);
+  for (const [changes, lost] of [[packDraft(st, createDraft(st)), []], [{ clips: "damaged" }, [1]]]) {
+    const told = [];
+    assert.deepEqual(openHistory({ ...st, draft: { time: 1, changes } }, (time) => told.push(time)).past, []);
+    assert.deepEqual(told, lost); // the user hears of changes that cannot be opened
   }
 });
 

@@ -1,6 +1,6 @@
 // The editor owns the session and its lifetime. Each controller owns one area of the workspace.
 import { tx } from "./i18n.js";
-import { $, ACTIVE, api, closePop, h, icon, toast } from "./api.js";
+import { $, ACTIVE, api, closePop, h, icon, toast, when } from "./api.js";
 import { createDraftPreview } from "./draft-preview.js";
 import {
   cloneDraft, createDraft, createHistory, fieldHistory, inFrame, isDirty, pushHistory, redoHistory, undoHistory,
@@ -49,8 +49,9 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
 
   const draft = () => session.hist?.present ?? null;
   const dirty = () => isDirty(server.clip, draft());
-  const keeper = createKeeper({ server, session }, (err) =>
-    toast(err instanceof TypeError ? tx("editor.framxStoppedYourLatestChange") : err.message, true));
+  const keeper = createKeeper({ server, session },
+    (err) => toast(err instanceof TypeError ? tx("editor.framxStoppedYourLatestChange") : err.message, true),
+    (time) => toast(tx("editor.unsavedChangesCouldNotBeRestored", when(time)), true));
 
   const el = {
     script: h("section", { class: "script", "aria-label": tx("ui.clips") }),
