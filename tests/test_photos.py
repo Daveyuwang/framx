@@ -101,6 +101,8 @@ class TestPhotos(SessionTestCase):
         for start in (0, 1.5, 3, 4):
             for colour, wanted in zip(shown(*(start + t for t in (.15, .45, .75, .93))), (RED, BLUE, RED, BLUE)):
                 self.assertColour(colour, wanted, 8)
+        for colour in shown(1.05, 1.4, 2.55, 2.9):  # the card after it holds the picture it ends on
+            self.assertColour(colour, [.45 * v for v in BLUE], 12)
 
     def test_a_photo_is_converted_once_and_an_ordinary_picture_never(self):
         path, plain = self.photo("screenshot.png"), self.root / "plain.png"

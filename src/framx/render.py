@@ -82,7 +82,8 @@ def last_frame(c: dict, fps: Fraction) -> dict:
     zoom or a camera holds what it ends on, and a steadied one its correction, except that of a frame sequence."""
     held = {"smooth": False, "stabilize": None if c["kind"] == "sequence" else c.get("stabilize"),
             "zoom": c["zoom"] and [c["zoom"][1]] * 2,
-            **({"crop_shot": c} if c["kind"] == "clip" and follow.moves(c) and "crop_path" not in c else {})}
+            **({"crop_shot": c} if c["kind"] == "clip" and follow.moves(c) and "crop_path" not in c else {}),
+            **({"at": float((c["frames"] - 1) / fps) % probe(c["image"])["duration"]} if c["kind"] == "image" and plays(c["image"]) else {})}
     if c.get("camera"):
         held["camera"] = {**c["camera"], "windows": [list(timeline.camera_at(c, c["frames"] - 1))] * 2}
     if c["kind"] == "sequence":
@@ -828,7 +829,9 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         shot = c.get("title_base") or _title_base(n["video"], k, fps) if c["kind"] == "title" and c["background"] == "blur" else None
         base = {**shot, "frames": frames} if shot else {**c, "kind": "color", "color": c["background"]} if c["kind"] == "title" else c
         course = stabilize.course(base, cancel) if base.get("stabilize") else None
-        label = source(c if c.get("motion") else base, course)
+        label = source(c if c.get("motion") else shot or base, course)
+        if ended := shot and plays(shot.get("image")):  # the card holds the picture that a GIF ended on
+            label += f"fps={rate},tpad=stop_mode=clone:stop={shot['frames']},trim=start_frame={shot['frames'] - 1},"
         if base["kind"] == "sequence":
             # The selected source frames already have their playback rate. Extend the last one before fps
             # so even a selection shorter than half an output frame has a picture to show.
@@ -841,7 +844,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             else:
                 timing += ":start_time=0,tpad=stop_mode=clone:stop=-1"
             head = f"{timing},trim=end_frame={frames}" + (",reverse" if base["reverse"] else "")
-        elif base["kind"] == "image" and plays(base["image"]):
+        elif base["kind"] == "image" and plays(base["image"]) and not ended:
             head = f"fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}"
         else:  # a motion title comes as a movie of its own
             head = f"fps={rate},trim=end_frame={frames}" if c.get("motion") else held(frames)
@@ -849,7 +852,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         cam = base.get("camera")
         moving = bool(cam) and cam["windows"][0] != cam["windows"][1]
         still = base["kind"] in ("image", "freeze") and not (
-            plays(base.get("image")) or plays(base.get("background")) or c["filters"] or base.get("hide")
+            plays(base.get("image")) and not ended or plays(base.get("background")) or c["filters"] or base.get("hide")
             or moving and base.get("background") == "blur" or timeline.split(base) and base["zoom"])
         if still:
             head, base = single, base if moving else {**base, "frames": 1}
