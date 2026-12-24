@@ -203,6 +203,8 @@ def _items(track, side) -> list[tuple[dict, dict]]:
     if track == "video":  # a card or a still has a length where a recording has an in and an out point
         fps = float(timeline.rate(side["timeline"]))
         played = [x if "out" in x else {**x, "duration": x["frames"] / fps} for x in played]
+        if side["request"].get("fit") == "auto":  # a shot without a fit of its own has this one, whatever it comes to in the frame
+            played = [x if "fit" in own else {**x, "fit": "auto"} for own, x in zip(asked, played)]
     return list(zip(asked, played))
 
 
