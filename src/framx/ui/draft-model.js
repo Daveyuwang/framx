@@ -481,6 +481,20 @@ function normOutline(story) {
   return Array.isArray(story) ? story.map((x) => (typeof x === "string" ? x.trim() : "")).filter(Boolean) : [];
 }
 
+// The transition into each shot. One that shorter times leave no room for gets shorter with them, or goes.
+export function fittingTransitions(st, draft) {
+  const fps = +st.fps || 30, frames = (t) => Math.round(t * fps), out = new Map();
+  let room = 0, changed = false; // of the shot before, in frames
+  for (const c of draft.clips.filter((row) => !row.removed)) {
+    const now = clipTimingChanged(st, c), long = frames(clipDuration(c, st.clips[c.i])), asked = c.transition ? frames(c.transition.d) : 0;
+    const most = Math.floor((Math.min(room, long) - 1) / fps * 100) / 100, short = asked > frames(most) && (now || changed);
+    const fits = !short ? c.transition : most >= .1 ? { ...c.transition, d: most } : null;
+    out.set(c, out.size ? fits : c.transition);
+    [room, changed] = [long - (fits ? frames(fits.d) : 0), now];
+  }
+  return out;
+}
+
 export function clipTimingChanged(st, c) {
   if (c.i === null || c.i === undefined) return true;
   const orig = st.clips[c.i];
@@ -654,12 +668,12 @@ export function buildSaveBody(st, draft) {
   const was = (i) => st.clips[i];
   const seenOrig = new Set();
   const card = draft.card.map((x) => x.trim()).filter(Boolean);
-  const sent = sentClips(draft), rows = [...sent, ...(card.length ? [{ kind: "title" }] : [])];
+  const sent = sentClips(draft), rows = [...sent, ...(card.length ? [{ kind: "title" }] : [])], fits = fittingTransitions(st, draft);
   const clips = sent.map((c, pos) => {
     const orig = c.i !== null && c.i !== undefined ? was(c.i) : null;
     const firstOfOrig = c.i === null || c.i === undefined || !seenOrig.has(c.i);
     if (c.i !== null && c.i !== undefined) seenOrig.add(c.i);
-    const effTr = pos === 0 ? null : (c.transition || null);
+    const effTr = pos === 0 ? null : fits.get(c) || null;
     const origTr = orig ? (orig.transition || null) : null;
     const clipStory = normClipStory(c);
     const origStory = normClipStory(orig);

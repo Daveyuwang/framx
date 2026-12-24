@@ -636,6 +636,7 @@
   "framing.thisClipFollowsFormatSettings": "片段沿用格式设置。",
   "framing.saveOnceToLoadThisClip": "保存一次即可加载本片段画面。",
   "framing.addCameraMove": "添加运镜",
+  "framing.saveToChangeThisPart": "这是一段运镜的一部分。请先保存，再单独调整这一段。",
   "framing.activeFramingBox": "当前取景框",
   "framing.framingBox": "{0}取景框",
   "framing.selectFramingBox": "选择{0}取景框",

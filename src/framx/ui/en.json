@@ -636,6 +636,7 @@
   "framing.thisClipFollowsFormatSettings": "This clip follows Format settings.",
   "framing.saveOnceToLoadThisClip": "Save once to load this clip's picture.",
   "framing.addCameraMove": "Add camera move",
+  "framing.saveToChangeThisPart": "This is one part of a camera move. Save first, then change how this part moves.",
   "framing.activeFramingBox": "Active framing box",
   "framing.framingBox": "{0} framing box",
   "framing.selectFramingBox": "Select {0} framing box",

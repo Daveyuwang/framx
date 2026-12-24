@@ -229,6 +229,30 @@ test("buildSaveBody preserves overlay position edits and transition changes clea
 });
 
 
+test("a cut on half a frame falls on the frame that framx takes", () => {
+  const still = (d) => ({ i: null, kind: "color", d, newD: d, words: [], first: null, last: null, transition: null, removed: false });
+  const starts = (...lengths) => {
+    const st = { ...sampleClip(), fps: 30, clips: [], card: [] }, d = createDraft(st);
+    d.clips = lengths.map(still);
+    return deriveTimeline(st, d).segs.map((s) => Math.round(s.t * 30));
+  };
+  assert.deepEqual(starts(.35, .35, .35, 1), [0, 10, 21, 32]); // 10.5, 21 and 31.5 frames
+  assert.deepEqual(starts(.45, .1, .45, 1), [0, 14, 16, 30]);  // 13.5, 16.5 and 30
+});
+
+test("a transition gives way to a shot that gets shorter", () => {
+  const shot = (i, t, transition) => ({ i, kind: "clip", source: "/tmp/a.mp4", in: 1, out: 3, speed: 1, t, d: 2, words: [], first: null, last: null, transition });
+  const st = { ...sampleClip(), fps: 30, clips: [shot(0, 0, null), shot(1, 1, { type: "fade", d: 1 }), shot(2, 2, { type: "fade", d: 1 })] };
+  const saved = (out) => {
+    const d = createDraft(st);
+    d.clips[1].out = out;
+    return [buildSaveBody(st, d).clips.map((c) => c.transition), deriveTimeline(st, d).segs.map((s) => s.fade)];
+  };
+  assert.deepEqual(saved(3), [[undefined, undefined, undefined], [0, 1, 1]]); // it was saved that way
+  assert.deepEqual(saved(2.6), [[undefined, undefined, { type: "fade", d: .56 }], [0, 1, .56]]);
+  assert.deepEqual(saved(1.1), [[undefined, null, null], [0, 0, 0]]); // three frames leave no room
+});
+
 test("a title saves only the parts of its look that changed", () => {
   const st = sampleClip();
   Object.assign(st.overlays[0], { size: 0.08, color: "#FFFFFF", background: "#101620C8", bold: true });
@@ -1384,7 +1408,7 @@ test("A waveform moves along with its shot, and sound that the movie does not ha
   };
   // from and to in the saved movie, then start and end in the draft
   assert.deepEqual(spans(() => {}), [[0, 2, 0, 2], [2, 5, 2, 5]]);
-  assert.deepEqual(spans((clips) => { clips[0].last = 0; }), [[0, .57, 0, .57], [2, 5, .57, 3.57]]);
+  assert.deepEqual(spans((clips) => { clips[0].last = 0; }), [[0, .53, 0, .53], [2, 5, .53, 3.53]]); // 16.5 frames, for which framx takes 16
   assert.deepEqual(spans((clips) => { clips[1].first = 3; }), [[0, 2, 0, 2], [2.9, 5, 2, 4.1]]);
   assert.deepEqual(spans((clips) => clips.reverse()), [[2, 5, 0, 3], [0, 2, 3, 5]]);
   assert.deepEqual(spans((clips) => { clips[1].speed = 2; }), [[0, 2, 0, 2], [2, 5, 2, 3.5]]);
