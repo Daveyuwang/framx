@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as root:
         subtitles=[dict(start=1,end=3,text="Keep the dial in frame.")],
         audio=[{"source":src,"role":"music","start":.5,"end":5.5,"in":1}])
     long = dict(size="320x180",fps=24,captions=False,loudness=False,video=[{"source":src,"in":0,"out":12}]*6)
-    hour = dict(size="160x90",fps=5,captions=False,loudness=False,video=[{"source":src,"at":3,"duration":d} for d in (*[600]*6,60)])
+    hour = dict(size="160x90",fps=5,captions=False,loudness=False,video=[*[{"source":src,"at":3,"duration":600}]*6,{"title":"The end","duration":60}])
     stage = copy.deepcopy(short)
     stage["overlays"] = [dict(text="Light",start=.1,end=2.5,position="top",size=.09,background="#101010CC"),
         dict(image=str(local_cut.SAMPLE/"wordmark.png"),box=[.1,.43,.29,.16],start=.2,end=2.8),

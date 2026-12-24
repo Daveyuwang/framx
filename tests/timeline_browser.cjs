@@ -266,6 +266,19 @@ async function hourCut(browser,zh,width,colorScheme) {
   assert.ok(await labels.count()<120,"Labels far outside the view were drawn");
   await p.waitForFunction(()=>Math.abs(document.querySelector(".screen video").currentTime-(31*60+7))<.02);
   await p.locator(".transport .num").first().filter({hasText:/^31:07\.0$/}).waitFor();
+  const card=p.locator(".clip.v.card"), save=p.getByRole("button",{name:zh?"保存并渲染":"Save and render",exact:true});
+  assert.ok(await p.evaluate(()=>{ // Behind a dialog the browser does not save the page either.
+    const dialog=document.body.appendChild(document.createElement("dialog")), key=new KeyboardEvent("keydown",{key:"s",metaKey:true,bubbles:true,cancelable:true});
+    dialog.showModal(); dialog.dispatchEvent(key); dialog.remove();
+    return key.defaultPrevented;
+  }));
+  assert.ok(await save.isDisabled());
+  await card.focus();
+  await p.keyboard.press("Delete");
+  await card.waitFor({state:"detached"});
+  assert.ok(await save.isEnabled());
+  await p.getByRole("button",{name:zh?"撤销":"Undo",exact:true}).click();
+  await card.waitFor();
   console.log(zh?"zh":"en",width,colorScheme,"an hour, labels, single frames, seek");
   await p.close();
 }
