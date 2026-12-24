@@ -304,6 +304,14 @@ def share(tl: dict, n: dict):
             c["hide"] = {"faces": faces, "areas": areas}
 
 
+def settled(tl: dict, n: dict) -> dict:
+    """The edit with what its shots and overlays hide only because others do (share) as their own, so that it stays when those go."""
+    everywhere = read(tl.get("hide"), "timeline")
+    rows = {track: [c["hide"] if item.get("hide") is None and c.get("hide") not in (None, everywhere) else None
+                    for item, c in zip(tl.get(track) or [], n[track])] for track in ("video", "overlays")}
+    return changed(tl, rows) if any(map(any, rows.values())) else tl
+
+
 def elsewhere(tl: dict, n: dict, before: dict | None = None) -> list[str]:
     """Where an edit shows other seconds of a file in which it hides an area, and hides none. What the record `before` had is not
     named again."""

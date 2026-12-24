@@ -2132,7 +2132,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     if names := _reshaped(n, tl, before):
         notes.append(f"An older framx showed {', '.join(names)} too narrow or too wide, since its pixels are not square. "
                      "It has its true shape now, so look at the framing.")
-    tl = keep_paths(tl, n)
+    tl = hide.settled(keep_paths(tl, n), n)
     result = {"output": str(out), "duration": n["duration"], "width": w, "height": h, "timeline": n, "captions": len(lines),
               "speech_captions": len(drawn), "timeline_findings": issues,
               "clipped": clipped, "widened": widened(n), "camera": camera_notes(n, cancel), "notes": notes, "applied": applied,
