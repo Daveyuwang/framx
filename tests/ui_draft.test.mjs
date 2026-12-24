@@ -1584,6 +1584,29 @@ test("In the saved shape a shot keeps the framing it was rendered with, and fram
   assert.deepEqual(now((d) => { d.set.fit = "blur"; }).slice(0, 2), [true, fresh]);
 });
 
+test("A J-cut or an L-cut that another change to its cut rules out is neither shown nor saved", () => {
+  const st = threeShots(), d = createDraft(st), [a, b, c] = d.clips;
+  const now = () => {
+    const sent = buildSaveBody(st, d).clips.slice(0, -1).map((row) => [row.j_cut || 0, row.l_cut || 0]); // all but the end card
+    assert.deepEqual(deriveTimeline(st, d).audioSpans.map((span) => [span.j_cut, span.l_cut]), sent);
+    return sent;
+  };
+  b.j_cut = .5;
+  assert.deepEqual(now(), [[0, 0], [.5, 0], [0, 0]]);
+  b.transition = { type: "dissolve", d: .5 };
+  assert.deepEqual(now(), [[0, 0], [0, 0], [0, 0]]);
+  b.transition = null;
+  assert.deepEqual(now(), [[0, 0], [.5, 0], [0, 0]]);
+  a.speed = 2;
+  assert.deepEqual(now(), [[0, 0], [0, 0], [0, 0]]);
+  Object.assign(a, { speed: 1, l_cut: .4 });
+  Object.assign(b, { removed: true });
+  Object.assign(c, { j_cut: .3, l_cut: .2 });
+  assert.deepEqual(now(), [[0, .4], [0, .2]]); // only one of the two on a cut
+  d.card = [];
+  assert.deepEqual(buildSaveBody(st, d).clips.map((row) => row.l_cut), [.4, undefined]);
+});
+
 test("The parts of a shot that zooms go on with it, and a held frame looks as its shot does there", () => {
   const st = threeShots();
   st.clips[0].zoom = [1, 2];

@@ -1,7 +1,7 @@
 // Preview clocks, source positions and track geometry. Pure functions, no DOM.
 import {
   aspect, buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, hasSourceRange, hideChanged, isDirty, isPart, joinWords, lead,
-  nameOf, normClipStory, overlayChanged, placedHere, reshapes, round3, said, sameCamera, silenceChanged, speechClipsUnchanged,
+  nameOf, normClipStory, overhangs, overlayChanged, placedHere, reshapes, round3, said, sameCamera, silenceChanged, speechClipsUnchanged,
   subtitleChanged, subtitleProblem, titleChanged,
 } from "./draft-model.js";
 export * from "./draft-model.js";
@@ -274,6 +274,7 @@ export function deriveTimeline(st, draft) {
   const cues = (draft.set.captions || st.caption_file?.captions) && speechIntact && !moved ? st.cues : [];
 
   // Per-clip A1 sound spans reflecting J-cut and L-cut overhangs.
+  const rows = [...activeClips, ...(cardLines.length ? [{ kind: "title" }] : [])];
   const nonCardSegs = segs.filter((s) => !s.card && s.draftIndex >= 0);
   const rawSpans = nonCardSegs.map((seg) => {
     const c = draft.clips[seg.draftIndex];
@@ -289,28 +290,22 @@ export function deriveTimeline(st, draft) {
     };
   });
   for (let i = 0; i < rawSpans.length; i++) {
-    const cur = rawSpans[i];
+    const cur = rawSpans[i], prev = rawSpans[i - 1], next = rawSpans[i + 1];
     if (!cur.sounding) continue;
-    const eligible = (cur.c.speed || 1) === 1 && !cur.c.reverse;
-    const prev = i > 0 ? rawSpans[i - 1] : null;
-    const next = i + 1 < rawSpans.length ? rawSpans[i + 1] : null;
-    const prevAllowsJ = Boolean(prev) && !cur.c.transition?.type && !(prev.l_cut > 0)
-      && !(prev.sounding && ((prev.c.speed || 1) !== 1 || prev.c.reverse));
-    const nextAllowsL = Boolean(next) && !next.c.transition?.type
-      && !(next.sounding && ((next.c.speed || 1) !== 1 || next.c.reverse));
-    const jCut = eligible && cur.c.j_cut > 0 && prevAllowsJ ? cur.c.j_cut : 0;
-    const lCut = eligible && cur.c.l_cut > 0 && nextAllowsL ? cur.c.l_cut : 0;
+    const can = overhangs(rows, rows.indexOf(cur.c));
+    const jCut = can.j_cut && cur.c.j_cut > 0 ? cur.c.j_cut : 0;
+    const lCut = can.l_cut && cur.c.l_cut > 0 ? cur.c.l_cut : 0;
     if (jCut) {
       const shifted = Math.max(0, cur.seg.t - jCut);
       cur.start = shifted;
       cur.j_cut = jCut;
-      if (prev.sounding) prev.end = Math.max(prev.start, Math.min(prev.end, shifted));
+      if (prev?.sounding) prev.end = Math.max(prev.start, Math.min(prev.end, shifted));
     }
     if (lCut) {
       const shifted = Math.min(total || (cur.seg.t + cur.seg.d + lCut), cur.seg.t + cur.seg.d + lCut);
       cur.end = shifted;
       cur.l_cut = lCut;
-      if (next.sounding) next.start = Math.min(next.end, Math.max(next.start, shifted));
+      if (next?.sounding) next.start = Math.min(next.end, Math.max(next.start, shifted));
     }
   }
   for (let i = 0; i < rawSpans.length; i++) {

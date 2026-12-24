@@ -629,6 +629,15 @@ export function speechClipsUnchanged(st, draft) {
     && (c.take || "original") === (origClips[idx].take || "original"));
 }
 
+// Whether the sound of a shot can go over the cut before it (a J-cut) and after it (an L-cut), among the shots in their order.
+export function overhangs(rows, k) {
+  const sounds = (c) => c?.kind === "clip" && !c.mute, retimed = (c) => sounds(c) && ((c.speed || 1) !== 1 || c.reverse);
+  const own = (i) => sounds(rows[i]) && !retimed(rows[i]);
+  const after = (i) => own(i) && Boolean(rows[i + 1]) && !rows[i + 1].transition?.type && !retimed(rows[i + 1]);
+  const before = k > 0 && own(k) && !rows[k].transition?.type && !retimed(rows[k - 1]) && !(rows[k - 1].l_cut > 0 && after(k - 1));
+  return { j_cut: before, l_cut: after(k) };
+}
+
 // The rows of a draft that a save sends, in its order. A card without a word is left out.
 export const sentClips = (draft) => draft.clips.filter((c) => !c.removed && !c.title?.every((line) => !line.trim()));
 export const sentLayers = (draft) => draft.overlays.filter((o) => !o.removed && (o.kind !== "text" || o.text.trim()));
@@ -643,7 +652,9 @@ export function buildSaveBody(st, draft) {
   const set = draft.set;
   const was = (i) => st.clips[i];
   const seenOrig = new Set();
-  const clips = sentClips(draft).map((c, pos) => {
+  const card = draft.card.map((x) => x.trim()).filter(Boolean);
+  const sent = sentClips(draft), rows = [...sent, ...(card.length ? [{ kind: "title" }] : [])];
+  const clips = sent.map((c, pos) => {
     const orig = c.i !== null && c.i !== undefined ? was(c.i) : null;
     const firstOfOrig = c.i === null || c.i === undefined || !seenOrig.has(c.i);
     if (c.i !== null && c.i !== undefined) seenOrig.add(c.i);
@@ -652,13 +663,16 @@ export function buildSaveBody(st, draft) {
     const clipStory = normClipStory(c);
     const origStory = normClipStory(orig);
     const camChanged = !sameCamera(c.camera, orig?.camera);
+    const can = overhangs(rows, pos); // another change to the cut can rule out what the user set there
+    const split = (key) => (c[key] != null && (can[key] || c[key] === orig?.[key]) ? { [key]: c[key] }
+      : orig?.[key] != null ? { [key]: null } : {});
     const o = {
       ...(orig ? { i: c.i } : c.kind === "title" ? {} : c.kind === "image" ? { image: c.source } : { source: c.source }),
       ...(titleChanged(c, orig) ? { title: c.title, ...(c.motion ? { motion: c.motion, background: c.background } : {}) } : {}),
       ...(!sameTransition(effTr, origTr) ? { transition: effTr } : {}),
       ...(hasSourceRange(c) && (c.speed || 1) !== ((orig && orig.speed) || 1) ? { speed: c.speed } : {}),
-      ...(c.j_cut != null ? { j_cut: c.j_cut } : orig?.j_cut != null ? { j_cut: null } : {}),
-      ...(c.l_cut != null ? { l_cut: c.l_cut } : orig?.l_cut != null ? { l_cut: null } : {}),
+      ...split("j_cut"),
+      ...split("l_cut"),
       ...(clipStory ? { story: clipStory } : origStory ? { story: null } : {}),
       ...(camChanged ? { camera: cameraPayload(c.camera) } : {}),
       ...Object.fromEntries(MOTION.filter((key) => !!c[key] !== !!orig?.[key]).map((key) => [key, !!c[key]])),
@@ -674,7 +688,6 @@ export function buildSaveBody(st, draft) {
     if (!orig) return { ...o, ...(c.kind === "freeze" ? { at: c.at } : {}), duration: c.newD ?? c.d };
     return c.newD === undefined || Math.abs(orig.d - c.newD) < 1e-4 ? o : { ...part, duration: c.newD };
   });
-  const card = draft.card.map((x) => x.trim()).filter(Boolean);
   if (card.length) clips.push(draft.cardI === null ? { title: card } : { i: draft.cardI, title: card });
 
   const normStyle = (cs) => {
