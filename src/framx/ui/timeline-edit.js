@@ -61,9 +61,9 @@ function snapDelta(target, delta, tolerance) {
   return { delta: change, guide };
 }
 
-// The shortest shot that framx takes, in whole frames: .02 seconds of a video, .04 of a still and half a second of a title.
+// The shortest shot that framx takes, in whole frames: half a frame or .02 seconds of a video, .04 of a still and half a second of a title.
 function shortest(row, fps) {
-  const least = { clip: .02 / (row.speed || 1), sequence: 0, title: .5 }[row.kind] ?? .04;
+  const least = { clip: Math.min(.02, .5 / fps) / (row.speed || 1), sequence: 0, title: .5 }[row.kind] ?? .04;
   return Math.max(1, Math.ceil(least * fps - 1e-6)) / fps;
 }
 
