@@ -33,7 +33,10 @@ def _argument(raw, name):
     """An empty path, null or bad JSON must never silently turn a partial edit into a full render."""
     if raw is None:
         return None
-    data = cut_list(raw)
+    try:
+        data = cut_list(raw)
+    except ValueError as e:
+        raise ValueError(f"--{name} needs JSON or a file. {e}") from None
     if data is None:
         raise ValueError(f"--{name} needs JSON or a file, got null.")
     return data

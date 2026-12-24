@@ -12,7 +12,7 @@ from mcp import Client
 import numpy as np
 from PIL import Image
 
-from framx import captioning, headless, media, render, review, server, timeline
+from framx import captioning, cli, headless, media, render, review, server, timeline
 from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
@@ -298,10 +298,13 @@ class TestChatLayers(IsolatedTestCase):
         async def main():
             async with Client(server.mcp) as client:
                 for bad, hint in [({"fit": "covr"}, "Did you mean cover?"), ({"captons": True}, "Did you mean captions?"), ({"remove_fillers": True}, 'remove="fillers"'),
-                                  ({"overwrite": True}, "fresh output"), ({"caption_file": "/a.ass"}, "inside timeline"), ({"video": "undefined/foo"}, "absolute path for video")]:
+                                  ({"overwrite": True}, "fresh output"), ({"caption_file": "/a.ass"}, "inside timeline"), ({"video": "undefined/foo"}, "absolute path for video"),
+                                  ({"output": str(self.root / "sound.wav"), "video": self.clip}, "file needs remove_silence, voice_clean")]:
                     r = await client.call_tool("edit_video", {"output": str(self.out), **bad})
                     self.assertTrue(r.is_error)
                     self.assertIn(hint, r.content[0].text)
+                r = await client.call_tool("frames", {"video": str(self.root / "moved.mp4"), "times": [1]})
+                self.assertIn("moved.mp4: no such file", r.content[0].text)
                 reply = await client.call_tool("edit_video", {"video": self.clip, "output": str(self.out),
                                                             "overlays": {"text": "Lunch"}, "pictures": False})
                 self.assertFalse(reply.is_error, reply.content[0])
@@ -318,3 +321,6 @@ class TestChatLayers(IsolatedTestCase):
         result = json.loads(subprocess.check_output(cmd))
         self.assertEqual(result["timeline"]["overlays"][0]["text"], "Lunch")
         self.assertNotEqual(subprocess.run([*cmd, str(self.out)], capture_output=True).returncode, 0)
+        for bad in "[[0, 1]", "cuts.json":
+            with self.assertRaisesRegex(ValueError, "--cuts needs JSON or a file. Expecting"):
+                cli._argument(bad, "cuts")

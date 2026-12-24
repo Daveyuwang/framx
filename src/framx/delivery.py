@@ -91,7 +91,8 @@ def movie_path(output):
 def destination(output):
     out = movie_path(output)
     if out.suffix.lower() not in (".mp4", ".mov", ".m4v"):
-        raise ValueError("Give a new .mp4, .mov or .m4v output path.")
+        raise ValueError("Give a new .mp4, .mov or .m4v output path. A .wav, .flac, .m4a or .mp3 file needs remove_silence, "
+                         'voice_clean or remove="fillers".')
     for path in (out, out.with_suffix(".words.json"), out.with_suffix(".srt")):
         if path.exists() or path.is_symlink():
             raise ValueError(f"{path} already exists. Choose a new output name for this edit.")

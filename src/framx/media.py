@@ -390,7 +390,7 @@ def _inspect(path, exe, cancel):
     err = capture([exe, "-hide_banner", "-i", str(file)], cancel=cancel).stderr.decode("utf-8", errors="replace")
     m = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
     if not m and "Duration: N/A" not in err:
-        raise ValueError(f"{path}: ffmpeg cannot read it as a video, a picture or a sound")
+        raise ValueError(f"{path}: " + ("ffmpeg cannot read it as a video, a picture or a sound" if path.exists() else "no such file"))
     info = {"duration": round(int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]), 3) if m else 0.0,  # a still has none
             "audio": bool(re.search(r"^\s*Stream #[^\n]*?: Audio: ", err, re.M)), "width": None, "height": None, "fps": None,
             "alpha": False, "starts": {}}
