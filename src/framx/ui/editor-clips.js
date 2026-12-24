@@ -289,7 +289,7 @@ export function createClips(context, studio) {
 
     if (c.stabilize) notes.push(tx("clips.stabilized"));
     if (c.smooth && canSmooth(server.clip, c)) notes.push(tx("clips.smooth"));
-    if (hidesAny(server.clip, c)) notes.push(tx("clips.blurred"));
+    if (hidesAny(server.clip, draft(), c)) notes.push(tx("clips.blurred"));
     let lookTitle = "";
     if (!c.camera) {
       const zText = describeClipZoom(c.zoom);

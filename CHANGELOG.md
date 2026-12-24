@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.3 (2026-12-24)
+
+- **Blurred areas.** Studio shows a new blur at once in every place that plays the same moment, such as a teaser at the start, a held frame or a picture in picture. Before, it appeared there only after a save.
+
 ## 0.10.2 (2026-12-24)
 
 - **Vertical versions.** The crop stands a little to the side when that leaves a large name on a product whole, also while the product turns. It used to stay in the middle and could cut the name in half.

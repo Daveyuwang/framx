@@ -1,6 +1,6 @@
 // A fast rehearsal of the edit. The saved movie remains the reference for sound and effects.
 import { h } from "./api.js";
-import { clipSourceRange, hasSourceRange, hides, hidesAny, isSilent } from "./draft.js";
+import { clipSourceRange, hasSourceRange, hides, isSilent } from "./draft.js";
 import { cameraBox, clipTo, drawsLook, drawsTransition, followBox, partInFrame, transitionLooks, viewAt, viewPart, zoomedIn } from "./stage-geometry.js";
 import { clamp } from "./editor-utils.js";
 
@@ -11,6 +11,23 @@ const SAFARI = navigator.vendor.startsWith("Apple");
 const blackens = row => SAFARI && row.alpha && /\.webm$/i.test(row.path || row.source);
 export const mediaURL = row => row.media_id ? "/api/source/" + encodeURIComponent(row.media_id) + (SAFARI && row.sequence?.alpha ? "?hevc=1" : "") : null;
 
+// Blur the areas that a picture hides at this second of its file. `place` says where one lies, if it shows, and `add` puts a new
+// cover on the page.
+export function drawCovers(covers, areas, at, node, place, add) {
+  const picture = [node?.videoWidth || node?.naturalWidth, node?.videoHeight || node?.naturalHeight];
+  const now = picture[0] ? areas.filter(([, , , , first, last])=>at >= (first ?? 0)-.001 && at < (last ?? Infinity)).map(area=>place(area,picture)).filter(Boolean) : [];
+  while (covers.length < now.length) {
+    covers.push(h("div",{class:"draft-cover"}));
+    add(covers.at(-1));
+  }
+  covers.forEach((cover,i)=>{
+    cover.hidden = !now[i];
+    if (!now[i]) return;
+    SIDES.forEach((side,k)=>{ cover.style[side] = now[i].box[k]*100+"%"; });
+    cover.style.setProperty("--reach",now[i].reach.toFixed(1)+"px");
+  });
+}
+
 // Whether the page can draw a draft: every shot and layer plays as it is in its file, whole or cut as framx says.
 export function canCompose(st, d, tl) {
   if ((d.set.length ?? null) !== (st.settings.length ?? null)) return false;
@@ -18,11 +35,11 @@ export function canCompose(st, d, tl) {
   if (tl.segs.some(s => {
     const row = d.clips[s.draftIndex];
     return !row || s.fade && !drawsTransition(row.transition.type) || row.reverse || row.split || row.take === "alternative" ||
-      row.stabilize || hides(st,row).faces || row.look && !drawsLook(row) || !["clip","sequence","image","freeze","color"].includes(row.kind) ||
+      row.stabilize || hides(st,d,row).faces || row.look && !drawsLook(row) || !["clip","sequence","image","freeze","color"].includes(row.kind) ||
       (row.kind !== "color" && !row.media_id) || blackens(row) || (row.camera ? row.filtered : (row.filtered || row.zoom) && !s.view);
   })) return false;
   return !tl.overlays.some(o => o.kind === "waveform" || o.filtered || o.moving || o.panel_box || o.region && (o.fit === "pad" || o.fit === "blur") ||
-    (o.kind === "media" && (!o.media_id || blackens(o) || hidesAny(st,o))));
+    (o.kind === "media" && (!o.media_id || blackens(o) || hides(st,d,d.overlays[o.draftOverlayIndex]).faces)));
 }
 
 function stop(node) {
@@ -252,20 +269,8 @@ export function createMedia(root, invalidate, failed) {
 
   // Blur the areas a shot hides at this moment of its file, wherever the crop puts them.
   function cover({ node, plane, covers }, areas, at, view, fill, place) {
-    const picture = [node?.videoWidth || node?.naturalWidth, node?.videoHeight || node?.naturalHeight];
-    const now = picture[0] ? areas.filter(([, , , , first, last])=>at >= (first ?? 0)-.001 && at < (last ?? Infinity)) : [];
-    while (covers.length < now.length) {
-      covers.push(h("div",{class:"draft-cover"}));
-      plane.append(covers.at(-1));
-    }
     const {clientWidth,clientHeight} = root.parentElement; // it has its size while the picture still loads
-    covers.forEach((cover,i)=>{
-      cover.hidden = !now[i];
-      if (!now[i]) return;
-      const {box,reach} = partInFrame(now[i],view,picture,[clientWidth,clientHeight],fill,place);
-      SIDES.forEach((side,k)=>{ cover.style[side] = box[k]*100+"%"; });
-      cover.style.setProperty("--reach",reach.toFixed(1)+"px");
-    });
+    drawCovers(covers,areas,at,node,(area,picture)=>partInFrame(area,view,picture,[clientWidth,clientHeight],fill,place),x=>plane.append(x));
   }
 
   // Draw one shot in its deck, with a share `loud` of its sound, and say how many seconds its video is behind.
@@ -292,7 +297,7 @@ export function createMedia(root, invalidate, failed) {
         objectFit:fill || view ? "cover" : "contain",
         clipPath:view ? clipTo([x,y,w,h]) : "",
       });
-      cover(deck,hides(st,row).areas,at,[x,y,w,h],fill || view,place);
+      cover(deck,hides(st,d,row).areas,at,[x,y,w,h],fill || view,place);
       if (node.tagName === "VIDEO") {
         const level = row.mute || crop || deck.early || isSilent(row,at) ? 0 : loud*volume(row,local,seg.d);
         late = syncMedia(node,playing ? at : stopAt(st,row,local),row.speed,playing && hasSourceRange(row),level,leads);
