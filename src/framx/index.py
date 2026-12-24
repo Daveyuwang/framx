@@ -967,6 +967,34 @@ def cached_phrases(src, report, cancel):
         write_json(out / "meta.json", {**meta, **stats}, compact=True)
 
 
+def restore_words(src, report, cancel):
+    """Correct a transcript from before framx 0.10 once, from what Whisper heard then. Words such as "music" were taken for sounds also
+    where someone says them, and a guess such as "Thank you." stood for music. Other words, review fixes and cloud results stay."""
+    out = index_dir(src)
+    with lock(out / "build.lock", lambda: report(0, "waiting for another build of this video"), cancel):
+        meta, words = read_json(out / "meta.json"), read_json(out / "words.json")
+        if not meta or meta.get("sounds"):
+            return
+        chunks = (read_json(out / "pass_a.json") or {}).get("chunks") or []
+        doubted = {w["s"] for chunk in chunks if 0 < len(chunk) < 3 and chunk[0].get("p", 1) < GUESSED for w in chunk}
+        kept = [w for w in words if w["s"] not in doubted or w.get("src")]
+        lost = [w for chunk in chunks for w in chunk if NON_SPEECH.match(w["w"]) and not _sound(w) and w["s"] not in doubted
+                and not any(v["s"] < (w["s"] + w["e"]) / 2 < v["e"] for v in kept)]
+        if lost or len(kept) < len(words):
+            report(.1, "Correcting words that name a sound")
+            near = lambda rows: [tuple(w and w["s"] for w in three) for three in zip([None, *rows], rows, [*rows[1:], None])]
+            before, words = set(near(words)), sorted(kept + lost, key=lambda w: w["s"])
+            db = energy_db(load_audio(src, cancel))
+            fresh = add_cut_points([dict(w) for w in words], db, meta["duration"] or len(db) * HOP) if words else []
+            words = [w if three in before else edges for w, edges, three in zip(words, fresh, near(words))]  # only beside a change
+            sentences = build_sentences(words)
+            check_cancel(cancel)
+            write_json(out / "words.json", words, compact=True)
+            write_json(out / "sentences.json", sentences, compact=True)
+            meta |= {"n_sentences": len(sentences), "n_words": len(words), "speech_seconds": round(sum(w["e"] - w["s"] for w in words), 1)}
+        write_json(out / "meta.json", {**meta, "sounds": True}, compact=True)
+
+
 def _reusable(src, old: dict | None, names, use_cloud, other_langs, speech: bool, language: str | None) -> bool:
     return bool(current(old, src) and names is None and use_cloud is None and other_langs is None
                 and old.get("speech", True) == speech and language in (None, old.get("language"))
@@ -999,6 +1027,9 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
     if (want_speech and old and "pause_breaks" not in old
             and _reusable(src, old, names, use_cloud, other_langs, want_speech, language)):
         cached_phrases(src, report, cancel)
+        old = read_json(out / "meta.json")
+    if want_speech and old and "sounds" not in old and _reusable(src, old, names, use_cloud, other_langs, want_speech, language):
+        restore_words(src, report, cancel)
         old = read_json(out / "meta.json")
     if _reusable(src, old, names, use_cloud, other_langs, want_speech, language) and old.get("glossary", []) == glossary:
         return _measured(src, out, {**old, "reused": True}, report, cancel)
@@ -1086,7 +1117,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
         sentences, breaks = _phrases(words, build_sentences(words), db)
         meta = {**info, **breaks, "source": str(src), "version": VERSION, "framx": __version__,
                 "asr_model": ASR_MODEL, "asr_decode": DECODE, "language": language or "en",
-                "language_detected": detected, "other_languages": languages, "speech": bool(want_speech),
+                "language_detected": detected, "other_languages": languages, "speech": bool(want_speech), "sounds": True,
                 "n_words": len(words), "n_shots": len(shots),
                 "tagged": sum("tags" in x for x in shots),
                 "speech_seconds": round(sum(w["e"] - w["s"] for w in words), 1),

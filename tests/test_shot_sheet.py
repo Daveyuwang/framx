@@ -1,11 +1,12 @@
 """Pictures, black borders and fractional frame clocks in a headless conversation."""
 import io
+import json
 from unittest import mock
 
 import numpy as np
 from PIL import Image
 
-from framx import headless, index, media, shot_sheet
+from framx import edit, headless, index, media, shot_sheet
 from tests.helpers import IsolatedTestCase, make_video, make_index, sample_words
 
 
@@ -74,6 +75,21 @@ class TestShots(IsolatedTestCase):
         page = self.listen(source, [(word, .9) for word in "A round of applause.".split()], [("[Music]", .9)],
                            [("Thank", .2), ("you.", .99)])
         self.assertEqual([row["text"] for row in page["passages"]], ["A round of applause.", "Thank you."])
+
+    def test_an_earlier_transcript_gets_its_words_back_without_listening_again(self):
+        source = make_video(self.media_dir / "Before.mp4", duration=4)
+        heard = [{"w": w, "s": .2 + .4 * k, "e": .55 + .4 * k, "p": .9} for k, w in enumerate("A round of applause.".split())]
+        guess = [{"w": "Thank", "s": 3., "e": 3.2, "p": .1}, {"w": "you.", "s": 3.2, "e": 3.4, "p": .99}]
+        last = [{"w": w, "s": s, "e": 3.8, "p": .9} for w, s in (("Take", 3.5), ("a", 3.6), ("bow.", 3.6))]  # Whisper gives two one start
+        kept = [{**w, "on": w["s"], "off": w["e"], "cut_after": w["e"], "cut_db": -60.} for w in (*heard[:3], *guess, *last)]
+        old = make_index(source, kept)
+        old.fix(1, "loud")
+        (old.dir / "pass_a.json").write_text(json.dumps({"bounds": [0, 2, 4], "lang": "en", "chunks": [heard, guess, last]}))
+        with mock.patch.object(index, "build", side_effect=AssertionError), mock.patch.object(index, "load_audio", wraps=media.load_audio) as read:
+            for _ in range(2):
+                page = headless.prepare_edit(source, words=True)
+        self.assertEqual([row["text"] for row in page["passages"]], ["A loud of applause.", "Take a bow."])
+        self.assertEqual((read.call_count, edit.Index(source).meta["n_words"], edit.Index(source).words[-2:]), (1, 7, kept[-2:]))
 
     def test_spoken_passage_also_reports_the_matte_and_preserves_long_timecodes(self):
         source = make_video(self.media_dir / "Lecture.mp4")
