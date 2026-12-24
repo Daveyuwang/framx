@@ -6,9 +6,11 @@ import asyncio
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
+import time
 import unittest
 from concurrent.futures import CancelledError
 from pathlib import Path
@@ -525,6 +527,29 @@ class TestMCPProtocol(IsolatedTestCase):
                         self.assertTrue(await asyncio.to_thread(ended.wait, 10))
                         self.assertEqual(told, [True])
         asyncio.run(run())
+
+    def test_a_program_told_to_end_takes_its_unfinished_files_away(self):
+        """A host may end its server, and an agent's shell a command that takes too long. Both leave stdin open."""
+        long = {"size": "1920x1080", "video": [{"color": "#202430", "duration": 600}]}
+        call = {"name": "edit_video", "arguments": {"output": str(self.root / "server.mp4"), "timeline": long, "check": "media"}}
+        hello = {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}
+        lines = "".join(json.dumps({"jsonrpc": "2.0", **message}) + "\n" for message in (
+            {"id": 1, "method": "initialize", "params": hello}, {"method": "notifications/initialized"},
+            {"id": 2, "method": "tools/call", "params": call}))
+        for code, args, sent in ((-signal.SIGTERM, ["mcp"], lines),
+                                 (143, ["edit-video", str(self.root / "command.mp4"), "--timeline", json.dumps(long)], "")):
+            with self.subTest(args[0]), subprocess.Popen(
+                    [sys.executable, "-m", "framx", *args], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, text=True) as proc:
+                proc.stdin.write(sent)
+                proc.stdin.flush()
+                deadline = time.monotonic() + 30
+                while not (began := list(self.root.glob(".framx-*/*.mp4"))) and time.monotonic() < deadline:
+                    time.sleep(.05)
+                self.assertTrue(began)
+                proc.terminate()
+                self.assertEqual(proc.wait(10), code)
+                self.assertEqual([p.name for p in self.root.iterdir() if p.is_file() or p.name.startswith(".framx")], [])
 
     @mock.patch.dict(os.environ, {"FRAMX_MCP_FULL": "1"})
     def test_learn_rules_discovery_preview_save_and_reuse(self):

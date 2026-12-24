@@ -7,9 +7,11 @@ import math
 import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import threading
+import time
 import traceback
 from concurrent.futures import CancelledError
 from contextvars import ContextVar
@@ -218,15 +220,40 @@ def tool(**kw):
     return deco
 
 
+WORKING = set()  # what stops each piece of work in progress
+
+
 async def stoppable(work, *args, **kwargs):
     """Run work(..., cancel=event) in a thread. When the host cancels the call, the event tells it to stop: without that
     it would go on and publish its file."""
     cancel = current_cancel() or threading.Event()
+
+    def run():
+        WORKING.add(cancel)
+        try:
+            return work(*args, cancel=cancel, **kwargs)
+        finally:
+            WORKING.discard(cancel)
     try:
-        return await anyio.to_thread.run_sync(functools.partial(work, *args, cancel=cancel, **kwargs), abandon_on_cancel=True)
+        return await anyio.to_thread.run_sync(run, abandon_on_cancel=True)
     except anyio.get_cancelled_exc_class():
         cancel.set()
         raise
+
+
+def stop_working(signum, frame):
+    """End the server as its host asks, but let the work in progress stop first and take its unfinished files away. The
+    main thread cannot wait for it, because the work reports its progress there."""
+    signal.signal(signum, signal.SIG_DFL)
+    for cancel in list(WORKING):
+        cancel.set()
+
+    def leave():
+        end = time.monotonic() + 5
+        while WORKING and time.monotonic() < end:
+            time.sleep(.05)
+        os.kill(os.getpid(), signum)
+    threading.Thread(target=leave, daemon=True).start()
 
 
 def _edit_result(fn, pictures, listen_from, **kwargs):
@@ -1455,6 +1482,7 @@ def serve(transport: Literal["stdio", "streamable-http"] = "stdio", host: str = 
     if review_tool and not interact.noninteractive():
         tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=True))(self_review)
     if transport == "stdio":
+        signal.signal(signal.SIGTERM, stop_working)
         mcp.run("stdio")
         return
     if host not in ("127.0.0.1", "localhost", "::1"):

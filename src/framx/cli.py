@@ -1,6 +1,7 @@
 """The framx command line: the MCP tools as commands, plus `framx mcp` to serve them."""
 import argparse
 import json
+import signal
 import sys
 import threading
 from pathlib import Path
@@ -533,6 +534,7 @@ def main():
     if argv and contract.command(argv[0]) in sub.choices:
         argv[0] = contract.command(argv[0])
     a = p.parse_args(argv)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so ffmpeg stops too and unfinished files go
 
     try:
         if a.cmd == "tools":
