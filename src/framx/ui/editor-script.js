@@ -1,6 +1,6 @@
 import { tx } from "./i18n.js";
 import { ACTIVE, h, icon, mins, secs, toast } from "./api.js";
-import { clipChanged, deriveTimeline, hiddenIn, isSilent, joinWords, said, spaced } from "./draft.js";
+import { clipChanged, deriveTimeline, hiddenIn, isSilent, joinWords, onlyShot, said, spaced } from "./draft.js";
 
 export function createScript(context, studio) {
   const {
@@ -237,12 +237,14 @@ export function createScript(context, studio) {
     ].filter(Boolean))];
     pane.append(h("datalist", { id: "story-beats-list" }, beatChoices.map((b) => h("option", { value: b }))));
     list.forEach((c, i) => {
+      const only = onlyShot(d, c);
       const tools = h("span", { class: "tools" },
         h("button", { class: "quiet icon", disabled: c.removed && c.t === undefined && server.clip.clips[c.i]?.t === undefined,
           title: tx("ui.playFromHere"), "aria-label": tx("ui.playFromHere"), onclick: () => playFromClip(i) }, icon("play")),
         h("button", { class: "quiet icon", disabled: i === 0, "data-move": "up", title: tx("script.moveUp"), "aria-label": tx("script.moveUp"), onclick: () => studio.clips.swap(i, i - 1, "up") }, icon("up")),
         h("button", { class: "quiet icon", disabled: i === list.length - 1, "data-move": "down", title: tx("script.moveDown"), "aria-label": tx("script.moveDown"), onclick: () => studio.clips.swap(i, i + 1, "down") }, icon("down")),
-        h("button", { class: "quiet", onclick: () => toggleRemoveClip(i) }, c.removed ? tx("ui.restore") : tx("ui.remove")));
+        h("button", { class: "quiet", disabled: only, title: only ? tx("clips.keepOne") : null, onclick: () => toggleRemoveClip(i) },
+          c.removed ? tx("ui.restore") : tx("ui.remove")));
       let body;
       if (!said(c)) body = studio.clips.mediaBody(c, i);
       else {

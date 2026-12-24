@@ -636,6 +636,8 @@ export function overhangs(rows, k) {
 
 // The rows of a draft that a save sends, in its order. A card without a word is left out.
 export const sentClips = (draft) => draft.clips.filter((c) => !c.removed && !c.title?.every((line) => !line.trim()));
+// Whether a shot is the only one left. framx makes no movie without one.
+export const onlyShot = (draft, shot) => !shot.removed && sentClips(draft).every((c) => c === shot);
 export const sentLayers = (draft) => draft.overlays.filter((o) => !o.removed && (o.kind !== "text" || o.text.trim()));
 
 function sentPlace(place) {

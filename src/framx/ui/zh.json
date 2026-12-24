@@ -1623,6 +1623,7 @@
   "card.ruleFailed": "未能修改这条规则。",
   "card.notLoaded": "审片卡未能加载。",
   "clips.blurred": "已模糊",
+  "clips.keepOne": "视频至少需要一个片段。请先添加另一个，再移除这个。",
   "blur.title": "模糊",
   "blur.clip": "片段 {0} 的模糊",
   "blur.faces": "人脸",

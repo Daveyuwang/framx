@@ -1,7 +1,7 @@
 // Direct timeline editing. Transient feedback belongs to the pointer, edits to the shared history.
 import { tx } from "./i18n.js";
 import { facts, h, icon, stamp, toast } from "./api.js";
-import { parseFps, said } from "./draft.js";
+import { onlyShot, parseFps, said } from "./draft.js";
 import { applyDrag, countsMinutes, dragResult, editTarget, splitAt } from "./timeline-edit.js";
 
 const TRACKS = {
@@ -143,6 +143,7 @@ export function createTimelineTools(context, studio) {
     if (!draft()[kind][index]) return; // the end card
     e.preventDefault();
     if (e.repeat) return;
+    if (kind === "clips" && onlyShot(draft(), draft().clips[index])) { toast(tx("clips.keepOne")); return; }
     pause();
     const place = [...tlBody.querySelectorAll(selector)].indexOf(item);
     ui.selectedAudio = ui.selectedOverlay = ui.selectedSubtitle = null;

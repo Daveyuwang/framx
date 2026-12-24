@@ -1623,6 +1623,7 @@
   "card.ruleFailed": "Could not change that rule.",
   "card.notLoaded": "The review did not load.",
   "clips.blurred": "Blurred",
+  "clips.keepOne": "A video needs at least one clip. Add another before you remove this one.",
   "blur.title": "Blur",
   "blur.clip": "Blur, clip {0}",
   "blur.faces": "Faces",

@@ -1,7 +1,7 @@
 import { tx } from "./i18n.js";
 import { clock, h, icon, KIND, languageName, plural, secs, shape, SHAPES } from "./api.js";
 import {
-  clipChanged, clipDuration, deriveTimeline, fieldHistory, followsCrop, hasSourceRange, highlighted, nameOf, restyle,
+  clipChanged, clipDuration, deriveTimeline, fieldHistory, followsCrop, hasSourceRange, highlighted, nameOf, onlyShot, restyle,
   setHighlight, setShape, shownFit,
 } from "./draft.js";
 import { clamp, hasPicture, OPEN_FIRST, OPEN_FIRST_VISUAL, OPEN_KEY, round3 } from "./editor-utils.js";
@@ -110,6 +110,7 @@ export function createInspector(context, studio) {
       icon("play"));
     const earlier = d.clips.findLastIndex((row, i) => i < idx && !row.removed);
     const later = d.clips.findIndex((row, i) => i > idx && !row.removed);
+    const only = onlyShot(d, c);
     const more = h("button", { class: "quiet icon clip-item-action", title: tx("inspector.clipActions"), "aria-label": tx("inspector.clipActions") }, icon("more"));
     const actions = c.removed
       ? h("button", { class: "small clip-item-action", onclick: () => studio.script.toggleRemoveClip(idx) }, tx("ui.restore"))
@@ -118,7 +119,8 @@ export function createInspector(context, studio) {
           icon("left"), tx("inspector.moveEarlier")),
         h("button", { disabled: later < 0, onclick: () => studio.clips.swap(idx, later) },
           icon("right"), tx("inspector.moveLater")),
-        h("button", { onclick: () => studio.script.toggleRemoveClip(idx) }, icon("trash"), tx("inspector.removeClip")),
+        h("button", { disabled: only, title: only ? tx("clips.keepOne") : null, onclick: () => studio.script.toggleRemoveClip(idx) },
+          icon("trash"), tx("inspector.removeClip")),
         h("div", { class: "clip-source hint" }, h("b", {}, name),
           h("p", {}, KIND[c.kind] + (c.mute === false ? tx("inspector.withAudio") : "")),
           c.made ? h("p", {}, studio.clips.sourceNote(c.made)) : null))];

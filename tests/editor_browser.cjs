@@ -313,6 +313,13 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await page.keyboard.press("Delete");
     await comeBack();
     assert.deepEqual([await clips.count(), await note.isVisible()], [1, false]);
+    // The last clip stays, and the page says why.
+    await page.keyboard.press("Delete");
+    await page.getByText("A video needs at least one clip. Add another before you remove this one.").waitFor();
+    await clips.first().click();
+    await button("Clip actions").click();
+    assert.deepEqual([await clips.count(), await button("Remove clip").isDisabled()], [1, true]);
+    await page.keyboard.press("Escape");
     await agentRenders();
     await comeBack();
     await note.getByText("This video got a new version while you were editing. Your changes are not in it.").waitFor();
