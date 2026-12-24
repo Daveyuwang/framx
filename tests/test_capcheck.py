@@ -481,6 +481,7 @@ class TestCaptionCheck(IsolatedTestCase):
         original = own.read_text()
         translation = ["我们花了一整个夏天制作这个工具。", "它会读取屏幕上的每条字幕。", "然后再听一遍原声。"]
         timeline = {"size": "640x360", "video": [{"source": str(talk)}],
+                    "caption_style": {"font": "Hiragino Sans GB"},  # GitHub's macOS runner image has no PingFang SC
                     "subtitles": [{"start": x["s"], "end": x["e"], "text": text}
                                   for x, text in zip(lines, translation, strict=True)]}
         for season in ("winter", "summer"):

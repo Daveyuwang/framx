@@ -5,12 +5,13 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import unittest
 
 import numpy as np
 from mcp import Client
 
 from framx import captioning, headless, media, render, review, review_frames, server, timeline, versions
-from tests.helpers import IsolatedTestCase, make_video
+from tests.helpers import NO_PINGFANG, PINGFANG, IsolatedTestCase, make_video
 
 
 def lit_pixels(path, t, size):
@@ -41,6 +42,7 @@ class TestChatTitles(IsolatedTestCase):
         self.assertGreater(float(values["shadow"]), 0)
         self.assertTrue(1 <= float(values["outline"]) < 2)
 
+    @unittest.skipUnless(PINGFANG, NO_PINGFANG)
     def test_a_long_chinese_title_takes_rows_that_fit_the_frame(self):
         text = "海边散步改到周日早上七点在南门集合出发"
         headless.edit_video(self.out, check="media", timeline={

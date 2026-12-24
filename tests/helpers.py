@@ -4,6 +4,7 @@ Every fixture produces real files with bundled imageio-ffmpeg and numpy so tests
 actual probing, rendering, audio mixing, indexing reads, review saves, and HTTP endpoints.
 """
 import asyncio
+import glob
 import json
 import os
 import subprocess
@@ -18,6 +19,10 @@ import numpy as np
 from framx import edit, media, render, runs, sound
 
 EMPTY_BOX = b"\0\0\0\x08free"  # ends an MP4 that another tool wrote, so its bytes are no longer framx's own export
+# macOS installs PingFang SC with the system. GitHub's macOS runner image leaves it out, and there libass finds no face
+# for the Chinese of most fonts and draws empty boxes instead.
+PINGFANG = bool(glob.glob("/System/Library/AssetsV2/com_apple_MobileAsset_Font*/*/AssetData/PingFang.ttc"))
+NO_PINGFANG = "PingFang SC is not installed on this Mac"
 
 
 class IsolatedTestCase(unittest.TestCase):

@@ -1,5 +1,4 @@
 """Real-media tests for timeline normalization, rendering, audio mixing, and edit planning."""
-import glob
 import json
 import subprocess
 import sys
@@ -11,7 +10,7 @@ from unittest import mock
 import numpy as np
 
 from framx import captioning, edit, media, render, sound, spoken_words, timeline, timeline_checks
-from tests.helpers import IsolatedTestCase, ass, make_index, make_music, make_video, rework, sample_words
+from tests.helpers import NO_PINGFANG, PINGFANG, IsolatedTestCase, ass, make_index, make_music, make_video, rework, sample_words
 
 
 class TestCorePipeline(IsolatedTestCase):
@@ -1072,26 +1071,22 @@ for line in sys.stdin:
         self.assertEqual(timeline.caption_style({"font": "Menlo"}), {"font": "Menlo"})  # kept as given
         self.assertEqual(timeline.caption_style({"font": "arial black"}), {"font": "Arial Black"})
         # the probe measures the table's fonts as the table has them, so other fonts break into rows the same way.
-        # The table's fonts without Chinese of their own draw it in PingFang SC, except Georgia (in Songti). macOS
-        # installs PingFang with the system; GitHub's macOS runner image leaves it out, and there libass finds no face
-        # for that Chinese and draws empty boxes instead.
-        pingfang = glob.glob("/System/Library/AssetsV2/com_apple_MobileAsset_Font*/*/AssetData/PingFang.ttc")
-        no_pingfang = "PingFang SC is not installed on this Mac"
+        # The table's fonts without Chinese of their own draw it in PingFang SC, except Georgia (in Songti).
         for name, (face, latin, han) in timeline.CAPTION_FONTS.items():
             with self.subTest(font=name):
-                if not pingfang and name == "PingFang SC":
-                    self.skipTest(no_pingfang)
+                if not PINGFANG and name == "PingFang SC":
+                    self.skipTest(NO_PINGFANG)
                 got = media.font(face)
                 self.assertLess(abs(got[0] - latin) / latin, 0.05, (name, got))
-                if not pingfang and name not in ("Georgia", "Hiragino Sans GB"):
-                    self.skipTest(f"{no_pingfang}, so libass draws {name}'s Chinese as empty boxes")
+                if not PINGFANG and name not in ("Georgia", "Hiragino Sans GB"):
+                    self.skipTest(f"{NO_PINGFANG}, so libass draws {name}'s Chinese as empty boxes")
                 self.assertLess(abs(got[1] - han) / han, 0.05, (name, got))
         for missing in ("Comic Sans", "Helvetica Rounded", "NoSuchFontXYZ", "Helvetica Light", "Menlo Bold", "微软雅黑"):
             self.assertIsNone(media.font(missing), missing)  # libass draws a fallback face for each
         for face in ("Helvetica", "Helvetica Neue Bold", "Helvetica Bold", "Helvetica Neue Light", "Menlo", "Monaco", "苹方-简"):
             with self.subTest(font=face):
-                if not pingfang and face == "苹方-简":
-                    self.skipTest(no_pingfang)
+                if not PINGFANG and face == "苹方-简":
+                    self.skipTest(NO_PINGFANG)
                 self.assertIsNotNone(media.font(face), face)  # libass draws each as itself
         n = timeline.normalize({"size": "1080x1920", "fps": 30, "video": [{"color": "#000000", "duration": 3}]})
         look = lambda font: captioning.caption_look({**n, "caption_style": {"font": font}})
