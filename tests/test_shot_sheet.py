@@ -90,6 +90,8 @@ class TestShots(IsolatedTestCase):
         old.fix(1, "loud")
         (old.dir / "pass_a.json").write_text(json.dumps({"bounds": [0, 2, 4], "lang": "en", "chunks": [heard, guess, last]}))
         self._from_before(old)
+        with mock.patch.object(index, "load_audio", side_effect=RuntimeError):
+            self.assertEqual(edit.Index(source).words[-4]["w"], "you.")  # it opens as it is
         with mock.patch.object(index, "build", side_effect=AssertionError), mock.patch.object(index, "load_audio", wraps=media.load_audio) as read:
             for _ in range(2):
                 page = headless.prepare_edit(source, words=True)

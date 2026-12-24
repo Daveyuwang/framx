@@ -77,12 +77,13 @@ def waiting(rec: dict, start: str | None = None) -> tuple[dict, dict, dict] | No
 
 
 def count_words(src) -> bool:
-    """Whether changes that are not saved yet name words of this recording by their number in its transcript."""
+    """Whether changes that are not saved yet name words of this recording, by its file name, by their number in its transcript."""
+    named = json.dumps("/" + Path(src).name)[1:]  # as the end of a path
     for file in (storage.cache_dir() / "drafts").glob("*/[!.]*.json"):
         save = (storage.read_json(file) or {}).get("save") or {}
         if save.get("fixes") or any(row.get("first") is not None for row in save.get("clips") or ()):
             movie = storage.cache_dir() / "renders" / f"{file.parent.name}.json"
-            if json.dumps(str(src)) in file.read_text() + (movie.read_text() if movie.exists() else ""):
+            if named in file.read_text() + (movie.read_text() if movie.exists() else ""):
                 return True
     return False
 

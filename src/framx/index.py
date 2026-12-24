@@ -970,14 +970,15 @@ def cached_phrases(src, report, cancel):
 def restore_words(src):
     """Correct a transcript from before framx 0.10 once, from what Whisper heard then. Words such as "music" were taken for sounds also
     where someone says them, and a guess such as "Thank you." stood for music. Other words, review fixes and cloud results stay.
-    edit.Index does this before anyone counts the words. Unsaved changes in Studio have counted them, so theirs stay as they are.
+    edit.Index does this before anyone counts the words. Unsaved changes in Studio have counted them, so theirs stay as they are, and
+    so does a transcript for now while the recording is transcribed anew or its sound cannot be read.
     `sounds` in meta.json keeps each correction: its second, the words, and whether they are back or gone."""
     from . import drafts
     out = index_dir(src)
 
     def building():
         raise BlockingIOError
-    with suppress(BlockingIOError), lock(out / "sounds.lock"), lock(out / "build.lock", building):  # a build brings a new transcript
+    with suppress(OSError, RuntimeError), lock(out / "sounds.lock"), lock(out / "build.lock", building):
         meta, words = read_json(out / "meta.json"), read_json(out / "words.json")
         if not meta or "sounds" in meta:
             return
