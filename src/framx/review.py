@@ -275,6 +275,8 @@ def state(out: str) -> dict:
         raw_c = req_video[k] if k < len(req_video) and isinstance(req_video[k], dict) else None
         if raw_c:
             clip.update({key: True for key in ("stabilize", "smooth") if raw_c.get(key)})
+            if "camera" in clip and (raw_c.get("camera") or {}).get("land") is None:
+                clip["camera"]["land"] = None  # it lands as the shot ends, also when the page makes that shorter or longer
             if "region" in raw_c:
                 clip["region"] = raw_c["region"]
             if raw_c.get("fit") and raw_c["fit"] != tl_fit and not c.get("camera"):

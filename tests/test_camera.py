@@ -514,6 +514,7 @@ class TestCameraReports(CameraMedia):
         self.assertEqual(st2["clips"][0]["camera"]["ease"], "linear")
         self.assertEqual(st2["clips"][0]["camera"]["to"], [0.5, 0.5, 1.25])
         self.assertEqual(st2["clips"][1]["camera"]["to"], [0.5, 0.5, 1.15])
+        self.assertEqual([c["camera"]["land"] for c in st2["clips"]], [1.4, None])  # the second lands as its shot ends, however long that gets
         self.assertNotIn("zoom", st2["clips"][1])
         self.assertNotIn("own_fit", st2["clips"][1])
         self.assertNotIn("own_focus", st2["clips"][1])
