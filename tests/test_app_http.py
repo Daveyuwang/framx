@@ -1,4 +1,5 @@
 """HTTP integration tests against a real local framx.app.App server."""
+import contextlib
 import io
 import json
 from pathlib import Path
@@ -55,6 +56,14 @@ class TestAppHTTP(IsolatedTestCase):
             self.assertEqual(runs.access(start.call_args.args[0]), "own")
         self.post_json("/api/settings", {"access": "own"})
         self.assertEqual(runs.access(new), "own")
+
+    def test_an_unexpected_error_still_gets_an_answer(self):
+        """Without one the page says that framx stopped."""
+        with mock.patch.object(app, "settings", side_effect=TypeError("no such field")), \
+                contextlib.redirect_stderr(io.StringIO()) as log, self.assertRaises(urllib.error.HTTPError) as err:
+            self.get_json("/api/settings")
+        self.assertEqual((err.exception.code, json.load(err.exception)), (500, {"error": "framx made an error (TypeError: no such field)"}))
+        self.assertIn("Traceback", log.getvalue())
 
     def test_agent_preferences_are_atomic_per_agent_and_apply_to_new_runs(self):
         self.app.use_model("claude-sonnet-5-5")

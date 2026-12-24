@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import traceback
 import urllib.parse
 import wave
 from collections import deque
@@ -1232,9 +1233,12 @@ def handler(app: App):
                 self.route()
             except (BrokenPipeError, ConnectionResetError):
                 pass  # the browser closed a video range or an event stream it no longer needs
-            except (OSError, LookupError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as e:
+            except Exception as e:
+                known = isinstance(e, (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError))
+                if not known:  # without an answer the page would say that framx stopped
+                    traceback.print_exc()
                 try:
-                    self.send_json({"error": str(e)}, 400)
+                    self.send_json({"error": str(e) if known else f"framx made an error ({type(e).__name__}: {e})"}, 400 if known else 500)
                 except OSError:
                     pass
 
