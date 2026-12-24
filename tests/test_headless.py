@@ -966,6 +966,15 @@ class TestHeadless(IsolatedTestCase):
         self.assertIn("Team%20exports/", versions.summary(result, mcp=True))
         self.assertNotIn("](", versions.summary(result))
 
+    def test_a_movie_of_very_fast_or_slow_footage_gets_an_ordinary_rate(self):
+        for rate, movie in ((240, 60), ("1/4", 30)):
+            with self.subTest(rate=rate):
+                video = make_video(self.media_dir / f"{movie}.mp4", duration=4, size="64x48", fps=rate)
+                result = headless.edit_video(self.root / f"{movie}.mp4", video=video, cuts=[[0, .5]], check="media", sidecars="none")
+                self.assertEqual((result["fps"], result["media"]["frames"]), (str(movie), movie / 2))
+                asked = headless.edit_video(self.root / "asked.mp4", video=video, cuts=[[0, .5]], fps=24, dry_run=True)
+                self.assertEqual(asked["fps"], "24")
+
     def test_loudness_target_or_original_and_path_link_roundtrip(self):
         from framx import delivery, runs
         for value in (False, -16):

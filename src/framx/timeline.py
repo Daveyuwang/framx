@@ -1196,8 +1196,10 @@ def normalize(tl: dict) -> dict:
                 return Fraction(base * 1000, 1001)
         return Fraction(val).limit_denominator(1001)
 
-    fps = _fps(tl["fps"]) if tl.get("fps") is not None else \
-        _fps(first["fps"]) if first and first.get("fps") else Fraction(30)
+    own = first and first["fps"] or 30
+    if not 1 <= Fraction(own) <= 120:  # phones film slow motion at 240, and a recording of slides can average less than one
+        own = 60 if Fraction(own) > 120 else 30
+    fps = _fps(tl["fps"] if tl.get("fps") is not None else own)
     frames = lambda seconds: max(1, round(Fraction(str(seconds)) * fps))
     exact = lambda seconds: Fraction(str(seconds))
 
