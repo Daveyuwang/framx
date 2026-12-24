@@ -130,7 +130,8 @@ class TestPicture(SmoothCase):
         self.assertEqual((abs(np.diff(plain)) < .001).sum(), 30)
 
     def test_recorded_pictures_keep_their_values(self):
-        kinds = {"slide.mp4": (), "full.mp4": ("-vf", "scale=out_range=pc", "-c:v", "libx264", "-crf", 8, "-pix_fmt", "yuvj420p", "-color_range", "pc"),
+        kinds = {"slide.mp4": (), "hd.mp4": ("-colorspace", "bt709", "-c:v", "libx264", "-crf", 8, "-pix_fmt", "yuv420p"),
+                 "full.mp4": ("-vf", "scale=out_range=pc", "-c:v", "libx264", "-crf", 8, "-pix_fmt", "yuvj420p", "-color_range", "pc"),
                  "odd.webm": ("-vf", f"pad={W + 1}:{H + 1}:color=gray", "-c:v", "libvpx-vp9", "-crf", 10, "-b:v", 0, "-cpu-used", 8, "-pix_fmt", "yuv420p"),
                  "hlg.mov": ("-vf", "format=yuv420p10le,setparams=colorspace=bt2020nc:color_primaries=bt2020:color_trc=arib-std-b67", "-c:v", "libx265",
                              "-crf", 8, "-x265-params", "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", "-tag:v", "hvc1")}
@@ -139,7 +140,7 @@ class TestPicture(SmoothCase):
                 source = self.recording(name, encoder=encoder) if encoder else self.recording()
                 plain, drawn = (self.frames(self.shot(source=source, smooth=how), "yuv420p").astype(int) for how in (False, True))
                 off = abs(plain - drawn)[::2]
-                self.assertLess(off.mean(), 1)
+                self.assertLess(off.mean(), .75)
                 self.assertLess(off.max(), 16)
 
     def test_apple_draws_them_where_it_can(self):
@@ -150,12 +151,22 @@ class TestPicture(SmoothCase):
         drawn = subprocess.run([*HELPER, str(W), str(H), str(plan)], input=two, capture_output=True)
         if drawn.returncode == 3:
             self.skipTest("This Mac has no frame rate conversion.")
+        virtual = subprocess.run(["sysctl", "-n", "kern.hv_vmm_present"], capture_output=True, text=True).stdout.strip() == "1"
+        if drawn.returncode and virtual:  # as on GitHub's runners
+            self.skipTest(f"This virtual Mac offers frame rate conversion and fails at it: {drawn.stderr.decode()[-300:]}")
         between = (np.frombuffer(drawn.stdout, "<u2").reshape(-1, W)[None, :H] >> 8).astype(np.uint8)
         np.testing.assert_allclose(moments(between), 1 / 60, atol=.002)
         with mock.patch.object(smooth, "piped", wraps=smooth.piped) as run:
             seen = moments(self.frames(self.shot()))
         run.assert_called_once()
         np.testing.assert_allclose(np.diff(seen), 1 / 60, rtol=.1)
+
+    def test_ffmpeg_draws_them_where_apples_part_fails(self):
+        (broken := self.root / "between").write_text("#!/bin/sh\nhead -c 1000\nexit 1\n")
+        broken.chmod(0o755)
+        self.enterContext(mock.patch.object(smooth, "compile_swift", return_value=str(broken)))
+        seen = moments(self.frames(self.shot()))
+        np.testing.assert_allclose(seen, 1 + np.arange(60) / 60, atol=.012)
 
     def test_a_hidden_area_never_shows_through(self):
         chess, times = np.kron(np.indices((5, 10)).sum(0) % 2, np.ones((12, 12))).astype(np.uint8) * 200 + 20, np.arange(90) / 30

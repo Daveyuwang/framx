@@ -56,7 +56,7 @@ The second edit keeps the original clip, the LUT and the shake correction. Use `
 framx edit-video slow.mp4 --video jump.mp4 --speed 0.5 --smooth
 ```
 
-In chat, use `edit_video(video="/work/jump.mp4", output="/work/slow.mp4", speed=0.5, smooth=true)`. A 30 fps recording at half speed has 15 new pictures a second, so each one shows twice and the movement looks like steps. `smooth` draws the pictures between them. macOS 15.4 and later do this with Apple’s frame rate conversion, and FFmpeg does it on older systems. Watch fast movement in the result, because the new pictures are estimates.
+In chat, use `edit_video(video="/work/jump.mp4", output="/work/slow.mp4", speed=0.5, smooth=true)`. A 30 fps recording at half speed has 15 new pictures a second, so each one shows twice and the movement looks like steps. `smooth` draws the pictures between them. macOS 15.4 and later do this with Apple’s frame rate conversion, and FFmpeg does it on older systems or where that fails. Watch fast movement in the result, because the new pictures are estimates.
 
 A cut inside the footage stays a cut, and a picture that stays on screen for a while stays still. Footage that already has enough pictures, such as 60 fps at half speed in a 30 fps movie, plays as recorded. The first shot of each picture size can take ten seconds longer while macOS gets ready. framx keeps the drawn pictures, so a later change to a title does not draw them again.
 

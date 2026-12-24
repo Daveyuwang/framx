@@ -493,7 +493,7 @@ class TestCaptionCheck(IsolatedTestCase):
                 result = capcheck.check_video(movie, use_cloud=False)
                 self.assertIn("checked 3 caption lines", result["measurements"][0])
                 self.assertIn("3 of 3 supplied lines", result["measurements"][1])
-                issues = [p for p in result["findings"] if p["kind"] == "caption_words"]
+                issues = [p for p in result["findings"] if lessons.kind(p["detail"]) == "caption_words"]
                 self.assertEqual(len(issues), int(season == "winter"), result["findings"])
                 if issues:
                     self.assertIn('shows "winter"', issues[0]["detail"])

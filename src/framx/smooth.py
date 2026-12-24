@@ -142,7 +142,7 @@ def _draw(path, start, length, speed, count, fps, target, cancel) -> list[list[f
                 cancel=cancel)
         except RuntimeError:  # no compiler, or one older than the frame processor
             drawn = 3
-    if drawn == 3:  # this Mac does not have it for such pictures
+    if drawn:  # this Mac does not have it for such pictures, or fails at it, as virtual ones do
         done, drawn = capture([*read("yuv420p", f",tpad=stop_mode=clone:stop=2,setpts='max(0,PTS-({begin:.6f})/TB)/{speed:.9g}',"
                                      f"minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1,"
                                      f"tpad=stop_mode=clone:stop=-1,trim=end_frame={count}"), *keep], cancel=cancel), 0
@@ -184,8 +184,9 @@ def moments(c, fps, count, cancel=None) -> np.ndarray:
 def reading(c, fps, cancel=None) -> tuple[list[str], str]:
     """FFmpeg's input arguments for the pictures of a shot or an overlay, and the filters that make them those of its file."""
     info = probe(footage.file_of(c))
-    w, h = info["width"], info["height"]
-    return ["-i", str(movie(c, fps, cancel))], f"setparams=colorspace={info.get('matrix') or 'bt709'}" \
+    w, h, matrix = info["width"], info["height"], info.get("matrix") or "bt709"
+    # FFmpeg brings BT.601 to BT.709 1.5 levels darker from 10 bits than from the 8 of an ordinary shot.
+    return ["-i", str(movie(c, fps, cancel))], f"setparams=colorspace={matrix}" + (",format=yuv420p" if matrix in ("smpte170m", "bt470bg") else "") \
         + (f",crop={w}:{h}:0:0:exact=1" if w % 2 or h % 2 else "")
 
 
