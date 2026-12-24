@@ -397,7 +397,7 @@ def state(out: str) -> dict:
             "replaced": not changed and Path(out).expanduser().resolve().stat().st_mtime_ns != rec["mtime"],
             "source_name": names[0] if len(names) == 1 else f"{len(names)} files" if names else "titles",
             "source_size": "x".join(map(str, source_size)) if source_size else None, "size": st["size"],
-            "other_fit": "auto" if auto_frame.by_framx(req) else req.get("fit") or "auto",  # how a frame of another shape is filled unless the user chooses
+            "other_fit": "auto" if "fit" in auto_frame.by_framx(req) else req.get("fit") or "auto",  # how a frame of another shape is filled unless the user chooses
             "settings": {**{k: st.get(k) for k in ("size", "fit", "focus", "captions", "length", "purpose", "caption_style")},
                          "focus": "follow" if st.get("reframe") == "follow" else st.get("focus"),
                          "caption_style": taste.kept_look(st.get("caption_style"), st.get("size"), whole=True),
@@ -812,6 +812,8 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
         if st.get(field) and st[field] != prev:
             if field == "fit":
                 auto_frame.reopen(tl)
+                if st[field] == "crop":
+                    auto_frame.surround(tl)
             tl[field] = st[field]
             tl["video"] = video = [{k: v for k, v in c.items() if k != field} for c in video]
     length = float(st["length"]) if st.get("length") not in (None, "") else None

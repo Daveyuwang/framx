@@ -217,7 +217,9 @@ class FilmTests(SessionTestCase):
             kept.write_text(json.dumps(saved))
             self.assertEqual(shown(self.edit("later.mp4", video=earlier, size="320x180")[0]["output"]), straight)
             self.assertEqual(shown(self.edit("bars.mp4", video=tall, fit="pad")[0]["output"]), {("pad", "[0.5, 0.5]", "#000000")})
+            self.assertEqual(shown(self.edit("same.mp4", video=tall, fit="auto")[0]["output"]), shown(tall))
             own = self.edit("own.mp4", video=tall, fit="crop")[0]["output"]
+            self.assertEqual({background for *_, background in shown(own)}, {"blur"})  # where a crop widens
             self.assertEqual({fit for fit, *_ in shown(self.edit("cut.mp4", video=own, size="320x180")[0]["output"])}, {"crop"})
             self.studio(tall, settings={"size": "320x180", "fit": None})
             self.assertEqual(shown(tall), straight)

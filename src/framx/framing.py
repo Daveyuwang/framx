@@ -77,6 +77,8 @@ def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel
         for clip in tl["video"]:
             if (fit != "auto" or clip.get("fit") == "auto") and not clip.get("camera") and not timeline.split(clip):
                 clip.pop("fit", None)
+        if fit == "crop":
+            auto_frame.surround(tl)
     elif reshaped:
         fit = tl["fit"] = tl.get("fit") or "auto"
     if layout is None:

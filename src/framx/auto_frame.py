@@ -342,6 +342,17 @@ def reopen(tl):
                 del clip[key]
 
 
+def surround(tl):
+    """Let crops that widen stand on a blurred copy of their picture where an edit names no background. This changes `tl`."""
+    from . import timeline
+    if tl.get("background"):
+        return
+    for clip in tl["video"]:
+        if timeline.picture_fit(clip.get("fit")) == "pad" and not clip.get("background"):
+            clip["background"] = "#000000"  # as its own bars are drawn
+    tl.update(background="blur", framed=[*(tl.get("framed") or ()), "background"])
+
+
 def fill(tl, size, graphics=(), *, finished=False, cancel=None):
     """Decide fit="auto" for a new layout: a crop fills a narrower frame, follows what each shot is about and widens over a
     blurred surround where it would cut that (follow.plan). The shots that keep their whole picture stay on "auto", and
@@ -376,12 +387,8 @@ def fill(tl, size, graphics=(), *, finished=False, cancel=None):
     except (OSError, RuntimeError):  # nothing to read text with
         whole += [clip for clip, *_ in moving]
     if len(whole) < len(open_):
-        tl["framed"] = ["fit"] + ["background"] * (not tl.get("background"))
-        tl["fit"] = "crop"
-        for clip in tl["video"] if not tl.get("background") else ():
-            if timeline.picture_fit(clip.get("fit")) == "pad" and not clip.get("background"):
-                clip["background"] = "#000000"  # as its own bars are drawn
-        tl["background"] = tl.get("background") or "blur"
+        tl.update(fit="crop", framed=["fit"])
+        surround(tl)
         for clip in whole:
             clip["fit"] = "auto"
 
