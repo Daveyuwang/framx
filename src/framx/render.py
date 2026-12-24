@@ -2179,7 +2179,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
               "speech_captions": len(drawn), "timeline_findings": issues,
               "clipped": clipped, "widened": widened(n), "camera": camera_notes(n, cancel), "notes": notes, "applied": applied,
               "described": timeline.describe(n),
-              "srt": None, "sound": None, "draft": draft, "dry_run": dry_run, "words": None, "changed": None}
+              "srt": None, "sound": None, "draft": draft, "dry_run": dry_run, "words": None, "changed": None,
+              "corrected": spoken_words.corrected(n, speech)}
     if on_plan is not None:
         on_plan(n, captioned)
     if dry_run and (cues or n["subtitles"]):
@@ -2372,6 +2373,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     replaced = save_record(rec, {
         "output": str(out), "mtime": out.stat().st_mtime_ns, "rendered_at": time.time(), "by": by, "framx": __version__,
         "source": first, "timeline": n, "request": tl, "cues": drawn,
+        **({"corrected": result["corrected"]} if result["corrected"] else {}),
         **({"word_events": pops} if pops and cues else {}),
         **({"written": written} if written else {}),  # what shows at a time of the written lines
         **({"srt_hash": _digest(srt)} if lines else {}),

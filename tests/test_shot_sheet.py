@@ -6,7 +6,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from framx import edit, headless, index, media, shot_sheet
+from framx import edit, headless, index, media, render, shot_sheet, timeline_diff
 from tests.helpers import IsolatedTestCase, make_video, make_index, sample_words
 
 
@@ -90,6 +90,27 @@ class TestShots(IsolatedTestCase):
                 page = headless.prepare_edit(source, words=True)
         self.assertEqual([row["text"] for row in page["passages"]], ["A loud of applause.", "Take a bow."])
         self.assertEqual((read.call_count, edit.Index(source).meta["n_words"], edit.Index(source).words[-2:]), (1, 7, kept[-2:]))
+
+    def test_words_that_come_back_into_captions_are_listed_as_changes(self):
+        source = make_video(self.media_dir / "Song.mp4", duration=5)
+        heard = [{"w": w, "s": .3 + .4 * k, "e": .65 + .4 * k, "p": .9} for k, w in enumerate("I love this music.".split())]
+        guess = [{"w": "Thank", "s": 3.4, "e": 3.6, "p": .1}, {"w": "you.", "s": 3.6, "e": 3.9, "p": .99}]
+        old = make_index(source, [{**w, "on": w["s"], "off": w["e"], "cut_after": w["e"], "cut_db": -60.} for w in (*heard[:3], *guess)])
+        first, second, third = (str(self.media_dir / f"Song {k}.mp4") for k in (1, 2, 3))
+        headless.edit_video(first, timeline={"size": "320x180", "captions": True, "video": [{"source": str(source), "in": 0, "out": 4.5}]})
+        (old.dir / "pass_a.json").write_text(json.dumps({"bounds": [0, 5], "lang": "en", "chunks": [heard, guess]}))
+        meta = {k: v for k, v in old.meta.items() if k != "sounds"}
+        (old.dir / "meta.json").write_text(json.dumps(meta))  # as framx 0.9 left it
+        headless.prepare_edit(source, words=True)
+        texts = lambda out: [text for _, _, text in json.loads(render.record_path(out).read_text())["cues"]]
+        self.assertEqual(texts(first), ["I love this", "Thank you."])
+        changed = headless.edit_video(second, video=first, add_text={"text": "Hi", "start": 0, "end": 1})
+        self.assertEqual(texts(second), ["I love this music."])
+        self.assertEqual([(row["path"], row["item"], row["action"]) for row in changed["edits"]],
+                         [("/overlays/0", '"Hi"', "added"), ("/captions", "“music.”", "added"), ("/captions", "“Thank you.”", "removed")])
+        self.assertIn("/captions “music.” added", "\n".join(timeline_diff.as_text(changed["edits"])))
+        again = headless.edit_video(third, video=second, add_text={"text": "Ho", "start": 1, "end": 2})
+        self.assertEqual([row["path"] for row in again["edits"]], ["/overlays/1"])
 
     def test_spoken_passage_also_reports_the_matte_and_preserves_long_timecodes(self):
         source = make_video(self.media_dir / "Lecture.mp4")

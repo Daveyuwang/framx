@@ -969,15 +969,17 @@ def cached_phrases(src, report, cancel):
 
 def restore_words(src, report, cancel):
     """Correct a transcript from before framx 0.10 once, from what Whisper heard then. Words such as "music" were taken for sounds also
-    where someone says them, and a guess such as "Thank you." stood for music. Other words, review fixes and cloud results stay."""
+    where someone says them, and a guess such as "Thank you." stood for music. Other words, review fixes and cloud results stay.
+    `sounds` in meta.json keeps each correction: its second, the words, and whether they are back or gone."""
     out = index_dir(src)
     with lock(out / "build.lock", lambda: report(0, "waiting for another build of this video"), cancel):
         meta, words = read_json(out / "meta.json"), read_json(out / "words.json")
-        if not meta or meta.get("sounds"):
+        if not meta or "sounds" in meta:
             return
         chunks = (read_json(out / "pass_a.json") or {}).get("chunks") or []
         doubted = {w["s"] for chunk in chunks if 0 < len(chunk) < 3 and chunk[0].get("p", 1) < GUESSED for w in chunk}
         kept = [w for w in words if w["s"] not in doubted or w.get("src")]
+        gone = {w["s"] for w in words} - {w["s"] for w in kept}
         lost = [w for chunk in chunks for w in chunk if NON_SPEECH.match(w["w"]) and not _sound(w) and w["s"] not in doubted
                 and not any(v["s"] < (w["s"] + w["e"]) / 2 < v["e"] for v in kept)]
         if lost or len(kept) < len(words):
@@ -992,7 +994,9 @@ def restore_words(src, report, cancel):
             write_json(out / "words.json", words, compact=True)
             write_json(out / "sentences.json", sentences, compact=True)
             meta |= {"n_sentences": len(sentences), "n_words": len(words), "speech_seconds": round(sum(w["e"] - w["s"] for w in words), 1)}
-        write_json(out / "meta.json", {**meta, "sounds": True}, compact=True)
+        corrected = [[w["s"], w["w"], True] for w in lost] + [[chunk[0]["s"], join(w["w"] for w in chunk), False]
+                                                              for chunk in chunks if len(chunk) < 3 and any(w["s"] in gone for w in chunk)]
+        write_json(out / "meta.json", {**meta, "sounds": sorted(corrected)}, compact=True)
 
 
 def _reusable(src, old: dict | None, names, use_cloud, other_langs, speech: bool, language: str | None) -> bool:
@@ -1117,7 +1121,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
         sentences, breaks = _phrases(words, build_sentences(words), db)
         meta = {**info, **breaks, "source": str(src), "version": VERSION, "framx": __version__,
                 "asr_model": ASR_MODEL, "asr_decode": DECODE, "language": language or "en",
-                "language_detected": detected, "other_languages": languages, "speech": bool(want_speech), "sounds": True,
+                "language_detected": detected, "other_languages": languages, "speech": bool(want_speech), "sounds": [],
                 "n_words": len(words), "n_shots": len(shots),
                 "tagged": sum("tags" in x for x in shots),
                 "speech_seconds": round(sum(w["e"] - w["s"] for w in words), 1),

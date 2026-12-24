@@ -140,6 +140,14 @@ def heard_elsewhere(tl: dict, n: dict, before: dict | None = None) -> list[str]:
             "keep the sound." for (path, name, other), parts in told.items()]
 
 
+def corrected(n: dict, speech: list) -> list[list]:
+    """The words of the captions that framx had wrong in an earlier transcript (index.restore_words), each with its file: the change
+    of an edit that was made with that transcript."""
+    if n["captions"] is False or n.get("caption_words"):
+        return []
+    return [[idx.source, *row] for _, idx, a, b, *_ in speech for row in idx.meta.get("sounds") or () if a <= row[0] < b]
+
+
 def written_words(n: dict, lines: list) -> list[list[dict]]:
     """The words of lines the user wrote, timed by what plays under them (caption_presets.time_lines)."""
     return caption_presets.time_lines(lines, played_words(n, speech_of(n, any_track=True)) if lines else [])

@@ -258,7 +258,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
                   "speech_captions": r["speech_captions"],
                   "cuts": [[c["in"], c["out"]] for c in n["video"] if c["kind"] == "clip"],
                   "applied": applied, "notes": r["notes"] + r["clipped"] + r["widened"] + r["camera"] + r.get("story", [])}
-        edits = timeline_diff.changes(previous[1], {"request": request, "timeline": n}) if previous else []
+        edits = timeline_diff.changes(previous[1], {"request": request, "timeline": n, "corrected": r["corrected"]}) if previous else []
         if previous:
             result.update(timeline_diff.listed(edits))
         lost = hand_edits.lost(request, n) if written else None

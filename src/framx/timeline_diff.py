@@ -33,7 +33,7 @@ def changes(before: dict, after: dict) -> list[dict]:
     (old, was), (new, now) = whole(before), whole(after)
     words = _spelling(*(side["timeline"].get("caption_words") or [] for side in (before, after)))
     switched = _switched(*(side["timeline"].get("subtitle_tracks") or [] for side in (before, after)))
-    return [*video, *overlays, *audio, *_fields(old, new, was, now, ""), *words, *subtitles, *switched]
+    return [*video, *overlays, *audio, *_fields(old, new, was, now, ""), *words, *_corrected(before, after), *subtitles, *switched]
 
 
 def listed(rows: list[dict]) -> dict:
@@ -54,7 +54,7 @@ def counted(rows: list[dict]) -> tuple[int, int]:
         _, track, *rest = row["path"].split("/")
         if track in TRACKS or track == "subtitle_tracks":
             items.add((track, rest[0], row.get("action") == "removed"))  # a removed item is numbered as it was
-        elif track != "caption_words":
+        elif track != "caption_words" and "action" not in row:  # a better transcript is no change of the user's
             settings.add(track)
     return len(settings), len(items)
 
@@ -170,6 +170,9 @@ def as_text(rows: list[dict]) -> list[str]:
 
     lines, last = [], None
     for row in rows:
+        if row["path"] == "/captions" and "action" in row:
+            lines.append(f"/captions {row['item']} {row['action']}, as an earlier framx had this wrong in the transcript")
+            continue
         track, *rest = row["path"].split("/")[1:]
         head = f"/{track}/{rest.pop(0)}" if track in TRACKS else ""
         match row.get("action"):
@@ -234,6 +237,17 @@ def _spelling(old, new):
         return [{"path": "/caption_words", "before": len(a), "after": len(b)}] if a or b else []
     return [{"path": f"/caption_words/{j}/w", "before": edit.join(a[i:end]), "after": edit.join(b[j:stop])}
             for kind, i, end, j, stop in SequenceMatcher(None, a, b).get_opcodes() if kind == "replace"]
+
+
+def _corrected(before, after):
+    """Words that came back into the captions of an edit, or left them, with a better transcript of what it played before."""
+    if not before.get("cues") or not after.get("corrected"):
+        return []
+    n, known = before["timeline"], before.get("corrected") or []
+    played = [(n[h.track][h.i].get("source") or n[h.track][h.i]["path"], h.first, h.last) for h in timeline.heard(n)]
+    return [{"path": "/captions", "item": f"“{text}”", "action": "added" if back else "removed"}
+            for path, at, text, back in after["corrected"] if [path, at, text, back] not in known
+            and any(Path(file).resolve() == Path(path).resolve() and first <= at < last for file, first, last in played)]
 
 
 def _switched(old, new):
