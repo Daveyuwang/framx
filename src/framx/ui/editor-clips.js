@@ -680,7 +680,7 @@ export function createClips(context, studio) {
         const nextText = v && v !== w.w ? v : w.w;
         if (nextText === prevFix) return;
         mutate((n) => {
-          if (v && v !== w.w) n.fixes[key] = { source: c.source, k: w.k, text: v };
+          if (v && v !== w.w) n.fixes[key] = { source: c.source, k: w.k, on: w.s, text: v };
           else delete n.fixes[key];
         }, { redrawScript: true, redrawSide: true });
       },

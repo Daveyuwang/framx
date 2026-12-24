@@ -21,6 +21,9 @@ export function said(c) {
   return c.first !== null && c.first !== undefined;
 }
 
+// When the first and the last word of a passage start. Their numbers change when the recording is transcribed again.
+export const wordStarts = (c) => [c.first, c.last].map((k) => c.words?.find((w) => w.k === k)?.s ?? null);
+
 // What a shot is called: its title, else its file.
 export function nameOf(c) {
   return c.kind === "title" ? c.title.join(" / ") : c.source?.split("/").pop() || c.color || tx("ui.clip");
@@ -696,7 +699,7 @@ export function buildSaveBody(st, draft) {
       ...(firstOfOrig && c.take === "alternative" ? { take: "alternative" } : {}),
     };
     const part = isPart(st, c) ? { ...o, since: c.since } : o;
-    if (said(c)) return orig && c.first === orig.first && c.last === orig.last ? o : { ...part, first: c.first, last: c.last };
+    if (said(c)) return orig && c.first === orig.first && c.last === orig.last ? o : { ...part, first: c.first, last: c.last, on: wordStarts(c) };
     if (hasSourceRange(c)) {
       return orig && Math.abs(orig.in - c.in) < 1e-4 && Math.abs(orig.out - c.out) < 1e-4 ? o : { ...part, in: c.in, out: c.out };
     }

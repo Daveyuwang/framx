@@ -393,9 +393,9 @@ test("held frames, pictures, clips from other files and picture overlays save as
   d.overlays.push({ i: null, kind: "media", path: "/tmp/badge.png", name: "badge.png", start: 1, end: 3, box: [0.04, 0.04, 0.32, 0.16], removed: false });
   const body = buildSaveBody(st, d);
   assert.deepEqual(body.clips, [
-    { i: 0, first: 0, last: 0 },
+    { i: 0, first: 0, last: 0, on: [1.1, 1.1] },
     { source: "/tmp/talk.mp4", at: 1.55, duration: 2 },
-    { i: 0, first: 1, last: 1 },
+    { i: 0, first: 1, last: 1, on: [1.6, 1.6] },
     { i: 1 },
     { image: "/tmp/chart.png", duration: 3 },
     { source: "/tmp/broll.mov", in: 0, out: 4.5 },
@@ -1514,7 +1514,7 @@ test("Unsaved changes are stored as differences and come back whole, one Undo fr
   d.overlays[0].removed = true;
   d.set.captions = false;
   const stored = JSON.parse(JSON.stringify(packDraft(st, d)));
-  assert.deepEqual(stored.clips[0], { i: 0, set: { last: 0, l_cut: 0.2 }, was: { last: 1 } });
+  assert.deepEqual(stored.clips[0], { i: 0, set: { last: 0, l_cut: 0.2 }, was: { last: 1 }, on: [1.1, 1.1] });
   assert.deepEqual(stored.clips[2], { i: 1, set: {}, gone: ["transition"] });
   assert.deepEqual(stored.set, { set: { captions: false }, was: { captions: true } });
   assert.deepEqual(unpackDraft(st, stored), JSON.parse(JSON.stringify(d)));
@@ -1532,6 +1532,23 @@ test("Unsaved changes are stored as differences and come back whole, one Undo fr
     assert.deepEqual(openHistory({ ...st, draft: { time: 1, changes } }, (time) => told.push(time)).past, []);
     assert.deepEqual(told, lost); // the user hears of changes that cannot be opened
   }
+});
+
+test("Unsaved cuts and corrections stay on their words when the recording is transcribed again", () => {
+  const st = sampleClip(), d = createDraft(st);
+  Object.assign(d.clips[0], { last: 0 });
+  d.fixes["/tmp/talk.mp4|1"] = { source: "/tmp/talk.mp4", k: 1, on: 1.6, text: "word." };
+  const changes = JSON.parse(JSON.stringify(packDraft(st, d)));
+  const heard = structuredClone(st); // one more word at the start, and other times
+  for (const c of heard.clips) {
+    for (const w of c.words) Object.assign(w, { k: w.k + 1, s: w.s + .02 });
+    Object.assign(c, { first: c.first + 1, last: c.last + 1 });
+  }
+  heard.clips[0].words.unshift({ k: 0, w: "So", s: .8, e: 1, cut: [.7, 1] });
+  const again = unpackDraft(heard, changes);
+  assert.deepEqual([again.clips[0].first, again.clips[0].last, Object.keys(again.fixes)], [1, 1, ["/tmp/talk.mp4|2"]]);
+  assert.deepEqual(buildSaveBody(heard, again).fixes, [{ source: "/tmp/talk.mp4", k: 2, on: 1.6, text: "word." }]);
+  assert.deepEqual(unpackDraft(st, changes), JSON.parse(JSON.stringify(d))); // the same transcript
 });
 
 // Three takes of 4 s, a title over each, a line of subtitles, music and a card. `cuts` are the ranges that play now.

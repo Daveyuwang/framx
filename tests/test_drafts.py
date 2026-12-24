@@ -159,6 +159,15 @@ class TestDrafts(SessionTestCase):
         self.assertNotIn("Howdy", captions(said("Plain.mp4")))
         self.assertIn("Howdy", captions(said("Both.mp4", unsaved=True)))
 
+        # The recording is transcribed again while the page is open, with one more word at the start.
+        first, last = now["clips"][0]["words"][1:3]
+        make_index(talk, [{"w": "So", "s": 0, "e": .1, "on": 0, "off": .1, "p": .9, "cut_after": .1, "cut_db": -60}, *sample_words()])
+        saved = self.page(self.trip, "/save", {"version": now["version"], "settings": settings, "audio": [], "overlays": [], "note": "",
+                                               "clips": [{"i": 0, "first": first["k"], "last": last["k"], "on": [first["s"], last["s"]]}],
+                                               "fixes": [{"source": str(talk), "k": last["k"], "on": last["s"], "text": "Folks"}]})
+        clip = saved["state"]["clips"][0]
+        self.assertEqual([w["w"] for w in clip["words"] if clip["first"] <= w["k"] <= clip["last"]], [first["w"], "Folks"])
+
     def test_a_renamed_movie_takes_them_along_and_a_copy_does_not(self):
         self.keep(self.page(self.trip), self.changes)
         renamed = Path(self.trip).rename(self.root / "Final.mp4")

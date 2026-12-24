@@ -681,8 +681,26 @@ def _edited_overlay(rec, change):
     return base
 
 
+def _recount(req: dict, body: dict, index):
+    """Give the words that the page cut at or corrected the numbers they have now. Their recording can have been transcribed again since
+    the page read it. `on` is when they start. This changes `body`."""
+    def number(source, k, on):
+        words = index(source).words
+        if 0 <= k < len(words) and abs(words[k]["on"] - on) < .001:
+            return k
+        return min(range(len(words)), key=lambda i: abs(words[i]["on"] - on), default=k)
+    for row in body["clips"]:
+        if None not in (row.get("on") or [None]):
+            source = row.get("source") or req["video"][int(row["i"])]["source"]
+            row["first"], row["last"] = (number(source, int(row[key]), on) for key, on in zip(("first", "last"), row["on"]))
+    for fix in body.get("fixes") or ():
+        if fix.get("on") is not None:
+            fix["k"] = number(fix["source"], int(fix["k"]), fix["on"])
+
+
 def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = None) -> dict:
     req, before = rec["request"], rec["settings"]
+    _recount(req, body, index)
     video, used, origins, swaps = [], set(), [], []  # origins: the body clip each clip in video comes from
     for c in body["clips"]:
         base = copy.deepcopy(req["video"][int(c["i"])]) if c.get("i") is not None else \
