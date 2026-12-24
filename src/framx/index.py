@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from . import __version__, cloud, memory, phrasing, shot_changes
-from .edit import VERSION, index_dir, join
+from .edit import VERSION, current, index_dir, join
 from .storage import cache_dir, read_json, write_json
 from .media import JPEG, SR, capture, check_cancel, compile_swift, ffmpeg, held_frame, load_audio, probe, sdr, size_text
 
@@ -950,8 +950,8 @@ def cached_phrases(src, report, cancel):
         write_json(out / "meta.json", {**meta, **stats}, compact=True)
 
 
-def _reusable(old: dict | None, names, use_cloud, other_langs, speech: bool, language: str | None) -> bool:
-    return bool(old and old.get("version") == VERSION and names is None and use_cloud is None and other_langs is None
+def _reusable(src, old: dict | None, names, use_cloud, other_langs, speech: bool, language: str | None) -> bool:
+    return bool(current(old, src) and names is None and use_cloud is None and other_langs is None
                 and old.get("speech", True) == speech and language in (None, old.get("language"))
                 and ("language_detected" in old or not speech) and ("tagged" in old or not old.get("width"))
                 and ("other_languages" in old or not speech))
@@ -980,10 +980,10 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
     old = read_json(out / "meta.json")
     want_speech = (old.get("speech", True) if old else True) if speech is None else speech
     if (want_speech and old and "pause_breaks" not in old
-            and _reusable(old, names, use_cloud, other_langs, want_speech, language)):
+            and _reusable(src, old, names, use_cloud, other_langs, want_speech, language)):
         cached_phrases(src, report, cancel)
         old = read_json(out / "meta.json")
-    if _reusable(old, names, use_cloud, other_langs, want_speech, language) and old.get("glossary", []) == glossary:
+    if _reusable(src, old, names, use_cloud, other_langs, want_speech, language) and old.get("glossary", []) == glossary:
         return _measured(src, out, {**old, "reused": True}, report, cancel)
     cfg = cloud.config()
     if use_cloud and cfg is None:
@@ -992,7 +992,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
     with lock(out / "build.lock", lambda: report(0.0, "waiting for another build of this video"), cancel):
         old = read_json(out / "meta.json")
         want_speech = (old.get("speech", True) if old else True) if speech is None else speech
-        if _reusable(old, names, use_cloud, other_langs, want_speech, language):
+        if _reusable(src, old, names, use_cloud, other_langs, want_speech, language):
             if old.get("glossary", []) == glossary:
                 return _measured(src, out, {**old, "reused": True}, report, cancel)
             return _measured(src, out, respell(out, old, glossary, cancel), report, cancel)
@@ -1001,11 +1001,12 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
         eff_names = list(dict.fromkeys(n.strip() for n in eff_names if n.strip()))
         info = probe(src, cancel=cancel)
         version_file = out / "version"
-        if (version_file.read_text() if version_file.exists() else "") != str(VERSION):
+        form = str(VERSION) + f" sound from {info['starts']['a']}" * (info["starts"]["a"] >= .04)  # see edit.current
+        if (version_file.read_text() if version_file.exists() else "") != form:
             for f in out.glob("[!.]*.json"):
                 if f.name != "fixes.json":
                     f.unlink()
-            version_file.write_text(str(VERSION))
+            version_file.write_text(form)
         with ThreadPoolExecutor(1) as pool:  # shots are found on the CPU and tagged by Vision while Whisper runs on the GPU
             shots_job = pool.submit(shots_measured, src, info, out, cancel)
             a_end = 0.6 if use_cloud_eff else 0.95

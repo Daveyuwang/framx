@@ -17,7 +17,7 @@ import numpy as np
 from . import timeline, usage
 from .edit import Index
 from .storage import cache_dir, link, write_json
-from .media import capture, check_cancel, ffmpeg
+from .media import ON_TIME, alone, capture, check_cancel, ffmpeg
 
 RATE = 48000   # the mix
 ARATE = 22050  # music analysis
@@ -101,18 +101,18 @@ def decode(path, start=0.0, seconds=None, speed=1.0, rate=RATE, channels=2, *, c
         s *= 2
     if abs(s - 1) > 1e-6:
         af.append(f"atempo={s:.6f}")
+    af = [ON_TIME, *af, "aresample"]  # converted last, or atempo cuts the sound at other places
     st = max(0.0, start)
     ss = f"{st:.4f}" if abs(st - round(st, 4)) < 1e-9 else f"{st:.6f}"
     # Input seeking at zero can skip an AAC priming packet and also trim the
     # first 1024 samples. Decode through the beginning for very short seeks.
     seek = ["-ss", ss] if st >= .25 else []
     if st and not seek:
-        af[:0] = [f"atrim=start={ss}", "asetpts=PTS-STARTPTS"]
+        af[:0] = [f"atrim=start={ss}", f"asetpts=PTS-{ss}/TB"]
         if seconds is not None:
             seconds += st
     args = [ffmpeg(), "-v", "error", *seek] + (["-t", f"{seconds:.6f}"] if seconds is not None else []) \
-        + ["-i", p, "-vn", "-map", "0:a:0"] + (["-af", ",".join(af)] if af else []) \
-        + ["-ac", str(channels), "-ar", str(rate)]
+        + [*alone(p, "a", st if seek else 0), "-i", p, "-vn", "-map", "0:a:0", "-af", ",".join(af), "-ac", str(channels), "-ar", str(rate)]
     r, x = read(args, channels, cancel=cancel)
     if r.returncode:
         raise RuntimeError(f"ffmpeg could not decode the sound of {path}: {r.stderr.decode(errors='replace')[-300:]}")

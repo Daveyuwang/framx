@@ -49,6 +49,20 @@ def index_dir(video) -> Path:
     return cache_dir() / "index" / f"{re.sub(r'[^A-Za-z0-9._-]+', '-', p.stem)[:40]}-{key}"
 
 
+def current(meta: dict | None, video) -> bool:
+    """Whether an index can be used as it is. framx 0.9.3 and earlier, which wrote no "starts", took sound that starts after the
+    picture as starting with it. Whether a file has such sound is looked up once."""
+    if not meta or meta.get("version") != VERSION:
+        return False
+    known = index_dir(video) / "on_time"
+    if "starts" not in meta and not known.exists():
+        from .media import probe
+        if probe(video)["starts"]["a"] >= .04:
+            return False
+        known.touch()
+    return True
+
+
 def _word_keys(words: list[dict]) -> list[str]:
     """Stable key per word: start time to 0.01 s, with #n suffix only when two words share that timestamp."""
     seen, keys = {}, []
@@ -72,7 +86,7 @@ class Index:
             raise LookupError(f"{video} is not indexed yet: index it first (index_video, or framx index)")
         load = lambda name: json.loads((self.dir / f"{name}.json").read_text())
         self.meta = load("meta")
-        if self.meta.get("version") != VERSION:
+        if not current(self.meta, p):
             raise LookupError(f"{video} was indexed by another version of framx: index it again (index_video, or framx index)")
         self.words, self.sentences, self.shots = load("words"), load("sentences"), load("shots")
         # Older indexes can put the last frame beyond the file on a variable-rate recording.

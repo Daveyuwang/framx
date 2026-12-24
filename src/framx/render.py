@@ -23,7 +23,7 @@ from . import (__version__, caption_presets, edit, file_size, grade as colour_gr
                sound, stabilize, taste, timeline, usage)
 from .edit import index_of
 from .storage import cache_dir, link, locked, record_path, write_json
-from .media import attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, probe, sdr, square, video_input
+from .media import alone, attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, probe, sdr, square, video_input
 from . import auto_frame, captioning, film, follow, footage, hide, smooth, spoken_words, timeline_checks
 
 
@@ -1325,7 +1325,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
             from . import smart_copy
             skip = smart_copy.seek(copy_from, timeline.rate(n))
         if copy_picture:
-            ins = copy_picture if isinstance(copy_picture, list) else [*skip, "-i", str(copy_picture)]
+            ins = copy_picture if isinstance(copy_picture, list) else [*skip, *alone(copy_picture, "v"), "-i", str(copy_picture)]
         else:
             ins, filters = picture_graph(n, pic, origin, captioned, preview_frames, tmp, cancel=cancel, pcm=pcm)
         report(0.12, "mixing sound")
@@ -1337,7 +1337,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
         audio_filters = []
         if copy_mix:
             prior, stats = copy_mix
-            sounds = [*skip, "-i", str(prior)]
+            sounds = [*skip, *alone(prior, "a"), "-i", str(prior)]
             if title_regions:
                 filters = _patch_titles(filters, k, n, title_regions, named(probe(prior)))
         elif silent:

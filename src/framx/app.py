@@ -63,7 +63,7 @@ def indexed(path) -> dict | None:
         meta = storage.read_json(edit.index_dir(path) / "meta.json")
     except (OSError, ValueError):
         return None
-    return meta if meta and meta.get("version") == edit.VERSION else None
+    return meta if edit.current(meta, path) else None
 
 
 def videos() -> list[dict]:

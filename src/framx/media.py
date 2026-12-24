@@ -348,7 +348,8 @@ def probe(path, *, cancel=None) -> dict:
     """Duration (0 for a still picture), picture size as displayed (after rotation, with square pixels), frame rate, whether
     there is sound, the codecs in words ("hevc HDR (HLG), aac stereo 48 kHz"), and for an HDR picture its
     colours as "matrix/primaries/transfer" under "hdr" (None for SDR). Footage with wide or narrow pixels, such as DV and HDV,
-    has "stored", the width and height in the file and the shape of a pixel. A picture not in RGB has a "matrix": how its
+    has "stored", the width and height in the file and the shape of a pixel. "starts" tells how many seconds into the file its
+    picture ("v") and its sound ("a") start. A picture not in RGB has a "matrix": how its
     colours are coded or, where the file does not say, what players assume. "half_colour" is true when it has one colour
     for every four pixels, as most photos and videos do."""
     check_cancel(cancel)
@@ -387,7 +388,7 @@ def _inspect(path, exe, cancel):
         raise ValueError(f"{path}: ffmpeg cannot read it as a video, a picture or a sound")
     info = {"duration": round(int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3]), 3) if m else 0.0,  # a still has none
             "audio": bool(re.search(r"^\s*Stream #[^\n]*?: Audio: ", err, re.M)), "width": None, "height": None, "fps": None,
-            "alpha": False}
+            "alpha": False, "starts": {}}
     v = re.search(r"^\s*Stream (?:group )?#[^\n]*?: (?:Video|Tile Grid): (?!.*attached pic).*?(\d{2,5})x(\d{2,5})(?:.*?([\d.]+) fps)?", err, re.M)
     if v:
         w, h = int(v[1]), int(v[2])
@@ -422,7 +423,20 @@ def _inspect(path, exe, cancel):
     sound = re.search(r"^\s*Stream #[^\n]*?: Audio: (\w+)[^,\n]*, (\d+) Hz, ([\w.() ]+?)(?:,|\n)", err, re.M)
     picture = [codec[1] + (f" HDR ({'HLG' if hdr[3] == 'arib-std-b67' else 'PQ'})" if hdr else "")] if codec and v else []
     info["format"] = ", ".join(picture + ([f"{sound[1]} {sound[3].strip()} {int(sound[2]) / 1000:g} kHz"] if sound else []))
+    began = re.search(r"^  Duration: [^\n]*, start: (-?[\d.]+)", err, re.M)
+    for kind, track in ("v", codec), ("a", sound):
+        late = began and track and re.match(r"[^\n]*, start (-?[\d.]+)", err[track.start(1):])  # left out when it is zero
+        info["starts"][kind] = max(0, round(float(late[1]) - float(began[1]), 6)) if late else 0
+    info["own_times"] = bool(re.search(r"^Input #0, mpeg(ts)?,", err, re.M))
     return info
+
+
+def alone(path, track, seek=0) -> list[str]:
+    """Input arguments for reading only the picture ("v") or the sound ("a") of a file, from `seek` on. ffmpeg counts the times in
+    a transport stream from the start of what it reads, which can be half a second after the start of the file."""
+    info = probe(path)
+    late = info["starts"][track] - seek if info["own_times"] else 0
+    return ["-itsoffset", f"{late:.6f}"] if late > 0 else []
 
 
 def video_input(path, info: dict) -> list[str]:
@@ -497,7 +511,8 @@ def _picture_clock(path, at, info, near=None):
     second = int(near if near is not None else at)
     seek = _preroll(path, second, _revision(Path(path))) if second > 0 else 0
     said, planes = probe(path), av1_planes(path)
-    args = [*(["-ss", str(seek), "-noaccurate_seek"] if seek else []), *(SOFTWARE if planes else []), *video_input(path, info or {})]
+    args = [*(["-ss", str(seek), "-noaccurate_seek"] if seek else []), *(SOFTWARE if planes else []),
+            *alone(path, "v", seek), *video_input(path, info or {})]
     return args, f"PTS-round(({at - seek:.9f})/TB)", (f",format={planes}" if planes else "") + named(said) + square(said)
 
 
@@ -517,7 +532,7 @@ def _picture_times(path, revision):
     """When each picture of a video is due, in ticks, the ticks in a second, and when its keyframes are due. None when a second
     is no whole number of ticks, or when reading the whole file takes too long to be worth it."""
     try:
-        listing = subprocess.run([ffmpeg(), "-v", "error", "-i", path, "-map", "0:v:0", "-c:v", "copy", "-f", "framecrc", "-"],
+        listing = subprocess.run([ffmpeg(), "-v", "error", *alone(path, "v"), "-i", path, "-map", "0:v:0", "-c:v", "copy", "-f", "framecrc", "-"],
                                  capture_output=True, text=True, timeout=5).stdout
     except subprocess.TimeoutExpired:
         return None
@@ -851,10 +866,15 @@ def grid(cells: list[tuple[str, float, str]], cols=3, cancel=None, *, row_height
     raise RuntimeError(f"ffmpeg could not draw the sheet: {r.stderr.decode(errors='replace')[-300:]}")
 
 
+# Silence where a file's sound starts after its picture, or has a hole, as players leave it. A repair can be heard, so sound that
+# drifts from the times in the file by less than 40 ms plays on.
+ON_TIME = "aresample=async=1:min_hard_comp=0.04:first_pts=0"
+
+
 def load_audio(path, cancel=None) -> np.ndarray:
     """Mono 16 kHz float32 samples of the whole file."""
     p = str(Path(path).expanduser().resolve())
-    r = capture([ffmpeg(), "-v", "error", "-i", p, "-vn", "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"],
+    r = capture([ffmpeg(), "-v", "error", *alone(p, "a"), "-i", p, "-vn", "-af", ON_TIME, "-ac", "1", "-ar", str(SR), "-f", "f32le", "-"],
                        cancel=cancel)
     if r.returncode:
         raise RuntimeError(f"ffmpeg could not decode the sound of {path}: {r.stderr.decode(errors='replace')[-300:]}")
