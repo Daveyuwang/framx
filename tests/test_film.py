@@ -186,7 +186,8 @@ class FilmTests(SessionTestCase):
         made.count = 0
         with (mock.patch.object(follow, "subjects", lambda *a, **k: [{"faces": [[.4, .3, .1, .2]]} for _ in range(12)]),
               mock.patch.object(screen_text, "seen", lambda asks, cancel=None: [([], [])] * len(asks))):
-            self.assertEqual(made(), (2, "crop", ["auto"]))
+            for change in ({}, {"stabilize": True}, {"speed": .5, "smooth": True}):
+                self.assertEqual(made(**change), (2, "crop", ["auto"]), change)
             self.assertEqual(made(fit="cover"), (2, "crop", ["crop"]))
             self.assertEqual(made(fit="pad"), (1, "pad", []))
             self.assertEqual(made(size="160x90"), (1, None, []))

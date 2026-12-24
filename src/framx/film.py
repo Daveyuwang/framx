@@ -16,7 +16,8 @@ NEAR = .07  # s between a cut and a beat it is made for: two frames
 BESIDE = .3  # s between a cut in the footage and where an agent divides it there
 NOTES = {"auto": "Each shot is framed on its own, and text in the picture stays whole. A logo without words can be cut off.",
          "crop": 'Each shot is framed on its own, and a crop can cut text in the picture. fit="auto" keeps it whole.'}
-PLAIN = {"source", "in", "out", "speed", "mute", "mute_at", "gain", "look", "background", "region", "hide"}  # of a clip, as true of its parts
+PLAIN = {"source", "in", "out", "speed", "smooth", "mute", "mute_at", "gain", "look", "stabilize", "background", "region",
+         "hide"}  # of a clip, as true of its parts
 OVER = {"transition", "j_cut", "l_cut"}  # belong to a cut
 _searched = {}  # of a file as it was at a time: the spans that this process searched, with their shots
 
