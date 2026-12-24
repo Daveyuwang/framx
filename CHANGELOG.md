@@ -3,7 +3,7 @@
 ## 0.10.1 (2026-12-24)
 
 - **Sizes.** Bring a video to another size in steps, and each shot is framed from its original picture every time. A square video that became 4:5 and then 16:9 used to lose its top and bottom. Bars that you ask for after an automatic crop are black again. A crop that has to widen, such as for a long title, stands on a blurred background and not on black.
-- **Transcripts.** Recordings that an earlier version transcribed get back spoken words such as “music” and “applause” the next time your agent reads them. framx does not listen to them again. If that corrects captions that you already have, the words are listed among the changes of the next version.
+- **Transcripts.** Recordings that an earlier version transcribed get back spoken words such as “music” and “applause” the next time you or your agent use them. framx does not listen to them again. If that corrects captions that you already have, the words are listed among the changes of the next version.
 - **Muted words.** If your agent uses a muted moment a second time, such as in a teaser, framx names the clip in which it can be heard.
 - **Colors.** An HD video on top is as bright as a shot. It used to be slightly darker. Recordings in PAL show their true greens.
 - **Films.** A finished video that plays backwards is framed shot by shot too. A title card over a shot with FFmpeg filters shows how that shot ends.

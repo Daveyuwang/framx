@@ -20,7 +20,7 @@ import threading
 import time
 import traceback
 from concurrent.futures import CancelledError, ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import numpy as np
@@ -967,12 +967,17 @@ def cached_phrases(src, report, cancel):
         write_json(out / "meta.json", {**meta, **stats}, compact=True)
 
 
-def restore_words(src, report, cancel):
+def restore_words(src):
     """Correct a transcript from before framx 0.10 once, from what Whisper heard then. Words such as "music" were taken for sounds also
     where someone says them, and a guess such as "Thank you." stood for music. Other words, review fixes and cloud results stay.
+    edit.Index does this before anyone counts the words. Unsaved changes in Studio have counted them, so theirs stay as they are.
     `sounds` in meta.json keeps each correction: its second, the words, and whether they are back or gone."""
+    from . import drafts
     out = index_dir(src)
-    with lock(out / "build.lock", lambda: report(0, "waiting for another build of this video"), cancel):
+
+    def building():
+        raise BlockingIOError
+    with suppress(BlockingIOError), lock(out / "sounds.lock"), lock(out / "build.lock", building):  # a build brings a new transcript
         meta, words = read_json(out / "meta.json"), read_json(out / "words.json")
         if not meta or "sounds" in meta:
             return
@@ -982,15 +987,15 @@ def restore_words(src, report, cancel):
         gone = {w["s"] for w in words} - {w["s"] for w in kept}
         lost = [w for chunk in chunks for w in chunk if NON_SPEECH.match(w["w"]) and not _sound(w) and w["s"] not in doubted
                 and not any(v["s"] < (w["s"] + w["e"]) / 2 < v["e"] for v in kept)]
-        if lost or len(kept) < len(words):
-            report(.1, "Correcting words that name a sound")
+        if (lost or len(kept) < len(words)) and drafts.count_words(src):
+            lost, gone = [], ()
+        elif lost or len(kept) < len(words):
             near = lambda rows: [tuple(w and w["s"] for w in three) for three in zip([None, *rows], rows, [*rows[1:], None])]
             before, words = set(near(words)), sorted(kept + lost, key=lambda w: w["s"])
-            db = energy_db(load_audio(src, cancel))
+            db = energy_db(load_audio(src))
             fresh = add_cut_points([dict(w) for w in words], db, meta["duration"] or len(db) * HOP) if words else []
             words = [w if three in before else edges for w, edges, three in zip(words, fresh, near(words))]  # only beside a change
             sentences = build_sentences(words)
-            check_cancel(cancel)
             write_json(out / "words.json", words, compact=True)
             write_json(out / "sentences.json", sentences, compact=True)
             meta |= {"n_sentences": len(sentences), "n_words": len(words), "speech_seconds": round(sum(w["e"] - w["s"] for w in words), 1)}
@@ -1031,9 +1036,6 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
     if (want_speech and old and "pause_breaks" not in old
             and _reusable(src, old, names, use_cloud, other_langs, want_speech, language)):
         cached_phrases(src, report, cancel)
-        old = read_json(out / "meta.json")
-    if want_speech and old and "sounds" not in old and _reusable(src, old, names, use_cloud, other_langs, want_speech, language):
-        restore_words(src, report, cancel)
         old = read_json(out / "meta.json")
     if _reusable(src, old, names, use_cloud, other_langs, want_speech, language) and old.get("glossary", []) == glossary:
         return _measured(src, out, {**old, "reused": True}, report, cancel)

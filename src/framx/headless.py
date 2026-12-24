@@ -70,9 +70,6 @@ def revision_guard(path, rec):
 def _indexed(path, speech, report, cancel):
     try:
         idx = edit.Index(path)
-        if speech and idx.meta.get("speech", True) and "sounds" not in idx.meta:
-            index.restore_words(path, report, cancel)
-            idx = edit.Index(path)
         if speech and phrasing.needed(idx.meta, idx.sentences):
             index.cached_phrases(path, report, cancel)
             idx = edit.Index(path)

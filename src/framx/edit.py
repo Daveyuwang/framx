@@ -94,6 +94,10 @@ class Index:
         self.meta = load("meta")
         if not current(self.meta, p):
             raise LookupError(f"{video} was indexed by another version of framx: index it again (index_video, or framx index)")
+        if self.meta.get("speech", True) and "sounds" not in self.meta:
+            from . import index
+            index.restore_words(p)
+            self.meta = load("meta")
         self.words, self.sentences, self.shots = load("words"), load("sentences"), load("shots")
         # Older indexes can put the last frame beyond the file on a variable-rate recording.
         if self.shots and (duration := self.meta.get("duration")) and self.shots[-1]["e"] > duration:
