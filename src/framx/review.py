@@ -892,7 +892,7 @@ def _placed(tl: dict, body: dict) -> dict:
 
 def layout(out: str, body: dict, cancel=None) -> dict:
     """How the shots and layers of a draft lie in a frame of another shape than the saved edit has, for the page to draw them live."""
-    rec = _current_render(out, body)
+    rec = render.with_paths(_current_render(out, body))
     tl = laid_out(rec, _edited_timeline(rec, body, cache(edit.Index)), body, cancel)
     n = timeline.normalize(tl)
     speech = spoken_words.speech_of(n) if n["captions"] is not False else []

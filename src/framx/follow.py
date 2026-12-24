@@ -206,10 +206,34 @@ def plan(rows: list[dict], native: float, cuts: list[float] = ()) -> tuple[list[
         window = min(1.0, max(room, window * WIDER))
 
 
-def path(seen: list, shots: list[tuple], window: float) -> list[tuple[float, float]]:
+def first_plan(rows: list[dict], native: float, cuts: list[float] = ()) -> tuple[list[tuple[float, float]], float, float]:
+    """`plan` as framx had it up to 0.9.2. An edit saved then keeps no path, so this finds the one that it was drawn with."""
+    n, seen, spans = len(rows), [], []
+    for row in rows:  # the two largest people, else the faces, else what draws attention
+        boxes = sorted((b for b in row.get("people", []) if b[4] >= .5), key=lambda b: -b[2] * b[3])[:2]
+        boxes = [b for b in boxes if b[2] * b[3] >= .25 * boxes[0][2] * boxes[0][3]] or row.get("faces") \
+            or sorted((b for b in row.get("salient", []) if b[2] < .9), key=lambda b: b[2] * b[3])[-1:]
+        span = boxes and (min(b[0] for b in boxes), max(b[0] + b[2] for b in boxes))
+        spans += [span] if span else []
+        seen.append(((span[0] + span[1]) / 2, span) if span else None)
+    if not spans:
+        return [(0.0, .5)], native, 0.0
+    edges = sorted({0, n} | {min(n, round(t * FPS)) for t in cuts})
+    shots = [((a, a / FPS), (b, b / FPS)) for a, b in zip(edges, edges[1:])]
+    first = round(min(1, native / .78, max(native, np.percentile([b - a for a, b in spans], 80) * 1.15 + .04)), 3)
+    for window in [first, *(w for share in (.65, .5, native) if (w := min(1.0, native / share)) > first + .01)]:
+        keys = simplify(path(seen, shots, window, early=True))
+        cams = np.clip(np.interp(np.arange(n) / FPS, *zip(*keys)), window / 2, 1 - window / 2)
+        lost = np.mean([look[1][0] < x - window * .55 or look[1][1] > x + window * .55 for look, x in zip(seen, cams) if look])
+        if lost <= .15:
+            break
+    return keys, window, float(lost)
+
+
+def path(seen: list, shots: list[tuple], window: float, early=False) -> list[tuple[float, float]]:
     """Keyframes for the centre of a crop window of this width, from what subject saw in each look of each shot. A shot is
     the number and the time of its first look and of the next one's. How far the subject may drift and how fast the window
-    may move both scale with its width."""
+    may move both scale with its width. With `early` it always starts where the subject is in the first second."""
     keys, step = [], SPEED * window / FPS
     for (a, start), (b, end) in shots:
         xs = np.array([look[0] if look else np.nan for look in seen[a:b]])
@@ -221,7 +245,7 @@ def path(seen: list, shots: list[tuple], window: float) -> list[tuple[float, flo
         if len(xs) >= 5:  # a median over 1.25 s drops single wrong detections
             xs = np.median(np.lib.stride_tricks.sliding_window_view(np.pad(xs, 2, mode="edge"), 5), axis=1)
         cam, out = float(np.median(xs)), []
-        if (abs(xs - cam) > hold).any():  # it has to move: start on the subject, not on the first frame's guess
+        if early or (abs(xs - cam) > hold).any():  # it has to move: start on the subject, not on the first frame's guess
             cam = float(np.median(xs[:FPS]))
         for x, free in zip(xs, hold):
             if abs(x - cam) > free:

@@ -145,6 +145,33 @@ def planned(c: dict, size) -> tuple[tuple, float, float, float]:
     return _plan(c["source"], c["in"], c["out"], tuple(size), Path(c["source"]).stat().st_mtime_ns, follow.own(c), text)
 
 
+def with_paths(rec: dict) -> dict:
+    """A saved edit with the path of each shot that follows its subject, so the next change leaves its framing alone. framx 0.9.3 kept
+    the paths beside the edit. Earlier versions kept none, and follow.first_plan finds them again."""
+    n, beside = rec.get("timeline") or {}, rec.get("crop_paths") or {}
+    video = list(n.get("video") or ())
+    for k, c in enumerate(video):
+        if c["kind"] != "clip" or not follow.moves(c) or "crop_path" in c:
+            continue
+        try:
+            info = probe(c["source"])
+            if "stored" in info and "stored" not in c:
+                continue  # it was shown in the wrong shape
+            if not (path := beside.get(str(k))):
+                pw, ph = filtered_size(c["source"], c["filters"], c["in"]) if c.get("filters") else (info["width"], info["height"])
+                native, idx = min(1.0, n["size"][0] / n["size"][1] / (pw / ph)), index_of(c["source"])
+                cuts = [shot["s"] - c["in"] for shot in idx.shots if c["in"] < shot["s"] < c["out"]] if idx else []
+                keys, window, lost = follow.first_plan(follow.subjects(c["source"], c["in"], c["out"], own=follow.own(c)), native, cuts)
+                path = {"keys": [list(key) for key in keys], "native": native, "window": window, "lost": lost}
+            video[k] = {**c, "crop_path": {**follow.seen_in(c, n["size"]), "in": c["in"], "out": c["out"], "lost": 0.0, **path}}
+        except (OSError, RuntimeError, ValueError):
+            continue  # its file is gone
+    if video == list(n.get("video") or ()):
+        return rec
+    paths = [c["crop_path"] for c in video if "crop_path" in c]
+    return {**rec, "timeline": {**n, "video": video}, "request": {**(rec.get("request") or {}), "crop_paths": paths}}
+
+
 def keep_paths(tl: dict, n: dict) -> dict:
     """The request of an edit with the path of every crop that follows its subject, and how every shot with fit="auto" stands in
     its frame. Later versions, previews and checks draw the shots so instead of looking at them again."""
@@ -1720,7 +1747,7 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
         streams["mix"] = _digest([common, mixed])
     visual = n["video"] + n["overlays"]
     if not (waves or own or n["filters"] or any(kinetic.reactive(c) for c in n["video"]) or
-            any(c.get("filters") or c.get("stabilize") or c.get("sequence") or c.get("focus") == "follow" for c in visual)):
+            any(c.get("filters") or c.get("stabilize") or c.get("sequence") or c.get("focus") == "follow" and "crop_path" not in c for c in visual)):
         files = [_stamp(c.get(key)) for c in visual for key in ("source", "image", "path", "background")]
         picture = [{k: v for k, v in c.items() if k not in timeline.SOUND} for c in visual]
         if revisions := [v for c in n["video"] if (v := kinetic.art_version(c))]:
@@ -1785,16 +1812,19 @@ def unedited(rec: dict, n: dict, cues: list, events: list) -> list[str]:
         words = lambda lines: "".join("".join(text.split()) for *_, text in lines)
         return brief(rec["cues"]) == brief(cues) or \
             words(rec["cues"]) == words(cues) and captioning.plain(captioning.caption_cues(then, spoken_words.speech_of(then))[0]) == cues
+    same = []
     try:
-        then, same = rec["timeline"], []
-        if (now := brief(picture(n))) == brief(picture(then)) and not touched(now) \
-                and brief(rec.get("word_events") or rec.get("written") or []) == brief(events) and captions():
-            same.append("picture")
+        then = rec["timeline"]
         if (now := brief([*_heard(n), n.get("voice_clean")])) == brief([*_heard(then), then.get("voice_clean")]) and not touched(now):
             same.append("mix")
-        return same
-    except LookupError:  # a record from before these fields
-        return []
+        now, looks = brief(picture(n)), lambda tl: brief(picture(tl))
+        # Another framx may have worked out other fields for the same request, so this one does it again.
+        if (looks(then) == now or rec.get("framx") != __version__ and looks(timeline.normalize(rec["request"])) == now) \
+                and not touched(now) and brief(rec.get("word_events") or rec.get("written") or []) == brief(events) and captions():
+            same.append("picture")
+    except (LookupError, OSError, ValueError):  # a record from before these fields, or a file of it is gone
+        pass
+    return same
 
 
 def _same_frame_file(a: Path, b: Path) -> bool:
@@ -1945,7 +1975,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         except (OSError, ValueError):
             pass
     before = reuse_from[1] if reuse_from else prev
-    if before and "crop_paths" not in tl:  # the agent wrote the timeline out anew
+    if before:
+        before = with_paths(before)
+    if before and "crop_paths" not in tl:  # an older framx saved the edit, or the agent wrote the timeline out anew
         tl = {**tl, "crop_paths": (before.get("request") or {}).get("crop_paths")}
     require_copy = isinstance(tl, dict) and tl.get("codec") == "copy"
     if require_copy:
@@ -2257,7 +2289,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     settings = review_settings(tl, n, bool(cues) or n["captions"] is True, music)
     rec.parent.mkdir(parents=True, exist_ok=True)
     replaced = save_record(rec, {
-        "output": str(out), "mtime": out.stat().st_mtime_ns, "rendered_at": time.time(), "by": by,
+        "output": str(out), "mtime": out.stat().st_mtime_ns, "rendered_at": time.time(), "by": by, "framx": __version__,
         "source": first, "timeline": n, "request": tl, "cues": drawn,
         **({"word_events": pops} if pops and cues else {}),
         **({"written": written} if written else {}),  # what shows at a time of the written lines

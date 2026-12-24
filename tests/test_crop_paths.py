@@ -1,4 +1,5 @@
 """A crop that follows someone keeps its path as the edit goes on. Another title or a shorter cut leaves the framing alone."""
+import json
 import math
 import subprocess
 from fractions import Fraction
@@ -7,7 +8,7 @@ from unittest import mock
 import numpy as np
 
 from framx import follow, headless, media, picture_checks, render, review, timeline
-from tests.helpers import SessionTestCase, make_recording
+from tests.helpers import SessionTestCase, make_music, make_recording
 
 
 def walking(video, start, end, every=None, **_):
@@ -175,6 +176,58 @@ class TestCropPaths(SessionTestCase):
                 part = self.edit(f"{name}.mp4", base=whole["output"], version=whole["version"],
                                  replace={"/video/0": {**back["video"][0], **span}})[0]
                 self.assertLess(np.abs(self.pictures(part["output"]) - was[slice(*frames)]).mean(axis=(1, 2)).max(), 3)
+
+
+class TestOlderEdits(SessionTestCase):
+    """framx 0.9.3 kept a path beside the edit, and earlier versions kept none."""
+
+    def test_the_plan_of_then_is_found_again(self):
+        """These are the numbers of framx 0.9.2 for the same looks."""
+        walk = [{"faces": [[.45 + .3 * math.sin(k / 6), .3, .1, .15]], "people": []} for k in range(40)]
+        pair = [{"people": [[.1 + x, .2, .2, .7, .9], [.6 + x, .2, .15, .6, .8], [.9, .5, .02, .05, .9]]}
+                for x in (.05 * math.sin(k / 4) for k in range(40))]
+        view = [{"people": [[.4, .2, .2, .7, .3]], "salient": [[0, 0, .95, 1], [.1 if k < 24 else .6, .4, .3, .3], [.1, .1, .05, .05]]} for k in range(40)]
+        for rows, cuts, window, keys in ((walk, [], .316, {0: .5386, 2.25: .7442, 5.5: .3854, 7.75: .2529, 9.25: .4345, 9.999: .5032}),
+                                         (pair, [], 1, {0: .4432, 9.999: .4432}), (view, [6.1], .385, {0: .25, 5.999: .25, 6: .75, 9.999: .75})):
+            path, width, lost = follow.first_plan(rows, .31640625, cuts)
+            self.assertEqual((round(width, 3), lost), (window, 0))
+            for t, x in keys.items():
+                self.assertAlmostEqual(dict((round(a, 3), b) for a, b in path)[t], x, places=4)
+
+    def test_a_change_leaves_their_picture_alone(self):
+        talk, song = make_recording(self.media_dir / "talk.mp4"), make_music(self.media_dir / "song.wav")
+        wide = lambda video, start, end, every=None, **_: [{"salient": [[.05, .2, .8, .6]]}] * round((end - start) / (every or 1 / follow.FPS))
+        then = mock.patch("framx.follow.plan", side_effect=lambda rows, native, cuts=(): follow.first_plan(rows, native, cuts))  # shows it whole
+        tall = {"size": "90x160", "captions": False, "video": [{"source": str(talk), "in": 2, "out": 5}],
+                "overlays": [{"text": "First", "start": 0, "end": 1}], "audio": [{"source": str(song), "gain": -12}]}
+        for version, fit in ((2, "crop"), (3, "crop"), (2, "blur")):
+            with self.subTest(f"0.9.{version}", fit=fit), mock.patch("framx.follow.subjects", side_effect=wide) as looks:
+                render._plan.cache_clear()
+                with then:
+                    movie = self.edit(f"{version} {fit}.mp4", timeline={**tall, "fit": fit})[0]["output"]
+                file, was = render.record_path(movie), self.pictures(movie)
+                rec = json.loads(file.read_text())
+                [clip] = rec["timeline"]["video"]
+                path = clip.pop("crop_path", None)
+                for made, key in ((rec, "framx"), (rec["request"], "crop_paths"), (clip, "blur_edges"), (rec["layout"]["streams"], "picture")):
+                    made.pop(key, None)
+                if path and version == 3:
+                    rec["crop_paths"] = {"0": {key: path[key] for key in ("in", "keys", "native", "window")}}
+                file.write_text(json.dumps(rec))
+                render._plan.cache_clear()
+                looks.reset_mock()
+                base = {"base": movie, "version": self.agent("prepare_edit", video=movie)[0]["version"]}
+                quiet = self.edit(f"{version} {fit} quiet.mp4", **base, replace={"/audio/0/gain": -20})[0]
+                self.assertEqual(review.record(quiet["output"])["reused"], "picture")
+                titled = self.edit(f"{version} {fit} titled.mp4", **base, replace={"/overlays/0/text": "Second"})[0]
+                self.assertLess(np.abs(self.pictures(titled["output"]) - was)[30:].mean(axis=(1, 2)).max(), 3)
+                self.assertFalse([note for made in (quiet, titled) for note in made["notes"] if "older framx" in note])
+                self.assertEqual(looks.called, fit == "crop" and version == 2)
+
+    def pictures(self, path):
+        raw = subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(path), "-an", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+                             capture_output=True, check=True).stdout
+        return np.frombuffer(raw, np.uint8).reshape(-1, 160, 90).astype(np.int16)
 
 
 if __name__ == "__main__":
