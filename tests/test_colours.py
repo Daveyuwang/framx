@@ -75,6 +75,15 @@ class TestColours(SessionTestCase):
                     with self.subTest(script=name, shot=k):
                         self.assertRed(colour)
 
+    def test_a_blurred_card_is_a_darker_red(self):
+        photo = self.root / "red.jpg"
+        Image.new("RGB", (64, 64), RED).save(photo, quality=95)
+        out = self.render("card.mp4", [self.video("hd", "1280x720", "bt709"), {"title": ["End"], "duration": .5},
+                                       {"image": str(photo), "duration": .5}, {"title": ["End"], "duration": .5}])
+        for shot, card in zip(self.shown(out, (7, .1, .1), (37, .1, .1)), self.shown(out, (22, .1, .1), (52, .1, .1))):
+            self.assertRed(shot)
+            np.testing.assert_allclose(card, np.array(RED) * .45, atol=4)
+
     def test_a_range_of_mixed_footage_looks_like_the_whole_cut(self):
         fade = {"transition": {"type": "fade", "duration": .2}}
         video = [self.video("sd", "640x480", "smpte170m"), {**self.video("hd", "1280x720", "bt709"), **fade},

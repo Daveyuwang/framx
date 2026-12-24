@@ -478,13 +478,15 @@ OVER = "overlay=alpha=straight"
 def _drawn(c) -> list[str]:
     """How this version draws what an older one drew in another way: the blurred surround of a picture, which used to keep sharper
     shapes and harder colours, a look, which used to be slightly green, a camera move, whose colours used to be converted last, a
-    steadied shot, by the version that planned its path, smooth motion, by the version that drew it, and an HDR recording with
-    transparency or on top, whose lower part used to be missing. Frames from then are not used again beside new ones."""
+    steadied shot, by the version that planned its path, smooth motion, by the version that drew it, an HDR recording with
+    transparency or on top, whose lower part used to be missing, and a card over a blurred shot, which used to be nearly grey.
+    Frames from then are not used again beside new ones."""
     blurred = c.get("fit") == "blur" or c.get("background") == "blur"
     clear = blurred and (c.get("alpha") or c.get("image") and probe(c["image"])["alpha"])
     return (["defocus-v5"] * blurred + ["straight"] * bool(clear) + ["tones"] * bool(c.get("look"))
             + ["move-v2"] * bool(c.get("camera")) + [f"steady-v{stabilize.VERSION}"] * bool(c.get("stabilize"))
-            + [f"smooth-v{smooth.VERSION}"] * bool(c.get("smooth")) + ["whole"] * bool(c.get("hdr") and (c["kind"] == "media" or c.get("alpha"))))
+            + [f"smooth-v{smooth.VERSION}"] * bool(c.get("smooth")) + ["whole"] * bool(c.get("hdr") and (c["kind"] == "media" or c.get("alpha")))
+            + ["card-v2"] * (c["kind"] == "title" and blurred))
 
 
 def _defocus(tag, w, h, edges):
@@ -829,7 +831,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         label = fitted(f"[{tag}h]", base, tag, associated, f"{held(frames)}," if still and moving else "") if pic else f"[{tag}h]"
         tail = [to_sdr[1:]] if to_sdr and not early else []
         if c["kind"] == "title" and c["background"] == "blur":  # blurred and darkened under the card's text
-            tail += [f"boxblur=lr={max(2, min(w, h) // 40)}:lp=2", "drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill"]
+            tail += [bt709("yuv444p"), f"boxblur=lr={max(2, min(w, h) // 40)}:lp=2",  # drawbox fades each halved colour four times
+                     "drawbox=x=0:y=0:w=iw:h=ih:color=black@0.55:t=fill"]
         pushed = c["zoom"] and not timeline.split(c)  # a split zooms each crop
         if pushed:
             fx, fy = (0.5, 0.5) if c["focus"] == "follow" else c["focus"]
