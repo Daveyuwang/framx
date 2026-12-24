@@ -3,7 +3,7 @@
 Apple Vision finds people, faces and what draws the eye in a few frames a second of the clip, on this Mac.
 The window fills the frame around the one or two people a shot is about, or around what draws the eye in a crowd or a
 view. It widens only when it would cut those people, a title or a caption. A slide or a screen recording stays whole.
-So does a large name on a product, when a window that holds still can stand a little to the side for it.
+So does the name on a product, when a window that holds still can stand to the side for it and show as much of the product.
 It moves like a camera operator would: it holds still while the subject stays inside its middle, moves at a limited
 speed when the subject leaves it, and never jumps inside a shot."""
 from bisect import bisect_left, bisect_right
@@ -23,9 +23,9 @@ from .storage import write_json
 FPS = 4          # frames looked at per second
 HOLD = 0.2       # people may drift this share of the window's width from its centre before the window moves
 LOOSE = 0.5      # and what draws the eye in a crowd or a view this much
-LARGE = 0.08     # of the picture's height: text that a crop makes room for, such as the name on a product. Smaller is a sign or a score
-REACH = 0.16     # of the picture's width: how far the crop moves for it at most, or it would lose the rest of a view
-AIR = 0.015      # of the picture's width, on both sides of that text
+WHOLE = 0.9      # of the picture's width: something wider that draws the eye says nothing about where to look
+AIR = 0.015      # of the picture's width, on both sides of a name that a crop makes room for
+KEPT = 0.9       # the share of what it showed of the product that it still shows then
 MISS = 0.15      # the window widens when it cuts what has to stay whole in more of the looked-at frames than this,
 TITLE = 2        # or a title or a caption for this many seconds in a row
 WIDER = 1.18     # a window that widens does so by this much at least: thin bars look like a mistake
@@ -117,7 +117,7 @@ def subjects(video, start: float, end: float, every: float | None = None, region
     part = ("|" + ",".join(f"{v:.4f}" for v in region) if region else "") \
         + (f"|{json.dumps(own)}" if own else "") \
         + (f"|{stabilize.VERSION}" if stretch else "")  # the whole picture keeps its earlier key
-    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|{3 if every else 5}{part}".encode()).hexdigest()[:16]
+    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|{3 if every else 6}{part}".encode()).hexdigest()[:16]
     mine = ""
     if filters:  # the clip's time at each frame for its filters, then frame numbers again, in order, for what follows
         clock = f"({end - start:.3f}-(PTS-STARTPTS)*TB)/{speed:g}/TB" if reverse else f"(PTS-STARTPTS)/{speed:g}"
@@ -180,21 +180,24 @@ def subject(row: dict) -> tuple[float, tuple[float, float] | None] | None:
         return (left + right) / 2, (left, right)
     if who:
         return float(np.median([(left + right) / 2 for left, right in who])), None
-    boxes = [b for b in row.get("salient", []) if b[2] < 0.9]  # a box over the whole picture says nothing
+    boxes = [b for b in row.get("salient", []) if b[2] < WHOLE]
     if not boxes:
         return None
     x, _, w, _ = max(boxes, key=lambda b: b[2] * b[3])
     return x + w / 2, None
 
 
-def name(rows: list[dict]) -> tuple[float, float] | None:
-    """How far left and right the name on the thing that a shot is about, such as a product, gets while the shot lasts. It is the line of
-    text there that is large the longest. None in a shot with people or a title, or without a large line that stays and that the picture
-    shows whole."""
+def name(rows: list[dict]) -> tuple[float, ...] | None:
+    """How far left and right the name on the thing that a shot is about, such as a product, gets while the shot lasts, then the sides
+    of that thing. The name is the line of text there that is large the longest. None in a shot with people or a title, in a view that
+    draws the eye everywhere, as its text is a sign or a score, and without such a line that stays and that the picture shows whole."""
     if any(look and look[1] for look in map(subject, rows)):
         return None
-    things = [max(row["salient"], key=lambda b: b[2] * b[3]) for row in rows if row.get("salient")] or [(0, 0, 1, 1)]
-    left, top, right, bottom = np.median([(x, y, x + w, y + h) for x, y, w, h, *_ in things], 0)
+    drawn = [row["salient"] for row in rows if row.get("salient")]
+    things = [max(boxes, key=lambda b: b[2] * b[3]) for looked in drawn if (boxes := [b for b in looked if b[2] < WHOLE])]
+    if 3 * len(things) < len(drawn):
+        return None
+    left, top, right, bottom = np.median([(x, y, x + w, y + h) for x, y, w, h, *_ in things or [(0, 0, 1, 1)]], 0)
     lines = []
     for k, row in enumerate(rows):
         for x, y, w, h in row.get("names", ()):
@@ -206,18 +209,19 @@ def name(rows: list[dict]) -> tuple[float, float] | None:
     for line in sorted(lines, key=lambda line: -sum(h for *_, h in line)):
         _, x, y, w, h = np.transpose(line)
         a, b, on = float(min(x - w / 2)), float(max(x + w / 2)), (left <= x) & (x <= right) & (top <= y) & (y <= bottom)
-        if len(line) >= max(2, len(rows) / 4) and on.mean() >= 0.5 and np.median(h) >= LARGE and 0.01 < a and b < 0.99:
-            return a, b
+        if len(line) >= max(2, len(rows) / 4) and on.mean() >= 0.5 and 0.01 < a and b < 0.99:
+            return a, b, float(left), float(right)
 
 
-def beside(cam: float, found: tuple[float, float], window: float) -> float:
+def beside(cam: float, found: tuple[float, ...], window: float) -> float:
     """Where a window that holds still at `cam` and cuts a name in two (`found` as name gives it) stands to leave it whole, with a little
-    air beside it."""
-    a, b = found
+    air beside it. It stays where that would cost part of the thing that has the name."""
+    a, b, left, right = found
     cut = lambda x: max(0, x - window / 2 - a) + max(0, b - x - window / 2)
+    shown = lambda x: min(x + window / 2, right) - max(x - window / 2, left)
     low, high = b + AIR - window / 2, a - AIR + window / 2
     there = min(max(cam, low), high) if low <= high else (a + b) / 2
-    return there if 0 < cut(cam) < b - a and cut(there) <= AIR and abs(there - cam) <= REACH else cam
+    return there if 0 < cut(cam) < b - a and cut(there) <= AIR and shown(there) >= KEPT * shown(cam) else cam
 
 
 def plan(rows: list[dict], native: float, cuts: list[float] = ()) -> tuple[list[tuple[float, float]], float, float]:

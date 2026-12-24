@@ -283,7 +283,7 @@ def notes_for(n: dict, srt: Path | None, levels: list, outside: list | None = No
         if a.get("filters"):
             out.append(f"Reapply audio track {k}'s ffmpeg filters in the editor: {a['filters']}.")
     if any(c["kind"] == "clip" and c["reverse"] for c in video):
-        out.append(f"{clips(lambda c: c['kind'] == 'clip' and c['reverse']).capitalize()} play forward here; framx played them reversed.")
+        out.append(f"Reverse {clips(lambda c: c['kind'] == 'clip' and c['reverse'])} in the editor. The project plays forward there.")
     if any(timeline.split(c) for c in video):
         out.append(f"The render shows two crops of one picture in {clips(timeline.split)}; here each is the whole picture "
                    "filled to the frame: put a second copy above it and crop the two.")
