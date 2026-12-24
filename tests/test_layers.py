@@ -181,7 +181,7 @@ class LayersTest(SessionTestCase):
         for faces, wanted in (([.7] * 8, {"fit": "cover", "focus": [.75, .5]}), ([.1] * 4 + [.8] * 4, {"fit": "auto"})):
             render._plan.cache_clear()
             with mock.patch("framx.follow.subjects", return_value=[{"faces": [[x, .1, .1, .2]]} for x in faces]):
-                for given in ({}, {"fit": "cover"}, {"fit": "auto"}, {"fit": "cover", "focus": [.2, .5]}):
+                for given in ({}, {"fit": "cover"}, {"fit": "auto"}, {"fit": "cover", "focus": [.5, .3]}):
                     [o] = self.laid({**cutaway, **given})
                     self.assertEqual({key: o[key] for key in ("fit", "focus") if key in o}, wanted)
         self.assertEqual(self.laid({**cutaway, "fit": "auto"}, size="1280x720"), self.laid({**cutaway, "fit": "auto"}, size="640x360"))
@@ -236,6 +236,20 @@ class LayersTest(SessionTestCase):
         for wrong, said in (({"fit": "blur"}, '"contain", "cover" or "auto"'), ({"fit": "cover", "focus": [2, .5]}, "focus")):
             with self.assertRaisesRegex(ValueError, said):
                 timeline.normalize({**base, "overlays": [layer(image=halves, **wrong)]})
+
+    def test_a_point_set_by_hand_and_black_bars_stay(self):
+        *_, clip = self.cards()
+        layer = {"source": clip, "box": [0, 0, 1, 1], "fit": "cover"}
+        with mock.patch("framx.follow.subjects", return_value=[{"faces": [[.7, .1, .1, .2]]}] * 8):
+            for frame, given, kept in (("640x360", [.2, .5], [.2, .5]), ("640x360", [.5, .5], [.75, .5]), ("640x360", None, [.75, .5]),
+                                       ("640x640", [.2, .5], [.75, .5])):  # there framx may have chosen it
+                [o] = self.laid({**layer, "focus": given}, frame=frame, fit="auto")
+                self.assertEqual((o["fit"], o["focus"]), ("cover", kept), (frame, given))
+            shots = [{"source": self.shot}, {"source": self.shot, "fit": "pad"}, {"source": self.shot, "fit": "pad", "background": "blur"}]
+            for ground, expected in ((None, ["#000000", "blur"]), ("#204060", [None, "blur"])):
+                tall = self.reshaped(video=[dict(c) for c in shots], fit=None, **({"background": ground} if ground else {}))
+                self.assertEqual([c.get("background") for c in tall["video"][1:]], expected)
+                self.assertEqual(tall["background"], ground or "blur")
 
     def test_b_roll_asked_for_in_chat(self):
         *_, clip = self.cards()
@@ -311,8 +325,8 @@ class LayersTest(SessionTestCase):
     def test_an_agent_gets_them_in_every_size(self):
         plate = {"image": self.plate, "start": 0, "end": 2, "box": [.05, .75, .3125, 60/360], "fade": 0}
         wide, _ = self.edit("Wide.mp4", timeline={"size": "640x360", "video": [{"source": self.shot}], "captions": False, "overlays": [plate]})
-        for options in ({}, {"fit": "auto"}, {"fit": "blur"}):
-            tall, _ = self.edit(f"Tall {len(options)} {options.get('fit')}.mp4", video=wide["output"], size="360x640", **options)
+        for size, options in (("360x640", {}), ("360 x 640", {"fit": "auto"}), ("360X640", {"fit": "blur"})):
+            tall, _ = self.edit(f"Tall {len(options)} {options.get('fit')}.mp4", video=wide["output"], size=size, **options)
             left, top, right, bottom = self.red(tall["output"])
             self.assertAlmostEqual(right - left, 200, delta=3)
             self.assertLess(bottom, .75 * 640)

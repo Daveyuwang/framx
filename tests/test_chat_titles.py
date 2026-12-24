@@ -328,6 +328,15 @@ class TestChatTitles(IsolatedTestCase):
             headless.edit_video(nxt, video=self.out, replace_text=["on", "up"])
         self.assertFalse(nxt.exists())
 
+    def test_replace_text_reads_on_over_a_line_break(self):
+        src = make_video(self.media_dir / "Trip.mp4")
+        headless.edit_video(self.out, video=src, sidecars="none",
+                            add_text=[{"text": "A long title\nin the corner", "end": 1}, {"text": "当河水漫过\n老城区的石桥", "start": 1}])
+        for change, text in ((["title in", "story at"], "A long story\nat the corner"), (["long title", "tall story"], "A tall story\nin the corner"),
+                             (["A long title in the corner", "Short name"], "Short name"), (["漫过老城区", "离开老城区"], "当河水离开\n老城区的石桥")):
+            dry = headless.edit_video(self.root / "Next.mp4", video=self.out, replace_text=change, dry_run=True)
+            self.assertIn(text, [title["text"] for title in dry["titles"]])
+
     def test_new_chat_knowing_just_the_filename_can_revise_without_baking_in_a_title(self):
         original = make_video(self.media_dir / "Morning.mp4")
         first = headless.edit_video(self.out, video=original, cuts=[[.1, 1.8]],

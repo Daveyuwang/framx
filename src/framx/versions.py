@@ -17,7 +17,7 @@ def _sizes(sizes):
         raise ValueError("Choose one to six output sizes for a comparison sheet.")
     chosen = []
     for raw in sizes:
-        size = headless.SIZES.get(raw, raw) if isinstance(raw, str) else ""
+        size = headless.exact_size(raw) if isinstance(raw, str) else ""
         if not re.fullmatch(r"[1-9]\d{1,4}x[1-9]\d{1,4}", size):
             raise ValueError("Use 9:16, 4:5, 1:1, 16:9 or a size such as 720x1280.")
         if any(int(x) % 2 or int(x) < 16 for x in size.split("x")):
@@ -35,7 +35,7 @@ def _layouts(layouts, sizes):
         raise ValueError("layouts needs a map keyed by requested size.")
     result = {}
     for name, layout in layouts.items():
-        key = headless.SIZES.get(name, name)
+        key = headless.exact_size(name)
         if key not in sizes or key in result or not isinstance(layout, dict):
             raise ValueError(f"Give one layout per requested size. Check {name}.")
         result[key] = layout

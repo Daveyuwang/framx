@@ -360,6 +360,9 @@ def fill(tl, size, graphics=(), *, finished=False, cancel=None):
         whole += [clip for clip, *_ in moving]
     if len(whole) < len(open_):
         tl["fit"] = "crop"
+        for clip in tl["video"] if not tl.get("background") else ():
+            if timeline.picture_fit(clip.get("fit")) == "pad" and not clip.get("background"):
+                clip["background"] = "#000000"  # as its own bars are drawn
         tl["background"] = tl.get("background") or "blur"
         for clip in whole:
             clip["fit"] = "auto"
@@ -367,7 +370,8 @@ def fill(tl, size, graphics=(), *, finished=False, cancel=None):
 
 def fill_overlays(tl, given=(), *, cancel=None):
     """Decide fit="auto" for the pictures over an edit, without those `given` by a saved one. A video that a steady crop can
-    fill its box with gets that crop, around its subject. The others stay on "auto", whole on a background of their own."""
+    fill its box with gets that crop, around its `focus` or its subject. The others stay on "auto", whole on a background of
+    their own."""
     from . import follow, render, timeline
     open_ = [k for k, o in enumerate(tl.get("overlays") or []) if o.get("fit") == "auto" and o not in given]
     try:
@@ -385,7 +389,10 @@ def fill_overlays(tl, given=(), *, cancel=None):
         width, height = picture_size(c, cancel)
         if abs(w * height - h * width) < .02 * w * height:
             raw["fit"] = "cover"
-        elif _fills(c, size, None, cancel):
+        elif _fills(c, size, raw.get("focus"), cancel):
+            if raw.get("focus"):
+                raw["fit"] = "cover"
+                continue
             across = np.array([.5])
             if follow.moves(c):
                 keys, native, share = render.follow_plan(c, size)

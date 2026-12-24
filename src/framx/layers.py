@@ -46,12 +46,14 @@ def _unchanged(request, saved, keep):
 
 
 def full_frame(request, saved, keep=()):
-    """Fit the pictures over the whole frame of a `saved` edit to the new size in `request`. A cutaway is framed as a shot is.
+    """Fit the pictures over the whole frame of a `saved` edit to the new size in `request`. A cutaway is framed as a shot is,
+    around the point that it was given.
     A flash, a texture or a gradient covers the frame. A graphic drawn across the picture, such as a ring around a tree,
     stays with whole shots: returns those, as (overlay, start, end) in seconds."""
     if not (pairs := _unchanged(request, saved, keep)):
         return []
     before, graphics, fit = timeline.normalize(saved["request"]), [], request.get("fit") or "crop"
+    (w, h), (ow, oh) = map(int, request["size"].split("x")), before["size"]
     for i, k in pairs:
         raw, was = request["overlays"][i], before["overlays"][k]
         if was["kind"] != "media" or was.get("move") or min(was["box"][2:]) < .98:
@@ -62,7 +64,9 @@ def full_frame(request, saved, keep=()):
             raw["fit"] = "cover"
         elif solid:
             raw.update(box=[0, 0, 1, 1], fit="contain" if fit == "pad" else "auto")
-            raw.pop("focus", None)
+            across, down = auto_frame.picture_size(was)
+            if abs(was.get("focus", (.5,))[0] - .5) < .05 or across * oh > 1.02 * down * ow and w * oh <= ow * h:
+                raw.pop("focus", None)  # it names no side to keep, or framx chose it for the crop to a wider frame
         elif fit != "crop" and canvas and not _is_small(*(_visible(was, raw, before["size"]) or [[0, 0, 1, 1]])[0][2:]):
             raw["fit"] = "contain"
             graphics.append((raw, was["start"], was["end"]))
@@ -107,6 +111,16 @@ def lay_out(request, saved, keep=(), graphics=(), *, cancel=None):
                 _write(layer, steps, w, h)
 
 
+def on_two_lines(text):
+    if TIGHT.search(text):
+        lines = written_lines(text, .7 * width(text))
+    else:
+        words = text.split(" ")
+        lines = min(((" ".join(words[:k]), " ".join(words[k:])) for k in range(1, len(words))),
+                    key=lambda pair: max(map(width, pair)), default=(text,))
+    return "\n".join(lines)
+
+
 def _break_title(raw, o, was, now, before):
     """Give a corner title two lines when the narrower frame would shrink it on one."""
     if o["kind"] != "text" or "panel_box" in o or "\n" in o["text"]:
@@ -114,13 +128,7 @@ def _break_title(raw, o, was, now, before):
     text, size = o["text"], captioning.text_pixels(o, now)
     if size > .95 * captioning.text_pixels(was, before) * min(now["size"]) / min(before["size"]):
         return
-    if TIGHT.search(text):
-        lines = written_lines(text, .7 * width(text))
-    else:
-        words = text.split(" ")
-        lines = min(((" ".join(words[:k]), " ".join(words[k:])) for k in range(1, len(words))),
-                    key=lambda pair: max(map(width, pair)), default=(text,))
-    broken = "\n".join(lines)
+    broken = on_two_lines(text)
     if captioning.text_pixels({**o, "text": broken}, now) > 1.1 * size:
         raw["text"] = o["text"] = broken
 

@@ -20,6 +20,12 @@ from . import hide as hiding, smooth as slow_motion, subtitle_tracks as subs  # 
 SIZES = {"9:16": "1080x1920", "16:9": "1920x1080", "1:1": "1080x1080", "4:5": "1080x1350"}
 
 
+def exact_size(size):
+    """A size as an edit keeps it: 1080x1920 for 9:16, 1080 x 1920 and 1080X1920."""
+    size = re.sub(r"\s*[xX×]\s*", "x", size.strip())
+    return SIZES.get(size, size)
+
+
 def _saved(path, version, *, allow_adopted=False):
     # A finished file can have replaced a draft at the same name, or be a copy.
     # Only the matching export's edit applies. Never migrate its history here.
@@ -578,15 +584,23 @@ def _rewrite(request, change):
     if old.strip() == new.strip():
         raise ValueError("Use different wording for replace_text.")
     written = [(p, text) for _, _, p, text in timeline.text_fields(request)] + list(subs.words(request))
-    matches = [(p, text) for p, text in written if old in text]
-    if not matches:
+    over_lines = "\n?".join(r"\s" if c.isspace() else re.escape(c) for c in old)  # framx can have broken a title in two
+    for words in (re.escape(old), over_lines):
+        if matches := [(p, text) for p, text in written if re.search(words, text)]:
+            break
+    else:
         raise ValueError("No exact match in editable titles, labels or written subtitles. "
                          "Inspect the saved text with prepare_edit. Words baked into footage cannot be replaced.")
     path, text = matches[0]
-    if len(matches) != 1 or text.find(old) != text.rfind(old):
+    start, end = re.search(words, text).span()
+    if len(matches) != 1 or re.search(words, text[start + 1:]):
         raise ValueError(f"Multiple matches, at {', '.join(p for p, _ in matches[:4])}{', …' if len(matches) > 4 else ''}. "
                          "Specify more of the line or use prepare_edit and replace by path.")
-    return _patched(request, {path: text.replace(old, new, 1)}), path
+    changed = text[:start] + new + text[end:]
+    if "\n" in text[start:end] and "\n" not in changed and edit.width(changed) > max(map(edit.width, text.split("\n"))):
+        from .layers import on_two_lines
+        changed = on_two_lines(changed)
+    return _patched(request, {path: changed}), path
 
 
 def _kept(files, purpose, whole):
@@ -679,6 +693,8 @@ def _canonical_layers(request):
     if not isinstance(request, dict):
         return request
     result = deepcopy(request)
+    if isinstance(result.get("size"), str):
+        result["size"] = exact_size(result["size"])
     if "caption_style" in result:
         result["caption_style"] = caption_position(result["caption_style"])
     for track in ("video", "audio", "overlays"):
@@ -971,8 +987,10 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                          "It plays the original music continuously and cannot follow speech edits.")
     if speed is not None and retime_to is not None:
         raise ValueError("Choose speed or retime_to. Omit both for the original pace.")
-    if size is not None and not isinstance(size, str):
-        raise ValueError('Use a size string, e.g. "1280x720" or "9:16".')
+    if size is not None:
+        if not isinstance(size, str):
+            raise ValueError('Use a size string, e.g. "1280x720" or "9:16".')
+        size = exact_size(size)
     # A complete timeline describes its own layers. Only style a new shorthand title.
     style_title = add_text is not None
     arrange = panels is not None and (video is not None or base is not None)
@@ -983,7 +1001,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             raise ValueError("Use panels alone or rearrange a saved split screen with video. Add text or captions or change "
                              "size together.")
         if not arrange:
-            timeline = split.compose(panels, SIZES.get(size, size), fps, cancel)
+            timeline = split.compose(panels, size, fps, cancel)
             fps = None
     if timeline is not None:
         if caption_style is not None:
@@ -1296,7 +1314,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         # its recordings' own levels. Replacing the mix or undoing voice cleanup does start from those.
         kept_level = previous[1]["timeline"]["loudness"]
         loudness = kept_level if voice_clean else None
-    overrides = {"captions": captions, "size": SIZES.get(size, size), "fit": fit, "purpose": purpose, "fps": fps,
+    overrides = {"captions": captions, "size": size, "fit": fit, "purpose": purpose, "fps": fps,
                  "voice_clean": voice_clean, "loudness": loudness, "codec": "hevc" if codec == "h265" else codec}
     request = {**request, **{k: v for k, v in overrides.items() if v is not None}}
     if "captions" in kept:
@@ -1314,12 +1332,12 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         from .shot_sheet import place_credit
         margins.update(place_credit(request))
     reshaped, pieces = opened if previous and size and timeline is None else None, len(request["video"])
-    if layout is not None or reshaped or raw and size and auto_frame.reshapes(SIZES.get(size, size), {"timeline": _whole(src)}):
+    if layout is not None or reshaped or raw and size and auto_frame.reshapes(size, {"timeline": _whole(src)}):
         if not size or not isinstance(size, str):
             raise ValueError("Give the destination size with layout, e.g. 9:16.")
         fit = request.get("fit") or "auto" if raw else fit or (None if layout is None else "auto")
         framed = film.NOTES.get(fit or request.get("fit") or "auto")
-        request = framing.adapt(request, SIZES.get(size, size), fit, layout, saved=reshaped, finished=raw or bool(reshaped), cancel=cancel)
+        request = framing.adapt(request, size, fit, layout, saved=reshaped, finished=raw or bool(reshaped), cancel=cancel)
     elif any(item.get("fit") == "auto" for item in (request, *(request.get("overlays") or []))):
         request = deepcopy(request)
         if not previous and request.get("fit") == "auto":
