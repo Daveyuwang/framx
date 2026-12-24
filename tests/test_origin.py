@@ -44,3 +44,9 @@ class TestOrigin(SessionTestCase):
                 headless.edit_video(self.root / "Next.mp4", video=path, replace_text=["Day one", "Day 1"], dry_run=True)
         graded = self.copy("Graded.mp4", "-vf", "eq=brightness=0.1", "-c:a", "copy")
         self.assertNotIn("saved edit", self.agent("prepare_edit", video=graded, mode="shots", pictures=False)[1])
+
+    def test_the_video_that_subtitle_tracks_were_added_to_is_not_the_edit(self):
+        srt = self.root / "en.srt"
+        srt.write_text("1\n00:00:00,500 --> 00:00:01,500\nHello\n")
+        self.edit("With tracks.mp4", video=self.a, subtitle_tracks=[{"source": str(srt), "language": "en"}])
+        self.assertNotIn("saved edit", self.edit("Next.mp4", video=self.a, cuts=[[0, 2]], dry_run=True)[1])

@@ -35,6 +35,8 @@ def notes(files, flatten=False, cancel=None) -> list[str]:
                 if (theirs := _streams(rec["output"], cancel))["v"] == mine["v"] != []]
         if same:
             *_, theirs, rec = min(same, key=lambda x: x[:2])
+            if not mine["s"]:  # tracks that the file has not are nothing to keep in it: it may be the video they were added to
+                rec = {**rec, "timeline": {**rec["timeline"], "subtitle_tracks": None}}
             found[path] = rec, [what for kind, what in (("a", "sound"), ("s", "subtitle tracks")) if theirs[kind] != mine[kind]]
     return [_note(path, *found[path], flatten) for path in found if _inside(found[path][0]["timeline"])][:3]
 
