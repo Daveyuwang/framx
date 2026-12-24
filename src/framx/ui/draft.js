@@ -1,8 +1,8 @@
 // Preview clocks, source positions and track geometry. Pure functions, no DOM.
 import {
-  buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, isDirty, joinWords, lead,
-  normClipStory, overlayChanged, round3, said, sameCamera, speechClipsUnchanged, subtitleChanged,
-  subtitleProblem, titleChanged,
+  aspect, buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, hasSourceRange, hideChanged, isDirty, isPart, joinWords, lead,
+  nameOf, normClipStory, overhangs, overlayChanged, placedHere, playsOn, reshapes, round3, said, sameCamera, silenceChanged, sourceRange,
+  speechClipsUnchanged, subtitleChanged, subtitleProblem, titleChanged,
 } from "./draft-model.js";
 export * from "./draft-model.js";
 
@@ -20,6 +20,13 @@ export function parseFps(fps) {
   }
   return 30;
 }
+
+// The movie's frame at a time. A time rounded to milliseconds still means its frame.
+export const frameAt = (t, fps) => Math.floor((t + .0006) * fps);
+// The first frame from a time on, where a layer that starts then begins to show.
+export const nextFrame = (t, fps) => Math.ceil((t - .0006) * fps) / fps;
+// Where a player has to stop to show the frame at a time. At the exact start of a frame it can still show the one before.
+export const inFrame = (t, fps) => Math.max(t, frameAt(t, fps) && frameAt(t, fps) / fps + .0002);
 
 export function previewRangeOffset(previewFrames, fps) {
   if (!Array.isArray(previewFrames) || previewFrames.length !== 2) return 0;
@@ -106,10 +113,13 @@ export function buildTakePreviewBody(st, draft, clipIndex, take, bounds = null) 
 export function deriveTimeline(st, draft) {
   const dirty = isDirty(st, draft);
   const activeClips = draft.clips.filter((c) => !c.removed);
+  const framed = !reshapes(st, draft.set.size) && alike(draft.set, st.settings, ["fit", "focus"]);
   const segs = [];
   const clipAudioRough = new Map();
   const clipPlacements = [];
-  let t = 0;
+  // As in the movie: the lengths add up exactly, and each shot ends on the frame nearest its end.
+  const fps = parseFps(st.fps), frame = (x) => Math.round(x * fps);
+  let t = 0, ended = 0;
   let intactPrefix = true;
 
   const seenOrig = new Set();
@@ -124,13 +134,16 @@ export function deriveTimeline(st, draft) {
     const moved = !orig || orig.i !== idx;
     if (timingChanged || moved) intactPrefix = false;
     const fade = idx > 0 && c.transition ? c.transition.d : 0;
-    const d = orig && !timingChanged ? orig.d : clipDuration(c, orig);
-    const start = intactPrefix && orig ? orig.t : Math.max(0, t - fade);
+    const from = intactPrefix ? frame(orig.t) : Math.max(0, ended - frame(fade));
+    t += (orig && !timingChanged && !hasSourceRange(c) ? orig.d : clipDuration(c, orig)) - frame(fade) / fps;
+    ended = intactPrefix ? frame(orig.t + orig.d) : Math.max(from + 1, frame(t));
+    if (frame(t) !== ended) t = ended / fps;
+    const start = from / fps, d = (ended - from) / fps;
     const words = said(c)
       ? lead(joinWords((c.words || []).filter((w) => w.k >= c.first && w.k <= c.last).slice(0, 12).map((w) => w.w)) || c.text || "")
       : "";
     const draftIndex = draft.clips.indexOf(c);
-    clipAudioRough.set(draftIndex, timingChanged || moved || takeChanged);
+    clipAudioRough.set(draftIndex, timingChanged || moved || takeChanged || silenceChanged(c, orig));
     const seg = {
       k: c.i,
       draftIndex,
@@ -139,7 +152,7 @@ export function deriveTimeline(st, draft) {
       d: round3(d),
       card: c.kind === "title",
       fade,
-      rough: timingChanged || moved || takeChanged || cameraChanged || titleChanged(c, orig),
+      rough: timingChanged || moved || takeChanged || cameraChanged || titleChanged(c, orig) || hideChanged(c, orig),
       story: normClipStory(c) || null,
       hasAlternative: Boolean(c.alternative),
       take: c.alternative ? (activeAlt ? "alternative" : "original") : null,
@@ -147,7 +160,8 @@ export function deriveTimeline(st, draft) {
       shotReasons: Array.isArray(c.shot?.reasons) ? c.shot.reasons.map((r) => r.code).filter(Boolean) : [],
       j_cut: c.j_cut ?? null,
       l_cut: c.l_cut ?? null,
-      label: c.kind === "title" ? c.title.join(" / ") : `${draftIndex + 1} ${words || c.label || c.source?.split("/").pop() || "clip"}`,
+      label: c.kind === "title" ? nameOf(c) : `${draftIndex + 1} ${words || nameOf(c)}`,
+      view: framed && orig?.view || null, // as framx framed the shot
     };
     segs.push(seg);
     if (c.kind === "clip" && c.source && !activeAlt) {
@@ -164,26 +178,24 @@ export function deriveTimeline(st, draft) {
         reverse: Boolean(c.reverse),
       });
     }
-    t = start + d;
   });
 
   const cardLines = draft.card.map((x) => x.trim()).filter(Boolean);
   if (cardLines.length) {
     const origCard = draft.cardI !== null ? st.clips[draft.cardI] : null;
     const sameCard = origCard && JSON.stringify(origCard.title) === JSON.stringify(cardLines);
-    const d = origCard ? origCard.d : 2.0;
-    const start = intactPrefix && origCard ? origCard.t : t;
+    const from = ended;
+    ended = Math.max(from + 1, frame(t + (origCard ? origCard.d : 2.5)));
     segs.push({
       k: draft.cardI,
       draftIndex: -1,
-      t: round3(start),
-      d: round3(d),
+      t: round3(from / fps),
+      d: round3((ended - from) / fps),
       card: true,
       fade: 0,
       rough: !sameCard || !intactPrefix,
       label: cardLines.join(" / "),
     });
-    t = start + d;
   }
 
   const origCard = draft.cardI !== null ? st.clips[draft.cardI] : null;
@@ -200,7 +212,7 @@ export function deriveTimeline(st, draft) {
 
   const total = !dirty || timingIntact
     ? st.duration
-    : (speechFitChanged && draft.set.length > 0 ? round3(draft.set.length) : round3(Math.max(0, t)));
+    : (speechFitChanged && draft.set.length > 0 ? round3(draft.set.length) : round3(ended / fps));
   const overlays = draft.overlays
     .map((o, draftOverlayIndex) => ({ o, draftOverlayIndex }))
     .filter(({ o }) => !o.removed && (o.kind !== "text" || o.text.trim()))
@@ -217,8 +229,7 @@ export function deriveTimeline(st, draft) {
   const subtitles = draft.subtitles.map((line, index) => ({
     ...line, index, rough: subtitleChanged(st, line),
     problem: subtitleProblem(line, total), end: Math.min(line.end, total),
-  })).sort((a, b) => a.start - b.start);
-  const cues = (draft.set.captions || st.caption_file?.captions) && speechIntact ? st.cues : [];
+  })).filter((line) => !line.removed).sort((a, b) => a.start - b.start);
 
   const audio = draft.audio
     .map((a, draftAudioIndex) => ({ a, draftAudioIndex }))
@@ -232,10 +243,11 @@ export function deriveTimeline(st, draft) {
       const unpinned = Boolean(orig?.pin);
       const hasRange = a.start != null && a.end != null && a.end > a.start;
       const start = hasRange ? a.start : (a.start ?? 0);
+      const on = total > st.duration && playsOn(st, a);
       let end;
-      if (isNew) {
+      if (isNew || on) {
         const available = a.source_duration && !a.loop ? (a.source_duration - (a.in || 0)) / (a.speed || 1) : total;
-        end = Math.min(a.end ?? total, start + available, total);
+        end = Math.min((on ? null : a.end) ?? total, start + available, total);
       } else if (unpinned && !hasRange) {
         const srcDur = a.source_duration ?? orig.source_duration ?? a.anchor?.duration ?? null;
         const rawIn = a.request_in ?? orig.request_in ?? a.anchor?.in ?? a.in ?? 0;
@@ -252,9 +264,18 @@ export function deriveTimeline(st, draft) {
         ownerDraftIndex: null, pinAtOut: null, rough: isNew || unpinned ||
           a.start !== orig.start || a.end !== orig.end || a.in !== orig.in,
       };
-    });
+    })
+    .map((a) => ({ ...a, saved: savedTrack(st, a) }));
+
+  // The saved lines hold until the speech under them moves: a clip, narration, or a talk in a split screen.
+  const moved = (st.track_speech || []).some(({ kind, i }) => {
+    const was = st[kind][i], now = { audio, overlays }[kind].find((x) => x.i === i);
+    return !now || ["start", "end", "in"].some((key) => Math.abs((now[key] ?? 0) - (was[key] ?? 0)) > .0015);
+  });
+  const cues = (draft.set.captions || st.caption_file?.captions) && speechIntact && !moved ? st.cues : [];
 
   // Per-clip A1 sound spans reflecting J-cut and L-cut overhangs.
+  const rows = [...activeClips, ...(cardLines.length ? [{ kind: "title" }] : [])];
   const nonCardSegs = segs.filter((s) => !s.card && s.draftIndex >= 0);
   const rawSpans = nonCardSegs.map((seg) => {
     const c = draft.clips[seg.draftIndex];
@@ -270,28 +291,22 @@ export function deriveTimeline(st, draft) {
     };
   });
   for (let i = 0; i < rawSpans.length; i++) {
-    const cur = rawSpans[i];
+    const cur = rawSpans[i], prev = rawSpans[i - 1], next = rawSpans[i + 1];
     if (!cur.sounding) continue;
-    const eligible = (cur.c.speed || 1) === 1 && !cur.c.reverse;
-    const prev = i > 0 ? rawSpans[i - 1] : null;
-    const next = i + 1 < rawSpans.length ? rawSpans[i + 1] : null;
-    const prevAllowsJ = Boolean(prev) && !cur.c.transition?.type && !(prev.l_cut > 0)
-      && !(prev.sounding && ((prev.c.speed || 1) !== 1 || prev.c.reverse));
-    const nextAllowsL = Boolean(next) && !next.c.transition?.type
-      && !(next.sounding && ((next.c.speed || 1) !== 1 || next.c.reverse));
-    const jCut = eligible && cur.c.j_cut > 0 && prevAllowsJ ? cur.c.j_cut : 0;
-    const lCut = eligible && cur.c.l_cut > 0 && nextAllowsL ? cur.c.l_cut : 0;
+    const can = overhangs(rows, rows.indexOf(cur.c));
+    const jCut = can.j_cut && cur.c.j_cut > 0 ? cur.c.j_cut : 0;
+    const lCut = can.l_cut && cur.c.l_cut > 0 ? cur.c.l_cut : 0;
     if (jCut) {
       const shifted = Math.max(0, cur.seg.t - jCut);
       cur.start = shifted;
       cur.j_cut = jCut;
-      if (prev.sounding) prev.end = Math.max(prev.start, Math.min(prev.end, shifted));
+      if (prev?.sounding) prev.end = Math.max(prev.start, Math.min(prev.end, shifted));
     }
     if (lCut) {
       const shifted = Math.min(total || (cur.seg.t + cur.seg.d + lCut), cur.seg.t + cur.seg.d + lCut);
       cur.end = shifted;
       cur.l_cut = lCut;
-      if (next.sounding) next.start = Math.min(next.end, Math.max(next.start, shifted));
+      if (next?.sounding) next.start = Math.min(next.end, Math.max(next.start, shifted));
     }
   }
   for (let i = 0; i < rawSpans.length; i++) {
@@ -317,25 +332,144 @@ export function deriveTimeline(st, draft) {
       j_cut: x.j_cut,
       l_cut: x.l_cut,
       rough: x.audioRough,
+      saved: savedSound(st, x),
     }));
 
   return { segs, overlays, audio, audioSpans, cues, subtitles, total, dirty, timingIntact };
 }
 
+export const alike = (a, b, keys) => keys.every((key) => JSON.stringify(a[key]) === JSON.stringify(b[key]));
+
+// Whether only framx knows how it will frame a draft: in another shape, with another fill or focus, when a shot is new or a frame is
+// held, and when a shot that moves was cut in two.
+export function unframed(st, { clips, set }) {
+  const apart = ([w, h]) => Math.abs(w / h / aspect(st, set.size) - 1) >= .02;
+  return reshapes(st, set.size) || !alike(set, st.settings, ["fit", "focus"]) || clips.some((c) => !c.removed && (isPart(st, c)
+    || (c.i ?? null) === null && c.picture && !c.camera && (c.kind === "freeze" || apart(c.picture))));
+}
+
+// Whether only framx knows the lines of a draft's captions: the speech under the saved ones moved, or a word was corrected.
+export const recaptioned = (st, { clips, set, fixes }, { cues }) => Boolean(set.captions) && (!cues.length || Object.keys(fixes).length > 0)
+  && (st.track_speech?.length > 0 || clips.some((c) => !c.removed && said(c)));
+
+// The parts of a draft, and of what a save sends, that hold speech.
+export const speechIn = (st) => ["clips", "audio", "fixes", ...(st.track_speech?.some((x) => x.kind === "overlays") ? ["overlays"] : [])];
+
+// The timeline of such a draft, with the part of each shot's picture that the frame shows (`view`, or the `camera` that moves over it),
+// the lines of its captions and, in another shape, where each layer sits. `laid` is framx's last answer: the draft it was made for, and
+// what it says of each row that was sent. It holds for what has not changed since, until the next one comes. A trim leaves one end of a
+// shot where it was.
+export function laidOut(st, draft, timeline, laid) {
+  const reframed = unframed(st, draft), reworded = recaptioned(st, draft, timeline);
+  if (!reframed && !reworded) return timeline;
+  const fits = laid && alike(laid.draft.set, draft.set, ["size"]), framed = reframed && fits && alike(laid.draft.set, draft.set, ["fit", "focus"]);
+  const segs = timeline.segs.map((seg) => {
+    const row = draft.clips[seg.draftIndex];
+    if (!framed || !row || seg.view && !isPart(st, row)) return seg;
+    const near = laid.draft.clips.filter((c) => laid.clips.get(c) && alike(c, row, ["i", "kind", "source", "since", "camera"]));
+    const was = [["in", "out", "first", "last"], ["in", "first"], ["out", "last"]].map((keys) => near.find((c) => alike(c, row, keys)));
+    const says = laid.clips.get(was.find(Boolean) || near[0]);
+    return !says ? seg : says.camera ? { ...seg, camera: says.camera } : { ...seg, view: says };
+  });
+  const lines = fits && alike(laid.draft, draft, speechIn(st)) && alike(laid.draft.set, draft.set, ["captions", "length"]) ? laid.cues : timeline.cues;
+  if (!reshapes(st, draft.set.size)) return { ...timeline, segs, cues: reworded ? lines : timeline.cues };
+  const overlays = timeline.overlays.map((o) => {
+    const was = fits && laid.draft.overlays[o.draftOverlayIndex], own = placedHere(st, draft, o);
+    const to = was && alike(was, o, ["i", "kind", "path"]) && laid.overlays.get(was);
+    if (!to && !own) return o;
+    return { ...o, ...to, text: to && was.text === o.text ? to.text : o.text, ...own, laid: to || null, rough: o.rough || !!own };
+  });
+  if (!fits) return { ...timeline, segs, overlays };
+  return { ...timeline, segs, overlays, caption_look: { ...laid.caption_look, caption_style: laid.draft.set.caption_style }, cues: lines };
+}
+
+// The muted parts of its file that this clip still plays.
+export function mutedParts(st, c) {
+  const [from, to] = clipSourceRange(st, c);
+  return c.mute ? [] : (c.mute_at || []).filter(([a, b]) => b > from && a < to);
+}
+
 export function clipSourceRange(st, c) {
-  const orig = c.i !== null && c.i !== undefined ? st.clips[c.i] : null;
-  if (said(c)) {
-    const sameFirst = orig && c.first === orig.first;
-    const sameLast = orig && c.last === orig.last;
-    const wFirst = c.words?.find((x) => x.k === c.first);
-    const wLast = c.words?.find((x) => x.k === c.last);
-    const wPrev = c.words?.find((x) => x.k === c.first - 1);
-    const wNext = c.words?.find((x) => x.k === c.last + 1);
-    const srcIn = sameFirst ? orig.in : (wFirst ? Math.max(wPrev ? (wPrev.e + wFirst.s) / 2 : 0, wFirst.s - 0.15) : (c.in ?? 0));
-    const srcOut = sameLast ? orig.out : (wLast ? Math.min(wNext ? (wLast.e + wNext.s) / 2 : Infinity, wLast.e + 0.15) : (c.out ?? srcIn));
-    return [srcIn, Math.max(srcIn, srcOut)];
+  return sourceRange(c, st.clips[c.i]);
+}
+
+// Where a saved shot's moments stand in its row of the draft: how far its start lies after the row's own, and how many
+// seconds each of its seconds takes.
+function shift(st, row) {
+  const was = st.clips[row?.i];
+  if (!was || !hasSourceRange(row)) return [0, 1];
+  const [from, to] = clipSourceRange(st, row), speed = row.speed || 1;
+  return [(was.reverse ? to - was.out : was.in - from) / speed, (was.speed || 1) / speed];
+}
+
+// The part of the saved movie, from and to, that holds the sound of a shot, and when the draft plays it. The drawn waveform
+// moves along with a cut, a trim or a new order. Sound that the movie does not have yet stays blank.
+function savedSound(st, { seg, c, orig: was, start, end }) {
+  if (!was || was.mute || (c.take || "original") !== (was.take || "original")) return null;
+  const [head, pace] = shift(st, c), zero = seg.t + head - was.t * pace;
+  const from = Math.max((start - zero) / pace, was.t - (was.j_cut || 0) + (st.clips[was.i - 1]?.l_cut || 0));
+  const to = Math.min((end - zero) / pace, was.end + (was.l_cut || 0) - (st.clips[was.i + 1]?.j_cut || 0));
+  return to > from ? { from, to, start: zero + from * pace, end: zero + to * pace } : null;
+}
+
+// The same for a sound track.
+function savedTrack(st, a) {
+  const was = st.audio[a.i], speed = a.speed || 1;
+  if (!was || was.lost || a.lost || (was.speed || 1) !== speed) return null;
+  const late = a.start - was.start - ((a.in || 0) - (was.in || 0)) / speed;
+  const from = Math.max(a.start - late, was.start), to = Math.min(a.end - late, was.end);
+  return to > from ? { from, to, start: from + late, end: to + late } : null;
+}
+
+// Where the part of the saved movie from a to b plays in the draft, or null when none of it is left.
+// A new order can scatter that part. The piece that begins it counts, with whatever still adjoins it.
+function playsAt(st, draft, segs, a, b) {
+  const pieces = segs.flatMap((seg) => {
+    const was = st.clips[seg.k], row = draft.clips[seg.draftIndex];
+    const lo = Math.max(a, was?.t), hi = Math.min(b, was?.end);
+    if (!(hi - lo > .02)) return [];
+    const [head, pace] = shift(st, row); // a trimmed head takes its moments along
+    const at = (t) => seg.t + Math.max(0, Math.min(seg.d, head + (t - was.t) * pace));
+    return at(hi) - at(lo) > .02 ? [{ start: at(lo), end: at(hi), from: lo }] : [];
+  }).sort((x, y) => x.start - y.start);
+  const runs = [];
+  for (const piece of pieces) {
+    const run = runs.at(-1);
+    if (run && piece.start - run.end < .02) {
+      run.end = Math.max(run.end, piece.end);
+      run.from = Math.min(run.from, piece.from);
+    } else runs.push(piece);
   }
-  return [c.in ?? 0, c.out ?? 0];
+  return runs.sort((x, y) => x.from - y.from)[0] || null;
+}
+
+// Titles, pictures, subtitles and effects that no longer sit on the shots they were saved on, with what puts them
+// back. Music, narration and whatever the user placed in this draft keep their output times.
+export function strays(st, draft, { segs, total } = deriveTimeline(st, draft)) {
+  const near = (x, y) => Math.abs(x - y) < .5 / parseFps(st.fps);
+  return ["overlays", "subtitles", "audio"].flatMap((kind) => draft[kind].flatMap((row, index) => {
+    const was = st[kind]?.[row.i];
+    const last = row.placed || was;
+    if (!was || was.start >= st.duration || row.end_offset || row.start !== last.start || row.end !== last.end
+      || Boolean(row.removed) !== Boolean(last.removed)
+      || (kind === "audio" && (row.role !== "effect" || row.pin || was.pin))) return [];
+    const now = playsAt(st, draft, segs, was.start, was.end);
+    if (now ? !row.removed && near(now.start, row.start) && near(now.end, Math.min(row.end, total)) : row.removed) return [];
+    const moving = was.in != null && !was.loop && (kind === "audio" || row.still === false);
+    const to = now ? {
+      start: round3(now.start), end: round3(now.end), removed: false,
+      ...(moving ? { in: round3(was.in + (now.from - was.start) * (was.speed || 1)) } : {}),
+    } : { removed: true };
+    return [{ kind, index, to, late: row.start >= total }];
+  }));
+}
+
+// Put them back in one step, as an agent's recut does. What was on a removed shot leaves and returns with it.
+export function followShots(st, draft) {
+  for (const { kind, index, to } of strays(st, draft)) {
+    const row = Object.assign(draft[kind][index], to);
+    row.placed = { start: row.start, end: row.end, removed: row.removed };
+  }
 }
 
 function resolvePinnedAudio(a, orig, clipPlacements, draftClips, total, timingIntact) {

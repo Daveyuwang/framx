@@ -6,7 +6,7 @@ import subprocess
 
 import numpy as np
 
-from framx import capcheck, grade, headless, media, render, review, timeline
+from framx import captioning, grade, headless, media, picture_checks, render, review, timeline
 from tests.helpers import IsolatedTestCase, make_video
 
 
@@ -80,14 +80,31 @@ class ClipGrade(IsolatedTestCase):
         stat = self.table.stat()
         cube(self.table, False)
         os.utime(self.table,ns=(stat.st_atime_ns,stat.st_mtime_ns))
-        self.assertEqual(capcheck.changed_since(n,rec["rendered_at"]),self.table.name)
+        self.assertEqual(picture_checks.changed_since(n,rec["rendered_at"]),self.table.name)
         with self.assertRaisesRegex(ValueError,"changed"):
             headless.revision_guard(self.out,rec)()
         with self.assertRaisesRegex(ValueError,"changed"):
             grade.filters(n["video"][0], self.root)
         newer = timeline.normalize(request)
-        self.assertNotEqual(render.frame_layout(n, ([],render.caption_look(n)))["streams"]["picture"],
-                            render.frame_layout(newer, ([],render.caption_look(newer)))["streams"]["picture"])
+        self.assertNotEqual(render.frame_layout(n, ([],captioning.caption_look(n)))["streams"]["picture"],
+                            render.frame_layout(newer, ([],captioning.caption_look(newer)))["streams"]["picture"])
+
+    def test_a_look_changes_what_it_names_and_nothing_else(self):
+        rng = np.random.default_rng(7)
+        for fmt, scale, kind in (("yuv444p",1,np.uint8), ("yuva444p10le",4,np.dtype("<u2"))):
+            planes = rng.integers(0,256*scale,(4 if "yuva" in fmt else 3,90,160)).astype(kind)
+            for b,c,s,g in ((0,1,0,1), (-.03,1.08,1.06,1), (.1,.8,1,1.4)):
+                chain = grade.filters({"look":{"brightness":b,"contrast":c,"saturation":s,"gamma":g}},None)
+                raw = subprocess.run([media.ffmpeg(),"-v","error","-f","rawvideo","-pix_fmt",fmt,"-s","160x90","-i","-","-vf",chain,
+                                      "-f","rawvideo","-pix_fmt",fmt,"-"],input=planes.tobytes(),capture_output=True,check=True).stdout
+                light, *colours = planes[:3]/scale
+                want = [255*np.maximum(0,c*(light/255-.5)+.5+b)**(1/g), *(s*(x-128)+128 for x in colours), *planes[3:]/scale]
+                with self.subTest(fmt=fmt,saturation=s,gamma=g):
+                    np.testing.assert_allclose(np.frombuffer(raw,kind).reshape(planes.shape)/scale,np.clip(want,0,256-1/scale),atol=.51)
+        make_video(self.movie,duration=.5,size="320x180")
+        headless.edit_video(self.out,video=self.movie,look={"saturation":0},check="media")
+        self.assertGreater(np.ptp(first_frame(self.movie),axis=2).max(),30)
+        self.assertLessEqual(np.ptp(first_frame(self.out),axis=2).max(),1)  # neutral, where it was slightly green
 
     def test_tone_curve_and_invalid_cube(self):
         make_video(self.movie,duration=.8,size="320x180")
@@ -110,10 +127,13 @@ class ClipGrade(IsolatedTestCase):
         frames, after = motion(self.out)
         self.assertEqual((count,frames,result["frames"]),(45,45,45))
         self.assertGreater(before,3)
-        self.assertLess(after,.6*before)
+        self.assertLess(after,.15*before)
         request = headless.prepare_edit(self.out)["timeline"]
         self.assertTrue(request["video"][0]["stabilize"])
         self.assertNotIn("filters",request["video"][0])
-        self.assertEqual(timeline.normalize(request)["video"][0]["filters"].count("deshake="),1)
+        self.assertEqual(timeline.normalize(request)["video"][0]["stabilize"],[0,1.5,1])
         with self.assertRaisesRegex(ValueError,"stabilize"):
             timeline.normalize({"video":[{"source":str(self.movie),"at":0,"duration":1,"stabilize":True}]})
+        with self.assertRaisesRegex(ValueError,"stabilize"):
+            timeline.normalize({"video":[{"source":str(self.movie)}],
+                                "overlays":[{"source":str(self.movie),"start":0,"end":1,"stabilize":True}]})

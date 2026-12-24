@@ -1,10 +1,11 @@
 // Keep a single playhead across the saved player, the editable picture and the tracks.
 import { tx } from "./i18n.js";
 import { h, icon, toast } from "./api.js";
-import { clamp, parseSize } from "./editor-utils.js";
-import { GUIDES, cameraBox, frameIn, shapeOf } from "./stage-geometry.js";
+import { clipSourceRange, frameAt, inFrame, reshapes } from "./draft.js";
+import { clamp, parseSize, round3 } from "./editor-utils.js";
+import { GUIDES, cameraBox, frameIn, shapeOf, viewAt, viewPoint } from "./stage-geometry.js";
 import { createLayers } from "./stage-layers.js";
-import { canCompose, createMedia } from "./stage-media.js";
+import { canCompose, createMedia, mediaURL } from "./stage-media.js";
 
 export function createStage(context, studio) {
   const { draft, savedChip, server, shell, togglePlay, ui, video } = context;
@@ -22,12 +23,17 @@ export function createStage(context, studio) {
   const layers = createLayers(edit,context,studio,{ pause,transient,failed });
   const observer = new ResizeObserver(resize);
   let screen, owner, timeline, frame, dims, bounds;
-  let live = false, playing = false, available = false, blocked = false, dragging = false;
+  let live = false, playing = false, available = false, dragging = false;
+  let unplayable = null; // the address of a file that the browser cannot play
   let cropping = null, at = 0, start = 0, raf = 0, pending = 0;
 
   const time = () => live ? at : video.currentTime || 0;
   const paused = () => live ? !playing : video.paused;
-  const span = () => timeline.segs.findLast(s=>s.t <= time()) || timeline.segs[0];
+  // A playhead that stands still is where the movie's frame under it starts.
+  const now = () => paused() && owner ? round3(frameAt(time(),owner.fps)/owner.fps) : time();
+  const moment = () => clamp(now(),0,Math.max(0,timeline.total-1/owner.fps));
+  const uses = url => [draft().clips,draft().overlays,draft().audio].flat().some(row=>!row.removed && mediaURL(row) === url);
+  const span = () => timeline.segs.findLast(s=>s.t <= moment()+.0006) || timeline.segs[0];
 
   function mount(parent) {
     if (parent === screen) return;
@@ -43,14 +49,15 @@ export function createStage(context, studio) {
       owner = server.clip;
       timeline = null;
       stop();
-      live = blocked = dragging = false;
-      cropping = null;
+      live = dragging = false;
+      cropping = unplayable = null;
       layers.clear();
       media.clear();
     }
     if (timeline !== ui.timeline) {
       timeline = ui.timeline;
-      available = !blocked && canCompose(owner,draft(),timeline);
+      if (unplayable && !uses(unplayable)) unplayable = null; // the edit goes on without it
+      available = !unplayable && canCompose(owner,draft(),timeline);
     }
     if (cropping && (!available || span()?.draftIndex !== cropping.index)) cropping = null;
     const shouldPlayDraft = !!(available && (timeline.dirty || dragging || cropping));
@@ -61,7 +68,7 @@ export function createStage(context, studio) {
       } else {
         stop();
         media.clear();
-        if (Math.abs(video.currentTime-at) > .001) video.currentTime = Math.min(at,owner.duration);
+        if (Math.abs(video.currentTime-at) > .001) video.currentTime = Math.min(inFrame(at,owner.fps),owner.duration);
       }
       live = shouldPlayDraft;
     }
@@ -73,9 +80,9 @@ export function createStage(context, studio) {
     resize();
   }
 
-  function failed() {
-    if (!live || blocked || !shell.isConnected) return;
-    blocked = true;
+  function failed(node) {
+    if (!live || unplayable || !shell.isConnected) return;
+    unplayable = node.getAttribute("src");
     queueMicrotask(()=>{
       timeline = null;
       sync();
@@ -105,7 +112,8 @@ export function createStage(context, studio) {
     cropTool.title = cropping ? tx("stage.finishCropEsc") : tx("stage.cropOnCanvas");
     cropTool.replaceChildren(icon(cropping ? "check":"crop"));
     savedChip.hidden = !timeline.dirty && !cropping && !dragging;
-    savedChip.textContent = cropping ? tx("ui.sourceCrop") : live ? tx("stage.liveDraft") : tx("ui.savedVideo");
+    const planning = studio.layout.waiting && (reshapes(owner,draft().set.size) ? tx("stage.arranging") : tx("stage.framing"));
+    savedChip.textContent = cropping ? tx("ui.sourceCrop") : planning || (live ? tx("stage.liveDraft") : tx("ui.savedVideo"));
     savedChip.title = live ? tx("stage.draftTimingSoundAndTypeAre") :
       tx("ui.thePlayerShowsTheLastRender");
     render();
@@ -115,15 +123,17 @@ export function createStage(context, studio) {
     if (!timeline || owner !== server.clip || timeline !== ui.timeline || !dims?.[0] || !shell.isConnected) return;
     const seg = span();
     const row = seg && draft().clips[seg.draftIndex];
-    cropTool.hidden = !available || !row?.picture || !paused() || !!ui.busy;
-    const t = Math.min(time(),Math.max(0,timeline.total-.0001));
+    cropTool.hidden = !available || !row?.picture || row.filtered || !paused() || !!ui.busy;
+    const t = moment();
     const ready = live && media.draw(owner,draft(),timeline,seg,t,frame,playing,cropping);
     picture.hidden = !ready;
     screen.classList.toggle("live",!!ready);
     let crop = null;
     if (cropping && row) {
       const key = cropping.animate && row.camera ? ui.camBox : null;
-      const box = cameraBox(row,frame,t-seg.t,seg.d,row.own_focus || draft().set.focus,key);
+      const at = clipSourceRange(owner,row)[0]+(t-seg.t)*(row.speed || 1), view = viewAt(seg.view,at);
+      const point = view && viewPoint(view,at,(t-seg.t)/seg.d);
+      const box = cameraBox(row,frame,t-seg.t,seg.d,{ focus:point || row.own_focus || draft().set.focus, key, fps:owner.fps });
       const [, ,w,h] = cameraBox({picture:row.picture},frame,0,seg.d);
       crop = { ...cropping, key, box, limit:[w/4,h/4] };
     }
@@ -135,7 +145,7 @@ export function createStage(context, studio) {
     if (cropping) cropping = null;
     else {
       const index = span()?.draftIndex, row = draft().clips[index];
-      if (!available || !row?.picture) return;
+      if (!available || !row?.picture || row.filtered) return;
       const animate = !!row.camera && row.camera.from.some((v,i)=>v !== row.camera.to[i]);
       cropping = { kind:"crop",index,animate };
       ui.selected = index;
@@ -150,8 +160,8 @@ export function createStage(context, studio) {
   // Keep playing the saved movie until an edit actually starts.
   function prime(t) {
     if (live || !available || !timeline || owner !== server.clip) return;
-    const seg = timeline.segs.findLast(s=>s.t <= t);
-    if (seg) media.prime(owner,draft().clips[seg.draftIndex],t-seg.t);
+    const seg = timeline.segs.findLast(s=>s.t <= t+.0006);
+    if (seg) media.prime(owner,draft().clips[seg.draftIndex],seg.draftIndex,t-seg.t);
   }
   function invalidate() {
     if (!pending && !playing && live) pending = requestAnimationFrame(()=>{ pending = 0; if (live) render(); });
@@ -178,6 +188,7 @@ export function createStage(context, studio) {
     if (!live) return false;
     at = clamp(t,0,timeline.total);
     start = performance.now() - at*1000;
+    for (const node of plane.querySelectorAll("video, audio")) node.pause(); // each starts again at its new place
     refresh();
     return true;
   }
@@ -186,6 +197,7 @@ export function createStage(context, studio) {
     at = Math.min((performance.now()-start)/1000,timeline.total);
     if (at >= timeline.total) stop();
     refresh();
+    start += 1000*media.late(); // the time follows the picture, which can start late
     if (playing) raf = requestAnimationFrame(tick);
   }
   function toggle() {
@@ -195,6 +207,7 @@ export function createStage(context, studio) {
     studio.script.stopListening();
     studio.assets.stop();
     if (at >= timeline.total-.001) at = 0;
+    media.allow(timeline);
     start = performance.now() - at*1000;
     playing = true;
     tick();
@@ -218,5 +231,5 @@ export function createStage(context, studio) {
     layers.clear();
     media.clear();
   }
-  return { mount, sync, render, time, paused, pause, toggle, seek, prime, cancel, dispose, get live() { return live; } };
+  return { mount, sync, render, time:now, paused, pause, toggle, seek, prime, cancel, dispose, get live() { return live; } };
 }

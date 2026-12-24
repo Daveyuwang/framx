@@ -13,11 +13,11 @@ from mcp import Client
 from mcp.types import Implementation
 
 from tests.helpers import IsolatedTestCase, make_music
-from framx import doctor, feedback, render, server, usage
+from framx import doctor, render, server, storage, usage
 
 
 def rows() -> list[dict]:
-    path = feedback.data_dir() / "usage.jsonl"
+    path = storage.data_dir() / "usage.jsonl"
     return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
 
 
@@ -52,7 +52,7 @@ class TestUsageLog(IsolatedTestCase):
 
         with mock.patch.dict(os.environ, {"FRAMX_RUN": "run-7"}):
             args, done, seen = asyncio.run(run())
-        lines = (feedback.data_dir() / "usage.jsonl").read_text()
+        lines = (storage.data_dir() / "usage.jsonl").read_text()
         self.assertNotIn("a private title", lines)
         self.assertNotIn("a private purpose", lines)
         first, frames, task = rows()
@@ -94,8 +94,8 @@ class TestUsageLog(IsolatedTestCase):
         with mock.patch.dict(os.environ, {"FRAMX_USAGE_LOG": "0"}):
             quiet = asyncio.run(call())
         self.assertFalse(quiet.is_error)
-        self.assertFalse((feedback.data_dir() / "usage.jsonl").exists())
-        (feedback.data_dir() / "usage.jsonl").mkdir()  # the log cannot be written
+        self.assertFalse((storage.data_dir() / "usage.jsonl").exists())
+        (storage.data_dir() / "usage.jsonl").mkdir()  # the log cannot be written
         result = asyncio.run(call())
         self.assertFalse(result.is_error)
         self.assertEqual(result.content[0].text, quiet.content[0].text)

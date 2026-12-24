@@ -1,6 +1,7 @@
 // The bin contains this edit's sources and this session's imports. Only placed layers enter history.
 import { tx } from "./i18n.js";
-import { api, clock, h, icon, secs, toast } from "./api.js";
+import { api, clock, facts, h, icon, secs, toast } from "./api.js";
+import { hiddenIn, putLayer } from "./draft.js";
 import { clamp, PLACES, round3 } from "./editor-utils.js";
 import { mediaURL } from "./stage-media.js";
 
@@ -16,17 +17,17 @@ const defaultAction = f => !f.video && !f.still ? "music" : f.still ? "overlay" 
 
 function sourceItem(row) {
   const path = row.source || row.path;
-  if (!path || !row.media_id) return null;
+  if (!path || !row.media_id || row.sequence) return null;
   const still = row.kind==="image" || !!row.still;
   return {path,name:row.name || path.split("/").pop(),media_id:row.media_id,
     still,video:!!row.kind && !still,audio:!row.kind || row.has_audio, picture:row.picture,
-    duration:row.source_duration};
+    duration:row.source_duration, source_fps:row.source_fps, alpha:row.alpha};
 }
 function videoRow(f) {
-  const base = { i:null, source:f.path, media_id:f.media_id, label:f.name, picture:f.picture,
+  const base = { i:null, source:f.path, media_id:f.media_id, label:f.name, picture:f.picture, alpha:f.alpha,
     words:[], first:null, last:null, transition:null, removed:false };
   return f.still ? {...base,kind:"image",d:3,newD:3} :
-    {...base,kind:"clip",in:0,out:round3(Math.min(f.duration || 5,5)),source_duration:f.duration,speed:1};
+    {...base,kind:"clip",in:0,out:round3(Math.min(f.duration || 5,5)),source_duration:f.duration,source_fps:f.source_fps,speed:1};
 }
 
 export function createAssets(context,studio) {
@@ -35,7 +36,7 @@ export function createAssets(context,studio) {
   const events = new AbortController();
   const {signal} = events;
   let project, busy=false, query="", playing, selected, target;
-  const marker = h("output",{class:"asset-marker",hidden:true});
+  const marker = h("output",{class:"asset-marker facts",hidden:true});
   shell.append(marker);
   const reveal = h("button",{class:"quiet small asset-reveal",type:"button",title:tx("assets.showAssets"),
     "aria-label":tx("assets.showAssets"),onclick:()=>fold(false)},icon("film"),tx("ui.assets"));
@@ -91,7 +92,7 @@ export function createAssets(context,studio) {
     const before = pos!=null && point && pos<point.t+point.d/2;
     let index = point?.draftIndex>=0 ? point.draftIndex+(before ? 0:1) : draft().clips.length;
     let chosen, first;
-    const speech = draft().clips.some(x=>!x.removed && x.words?.length && !x.mute);
+    const speech = server.clip.talk_on_screen || draft().clips.some(x=>!x.removed && x.words?.length && !x.mute);
     const placements = [];
     mutate(n=>{
       let cursor = round3(at);
@@ -100,7 +101,7 @@ export function createAssets(context,studio) {
         if (kind==="clip") {
           chosen = {kind,index};
           first ??= chosen;
-          n.clips.splice(index++,0,videoRow(f));
+          n.clips.splice(index++,0,{...videoRow(f),...hiddenIn(n,f.path)});
         } else {
           const start = cursor;
           const span = Math.min(total-start,f.duration && !f.still ? f.duration : total,kind==="overlay"?3:total);
@@ -109,8 +110,9 @@ export function createAssets(context,studio) {
           const base = {i:null,media_id:f.media_id,name:f.name,start,end,source_duration:f.duration,removed:false};
           if (kind==="overlay") {
             chosen = {kind,index:n.overlays.length};
-            n.overlays.push({...base,kind:"media",still:!!f.still,path:f.path,
+            n.overlays.push({...base,kind:"media",still:!!f.still,alpha:f.alpha,path:f.path,...hiddenIn(n,f.path),
               box:f.still ? [...PLACES[0][2]] : [0,0,1,1],fit:f.still ? "contain":"cover"});
+            putLayer(server.clip,n,chosen.index,{},n.overlays[chosen.index]);
           } else {
             chosen = {kind,index:n.audio.length};
             n.audio.push({...base,source:f.path,role:"music",in:0,gain:n.audio.length ? -6 : 0,
@@ -170,7 +172,7 @@ export function createAssets(context,studio) {
       if (signal.aborted || server.clip?.id!==projectId) return [];
       const r=await fetch("/api/import?name="+encodeURIComponent(file.name),{
         method:"POST", signal, headers:{"X-Framx-Import":"local"},body:file,
-      });
+      }).catch(e=>{ throw e instanceof TypeError ? new Error(tx("assets.couldNotCopy")+file.name) : e; }); // framx or the file is gone
       const f=await r.json().catch(()=>({}));
       if (!r.ok || !f.media_id) throw new Error(f.error || tx("assets.couldNotCopy")+file.name);
       result.push(f);
@@ -197,11 +199,11 @@ export function createAssets(context,studio) {
         preview.closest(".asset-item").append(selected);
         if (!f.still) { playing=node; node.play().catch(()=>{}); }
       }}, f.video || f.still ? img : icon("music"),!f.still ? h("span",{},icon("play")) : null);
-    const info=[f.still?tx("assets.image"):f.video?tx("ui.video"):tx("ui.audio"), f.duration && !f.still ? secs(f.duration):null].filter(Boolean);
+    const info=[f.still?tx("assets.image"):f.video?tx("ui.video"):tx("ui.audio"), f.duration && !f.still && secs(f.duration)];
     const item=h("li",{class:"asset-item",draggable:"true","data-media":f.media_id, role:"listitem",
       ondragstart:e=>{e.dataTransfer.effectAllowed="copy";e.dataTransfer.setData(dragType,f.media_id);},
       ondragend:resetDrop},
-      h("div",{class:"asset-meta"},preview,h("div",{},h("b",{title:f.path},f.name),h("span",{class:"hint num"},info.join(" · ")))),
+      h("div",{class:"asset-meta"},preview,h("div",{},h("b",{title:f.path},f.name),h("span",{class:"hint num facts"},facts(info)))),
       h("div",{class:"asset-actions"},actions.filter(([k])=>supports(f,k)).map(([k,label,title])=>
         h("button",{type:"button",class:"small",title,"aria-label":label+" "+f.name,onclick:()=>place([f],k)},
           icon(k==="music"?"music":k==="overlay"?"layers":"plus"),label))));
@@ -235,7 +237,7 @@ export function createAssets(context,studio) {
       h("button",{type:"button",class:"quiet icon","aria-label":tx("assets.hideAssets"),title:tx("assets.hideAssets"),onclick:()=>fold(true)},icon("left")));
     const panel=h("div",{class:"pane"});
     el.script.setAttribute("aria-label",tx("ui.assets"));
-    studio.shell.keepScroll("script",()=>{el.script.replaceChildren(head,panel);fill(panel);});
+    studio.shell.keepPlace("script",()=>{el.script.replaceChildren(head,panel);fill(panel);});
   }
 
   function destination(e) {
@@ -267,7 +269,7 @@ export function createAssets(context,studio) {
     target?.classList.add("asset-over");
     if (!dest) return;
     marker.hidden=false;
-    marker.textContent=names[dest.mode]+" · "+clock(dest.at);
+    marker.replaceChildren(...facts([names[dest.mode],clock(dest.at)]));
     marker.style.left=clamp(e.clientX+10,4,innerWidth-marker.offsetWidth-6)+"px";
     marker.style.top=Math.max(4,e.clientY-44)+"px";
   });

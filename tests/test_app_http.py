@@ -1,4 +1,5 @@
 """HTTP integration tests against a real local framx.app.App server."""
+import contextlib
 import io
 import json
 from pathlib import Path
@@ -12,7 +13,7 @@ from fractions import Fraction
 from unittest import mock
 
 from framx import app, media, render, runs
-from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
+from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
 # a request may index a video or check one with Whisper, which takes a while on a cold CI runner
@@ -55,6 +56,14 @@ class TestAppHTTP(IsolatedTestCase):
             self.assertEqual(runs.access(start.call_args.args[0]), "own")
         self.post_json("/api/settings", {"access": "own"})
         self.assertEqual(runs.access(new), "own")
+
+    def test_an_unexpected_error_still_gets_an_answer(self):
+        """Without one the page says that framx stopped."""
+        with mock.patch.object(app, "settings", side_effect=TypeError("no such field")), \
+                contextlib.redirect_stderr(io.StringIO()) as log, self.assertRaises(urllib.error.HTTPError) as err:
+            self.get_json("/api/settings")
+        self.assertEqual((err.exception.code, json.load(err.exception)), (500, {"error": "framx made an error (TypeError: no such field)"}))
+        self.assertIn("Traceback", log.getvalue())
 
     def test_agent_preferences_are_atomic_per_agent_and_apply_to_new_runs(self):
         self.app.use_model("claude-sonnet-5-5")
@@ -179,6 +188,27 @@ class TestAppHTTP(IsolatedTestCase):
                 self.assertEqual(r.headers.get_content_type(), "text/javascript" if asset.endswith(".js") else "text/css")
                 self.assertGreater(len(r.read()), 100)
 
+    def test_a_page_on_another_port_can_neither_post_nor_frame_studio(self):
+        """The browser sends Studio's cookie to every port of this Mac, and the server there can read the key in it."""
+        cookie = {"Cookie": f"framx{self.port}={self.app.key}"}
+
+        def post(headers, base=self.base, query=""):
+            req = urllib.request.Request(f"{base}/api/settings{query}", data=b'{"access": "full"}', headers=headers)
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return json.loads(r.read())["access"]
+        for origin in ("http://127.0.0.1:9", "http://localhost:9", f"http://localhost:{self.port}", "https://example.com", "null"):
+            for headers, query in ((cookie, ""), ({}, f"?k={self.app.key}")):
+                with self.subTest(origin=origin, query=bool(query)), self.assertRaises(urllib.error.HTTPError) as err:
+                    post({**headers, "Origin": origin}, query=query)
+                self.assertEqual(err.exception.code, 403)
+        self.assertEqual(app.settings()["access"], "own")
+        for base in (self.base, f"http://localhost:{self.port}"):  # Studio's own page, by either name
+            self.assertEqual(post({**cookie, "Origin": base}, base), "full")
+        self.assertEqual(post(self.headers), "full")  # framx's own server sends the key and no origin
+        for page in ("/", "/review-card.html"):
+            with urllib.request.urlopen(urllib.request.Request(self.base + page, headers=self.headers), timeout=5) as r:
+                self.assertEqual(r.headers["X-Frame-Options"], "SAMEORIGIN")
+
     def test_local_library_does_not_need_an_agent_login(self):
         with mock.patch.object(runs, "statuses", side_effect=AssertionError("waited for agents")):
             home = self.get_json("/api/home?quick=1")[1]
@@ -186,6 +216,16 @@ class TestAppHTTP(IsolatedTestCase):
             self.assertEqual(home["exports"], [])
         with mock.patch.object(runs, "statuses", return_value=[dict(id="codex", ready=True)]):
             self.assertEqual(self.get_json("/api/agents")[1]["agents"], [dict(id="codex", ready=True)])
+
+    def test_a_clip_renamed_in_finder_stays_in_the_library_and_opens(self):
+        src = make_video(self.media_dir / "talk.mp4", duration=2)
+        out = self.root / "cut.mp4"
+        render.render_timeline({"captions": False, "video": [{"source": str(src), "in": .3, "out": 1.4}]}, out)
+        self.assertEqual([c["name"] for c in self.get_json("/api/home?quick=1")[1]["clips"]], ["cut.mp4"])
+        renamed = out.rename(self.root / "For Anna.mp4")
+        clip, = self.get_json("/api/home?quick=1")[1]["clips"]
+        self.assertEqual((clip["name"], clip["id"]), ("For Anna.mp4", runs.uid(renamed.resolve())))
+        self.assertEqual(self.get_json(f"/api/clips/{clip['id']}")[1]["version"], str(renamed.stat().st_mtime_ns))
 
     def test_version_job_rejects_stale_state_duplicate_start_and_cancel_from_an_old_tab(self):
         import threading
@@ -219,6 +259,14 @@ class TestAppHTTP(IsolatedTestCase):
                     self.post_json(url, request)
             self.post_json(url, {"cancel": created["id"]})
             self.assertTrue(ended.wait(timeout=3))
+
+    def test_a_chosen_sound_is_described(self):
+        bed = make_music(self.media_dir / "Bed.wav", duration=2)
+        with mock.patch.object(app, "pick", return_value=[str(bed)]):
+            for request in ({"kind": "assets"}, {"kind": "music"}, {"kind": "music", "forTitle": True}):
+                chosen = self.post_json("/api/pick", request)[1]["files"][0]
+                self.assertEqual({k: chosen[k] for k in ("name", "duration", "audio", "video", "still", "source_fps")},
+                                 {"name": "Bed.wav", "duration": 2, "audio": True, "video": False, "still": False, "source_fps": None})
 
     def test_live_draft_media_is_bound_to_picked_file_and_local_origin(self):
         from framx import app_media, local_cut
@@ -511,7 +559,7 @@ class TestAppHTTP(IsolatedTestCase):
             self.assertIn(b"changed", error.exception.read())
 
     def test_protected_saved_cut_has_two_seekable_files_and_a_repair(self):
-        from framx import feedback, review
+        from framx import edit_log, review
         out, path, request, agent = self._staged_edit()
         original = out.read_bytes()
         with mock.patch("framx.runs.find", return_value=str(agent)):
@@ -540,18 +588,18 @@ class TestAppHTTP(IsolatedTestCase):
                     self.assertEqual(response.read(), expected[8:64])
             self.assertEqual(original, out.read_bytes())
             self.post_json(first + "/discard", {"superseded": True})
-            self.assertFalse(feedback.edits(out, include_rejected=True))
+            self.assertFalse(edit_log.edits(out, include_rejected=True))
             self.post_json(repair + "/accept", {})
             self.assertEqual(movie, out.read_bytes())
             self.assertEqual(review.record(out)["comparison"]["verification"], "pass")
             self.assertFalse(job.movie.parent.exists())
             with self.assertRaises(urllib.error.HTTPError):
                 self.post_json(repair + "/accept", {})
-            self.assertEqual(len(feedback.edits(out, include_rejected=True)), 1)
+            self.assertEqual(len(edit_log.edits(out, include_rejected=True)), 1)
 
     def test_cancel_while_comparing_or_replace_candidate_before_acceptance(self):
         import threading
-        from framx import feedback
+        from framx import edit_log
         out, path, request, agent = self._staged_edit()
         original = out.read_bytes()
         entered = threading.Event()
@@ -579,16 +627,16 @@ class TestAppHTTP(IsolatedTestCase):
             self.assertIn(b"changed", stale.exception.read())
             self.post_json(pending + "/discard", {})
         self.assertEqual(original, out.read_bytes())
-        self.assertFalse(feedback.edits(out, include_rejected=True))
+        self.assertFalse(edit_log.edits(out, include_rejected=True))
 
     def test_preview_cannot_affect_run_submission(self):
-        from framx import feedback
+        from framx import memory
         want = "A rainy street in Paris. No music."
         args = {"want": want, "length": 7, "purpose": "Festival", "size": "1080x1920"}
-        feedback.remember("No text.", args["purpose"], confirmed=True, origin="note")
-        feedback.set_defaults(args["purpose"], {"size": args["size"]})
+        memory.remember("No text.", args["purpose"], confirmed=True, origin="note")
+        memory.set_defaults(args["purpose"], {"size": args["size"]})
         with mock.patch("framx.runs.start") as start:
-            with mock.patch.object(feedback, "profile", wraps=feedback.profile) as load:
+            with mock.patch.object(memory, "profile", wraps=memory.profile) as load:
                 _, response = self.post_json("/api/video-prompts", dict(args, size=None))
                 load.assert_called_once_with()
             idea = response["choices"][1]
@@ -677,6 +725,11 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertIsNone(r["srt"])
         self.assertTrue(app.known_path(r["fcpxml"]) and app.known_path(r["folder"]))
         self.assertFalse(app.known_path(str(self.root / "elsewhere" / "x.fcpxml")))
+        Path(r["fcpxml"]).write_text("mine")
+        again = self.post_json(f"/api/clips/{runs.uid(out)}/export", {})[1]
+        self.assertTrue(again["fcpxml"].endswith("clip project 2/clip.fcpxml"))
+        self.assertTrue(app.known_path(again["folder"]) and app.known_path(r["folder"]))
+        self.assertFalse(app.known_path(r["folder"] + " notes"))
 
     def test_source_sentence_audio_ends_at_the_word_cut(self):
         src = make_video(self.media_dir / "speech.mp4")
@@ -742,7 +795,7 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(idx.fixes(), {})
 
     def test_clip_revision_history_and_revert_roundtrip(self):
-        from framx import feedback
+        from framx import edit_log, memory
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
         make_index(src, sample_words())
         out = self.root / "clip.mp4"
@@ -778,8 +831,8 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(saved["state"]["history"][0]["by"], "agent")
 
         # Add a later profile default that v1 did not have; revert must NOT pick it up.
-        feedback.keep([{"kind": "defaults", "field": "size", "value": "1080x1920", "purpose": "LinkedIn reel"}])
-        edits_before = len(feedback.edits(str(out)))
+        memory.keep([{"kind": "defaults", "field": "size", "value": "1080x1920", "purpose": "LinkedIn reel"}])
+        edits_before = len(edit_log.edits(str(out)))
 
         # Revert to v1: restores 2 clips, captions on, original 640x360 size, and keeps v2 in history.
         status, rev = self.post_json(f"/api/clips/{cid}/revert", {"id": "v1"})
@@ -788,15 +841,26 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertEqual(len(rev["state"]["clips"]), 2)
         self.assertTrue(rev["state"]["settings"]["captions"])
         self.assertEqual(rev["state"]["size"], "640x360")
-        self.assertEqual(len(feedback.edits(str(out))), edits_before)
+        self.assertEqual(len(edit_log.edits(str(out))), edits_before)
         hist_ids = [h["id"] for h in rev["state"]["history"]]
         self.assertEqual(hist_ids, ["v2", "v1"])
+
+        # The list of versions says what each save changed. The first one has nothing before it.
+        saves = self.get_json(f"/api/clips/{cid}/history")[1]
+        self.assertEqual(saves["version"], str(rev["state"]["version"]))
+        rows = {key: [(x["path"], x.get("action"), x.get("before"), x.get("after")) for x in save["edits"]] for key, save in saves["saves"].items()}
+        self.assertEqual(rows, {
+            "v2": [("/video/1", "removed", None, None), ("/captions", None, True, False), ("/focus", None, None, [.5, .5])],
+            "now": [("/video/1", "added", None, None), ("/captions", None, False, True), ("/focus", None, [.5, .5], None)]})
+        self.assertEqual(rev["state"]["saved"]["by"], "revert")
 
         # Reverting back to v2 restores the 1-clip edit.
         status, rev2 = self.post_json(f"/api/clips/{cid}/revert", {"id": "v2"})
         self.assertEqual(status, 200)
         self.assertEqual(len(rev2["state"]["clips"]), 1)
         self.assertFalse(rev2["state"]["settings"]["captions"])
+        src.rename(src.with_name("moved.mp4"))  # nothing to compare without the footage
+        self.assertEqual(self.get_json(f"/api/clips/{cid}/history")[1]["saves"], {"v2": None, "v3": None, "now": None})
 
     def test_saving_a_new_caption_size_keeps_the_agents_caption_look(self):
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
@@ -864,8 +928,8 @@ class TestAppHTTP(IsolatedTestCase):
         body = {"version": before["version"], "clips": [{"i": 0, "in": 0.2, "out": 1.2}],
                 "settings": before["settings"], "check": True}
 
-        # Occupy the check's temporary filename to make just its atomic write fail.
-        blocked = checks.cache_path(render.record_path(out)).with_suffix(".tmp")
+        # A folder in the place of the check's file makes just its write fail.
+        blocked = checks.cache_path(render.record_path(out))
         blocked.mkdir(parents=True)
         try:
             _, saved = self.post_json(path + "/save", body)
@@ -901,7 +965,7 @@ class TestAppHTTP(IsolatedTestCase):
         self.assertIn('"kind": "done"', data)
 
     def test_examples_rules_suggestions_and_remembers_http_endpoints(self):
-        from framx import feedback, lessons
+        from framx import edit_log, lessons
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
         make_index(src, sample_words())
         out = self.root / "clip.mp4"
@@ -941,7 +1005,7 @@ class TestAppHTTP(IsolatedTestCase):
         lessons.log(self.root / "v1.mp4", ["dead air: silent for 2.5 s"], "LinkedIn reel")
         lessons.log(self.root / "v2.mp4", ["dead air: silent for 3.0 s"], "LinkedIn reel")
         for n in (1, 2):
-            feedback.log({
+            edit_log.log({
                 "output": f"/tmp/c{n}.mp4", "source": f"/tmp/s{n}.mp4", "purpose": "LinkedIn reel",
                 "before": {}, "after": {}, "ops": [{"op": "set", "field": "fit", "from": "crop", "to": "blur"}],
                 "cost": {"words": 0, "settings": 1, "spellings": 0, "clips": 0, "total": 1},

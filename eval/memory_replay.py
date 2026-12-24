@@ -4,16 +4,16 @@ import os
 import tempfile
 from unittest.mock import patch
 
-from framx import __version__, feedback
+from framx import __version__, edit_log, habits
 
 
 def run(votes):
     with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, FRAMX_DATA=folder):
         for source, value, duration, platform in votes:
-            feedback.log(dict(source=f"{folder}/{source}.mov", output=f"{folder}/{source}.mp4", purpose=platform,
+            edit_log.log(dict(source=f"{folder}/{source}.mov", output=f"{folder}/{source}.mp4", purpose=platform,
                               seconds={"before": 50, "after": duration}, before={"fit": "crop"},
                               ops=[dict(op="set", field="fit", to=value)], cost={"total": 1}))
-        choices = feedback.suggestions()
+        choices = habits.suggestions()
         return sorted(s["item"]["value"] for s in choices if s["kind"] == "default"), [
             s["seconds"] for s in choices if s["kind"] == "length"]
 

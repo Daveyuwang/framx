@@ -7,7 +7,7 @@ import unittest
 import cv2
 import numpy as np
 
-from framx import capcheck, media, server
+from framx import media, ocr, server
 from tests.helpers import IsolatedTestCase
 
 W, H, FPS = 640, 360, 30
@@ -56,7 +56,7 @@ def labels(jpeg, path):
     """The labels Apple's Vision reads along the top of a picture, left to right, and down its left side, top to
     bottom: (text, x, y, width, height) in fractions of the picture, y from the bottom."""
     path.write_bytes(jpeg)
-    read = json.loads(subprocess.run([capcheck.ocr_tool(), str(path)], capture_output=True, text=True, check=True).stdout)
+    read = json.loads(subprocess.run([ocr.ocr_tool(), str(path)], capture_output=True, text=True, check=True).stdout)
     boxes = [(line["text"], *line["box"]) for line in read["lines"]]
     return (sorted((b for b in boxes if b[2] > 0.85), key=lambda b: b[1]),
             sorted((b for b in boxes if b[1] < 0.05 and b[2] < 0.85), key=lambda b: -b[2]))

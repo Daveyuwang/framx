@@ -1,6 +1,77 @@
 # Changelog
 
-## 0.9.3 (unreleased)
+## 0.10.0 (2026-12-24)
+
+This release also contains everything under 0.9.3, which was not published on its own.
+
+### Keep editing any version
+
+- Cut a sentence, change a title or drop the logo in chat, and the video stays an edit. Music, narration, titles and captions follow the cut. Whatever you did not ask about stays as you approved it, also after an update of framx.
+- Your changes in Studio are hard to lose. Unsaved ones survive a closed page and a restart. Your agent reads every saved change with its old and new value, and framx names those that a new cut would undo.
+- When your agent makes a new version while you edit, **Add to this version** puts your changes on it. After you remove or reorder shots, **Move with the shots** puts titles, pictures and subtitles back on theirs.
+- A finished movie keeps its edit when you copy, rename or move it. Your reviews and unsaved changes follow a renamed movie. When an agent uses one as plain footage, framx names the edit behind it.
+- A project for Final Cut Pro, DaVinci Resolve or Jianying keeps crops that follow someone, push-ins and moving pictures as keyframes. Final Cut Pro and Resolve each get a file of their own. Files that you keep in a project folder stay there when you export again.
+
+### See what changed and what is wrong
+
+- Each revision lists what changed, clip by clip and title by title, with old and new values. In Studio, look under **Compare** and **Inspector → Earlier versions**.
+- After a cut, a comparison shows just that cut and checks everything that stayed at its new place.
+- **Checks** and the review card say in plain words what is wrong and what to do about it, in English and in Chinese.
+
+### Start from your own style
+
+- Make the same change in two videos, and your agent asks once whether to keep it. A setting that you remove is not suggested again. Saved captions, loudness, fades and title looks reach the first version of the next video.
+- Keep a film whose rhythm you like as a reference. framx reads its tempo and how its cuts fall on the beat, so your agent can cut other clips the same way.
+
+### Ask for more in one request
+
+- Blur faces, or an address or a key on screen. The blur stays in place through later cuts, zooms and sizes. framx can miss tiny, blurred or turned faces, so watch the video before you share it.
+- Mute a word, or take every “um” and “uh” out of an English talk. The rest of the edit stays as it is.
+- Ask for smooth slow motion, and framx draws the pictures that the recording lacks. Ask for steady footage, and a shaky shot keeps its course without mirrored edges.
+- Add subtitles in several languages that viewers switch on in their player. The lines follow later cuts.
+
+### Make vertical and square versions
+
+- Name the new size, and each shot fills the frame around the person speaking or around what draws the eye. Slides, screen recordings, titles and captions in the picture stay whole. Of 109 shots from real recordings, 106 now fill a 9:16 frame, up from 7. A finished video that framx did not make is framed shot by shot too.
+- Titles, name plates and logos stay readable. They keep their size, and move clear of captions and of the buttons in phone apps.
+- Studio shows the new layout before you save. Drag anything, and it stays there. What you set for a shot stays in every size too, such as black bars or a crop of your own.
+
+### Wait less
+
+- A small change saves in seconds, because framx encodes only the part you changed. On an M5 Mac, a new title in a 2-minute 1080p video took 3 seconds instead of 19. Cutting a sentence from a 5-minute captioned talk took 10 instead of 25.
+- First exports are faster too. A 60-second 1080p cut with subtitles took 15 seconds instead of 21, and a film of 24 photos 10 instead of 49.
+- Long recordings and edits with many shots need less memory. A cut from a 42-minute video used 3.4 GB instead of 6.7, and an edit with 108 shots 2.7 GB instead of 8.8.
+- Cancel a request in your agent, and framx stops too. It leaves no unfinished video behind.
+
+### Edit in Studio
+
+- Most edits play live while you change them, with their crops, zooms, transitions, colors and captions as the movie will have them. Sound and picture go on through each cut, in Safari too.
+- Waveforms stay on the timeline while you edit, and the ruler zooms in to single frames. A save keeps your place. Delete removes what you select, and Cmd+S saves.
+- Change the color, box and weight of a title, choose captions that play word by word for your own subtitles, and hold a frame exactly as its shot shows it.
+
+### Read captions and titles
+
+- Captions stay off text that is already in the footage, such as a name plate or a score. They work in a split screen and for a speaker in the corner.
+- Long titles and subtitles break between words in Chinese and Japanese too. Arabic and Hebrew read in the right direction, and a long word or web address fits the frame. Braces and backslashes appear as you typed them. Emoji are left out of the picture, and framx says so.
+
+### Trust the picture and the sound
+
+- Colors come out as you chose them, on title cards, in captions and in logos. iPhone photos open as they are, in their own colors. Recordings from DV and HDV cameras keep their shape.
+- More files work as they are. Animated WebP and PNG pictures play. Recordings made in a browser, slow-motion footage at 240 frames a second and transparent HEVC from Apple’s apps can be edited. An HDR clip laid over the video shows its whole picture.
+- Recordings whose sound starts late or has a gap stay in sync, and so do their captions and cuts.
+- Transcripts and captions keep words such as “music” and “applause” when someone says them. A video with only music opens on its shots, without an invented “Thank you.”
+- One loud effect no longer lowers everything around it.
+
+### Update for your safety
+
+- Studio now refuses requests from other pages on your Mac. While Studio was open, a page served from another local port could change its settings or start an agent.
+
+### After you update
+
+- The first change to the picture of an earlier edit encodes the whole video. Blurred backgrounds are softer then, frames held in a vertical or square video look as their shot does, and DV recordings get their true shape.
+- framx reads recordings whose sound starts late once more.
+
+## 0.9.3 (2026-12-21)
 
 - Run `framx sample` and ask your agent for an edit. In the app, choose footage and describe a clip in one place. See [six edits and their requests](docs/examples/README.md).
 - Reopen an earlier export from a new chat. Edit titles, cuts and sound, deliver multiple versions, and compare the decoded picture, mix and captions. MCP advertises [eight tools by default](docs/tools.md#choose-a-tool). Additional tools remain available by name or with `FRAMX_MCP_FULL=1`.

@@ -1,7 +1,7 @@
 // Keep each destination independent and preview the same layout the encoder receives.
 import { tx } from "./i18n.js";
-import { h, clock, icon } from "./api.js";
-import { TEXT_POSITIONS, cameraWindow } from "./draft.js";
+import { h, clock, icon, request } from "./api.js";
+import { TEXT_POSITIONS, cameraWindow, nameOf } from "./draft.js";
 
 const fitLabel = { auto: tx("framing.fitAutomatically"), pad: tx("ui.fitWithPadding"), blur: tx("framing.fitOverBlur"), crop: tx("framing.autoCrop") };
 const field = (name, child) => h("label", {class:"field"}, h("span", {class:"field-label"}, name), child);
@@ -11,7 +11,8 @@ const middle = c => c.t + c.d / 2;
 export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
   const draft = structuredClone(layouts);
   let ratio = ratios[0], index = 0, fraction = .5, epoch = 0, timer, controller, url;
-  let refreshCrop, refreshSource;
+  let refreshCrop, refreshSource, refreshBoxes = [];
+  const placed = {};  // the areas and places each shape gives the shots and overlays, from its last preview
   const invalid = new Set();
   const shot = () => clip.clips[index];
   const at = () => Math.min(shot().t + shot().d * fraction, (clip.frames - .01) / clip.fps);
@@ -38,7 +39,7 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
       schedule(160);
     }});
   const cards = h("div", {class:"framing-shots", role:"group", "aria-label":tx("framing.selectAShot")},
-    clip.clips.map((c, i) => h("button", {title:c.story || c.label, "aria-label":tx("framing.shot") + (i+1),
+    clip.clips.map((c, i) => h("button", {title:c.story || nameOf(c), "aria-label":tx("framing.shot") + (i+1),
       onclick() {
         index = i;
         fraction = .5;
@@ -66,6 +67,7 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
   function close() { dlg.close(); }
   function overlays() { return clip.overlays.filter(o => o.start <= at() && at() < o.end); }
   function get(kind, i) { return draft[ratio]?.[kind]?.[i] || {}; }
+  function area() { return get("video", index).region || placed[ratio]?.video[index]?.region || shot().region || [0,0,1,1]; }
   function store(kind, i, changes) {
     const row = {...get(kind, i), ...changes};
     for (const key of Object.keys(row)) if (row[key] == null) delete row[key];
@@ -79,11 +81,14 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
     schedule(200);
   }
 
-  function box(label, initial, change) {
+  function box(label, current, change) {
     const fields = [tx("framing.left"), tx("ui.top"), tx("ui.width"), tx("ui.height")].map((caption, i) =>
       h("input", {type:"number", "aria-label":label + " " + caption.toLowerCase() + tx("ui.percent"),
-        value:+(initial[i]*100).toFixed(2), min:i<2 ? 0 : 1, max:100, step:"any", required:true,
+        min:i<2 ? 0 : 1, max:100, step:"any", required:true,
         oninput() { change(fields.map(el => el.valueAsNumber / 100)); }}));
+    const fill = () => fields.forEach((el, i) => { if (el !== document.activeElement) el.value = +(current()[i]*100).toFixed(2); });
+    fill();
+    refreshBoxes.push(fill);
     return h("details", {}, h("summary", {}, label + " (%)"),
       h("div", {class:"framing-box"}, fields.map((el,i) => field([tx("framing.left"),tx("ui.top"),tx("ui.width"),tx("ui.height")][i],el))));
   }
@@ -106,9 +111,8 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
     const grip = h("div", {class:"crop-area"});
     const source = h("img", {alt:tx("framing.sourcePicture"), draggable:"false"});
     const wrap = h("div", {class:"camera-frame crop-source", style:{aspectRatio:w+"/"+hgt,width:"min(100%, "+ Math.round(190*w/hgt)+"px)"}}, source, grip);
-    const region = () => get("video",index).region || c.region || [0,0,1,1];
     function refresh() {
-      const [x,y,width,height] = region();
+      const [x,y,width,height] = area();
       const [l,t,r,b] = cameraWindow([w*width,hgt*height],ratio.split(":").map(Number),get("video",index).focus);
       Object.assign(grip.style,{left:(x+width*l)*100+"%",top:(y+height*t)*100+"%",
         width:width*(r-l)*100+"%",height:height*(b-t)*100+"%"});
@@ -119,7 +123,7 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
     function place(e) {
       if (!wrap.hasPointerCapture(e.pointerId)) return;
       const rect = wrap.getBoundingClientRect();
-      const [x,y,width,height] = region();
+      const [x,y,width,height] = area();
       const pct = n => Math.round(100*Math.max(0,Math.min(1,n)));
       const values = [pct(((e.clientX-rect.left)/rect.width-x)/width),pct(((e.clientY-rect.top)/rect.height-y)/height)];
       const focus = [...get("video",index).focus];
@@ -151,10 +155,11 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
   }
   function controls() {
     refreshCrop = refreshSource = null;
+    refreshBoxes = [];
     const c = shot(), own = get("video", index);
     const mode = own.focus ? "focus" : own.fit || "";
     const parts = [h("h3", {}, tx("framing.shot") + (index+1) + tx("ui.of") + clip.clips.length),
-      h("p", {class:"hint framing-name"}, c.story || c.label)];
+      h("p", {class:"hint framing-name"}, c.story || nameOf(c))];
     if (c.camera || c.split || !["clip","image","freeze","sequence"].includes(c.kind)) {
       parts.push(h("p", {class:"hint"}, c.camera || c.split
         ? tx("framing.thisShotKeepsItsOwnFraming") : tx("framing.theTitleOrBackgroundAdaptsTo")));
@@ -172,7 +177,7 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
       if (own.fit === "pad") parts.push(h("label", {class:"field-row"}, tx("ui.background"),
         h("input", {type:"color", value:own.background || "#000000",
           oninput:e=>store("video",index,{background:e.target.value})})));
-      parts.push(box(tx("framing.sourceArea"), own.region || c.region || [0,0,1,1], region=>store("video",index,{region})));
+      parts.push(box(tx("framing.sourceArea"), area, region=>store("video",index,{region})));
     }
     for (const o of overlays()) {
       const overlay = get("overlays", o.i);
@@ -182,8 +187,10 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
         parts.push(field(tx("framing.textPosition"),h("select", {onchange:e=>set({position:e.target.value || null})},
           [["", tx("ui.original")], ...TEXT_POSITIONS].map(([key,label])=>option(key,label,overlay.position||"")))));
       } else if (Array.isArray(o.box) && !o.moving) {
-        parts.push(box(tx("framing.overlayPosition"), overlay.box || o.box, box=>set({box})));
-        if (o.kind === "media") parts.push(box(tx("framing.overlayArea"), overlay.region || o.region || [0,0,1,1], region=>set({region})));
+        const shown = () => ({box:o.box, region:o.region, ...placed[ratio]?.overlays[o.i], ...get("overlays", o.i)});
+        parts.push(box(tx("framing.overlayPosition"), () => shown().box, box=>set({...shown(),box})));
+        if (o.kind === "media") parts.push(box(tx("framing.overlayArea"), () => shown().region || [0,0,1,1],
+          region=>set({...shown(),region})));
       } else parts.push(h("p", {class:"hint"}, tx("framing.theMovingOverlayKeepsItsPath")));
     }
     parts.push(h("button", {class:"quiet small framing-reset", onclick() {
@@ -212,13 +219,16 @@ export function checkFraming({clip, ratios, fit, layouts, isCurrent, onApply}) {
       try {
         refreshSource?.();
         controller = new AbortController();
-        const res = await fetch(`/api/clips/${clip.id}/framing`, {
+        const res = await request(`/api/clips/${clip.id}/framing`, {
           method:"POST", headers:{"Content-Type":"application/json"}, signal:controller.signal,
           body:JSON.stringify({version:clip.version,size:ratio,layout:draft[ratio],fit,at:at()}),
         });
         if (!res.ok) throw Error((await res.json()).error);
         const blob = await res.blob();
         if (token !== epoch) return;
+        placed[ratio] = JSON.parse(res.headers.get("X-Framx-Layout"));
+        refreshBoxes.forEach(fill => fill());
+        refreshCrop?.();
         if (url) URL.revokeObjectURL(url);
         picture.src = url = URL.createObjectURL(blob);
         await picture.decode();

@@ -225,6 +225,23 @@ class Providers(IsolatedTestCase):
         self.assertEqual(gen.usage(self.root, gen.config())["voice_chars"], 0)
         self.assertFalse(self.voice_http.called)
 
+    def test_a_macos_voice_that_never_finishes_a_line_is_asked_once_more(self):
+        wav, stuck, real_run = make_music(self.media_dir / "line.wav", duration=0.8), [1], subprocess.run
+
+        def say(args, *rest, **kw):
+            if args[0] != "say" or "-o" not in args:
+                return real_run(args, *rest, **kw)
+            if stuck and stuck.pop():
+                raise subprocess.TimeoutExpired(args, kw["timeout"])
+            Path(args[args.index("-o") + 1]).write_bytes(wav.read_bytes())
+            return subprocess.CompletedProcess(args, 0)
+
+        with patch("subprocess.run", side_effect=say):
+            self.assertEqual(len(voice.narrate("One. Two.", self.root / "said.wav")["lines"]), 2)
+            stuck[:] = [1, 1]
+            with self.assertRaisesRegex(RuntimeError, "did not finish"):
+                voice.narrate("One.", self.root / "never.wav")
+
     def test_piper_only_uses_local_paths_and_no_download(self):
         model = self.media_dir / "sample.onnx"
         os.environ.update(

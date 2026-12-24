@@ -1,5 +1,6 @@
 """An agent can pick exact speech, deliver a checked movie and revise it without opening the app."""
 import json
+import math
 import os
 from unittest import mock
 
@@ -67,15 +68,17 @@ class TestHeadless(IsolatedTestCase):
                 np.testing.assert_allclose(excerpt, samples[i:i+24000], atol=1e-6)
 
     def test_plan_reports_reflowed_caption_area_and_safe_phone_placement(self):
-        def plan(size, height):
+        def plan(size, height, **style):
             return headless.edit_video(self.out, video=self.video, size=size, fit="pad", dry_run=True,
                 subtitles=[{"start":0, "end":1.2, "text":"First line\nSecond line"}],
-                caption_style={"position":height, "size":.95})
+                caption_style={"position":height, "size":.95, **style})
         phone = plan("720x1280", .73)
         area = phone["caption_layout"]
         self.assertTrue(area["phone"])
         self.assertEqual((area["rows"], area["bottom"], area["font_px"]), (2, .73, 60))
         self.assertLess(area["top"], .70)
+        word = plan("720x1280", .73, preset="word-pop")["caption_layout"]
+        self.assertEqual((word["rows"], word["top"], word["font_px"]), (1, area["top"], 120))
         text = headless.summary(phone)
         self.assertIn("73% line", text)
         self.assertNotIn("bottom quarter", text)
@@ -134,7 +137,7 @@ class TestHeadless(IsolatedTestCase):
         cues = [{"start": .2, "end": 1.2, "text": "Rain"}, {"start": 1.5, "end": 2.5, "text": "Sun"}]
         checked = {"scope":"full", "findings":[{"detail":"mistake"}]}
         with mock.patch("framx.delivery._full_check", return_value=checked) as full, \
-                mock.patch("framx.capcheck._recognize") as read:
+                mock.patch("framx.ocr.recognize") as read:
             read.return_value = [[{"text":cue["text"], "conf":.95, "y":.35}] for cue in cues]
             result = headless.edit_video(self.out, video=self.video, subtitles=cues)
             self.assertEqual(result["status"], "decoded")
@@ -151,6 +154,11 @@ class TestHeadless(IsolatedTestCase):
             self.assertEqual(len(read.call_args.args[0]), 1)
             self.assertEqual(read.call_args.args[0][0].name, "f00002.large.png")
             full.assert_not_called()
+            # What moves behind a line can spoil it on one frame. Two others count as well.
+            lines = iter([[good[0], []], [[]], [[], good[1]]])
+            read.side_effect = lambda paths, *_: next(lines) if paths else []
+            crowd = headless.edit_video(self.root / "Crowd.mp4", video=self.video, subtitles=cues)
+            self.assertEqual((crowd["status"], crowd["check"]["read"]), ("decoded", 2))
             read.side_effect = None
             read.return_value = [[], []]
             hidden = headless.edit_video(self.root / "Hidden.mp4", video=self.video, subtitles=cues)
@@ -169,6 +177,19 @@ class TestHeadless(IsolatedTestCase):
             self.assertEqual(asked["check"], checked)
             full.assert_called_once()
             read.assert_not_called()
+
+    def test_a_long_shot_can_follow_every_move_and_have_all_its_lines_read(self):
+        """FFmpeg refuses a hundred terms in a row, and each move and each line is one."""
+        talk = make_video(self.media_dir / "long.mp4", duration=40, size="320x180")
+        walk = [{"faces": [[.45 + .2 * math.sin(k / 3), .3, .1, .15]], "people": []} for k in range(160)]
+        cues = [{"start": .3 * k, "end": .3 * k + .25, "text": f"line {k}"} for k in range(130)]
+
+        def read(paths, *_):
+            return [[{"text": f"line {int(p.stem[1:]) - 1}", "conf": .95, "y": .7}] for p in paths]
+        shot = {"source": str(talk), "in": 0, "out": 40, "focus": "follow"}
+        with mock.patch("framx.follow.subjects", return_value=walk), mock.patch("framx.ocr.recognize", read):
+            made = headless.edit_video(self.out, timeline={"size": "90x160", "video": [shot], "subtitles": cues})
+        self.assertEqual((made["check"]["scope"], made["check"]["read"]), ("subtitles", 130))
 
     def test_the_default_check_stays_light_for_speech_mixes_and_camera_moves(self):
         make_index(self.video, sample_words())
@@ -675,9 +696,11 @@ class TestHeadless(IsolatedTestCase):
         self.assertEqual(edit_info["timeline"], tl)
         self.assertEqual(edit_info["version"], first["version"])
         revised = self.root / "second.mp4"
-        r = headless.edit_video(revised, base=self.out, version=first["version"], check="media",
-                                replace={"/overlays/0/text": "Ship together"},
-                                rules={"version": 1, "preserve": [{"track": "mix"}]})
+        change = {"base": self.out, "version": first["version"], "replace": {"/overlays/0/text": "Ship together"}}
+        plan = headless.edit_video(revised, **change, dry_run=True)
+        r = headless.edit_video(revised, **change, check="media", rules={"version": 1, "preserve": [{"track": "mix"}]})
+        self.assertEqual(plan["edits"], r["edits"])
+        self.assertIn('/overlays/0 text Teams → "Ship together"', headless.summary(plan))
         self.assertEqual(r["comparison"]["verification"], "pass")
         self.assertTrue(any(c["track"] == "picture" for c in r["comparison"]["changes"]))
         self.assertEqual(r["reused"], "mix")
@@ -736,10 +759,17 @@ class TestHeadless(IsolatedTestCase):
         with self.assertRaisesRegex(ValueError, "version"):
             headless.edit_video(new, base=self.out, version="200", replace={"/video/0/in": 1})
         v = headless.prepare_edit(self.out)["version"]
-        for p in ("/video/0/into", "/video/-1/in", "video/1", "/video/", "/videos/3"):
-            with self.subTest(pointer=p), self.assertRaisesRegex(ValueError, "path"):
+        for p, why in {"/video/0/into": "'into' at video.0.*Did you mean in", "/fade_outt": "Did you mean fade_out", "/video/-1/in": "path",
+                       "video/1": "path", "/video/": "path", "/videos/3": "path", "/video/0/transition/type": "path"}.items():
+            with self.subTest(pointer=p), self.assertRaisesRegex(ValueError, why):
                 headless.edit_video(new, base=self.out, version=v, replace={p: 1.2})
-        os.utime(self.out, (500, 500))
+        for p, value, why in (("/video/0", None, "remove="), ("/video", None, "remove="), ("/audio", 5, "audio")):
+            with self.subTest(pointer=p, value=value), self.assertRaisesRegex(ValueError, why):
+                headless.edit_video(new, base=self.out, version=v, replace={p: value})
+        os.utime(self.out, (500, 500))  # the same movie with another date, as from a backup
+        self.assertEqual(headless.prepare_edit(self.out)["version"], str(500 * 10**9))
+        with self.out.open("ab") as f:
+            f.write(b"\0")
         with self.assertRaisesRegex(ValueError, "changed"):
             headless.prepare_edit(self.out)
         self.assertFalse(new.exists())
@@ -775,15 +805,15 @@ class TestHeadless(IsolatedTestCase):
         self.assertFalse(list(self.root.glob("first cut*")))
 
     def test_collision_during_publish_preserves_other_writers_file(self):
-        from framx import delivery
-        real = delivery._new_file
+        from framx import storage
+        real = storage.link
 
         def write(src, dst):
             if dst.name == self.out.name:
                 dst.write_text("mine")
             return real(src, dst)
 
-        with mock.patch.object(delivery, "_new_file", side_effect=write):
+        with mock.patch.object(storage, "link", side_effect=write):
             with self.assertRaises(FileExistsError):
                 headless.edit_video(self.out, video=self.video)
         self.assertEqual(self.out.read_text(), "mine")
@@ -936,6 +966,15 @@ class TestHeadless(IsolatedTestCase):
         self.assertIn("Team%20exports/", versions.summary(result, mcp=True))
         self.assertNotIn("](", versions.summary(result))
 
+    def test_a_movie_of_very_fast_or_slow_footage_gets_an_ordinary_rate(self):
+        for rate, movie in ((240, 60), ("1/4", 30)):
+            with self.subTest(rate=rate):
+                video = make_video(self.media_dir / f"{movie}.mp4", duration=4, size="64x48", fps=rate)
+                result = headless.edit_video(self.root / f"{movie}.mp4", video=video, cuts=[[0, .5]], check="media", sidecars="none")
+                self.assertEqual((result["fps"], result["media"]["frames"]), (str(movie), movie / 2))
+                asked = headless.edit_video(self.root / "asked.mp4", video=video, cuts=[[0, .5]], fps=24, dry_run=True)
+                self.assertEqual(asked["fps"], "24")
+
     def test_loudness_target_or_original_and_path_link_roundtrip(self):
         from framx import delivery, runs
         for value in (False, -16):
@@ -1052,7 +1091,7 @@ class TestHeadless(IsolatedTestCase):
                 self.assertEqual(made.content[-1].mime_type, "audio/wav")
                 self.assertIn("edit_video", made.content[0].text)
                 self.assertNotIn("--video", made.content[0].text)
-                self.assertIn("cuts or remove", made.content[0].text)
+                self.assertIn("cuts, remove or trim", made.content[0].text)
                 self.assertIn("add_text=", made.content[0].text)
                 row = made.structured_content
                 self.assertEqual(row["status"], "decoded")

@@ -656,7 +656,7 @@ class TestGenerate(IsolatedTestCase):
     def test_a_folder_never_takes_over_its_own_task_and_gives_back_to_the_day_it_took(self):
         fake = self.ark()
         cfg = gen.config()
-        ledger, days = self.folder / gen.LEDGER, gen.feedback.data_dir() / "gen-usage.json"
+        ledger, days = self.folder / gen.LEDGER, gen.storage.data_dir() / "gen-usage.json"
         fake.lost = "after"
         with self.assertRaises(gen.GenError):
             gen.video(cfg, self.folder, "rain on a window", seconds=5)  # cgt-1, its reply lost
@@ -748,14 +748,14 @@ class TestGenerate(IsolatedTestCase):
         fake = self.ark()
         cfg = gen.config()
         first, second, drafts = (self.root / "out" / x for x in ("first", "second", "drafts"))
-        write = gen.feedback._write
+        write = gen.storage.write_json
 
         def cut(folder: Path):  # framx stops after the index got a task, before the folder's ledger did
             def stops(path, data):
                 if Path(path) == folder.resolve() / gen.LEDGER and data.get("tasks"):
                     raise SystemExit("framx stopped")
                 write(path, data)
-            return mock.patch.object(gen.feedback, "_write", stops)
+            return mock.patch.object(gen.storage, "write_json", stops)
 
         with cut(first), self.assertRaises(SystemExit):
             gen.video(cfg, first, "rain on a window", seconds=5)  # cgt-1
@@ -795,6 +795,6 @@ class TestGenerate(IsolatedTestCase):
         with mock.patch.object(gen.time, "time", lambda: clock[0]), mock.patch.object(gen.httpx, "request", late), \
                 self.assertRaisesRegex(gen.GenError, "HTTP 400"):
             gen.picture(cfg, self.folder, "a card")
-        books = json.loads((gen.feedback.data_dir() / "gen-usage.json").read_text())
+        books = json.loads((gen.storage.data_dir() / "gen-usage.json").read_text())
         yesterday = time.strftime("%Y-%m-%d", time.localtime(time.time() - 86400))
         self.assertEqual((books[yesterday]["images"], books.get(time.strftime("%Y-%m-%d"), {}).get("images", 0)), (0, 0))

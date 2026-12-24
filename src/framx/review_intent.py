@@ -4,7 +4,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from . import edit, render, timeline
+from . import captioning, edit, timeline
 
 
 @dataclass(frozen=True)
@@ -83,7 +83,7 @@ def eligible(n):
             and len(n["overlays"]) <= 1 and all(o["kind"] == "text" for o in n["overlays"])
             and not any(a["role"] == "voice" for a in n["audio"])
             and all(c["kind"] in ("clip", "image", "freeze") and not c["transition"]
-                    and not c["filters"] and not timeline.split(c)
+                    and not c.get("stabilize") and not c["filters"] and not timeline.split(c)
                     and (c["mute"] or c["kind"] != "clip") for c in n["video"]))
 
 
@@ -151,8 +151,8 @@ def _title_position(n, title):
     if (b - a < 3 or "\n" in title["text"] or edit.width(title["text"]) > 36 or title["opacity"] < .65
             or title["size"] < .035 or title["size"] > .16):
         return None
-    x, _ = render.text_anchor(title)
-    y = render.text_y(title, n, None)
+    x, _ = captioning.text_anchor(title)
+    y = captioning.text_y(title, n, None)
     # Avoid treating a persistent logo in a corner as an editorial title.
     if .22 <= x <= .78 and .095 <= y <= .905:
         return x, y

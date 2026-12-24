@@ -40,7 +40,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from statistics import median
 
-from framx import edit, feedback
+from framx import briefing, edit, edit_log, habits, memory, storage, taste
 
 HERE = Path(__file__).resolve().parent
 SPEC = json.loads((HERE / "preferences.json").read_text())
@@ -338,18 +338,18 @@ def memory_for(method: str, task: dict, ctx: dict, store: list[dict]) -> str:
     if method == "cipher":
         return nearest(store, task["purpose"]) or ""
     if method == "framx-v6":
-        return feedback.profile_text(task["purpose"], include_examples=False, legacy_rules=True)
+        return briefing.profile_text(task["purpose"], include_examples=False, legacy_rules=True)
     if method in ("framx", "framx-critique"):
-        return feedback.profile_text(task["purpose"], include_examples=True, rationale_only=True, legacy_rules=False)
+        return briefing.profile_text(task["purpose"], include_examples=True, rationale_only=True, legacy_rules=False)
     if method == "framx-len":
-        text, kept = feedback.profile_text(task["purpose"], include_examples=False, legacy_rules=True), kept_length(store, task["purpose"])
+        text, kept = briefing.profile_text(task["purpose"], include_examples=False, legacy_rules=True), kept_length(store, task["purpose"])
         return text + (f"\nlength: the user kept about {kept[0]:.0f} s for {kept[1]}" if kept else "")
     return ""
 
 
 def kept_length(store: list[dict], purpose: str) -> tuple[float, str] | None:
     """The typed length default under test: the median length the user kept for the most related purpose."""
-    scored = [(feedback.related(purpose, x["purpose"]), x) for x in store]
+    scored = [(memory.related(purpose, x["purpose"]), x) for x in store]
     best = max((r for r, _ in scored), default=0)
     if best <= 0:
         return None
@@ -361,24 +361,24 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
               votes: int = 1) -> dict:
     idx, ctx, talk = index(sources, task["talk"]), SPEC["contexts"][task["context"]], SPEC["talks"][task["talk"]]
     cwd = out / "cwd"
-    memory = memory_for(method, task, ctx, store)
-    plan, u_plan = plan_clip(idx, task, memory, cwd)
+    notes = memory_for(method, task, ctx, store)
+    plan, u_plan = plan_clip(idx, task, notes, cwd)
     ids = clean(plan.get("sentences"), len(idx.sentences))
     framx_like = method.startswith("framx")
     grounded = method in ("framx", "framx-critique")
     with_critique = method == "framx-critique"
     usage = [u_plan]
-    if method in ("framx-v6", "framx", "framx-critique") and (why := feedback.too_long(task["purpose"], seconds(idx, ids))):
-        plan, u_again = plan_clip(idx, task, memory + f"\nplan_cuts reported on your first plan: {why}", cwd)
+    if method in ("framx-v6", "framx", "framx-critique") and (why := memory.too_long(task["purpose"], seconds(idx, ids))):
+        plan, u_again = plan_clip(idx, task, notes + f"\nplan_cuts reported on your first plan: {why}", cwd)
         ids, usage = clean(plan.get("sentences"), len(idx.sentences)), [u_plan, u_again]
-    before = {"cuts": cuts_of(idx, ids), **settings(plan, idx, feedback.defaults(task["purpose"]) if framx_like else {})}
+    before = {"cuts": cuts_of(idx, ids), **settings(plan, idx, memory.defaults(task["purpose"]) if framx_like else {})}
     user_ids, satisfied, critique, u_user = user_edit(idx, task, ctx, ids, cwd, with_critique=with_critique, votes=votes)
     after = {**user_settings(before, ctx, talk, source_size(idx)), "cuts": cuts_of(idx, user_ids)}
-    ch = feedback.changes(idx, before, after, [])
-    rec = {"round": n, "method": method, **task, "memory": memory, "plan": plan, "ids": ids, "before": before,
+    ch = taste.changes(idx, before, after, [])
+    rec = {"round": n, "method": method, **task, "memory": notes, "plan": plan, "ids": ids, "before": before,
            "seconds": round(seconds(idx, ids), 1), "user_ids": user_ids, "satisfied": satisfied, "after": after,
            "user_seconds": round(seconds(idx, user_ids), 1), "critique": critique,
-           "changes": [feedback.say(o) for o in ch["ops"]], "cost": ch["cost"], "usage": [*usage, *u_user]}
+           "changes": [taste.say(o) for o in ch["ops"]], "cost": ch["cost"], "usage": [*usage, *u_user]}
     if method == "cipher":  # CIPHER keeps an inferred preference per context; an accepted clip keeps what it used
         pref = memory or None
         if ch["ops"]:
@@ -400,24 +400,24 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
         new = method in ("framx-v6", "framx", "framx-critique")
         # Evaluate the one-time per-platform ask() dialog consistently across framx-v6, framx, and framx-critique
         # so the critique ablation isolates rationale-bearing revision examples without dropping stated length/brief.
-        q = feedback.ask(task["purpose"], ch["ops"]) if new else None
-        props = feedback.proposals(idx, ch["ops"], task["purpose"], [], "", kept=rec["user_seconds"] if new else None,
-                                   after=after if grounded else None, seconds=ch["seconds"], output=key,
-                                   source=idx.source, instruction=critique if with_critique else "")
+        q = habits.ask(task["purpose"], ch["ops"]) if new else None
+        props = habits.proposals(idx, ch["ops"], task["purpose"], [], "", kept=rec["user_seconds"] if new else None,
+                                 after=after if grounded else None, seconds=ch["seconds"], output=key,
+                                 source=idx.source, instruction=critique if with_critique else "")
         if q and not any(p.get("kind") == "ask" for p in props):
             props = [*props, q]
-        entry = feedback.log({"output": key, "source": idx.source, "purpose": task["purpose"], "before": before,
+        entry = edit_log.log({"output": key, "source": idx.source, "purpose": task["purpose"], "before": before,
                               "after": after, "ops": ch["ops"], "cost": ch["cost"], "seconds": ch["seconds"],
                               "note": "", "instruction": critique if with_critique else "", "proposals": props})
         keep_props = [p for p in props if p["kind"] != "ask"
                       and (grounded or p["kind"] != "examples")
                       and not (p.get("example_kind") == "revision" and not p.get("instruction"))]
-        kept = feedback.keep([{**p, "edit": entry["id"]} for p in keep_props])
+        kept = memory.keep([{**p, "edit": entry["id"]} for p in keep_props])
         rules = []
         if ch["ops"]:
             # the simulated user cannot be asked, so every rule goes in unconfirmed, as the feedback text says
-            prompt = (f"{feedback.feedback_text(key)}\n\nThe user's profile now:\n"
-                      f"{feedback.profile_text(task['purpose'], include_examples=grounded, rationale_only=True, legacy_rules=not grounded)}"
+            prompt = (f"{briefing.feedback_text(key)}\n\nThe user's profile now:\n"
+                      f"{briefing.profile_text(task['purpose'], include_examples=grounded, rationale_only=True, legacy_rules=not grounded)}"
                       f"\n\nWrite what these changes show for {task['purpose']} clips as at most three short rules, one "
                       "sentence each, about what to keep or cut, tone or pacing. Leave out anything specific to this "
                       "talk. List in replaces the ids of rules a new rule restates or merges. Return an empty list if the "
@@ -428,7 +428,7 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
                 text = rule.get("text") if isinstance(rule, dict) else rule
                 replaces = [str(x) for x in (rule.get("replaces") or [])] if isinstance(rule, dict) else []
                 try:
-                    item = feedback.remember(str(text), task["purpose"], entry["id"], replaces)
+                    item = memory.remember(str(text), task["purpose"], entry["id"], replaces)
                     rules.append({"id": item["id"], "text": item["text"], "replaces": replaces})
                 except (ValueError, LookupError):
                     pass
@@ -436,14 +436,14 @@ def one_round(n: int, task: dict, method: str, sources: Path, out: Path, store: 
             answer, usage = user_answer(task, ctx, q, cwd)
             rec["usage"].append(usage)
             text, pick = " ".join(str(answer.get("answer") or "").split()), str(answer.get("pick") or "").strip()
-            ids = {r["id"] for r in feedback.profile()["rules"]}
+            ids = {r["id"] for r in memory.profile()["rules"]}
             raw_secs = answer.get("seconds")
             secs = float(raw_secs) if raw_secs and 1 <= float(raw_secs) <= 3600 else None
-            feedback.answer(task["purpose"], entry["id"], text if q["content"] else "", [pick] if pick in ids else [],
-                            secs if q["length"] else None)
+            memory.answer(task["purpose"], entry["id"], text if q["content"] else "", [pick] if pick in ids else [],
+                          secs if q["length"] else None)
             rec["asked"] = {"content": q["content"], "length": q["length"], "kept": q["kept"], "guesses": q["guesses"],
                             "answer": text, "pick": pick, "seconds": secs}
-        rec["learned"] = {"kept": [feedback.describe(k) for k in kept], "rules": rules}
+        rec["learned"] = {"kept": [memory.describe(k) for k in kept], "rules": rules}
         if method == "framx-len":
             store.append({"purpose": task["purpose"], "seconds": rec["user_seconds"]})
             (out / "lengths.json").write_text(json.dumps(store, indent=1))
@@ -459,10 +459,10 @@ def chain(method: str, out: Path, sources: Path, task_ids: list[str] | None, see
     store = json.loads(saved.read_text()) if saved.exists() else []
     todo = [t for t in tasks(seed) if not task_ids or t["id"] in task_ids]
     default_user_data = (Path.home() / "Library" / "Application Support" / "framx").resolve()
-    prev_data = feedback.DATA
-    if not os.environ.get("FRAMX_DATA") and feedback.data_dir().resolve() == default_user_data:
-        feedback.DATA = out / "data"
-    data_dir = feedback.data_dir()
+    prev_data = storage.DATA
+    if not os.environ.get("FRAMX_DATA") and storage.data_dir().resolve() == default_user_data:
+        storage.DATA = out / "data"
+    data_dir = storage.data_dir()
     if data_dir.is_symlink():
         raise RuntimeError(f"refusing to run simusers chain against symlinked data_dir: {data_dir}")
     if data_dir.resolve() == default_user_data:
@@ -511,7 +511,7 @@ def chain(method: str, out: Path, sources: Path, task_ids: list[str] | None, see
             print(f"{method} {n:02d} {task['id']:<16} cost {rec['cost']['total']:>4} "
                   f"(words {rec['cost']['words']}, settings {rec['cost']['settings']})", flush=True)
     finally:
-        feedback.DATA = prev_data
+        storage.DATA = prev_data
 
 
 def spawn(methods, run: Path, sources: Path, task_ids: list[str] | None, seed: int, votes: int = 1):
@@ -537,9 +537,9 @@ def noise(run: Path, sources: Path, repeats: int):
     cwd = run / "none" / "cwd"
     with ThreadPoolExecutor(repeats) as ex:
         got = list(ex.map(lambda _: _user_edit_once(idx, first, ctx, first["ids"], cwd), range(repeats)))
-    words = [feedback.distance(feedback.spoken(idx, cuts_of(idx, first["ids"])), feedback.spoken(idx, cuts_of(idx, g[0])))
+    words = [taste.distance(taste.spoken(idx, cuts_of(idx, first["ids"])), taste.spoken(idx, cuts_of(idx, g[0])))
              for g in got]
-    pairs = [feedback.distance(feedback.spoken(idx, cuts_of(idx, a[0])), feedback.spoken(idx, cuts_of(idx, b[0])))
+    pairs = [taste.distance(taste.spoken(idx, cuts_of(idx, a[0])), taste.spoken(idx, cuts_of(idx, b[0])))
              for k, a in enumerate(got) for b in got[k + 1:]]
     result = {"task": first["id"], "original_words_cost": first["cost"]["words"], "repeat_words_costs": words,
               "pairwise_words_between_repeats": pairs, "satisfied": [g[1] for g in got],
@@ -554,8 +554,8 @@ def rescore(run: Path, sources: Path):
         r = json.loads(path.read_text())
         idx = index(sources, r["talk"])
         r["before"]["cuts"], r["after"]["cuts"] = cuts_of(idx, r["ids"]), cuts_of(idx, r["user_ids"])
-        ch = feedback.changes(idx, r["before"], r["after"], [])
-        r["changes"], r["cost"] = [feedback.say(o) for o in ch["ops"]], ch["cost"]
+        ch = taste.changes(idx, r["before"], r["after"], [])
+        r["changes"], r["cost"] = [taste.say(o) for o in ch["ops"]], ch["cost"]
         path.write_text(json.dumps(r, indent=1))
 
 
@@ -575,12 +575,12 @@ def judge_recovery(run: Path, method: str) -> list[dict]:
     out = []
     for ctx in names:
         for purpose in SPEC["contexts"][ctx]["purposes"]:
-            memory = (nearest(store, purpose) if method == "cipher"
-                      else feedback.profile_text(purpose, include_examples=method != "framx-v6",
-                                                 rationale_only=True, legacy_rules=method == "framx-v6"))
+            notes = (nearest(store, purpose) if method == "cipher"
+                     else briefing.profile_text(purpose, include_examples=method != "framx-v6",
+                                                rationale_only=True, legacy_rules=method == "framx-v6"))
             got = "none"
-            if memory:
-                prompt = (f"Notes an editing assistant keeps about a user, to apply to a clip for: {purpose}\n\n{memory}\n\n"
+            if notes:
+                prompt = (f"Notes an editing assistant keeps about a user, to apply to a clip for: {purpose}\n\n{notes}\n\n"
                           f"Which of these preferences about what to keep in a clip do the notes say applies to a "
                           f"{purpose}? Judge only what the notes say for that purpose.\n{options}\n"
                           "Answer none if the notes say nothing about it or point to none of them.")
@@ -724,28 +724,28 @@ def report(run: Path, judge: bool):
         off_all = f"{100 * sum(off) / len(off):.0f}%" if off else "-"
         off_lat = f"{100 * sum(off_later) / len(off_later):.0f}%" if off_later else "-"
         lines.append(f"| {m} | {later_settings} | {off_all} | {off_lat} | {runaways} |")
-    prev_data = feedback.DATA
+    prev_data = storage.DATA
     try:
         for m in (m for m in ("framx-v6", "framx", "framx-critique", "framx-len") if m in data):
-            feedback.DATA = run / m / "data"
-            prof = feedback.profile()
-            sources = feedback.edit_sources()
-            on = [r for r in prof["rules"] if feedback.active(r, sources)]
+            storage.DATA = run / m / "data"
+            prof = memory.profile()
+            sources = edit_log.edit_sources()
+            on = [r for r in prof["rules"] if memory.active(r, sources)]
             lines.append(f"{m} profile at the end: {len(prof['defaults'])} typed defaults, {len(prof['rules'])} rules "
                          f"({len(on)} applying), {len(prof['examples'])} examples; defaults: "
-                         + "; ".join(feedback.describe(d) for d in prof["defaults"]))
-            lines += [f"- [{r['id']}] ({feedback.videos_behind(r, sources)} videos) {r['text']}" for r in on]
+                         + "; ".join(memory.describe(d) for d in prof["defaults"]))
+            lines += [f"- [{r['id']}] ({memory.videos_behind(r, sources)} videos) {r['text']}" for r in on]
         if judge:
             for m in (m for m in ("cipher", "framx-v6", "framx", "framx-critique") if m in data):
                 path = run / f"recovery-{m}.json"
                 if not path.exists():
-                    feedback.DATA = run / m / "data"
+                    storage.DATA = run / m / "data"
                     path.write_text(json.dumps(judge_recovery(run, m), indent=1))
                 got = json.loads(path.read_text())
                 lines.append(f"{m} content preference recovered: {sum(g['right'] for g in got)} of {len(got)} purpose wordings "
                              f"(choices: {' '.join(g['choice'] for g in got)})")
     finally:
-        feedback.DATA = prev_data
+        storage.DATA = prev_data
     (run / "summary.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
 

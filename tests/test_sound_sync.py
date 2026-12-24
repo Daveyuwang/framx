@@ -10,7 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
-from framx import app, capcheck, checks, export, feedback, lessons, media, render, review, self_review, sound, timeline
+from framx import (app, briefing, capcheck, captioning, checks, export, lessons, media, memory, render, review, self_review,
+                   sound, spoken_words, timeline, timeline_checks)
 from tests.helpers import IsolatedTestCase, make_index, make_music, sample_words
 
 
@@ -240,11 +241,11 @@ class TestPinSync(SoundSyncMedia):
         self.assertTrue(all(t.get("lost") for t in stats["tracks"]))
         # Lost voice track produces no speech spans.
         make_index(self.narr, sample_words())
-        self.assertEqual(render.speech_of(n), [])
+        self.assertEqual(spoken_words.speech_of(n), [])
 
     def test_profile_music_defaults_skip_pinned_tracks_and_snap_resolves_before_pin(self):
-        # Save profile music defaults (duck, music_fade, music under) and verify _defaults leaves pinned effect alone.
-        feedback.set_defaults("promo", {"duck": True, "music_fade": 1.5, "music": 16.0})
+        # Save profile music defaults (duck, music_fade, music under) and verify with_defaults leaves pinned effect alone.
+        memory.set_defaults("promo", {"duck": True, "music_fade": 1.5, "music": 16.0})
         tl = {
             "size": "160x90", "fps": 30, "captions": False, "purpose": "promo", "snap": "beats",
             "video": [
@@ -256,7 +257,7 @@ class TestPinSync(SoundSyncMedia):
                 {"source": str(self.music), "start": 0.0, "in": 0.0},
             ],
         }
-        defaulted, applied = render._defaults(tl, True)
+        defaulted, applied = render.with_defaults(tl, memory.defaults("promo"))
         pinned_req = defaulted["audio"][0]
         self.assertNotIn("duck", pinned_req)
         self.assertNotIn("fade_out", pinned_req)
@@ -378,7 +379,7 @@ class TestSplitEdits(SoundSyncMedia):
         words_l = json.loads(Path(res_l["words"]["path"]).read_text())["words"]
         self.assertEqual([w["w"] for w in words_l], ["Hello", "world."])
         self.assertAlmostEqual(words_l[1]["s"], 0.48, places=2)  # 0.0 + (0.68 - 0.20)
-        cues_l = [t for _, _, t in render.plain(render._caption_cues(res_l["timeline"], render.speech_of(res_l["timeline"]))[0])]
+        cues_l = [t for _, _, t in captioning.plain(captioning.caption_cues(res_l["timeline"], spoken_words.speech_of(res_l["timeline"]))[0])]
         self.assertTrue(any("world." in t for t in cues_l))
 
         # J-cut: clip 1 (low, 0.2-1.2 -> 1.0 s) has its end trimmed by clip 2's j_cut=0.45 (to 0.75, dropping "world."
@@ -422,11 +423,11 @@ class TestSplitEdits(SoundSyncMedia):
                     "audio": [audio_entry],
                 }, out, dry_run=True)
                 n = res["timeline"]
-                self.assertEqual([f for f in render.timeline_findings(n) if f["kind"] == "clipped_word"], [])
+                self.assertEqual([f for f in timeline_checks.timeline_findings(n) if f["kind"] == "clipped_word"], [])
                 words = json.loads(Path(res["words"]["path"]).read_text())["words"]
                 self.assertEqual([w["w"] for w in words], ["Hello", "world."])
                 self.assertAlmostEqual(words[1]["s"], 0.48, places=2)
-                cues = [t for _, _, t in render.plain(render._caption_cues(n, render.speech_of(n))[0])]
+                cues = [t for _, _, t in captioning.plain(captioning.caption_cues(n, spoken_words.speech_of(n))[0])]
                 self.assertIn("Hello world.", cues)
 
         # If the voice track is shifted out of sync (not a continuation), both clipped edges are still reported.
@@ -438,7 +439,7 @@ class TestSplitEdits(SoundSyncMedia):
             ],
             "audio": [{"source": str(self.steady), "role": "voice", "start": 1.0, "in": 0.8, "end": 1.8}],
         })
-        clipped = [f for f in render.timeline_findings(shifted) if f["kind"] == "clipped_word"]
+        clipped = [f for f in timeline_checks.timeline_findings(shifted) if f["kind"] == "clipped_word"]
         self.assertEqual(len(clipped), 2)
 
     def test_preview_pcm_cache_key_reacts_to_j_cut_and_l_cut(self):
@@ -634,7 +635,7 @@ class TestSoundSyncIntegration(SoundSyncMedia):
                 {"source": str(self.click), "pin": {"source": str(self.high), "at": 0.2, "sync": 0.05}},
             ],
         }, out)
-        findings = render.timeline_findings(res["timeline"])
+        findings = timeline_checks.timeline_findings(res["timeline"])
         lost = [f for f in findings if f["kind"] == "cue_lost"]
         self.assertEqual(len(lost), 1)
         self.assertEqual(lost[0]["title"], "Sound cue lost its moment")
@@ -910,8 +911,8 @@ class TestSoundSyncRegressions(SoundSyncMedia):
         steady = peak(0.5)
         seam_levels = [peak(t / 1000) / steady for t in range(980, 1020)]
         self.assertGreater(min(seam_levels), 10 ** (-1 / 20))
-        self.assertEqual([f for f in render.timeline_findings(n_trail) if f["kind"] == "clipped_word"], [])
-        cues = [t for _, _, t in render.plain(render._caption_cues(n_trail, render.speech_of(n_trail))[0])]
+        self.assertEqual([f for f in timeline_checks.timeline_findings(n_trail) if f["kind"] == "clipped_word"], [])
+        cues = [t for _, _, t in captioning.plain(captioning.caption_cues(n_trail, spoken_words.speech_of(n_trail))[0])]
         self.assertEqual(cues, ["Before straddle after."])
 
         # 2. All other far-edge split placements keep the reframed pair merged too.
@@ -1140,15 +1141,15 @@ class TestSoundSyncRegressions(SoundSyncMedia):
         ask_id = asked_msg.split("[", 1)[1].split("]", 1)[0]
         # Forgetting an unanswered ask raises ValueError (never TypeError on None at).
         with self.assertRaises(ValueError) as ctx:
-            feedback.forget(ask_id)
+            memory.forget(ask_id)
         self.assertIn("audio 1", str(ctx.exception))
         # Accepting cue_lost works cleanly through profile_text, app.remembers, and forget.
         checks.decide(out, checked["version"], checks._key(issue), True, "clip")
-        prof = feedback.profile_text()
+        prof = briefing.profile_text()
         self.assertIn("audio 1", prof)
         rem = app.remembers()
-        self.assertTrue(any(x["id"] == ask_id and "audio 1" in x["text"] for x in rem["accepted"]))
-        forgot = feedback.forget(ask_id)
+        self.assertIn((ask_id, "cue_lost", {"kind": "audio", "index": 0}), [(x["id"], x["kind"], x["track"]) for x in rem["accepted"]])
+        forgot = memory.forget(ask_id)
         self.assertIn(ask_id, forgot)
 
     def test_capcheck_speech_joins_prevent_false_carryover_on_jl_cuts_and_catch_real_carryover(self):
@@ -1242,8 +1243,8 @@ class TestSoundSyncRegressions(SoundSyncMedia):
         }, out_l)
         st_l = review.state(str(out_l))
         saved_l = review.save(str(out_l), {"settings": st_l["settings"], "clips": [{"i": 0}, {"i": 1}]}, lock)
-        self.assertTrue(any("click.wav is muted" in p for p in saved_l["problems"]))
-        self.assertFalse(any("cuts into" in p for p in saved_l["problems"]))
+        self.assertIn("cue_lost", [p["kind"] for p in saved_l["problems"]])
+        self.assertNotIn("clipped_word", [p["kind"] for p in saved_l["problems"]])
 
         out_j = self.root / "rev-j.mp4"
         render.render_timeline({
@@ -1253,7 +1254,15 @@ class TestSoundSyncRegressions(SoundSyncMedia):
         }, out_j)
         st_j = review.state(str(out_j))
         saved_j = review.save(str(out_j), {"settings": st_j["settings"], "clips": [{"i": 0}, {"i": 1}]}, lock)
-        self.assertTrue(any("world." in p for p in saved_j["problems"]))
+        self.assertIn({"word": "world."}, [p.get("facts") for p in saved_j["problems"]])
+        # A plain cut of one take names only the words it clips and the clips that say the same thing.
+        again = self.root / "again.mp4"
+        render.render_timeline({
+            "size": "160x90", "fps": 30, "captions": False, "loudness": None,
+            "video": [{"source": str(self.low), "in": 0.2, "out": 1.2}, {"source": str(self.low), "in": 0.4, "out": 1.2}],
+        }, again)
+        saved = review.save(str(again), {"settings": review.state(str(again))["settings"], "clips": [{"i": 0}, {"i": 1}]}, lock)
+        self.assertEqual([(p["at"], p["facts"]) for p in saved["problems"] if p["kind"] == "repeated_words"], [(1.0, {"clips": [1, 2]})])
 
         # 2. _splits preserves valid abutting overhangs, near-length overhangs, and new default-duration end cards,
         # and drops invalid overhangs after sequence quantization or far-edge transitions.

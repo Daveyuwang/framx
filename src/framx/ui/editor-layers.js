@@ -1,8 +1,12 @@
 import { tx } from "./i18n.js";
 import { api, clock, h, icon, mins, plural, secs, shape, toast, when } from "./api.js";
-import { captionStyle, shapeOf, titlePoint } from "./stage-geometry.js";
-import { clipChanged, deriveTimeline, restyle, said, TEXT_POSITIONS } from "./draft.js";
-import { HOLD, PLACES, REV_BY, round2, sentenceCase } from "./editor-utils.js";
+import { editList } from "./edit-list.js";
+import { captionStyle, clearPlaces, shapeOf, titlePoint } from "./stage-geometry.js";
+import { clipChanged, deriveTimeline, followShots, hides, nextFrame, putLayer, restyle, said, strays, TEXT_POSITIONS } from "./draft.js";
+import { HOLD, PLACES, REV_BY, round2, round3, sentenceCase } from "./editor-utils.js";
+import { cutInTwo } from "./timeline-edit.js";
+
+const TITLE_BOX = "#101620C8"; // the box framx puts behind a label in a corner
 
 export function createLayers(context, studio) {
   const {
@@ -118,7 +122,7 @@ export function createLayers(context, studio) {
     }, icon("plus"), tx("ui.addMusic"));
     const level = st.sound.loudness !== null && st.sound.loudness !== undefined
       ? h("p", { class: "hint num" }, tx("layers.theWholeClipPlaysAtLufs", st.sound.loudness.toFixed(1), st.sound.peak.toFixed(1))) : null;
-    const canClean = d.clips.some(c=>!c.removed && c.kind==="clip" && !c.mute)
+    const canClean = st.talk_on_screen || d.clips.some(c=>!c.removed && c.kind==="clip" && !c.mute)
       || d.audio.some(a=>a.role==="voice" && !a.removed);
     const clean = canClean || d.set.voice_clean ? h("label", {class:"opt"}, h("input", {
       type:"checkbox", checked:!!d.set.voice_clean,
@@ -133,7 +137,7 @@ export function createLayers(context, studio) {
     if (!line || ui.busy) return;
     const fps = server.clip.fps || 30;
     const first = line.start === server.clip.subtitles?.[line.i]?.start ? line.frame : null;
-    const t = ((first ?? Math.ceil(line.start * fps - 1e-6)) + .1) / fps;
+    const t = first != null ? first / fps : nextFrame(line.start, fps);
     if (shell.classList.contains("focus-view")) { studio.viewer.seekTimeline(t); return; }
     studio.stage.pause();
     if (studio.stage.live || (ui.timeline?.timingIntact && t < server.clip.duration)) seek(t);
@@ -158,6 +162,45 @@ export function createLayers(context, studio) {
     if (shell.classList.contains("focus-view")) toggleViewer();
     selectSubtitle(bad.index);
     return false;
+  }
+
+  // A title, picture or sound has to start before the video ends. A subtitle past it would never show.
+  function validLayers() {
+    if (!validSubtitles()) return false;
+    const { audio, overlays, total } = deriveTimeline(server.clip, draft());
+    const late = [...overlays, ...audio].find((x) => x.start >= total);
+    const behind = strays(server.clip, draft()).some((x) => x.late && (x.kind !== "subtitles" || !x.to.removed));
+    if (!late && !behind) return true;
+    if (shell.classList.contains("focus-view")) toggleViewer();
+    if (behind) {
+      studio.viewer.showSetting(".strays button");
+      strayNotice.scrollIntoView({ block: "start" });
+    } else {
+      studio.viewer.showSetting(late.draftOverlayIndex != null ? `[data-overlay="${late.draftOverlayIndex}"]` : `[data-audio="${late.draftAudioIndex}"]`);
+      toast(tx("layers.startsAfterTheVideoEnds", late.text || late.name), true);
+    }
+    return false;
+  }
+
+  // Shots moved and what was saved on them did not. One step puts it all back.
+  const strayText = h("p");
+  const strayNotice = h("div", { class: "notice strays", role: "status", hidden: true }, strayText,
+    h("button", {
+      class: "small", type: "button",
+      onclick: () => {
+        mutate((n) => followShots(server.clip, n), { redrawScript: studio.shell.hasScriptPane(), redrawSide: true });
+        el.side.querySelector(".clip-item, .inspector summary")?.focus({ preventScroll: true });
+      },
+    }, tx("layers.moveWithTheShots")));
+
+  function drawStrays() {
+    const found = strays(server.clip, draft());
+    const late = found.filter((x) => x.late).length;
+    const items = plural(late || found.length, tx("layers.item"));
+    strayNotice.hidden = !found.length;
+    strayNotice.classList.toggle("warn", late > 0);
+    strayText.textContent = [late ? tx("layers.itemsPastTheEnd", items) : tx("layers.itemsLeftBehind", items),
+      found.some((x) => x.to.removed) && tx("layers.itemsOnARemovedShot")].filter(Boolean).join("");
   }
 
   function addSubtitleHere() {
@@ -193,29 +236,49 @@ export function createLayers(context, studio) {
       ...draftField(round2(value*100),(n,v)=>apply(n,Number((v/100).toFixed(3))),parse,sync),
     }));
   }
-  function textMetrics(o,i,sync) {
-    const { xy } = titlePoint(o,server.clip.overlays[o.i]);
-    const coord = (key,k) => fraction(key,tx("layers.title")+key,xy[k],0,100,(n,v)=>{
-      const row = n.overlays[i];
-      const point = [...titlePoint(row,server.clip.overlays[row.i]).xy];
-      point[k] = v;
-      row.position = point;
+  const shown = i => studio.layout.layer(i);
+  const put = (n,i,values) => putLayer(server.clip,n,i,values,shown(i));
+  const textPoint = i => titlePoint(shown(i),shown(i).laid || server.clip.overlays[shown(i).i]).xy;
+  function textMetrics(i,sync) {
+    const coord = (key,k) => fraction(key,tx("layers.title")+key,textPoint(i)[k],0,100,(n,v)=>{
+      put(n,i,{position:textPoint(i).with(k,v)});
     },undefined,sync);
     return h("div",{class:"layer-fields"},coord("X",0),coord("Y",1),
-      fraction(tx("ui.size"),tx("layers.titleSize"),o.size ?? .06,1,40,(n,v)=>{ n.overlays[i].size = v; }));
+      fraction(tx("ui.size"),tx("layers.titleSize"),shown(i).size ?? .06,1,40,(n,v)=>put(n,i,{size:v})));
   }
-  function pictureMetrics(o,i,sync) {
+  function textLook(o, i) {
+    const colour = o.color || "#FFFFFF"; // The picker has no transparency. A see-through colour keeps its own.
+    const toggle = (label, checked, apply) => h("label", { class: "check" }, h("input", {
+      type: "checkbox", checked, onchange: e => mutate(n => apply(n.overlays[i], e.target.checked)),
+    }), label);
+    return h("div", { class: "inline" },
+      h("label", { class: "check" }, h("input", {
+        type: "color", ...draftField(colour.slice(0, 7).toLowerCase(), (n, v) => {
+          n.overlays[i].color = v.toUpperCase() + colour.slice(7);
+        }),
+      }), tx("layers.colour")),
+      toggle(tx("inspector.onABox"), !!o.background, (row, on) => {
+        row.background = on ? server.clip.overlays[row.i]?.background || server.clip.title_style?.background || TITLE_BOX : null;
+      }),
+      toggle(tx("layers.bold"), o.bold !== false, (row, on) => { row.bold = on; }));
+  }
+  function pictureMetrics(i,sync) {
     const names = ["X","Y",tx("ui.width"),tx("ui.height")];
-    return h("div",{class:"layer-fields"},names.map((key,k)=>fraction(key,tx("layers.picture")+key,o.box[k],
-      k<2 ? 0 : .1,100,(n,v)=>{ n.overlays[i].box[k] = v; },
-      v=>draft().overlays[i].box[(k+2)%4]+v<=1.00001,sync)));
+    return h("div",{class:"layer-fields"},names.map((key,k)=>fraction(key,tx("layers.picture")+key,shown(i).box[k],
+      k<2 ? 0 : .1,100,(n,v)=>put(n,i,{box:shown(i).box.with(k,v)}),
+      v=>shown(i).box[(k+2)%4]+v<=1.00001,sync)));
   }
   function subtitleMetrics() {
     const d = draft(), st = server.clip;
-    const look = captionStyle(st,d,shapeOf(st,d));
+    const look = captionStyle(st,d,shapeOf(st,d),ui.timeline?.caption_look);
     return h("div",{class:"layer-fields"},
-      fraction(tx("ui.bottom"),tx("layers.subtitleBottom"),look.bottom,10,100,(n,v)=>restyle(n.set,{position:v})),
+      fraction(tx("ui.bottom"),tx("layers.subtitleBottom"),look.bottom,10,100,(n,v)=>restyle(n.set,{position:v}),
+        undefined,()=>el.side.querySelector("[data-clear]")?.remove()),
       fraction(tx("ui.size"),tx("layers.subtitleSize"),d.set.caption_style?.size ?? 1,50,200,(n,v)=>restyle(n.set,{size:v})));
+  }
+  function clearNote() { // why some lines sit elsewhere
+    const [place] = clearPlaces(server.clip,draft(),shapeOf(server.clip,draft()));
+    return place && h("p",{class:"hint","data-clear":true},tx("layers.clearOfText",clock(place[0])));
   }
 
   function layerControls(o, i) {
@@ -235,18 +298,15 @@ export function createLayers(context, studio) {
       onchange: () => {
         const preset = presets.find(([key]) => key === place.value);
         if (!preset) return;
-        mutate(n => {
-          if (text) n.overlays[i].position = preset[0];
-          else n.overlays[i].box = [...preset[2]];
-        }, { redrawSide: true });
+        mutate(n => put(n, i, text ? { position: preset[0] } : { box: [...preset[2]] }), { redrawSide: true });
         el.side.querySelector(`[data-overlay="${i}"] .layer-position select`)?.focus({ preventScroll: true });
       },
     }, h("option", { value: "", disabled: true }, tx("ui.custom")),
     presets.map(([key, label]) => h("option", { value: key }, label)));
     // Numeric changes keep focus while the selected preset follows the new coordinates.
     const sync = () => {
-      const row = draft().overlays[i];
-      const match = text ? row.position : PLACES.find(([, , box]) => box.every((v,k) => row.box[k] === v))?.[0];
+      const { position, box } = shown(i);
+      const match = text ? position : PLACES.find(([, , fixed]) => fixed.every((v,k) => box[k] === v))?.[0];
       place.value = typeof match === "string" ? match : "";
     };
     sync();
@@ -258,9 +318,16 @@ export function createLayers(context, studio) {
         onchange: e => mutate(n => { n.overlays[i].blend = e.target.value; }),
       }, modes.map(([v, label]) => h("option", { value: v, selected: v === (o.blend || "normal") }, label)))));
     }
-    const metrics = text ? !o.panel_box && textMetrics(o, i, sync)
-      : o.kind === "media" && !o.moving && pictureMetrics(o, i, sync);
-    return [times, metrics];
+    const faces = o.kind === "media" && !o.sequence && h("label", { class: "opt" }, h("input", {
+      type: "checkbox", checked: hides(server.clip, o).faces,
+      onchange: e => {
+        mutate(n => { n.overlays[i].hide = { ...structuredClone(hides(server.clip, n.overlays[i])), faces: e.target.checked }; }, { redrawSide: true });
+        el.side.querySelector(`[data-overlay="${i}"] .opt input`)?.focus({ preventScroll: true });
+      },
+    }), tx("blur.blurFaces"));
+    const metrics = text ? !o.panel_box && textMetrics(i, sync)
+      : o.kind === "media" && !o.moving && pictureMetrics(i, sync);
+    return [times, metrics, faces, text && textLook(o, i)];
   }
 
   function textForm() {
@@ -285,10 +352,10 @@ export function createLayers(context, studio) {
       type: "button",
       onclick: () => {
         const dur = ui.timeline?.total || server.clip.duration || 0;
-        const end = Math.round(Math.min(dur, Math.max(0.1, studio.stage.time() + 3)) * 10) / 10;
-        const t = Math.round(Math.max(0, Math.min(studio.stage.time(), end - 0.1)) * 10) / 10;
+        const t = Math.max(0, Math.min(studio.stage.time(), dur - 0.1)), end = round3(Math.min(dur, t + 3));
         mutate((n) => {
-          n.overlays.push({ i: null, kind: "text", text: "", start: t, end: Math.max(t + 0.1, end), position: "top", removed: false });
+          n.overlays.push({ i: null, kind: "text", text: "", start: t, end: Math.max(t + 0.1, end), position: "top",
+            ...server.clip.title_style, removed: false });
         }, { redrawSide: true });
         [...document.querySelectorAll('input[data-field="overlay"]')].pop()?.focus();
       },
@@ -317,28 +384,27 @@ export function createLayers(context, studio) {
     if (saved.kind === "sequence") { toast(tx("layers.toHoldASequenceFrameAdd"), true); return; }
     if (saved.kind !== "clip") { toast(tx("layers.thatClipIsAStillAlready"), true); return; }
     if (!intact) { toast(tx("layers.saveTheChangesToThisClip"), true); return; }
-    const speed = saved.speed || 1;
-    const at = round2(saved.reverse ? saved.out - (t - saved.t) * speed : saved.in + (t - saved.t) * speed);
+    const { fps } = server.clip, passed = Math.round((t - saved.t) * fps), played = (frames) => frames / fps * (saved.speed || 1);
+    const cut = round3(saved.in + played(passed)), middle = played(passed + .5);
+    // The picture on screen: a frame of the movie shows the last one that is due before its middle.
+    const at = round3((saved.reverse ? saved.out - middle : saved.in + middle) - .001);
     const name = saved.source.split("/").pop();
     mutate((n) => {
       const row = n.clips[r];
-      const hold = { i: null, kind: "freeze", source: row.source, media_id: row.media_id, picture: row.picture, at, d: HOLD, newD: HOLD, label: `${name} held at ${at}`,
-        words: [], first: null, last: null, transition: null, removed: false };
+      const hold = { i: null, kind: "freeze", source: row.source, media_id: row.media_id, picture: row.picture, at, d: HOLD, newD: HOLD,
+        words: [], first: null, last: null, transition: null, removed: false,
+        ...Object.fromEntries(["hide", "look", "split", "filtered", "own_fit", "own_focus", "background"]
+          .filter((key) => row[key]).map((key) => [key, structuredClone(row[key])])) };
       let parts = null; // the clip split at the held frame, so the hold sits where the playhead is
+      let first = cut - row.in < 0.1; // the hold goes before the clip and comes in as the clip did
       if (said(row)) {
         const k = row.words.findLast((w) => w.k >= row.first && w.k <= row.last && w.s <= at)?.k;
-        if (k !== undefined && k < row.last) {
-          const first = { ...row, last: k };
-          delete first.l_cut;
-          parts = [first, studio.clips.makeContinuation(row, { first: k + 1 })];
-        }
-      } else if (!saved.reverse && at - row.in >= 0.1 && row.out - at >= 0.1) {
-        const first = { ...row, out: at };
-        delete first.l_cut;
-        parts = [first, studio.clips.makeContinuation(row, { in: at })];
-      }
+        first ||= k === undefined;
+        if (!first && k < row.last) parts = cutInTwo(server.clip, n, row, { last: k }, { first: k + 1 });
+      } else if (!first && !saved.reverse && row.out - cut >= 0.1) parts = cutInTwo(server.clip, n, row, { out: cut }, { in: cut });
+      if (first) [hold.transition, row.transition] = [row.transition, null];
       if (parts) n.clips.splice(r, 1, parts[0], hold, parts[1]);
-      else n.clips.splice(r + 1, 0, hold);
+      else n.clips.splice(first ? r : r + 1, 0, hold);
     }, { redrawScript: true, redrawSide: true });
     toast(tx("layers.holdsTheFrameAtForS", clock(t), HOLD, studio.shell.hasScriptPane() ? tx("layers.changeHowLongUnderClips") : tx("layers.changeHowLongInInspector")));
   }
@@ -380,19 +446,40 @@ export function createLayers(context, studio) {
   }
 
   function versionsForm() {
-    const list = server.clip?.history || [];
-    if (!list.length) return [];
-    return [
-      h("div", { class: "items" }, list.map((rev) => h("div", { class: "ver-row" },
-        h("span", { class: "k" }, rev.id),
-        h("span", {}, h("b", {}, REV_BY[rev.by] || rev.by),
-          h("span", { class: "meta num" }, `${secs(rev.duration)}, ${shape(rev.size)}, ${plural(rev.clips, tx("ui.clipCount"))}, ${when(rev.time)}`),
-          rev.outside?.length ? h("span", { class: "meta" }, tx("layers.hadChangesMadeOutsideFramxRevert", rev.outside.join("; "))) : null),
+    const st = server.clip;
+    const row = (rev, note, action) => h("div", { class: "ver-row", "data-save": rev.id || "now" },
+      h("span", { class: "k" }, rev.id || tx("layers.now")),
+      h("span", {}, h("b", {}, REV_BY[rev.by] || rev.by),
+        h("span", { class: "meta num" }, `${secs(rev.duration)}, ${shape(rev.size)}, ${plural(rev.clips, tx("ui.clipCount"))}, ${when(rev.time)}`), note),
+      action);
+    return h("div", { class: "items" }, row({ ...st.saved, duration: st.duration, size: st.size, clips: st.clips.length }),
+      st.history.map(rev => row(rev, [
+        rev.draft ? h("span", { class: "meta" }, tx("layers.unsavedChangesHereLastEdited", when(rev.draft))) : null,
+        rev.outside?.length ? h("span", { class: "meta" }, tx("layers.hadChangesMadeOutsideFramxRevert", rev.outside.join("; "))) : null],
         h("button", {
           class: "quiet small", type: "button", disabled: ui.busy,
           onclick: () => studio.project.revertTo(rev.id),
-        }, tx("ui.revert"))))),
-    ];
+        }, tx("ui.revert")))));
+  }
+
+  // What each save changed. framx rebuilds the earlier timelines for this, so it waits until the list is open.
+  let saves = null;
+  async function listSaves(section) {
+    const { version } = server.clip;
+    if (!section.open) return;
+    if (saves?.version !== version) saves = { version, found: api(`clips/${server.clipId}/history`) };
+    try {
+      const { version: read, saves: found } = await saves.found;
+      if (read !== version || section.querySelector(".saves")) return;
+      for (const [id, changes] of Object.entries(found)) {
+        section.querySelector(`[data-save="${id}"]`)?.append(h("div", { class: "saves" },
+          !changes ? h("p", { class: "hint" }, tx("layers.filesMoved"))
+            : changes.total_edits ? editList(changes) : h("p", { class: "hint" }, tx("layers.noTimelineChanges"))));
+      }
+    } catch (err) {
+      saves = null;
+      if (section.isConnected) toast(err.message, true);
+    }
   }
 
   function exportForm() {
@@ -428,7 +515,7 @@ export function createLayers(context, studio) {
   }
 
   return {
-    addSubtitleHere, atPlayhead, exportForm, pictureForm, previewSubtitle, removeSubtitle, selectSubtitle,
-    soundForm, textForm, subtitleMetrics, validSubtitles, versionsForm,
+    addSubtitleHere, atPlayhead, drawStrays, exportForm, pictureForm, previewSubtitle, removeSubtitle, selectSubtitle,
+    soundForm, strayNotice, textForm, subtitleMetrics, clearNote, validLayers, listSaves, versionsForm,
   };
 }

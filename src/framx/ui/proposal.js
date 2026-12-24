@@ -1,7 +1,7 @@
 import { tx } from "./i18n.js";
 import { api, h, icon } from "./api.js";
 import { describeFrameMove } from "./draft.js";
-import { frameViewer, movieURL, savedNotes } from "./compare.js";
+import { counterpart, frameViewer, movieURL, savedNotes } from "./compare.js";
 
 // A repair has its own player. Retire the previous attempt only after the new one can play.
 export function createProposal(shell, onAccept, onDiscard) {
@@ -175,9 +175,7 @@ export function createProposal(shell, onAccept, onDiscard) {
     function switchSide(old) {
       pairMode(false);
       if (old === oldSide) return;
-      const a = alignment[0];
-      const shift = a ? a.before_s[0] - a.after_s[0] : 0;
-      play(old, a ? player.currentTime + (old ? shift : -shift) : 0, job.delivered && player.paused);
+      play(old, counterpart(alignment, player.currentTime, oldSide), job.delivered && player.paused);
     }
     function play(old, seek, inspect = false) {
       oldSide = old;
@@ -201,9 +199,9 @@ export function createProposal(shell, onAccept, onDiscard) {
         if (c.kind === "insert") return c.track === "mix" ? tx("proposal.audioAdded") : job.delivered ? tx("proposal.addedToEdit") : tx("proposal.addedToProposal");
         const value = c.offset_s != null ? " " + Math.round(c.offset_s * 1000) + tx("proposal.ms")
           : Math.abs(c.gain_db) >= 0.05 ? " " + c.gain_db.toFixed(1) + " dB" : "";
-        const labels = { replace: "changed", shift: "shifted", mute: "muted", resize: "resized",
-          black: tx("proposal.wentBlack"), detail_loss: tx("proposal.lostDetail") };
-        return (c.track === "mix" ? tx("ui.audio") : tx("ui.picture")) + " " + (labels[c.kind] || c.kind) + value;
+        const labels = { replace: tx("proposal.changed"), shift: tx("proposal.shifted"), mute: tx("proposal.muted"),
+          resize: tx("proposal.resized"), level: tx("proposal.level"), black: tx("proposal.wentBlack"), detail_loss: tx("proposal.lostDetail") };
+        return (c.track === "mix" ? tx("ui.audio") : tx("compare.picture")) + " " + (labels[c.kind] || c.kind) + value;
       });
       const unique = [...new Set(kinds)];
       const reviewed = finding?.move === "frame" || finding?.move === "camera"

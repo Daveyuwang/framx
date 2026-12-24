@@ -4,7 +4,11 @@ These notes describe how framx composites transparent media, reads numbered fram
 
 ## Rendering
 
-The renderer uses the bundled FFmpeg's filter graph, rational frame times and a 48 kHz stereo mix. It decodes a VP8 or VP9 input with libvpx when the input's video stream declares alpha. Overlays, padded clips and held frames keep transparent and partially transparent pixels. A media overlay's filters run before the result is fitted into its box. Audio effects run on the retimed and looped track, so a fade or delay continues through a loop seam.
+The renderer uses the bundled FFmpeg's filter graph, rational frame times and a 48 kHz stereo mix. It decodes a VP8 or VP9 input with libvpx when the input's video stream declares alpha. Overlays, clips and held frames keep transparent and partially transparent pixels. A still picture whose alpha channel is opaque all over counts as opaque. Every `overlay` filter names its layer's colours as straight. Left to guess, FFmpeg 9 takes them as premultiplied when another picture in the graph is, and draws the layer 16 levels too dark. A media overlay's filters run before the result is fitted into its box. Audio effects run on the retimed and looped track, so a fade or delay continues through a loop seam.
+
+A camera move over a photo starts from one picture that is already scaled, coloured and cut to the area that the camera reaches. When the file stores one colour for four pixels, the colour stays at that size and lies on every second pixel, where `perspective` expects it. The picture goes through 4:4:4 on the way. FFmpeg 9 ignores the position of the colour when it converts RGB straight to 4:2:0, and on Apple silicon it can crash there at an odd height.
+
+Footage whose pixels are not square is scaled as it is read, and the rest of framx works with that size. As in browsers, one side grows and the other stays, so 720×480 with 40:33 pixels becomes 872×480. [HTML standard on anamorphic video](https://html.spec.whatwg.org/multipage/media.html#concept-video-intrinsic-width) The `filters` of a clip or an overlay still run on the picture as the file stores it. This keeps crops and corrections that an earlier edit wrote in pixels.
 
 Media overlays default to `normal`. For `multiply`, `screen` and `add`, the renderer converts HDR to SDR before blending and computes each channel in display-referred, non-linear SDR RGB. Let `D` be the opaque backdrop and `S` the straight source colour, each scaled from 0 to 1. Multiply gives `B = D × S`. Screen gives `B = 1 − (1 − D) × (1 − S)`. Add gives `B = min(1, D + S)` per channel. The output is `D + A × (B − D)`, where `A` is source alpha × overlay opacity × fade. Each layer sees the layers already drawn below it. [W3C compositing equations](https://www.w3.org/TR/compositing-1/#blending)
 
@@ -35,6 +39,18 @@ Whole-program loudness, ducking history and stateful FFmpeg filters can depend o
 MP4 previews play in the native review app. FFmpeg can read the lossless H.264 MOV previews for exact comparisons of the rendered 4:2:0 pixels and float PCM. AVFoundation on the development Mac could not decode that lossless H.264 profile. Tests compare the samples and frames through a dissolve, subtitles, waveform, loop and final one-frame range.
 
 A ten-minute edit of the 960×720 AV1 TED source used a 320×240 output at 30 fps, a muted source and a revised text overlay near the end. Rendering all 18,000 output frames took 119.76 s. Previewing frames 17,940 to 18,000 took 2.44 s. FFmpeg reported 35,462,006 compressed video packet bytes and 18,005 frames decoded for the full edit, versus 595,259 bytes and 223 frames for the preview, including timestamp probes. All 60 decoded output frames matched byte for byte. This was one run on the shared development Mac under load. [Reproduction script](../eval/range_bench.py)
+
+## Saves that encode only the change
+
+A 2-minute, 1080p, 30 fps edit of a real talk has 12 shots, 40 written subtitles and 4 titles. Changing the words of one title changes 90 of its 3,600 frames. The nearest keyframes are 500 frames apart, so framx encodes 500 and copies 3,100. On an Apple M5 the save took 3.4 s. Encoding the whole movie took 19.3 s.
+
+A 5-minute, 720p, 30 fps cut of one take has 89 burned-in caption lines and 2 titles. Each edit in this table starts from the one above it. The times are for `edit_video` with its comparison and check on the same Mac. Before this change, framx copied frames only up to the cut and from the next shot on.
+
+| Edit | Frames encoded | Time | Frames encoded before | Time before |
+| --- | ---: | ---: | ---: | ---: |
+| Cut a 3.5 s sentence | 467 of 8,894 | 9.8 s | 6,217 | 24.8 s |
+| Take 2.4 s off the start | 501 of 8,821 | 10.0 s | 3,571 | 18.8 s |
+| Cut two passages | 1,015 of 8,586 | 11.5 s | 6,086 | 24.8 s |
 
 ## Findings from the first briefs
 
@@ -103,7 +119,7 @@ DaVinci Resolve 21.2.1 (free, macOS) imported two FCPXML 1.9 and two OTIO timeli
 | Output frame | framx render | Resolve FCPXML | Resolve OTIO |
 |---:|---|---|---|
 | 0 | A 30, padded | A 30, centered 12 px higher | A 30, same offset |
-| 15 | A 45, kite, subtitle | A 45, kite in its box, narration picture visible in the bars | A 45, large centered kite |
+| 15 | A 45, kite, subtitle | A 45, kite 40 px right of its box, narration picture visible in the bars | A 45, large centered kite |
 | 38 | A 68, kite, subtitle | A 68, kite darker than the reference | A 68, large centered kite |
 | 75 | A 105, voice over music | A 105, narration picture in the bars | A 105, black bars |
 | 82 | A 112 and B 66 dissolve | Both source numbers present, framing differs | Dissolve present, with the source labels overlapping |
@@ -120,5 +136,9 @@ Resolve imported the separate SRT as one editable subtitle on each 30 fps refere
 A second native FCPXML render used an audio element for narration taken from a video and an explicit scale on a fitted picture. The narration picture disappeared and the focused crop and held frame filled the canvas. The waveform comparison recovered the same voice and music gains as in the first FCPXML render. The one-frame retiming difference and the overlay blend differences remain visible in the native comparison.
 
 The 0.4.4 FCPXML export expresses the caption offset as a percentage of the fitted picture height. In the 640 × 480 edit, the 360-row picture occupied rows 72 through 431 in both the framx and Resolve renders on all 78 frames before the dissolve. The 0.4.3 Resolve render placed it on rows 60 through 419. A second native import matched the same edges with 320 × 180 and 1280 × 720 source clips.
+
+Resolve and Final Cut Pro read the position of a picture in different units. Both fit the picture to the frame and scale it around its middle. [Final Cut Pro](https://developer.apple.com/documentation/professional-video-applications/adjust-transform) moves it by hundredths of the frame’s height in both directions. Resolve then takes only the share of that distance that its fitted picture has of the frame’s width, or height. The Resolve renders of the 640 × 480 edit fit this rule. The padded picture needs −3.33 to move 12 px, and the focused crop is 1.5 px off. The square kite, whose fitted picture is 480 px wide, belongs in columns 127 to 199 and appeared in columns 168 to 239. A picture with the frame’s shape sits in the same place in both apps, which had hidden the difference.
+
+Exports now contain one FCPXML file for each app. A test lays the source pictures by each rule and compares them with the movie’s own frames, for crops that follow a subject, push-ins, cameras, padded pictures and overlays. In 209 random edits with sides of 360 to 640 px, all 5,160 compared pictures were within 4 px of their place. The renderer crops at even pixels, and a push-in enlarges that step. The keyframes and the new Resolve file have not been opened in an editor yet.
 
 The smaller edit used a gray PNG over two stills, with Multiply for the first second and Screen for the second. Its native size was 320 × 180 at 10 fps. All three original files were present. Resolve’s FCPXML render showed Media Offline in both halves. The OTIO render showed flat gray across the join, obscuring the title. With the importer defaults, the Quick Exports were 256 × 256, at 10 fps for FCPXML and 30 fps for OTIO. The cause of the offline stills is unresolved.

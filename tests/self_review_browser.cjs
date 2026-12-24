@@ -121,7 +121,7 @@ print(json.dumps(dict(type="item.completed", item=dict(type="agent_message", tex
         assert.ok(await protect.evaluate(el => el === document.activeElement));
         await field.fill("Does the title give away the name? Feedback only.");
         await send.click();
-        await dialog.getByText("0.50 s · The name is already visible.").waitFor();
+        await dialog.getByText("The name is already visible. (0:00.5)").waitFor();
         assert.equal(await button("Use this cut").count(), 0);
         assert.equal(requests.at(-1).rules.preserve[0].track, "picture");
         await button("Close").click();

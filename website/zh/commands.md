@@ -26,11 +26,23 @@ framx edit-video revised.mp4 --video titled.mp4 \
 
 录音搜索优先找整句，找不到时才按关键词匹配。看 `best_match` 和 `match_type`，连同上下文一起判断。加 `--listen hit.wav` 能从最佳匹配前一秒开始试听。MCP 对应 `listen_from="match"`。转写漏了标点时，framx 会尝试按原声停顿拆开长段。
 
-知道首尾两句原话时，可以用 `--quote-range "我们到达时" "收拾好行李"`，两句和中间内容都会保留。MCP 写成 `quotes={"from":"我们到达时","through":"收拾好行李"}`。保留开头、只改结尾时，省略 `from` 或使用 `--quote-range "" "收拾好行李"`。如果上一版用的是镜头原声，工具会按那一版的播放顺序查找。
+知道首尾两句原话时，可以用 `--quote-range "我们到达时" "收拾好行李"`，两句和中间内容都会保留。MCP 写成 `quotes={"from":"我们到达时","through":"收拾好行李"}`。保留开头、只改结尾时，省略 `from` 或使用 `--quote-range "" "收拾好行李"`。对已经剪好的视频，工具按播放顺序查找镜头原声和旁白，配乐在剪口处接着往下放。
 
 同一句说了几遍时，从 `prepare_edit` 的结果里选对应的句子编号，从 1 开始。在 `edit_video` 里传入原片、版本号以及 `selection`，其中包含 `transcript` 标识和按播放顺序排列的 `sentences` 数组。命令行用 `--selection pick.json`。相邻句之间保留原来的停顿。长录音可以先省略查询词，按各段原文样例和偏移量找内容。改过转写后重新读取。
 
 只删某一次口误时，先用 `framx prepare-edit INPUT --words --json` 找到原片里那一句或那个词的编号。把原片和版本号传给 `edit-video`，加上 `--remove '{"transcript":"<ID>","sentences":[2],"words":[32]}'`，把示例里的 ID 和编号换成刚才查到的值。已知时间段也可直接用 `--remove '[[2,4]]'`。按 `removed` 里的 `at` 在成片里试听剪口。需要字幕时加 `--captions`。
+
+想把英文里的 um、uh 都剪掉，用 `--remove fillers`。转写里没写出来的也能找到，剪完每一处都会再听一遍，确认前后的词还完整。想先看清单，加 `--dry-run`。想顺便缩短长停顿，加 `--max-pause 0.5`。目前只支持英文。
+
+只想消音、不动画面和时长，用 `--mute-parts '["big shot",[12.3,12.8]]'`。每次说到这几个词都会消音，12.3 到 12.8 秒也会消音。
+
+想把人脸都模糊掉，用 `--hide-faces`。之后再剪、放大或换画幅，人脸也一直是模糊的。`--no-hide-faces` 可以恢复。只想模糊某个片段，用编辑器里的 [**Inspector → Blur**](../cut/#blur)。很小、很糊或侧过去的脸可能会漏掉，发布前请先看一遍成片。
+
+屏幕上的地址、密钥，用 `--hide-areas '[{"box":[0.6,0.05,0.35,0.06],"start":3,"end":8}]'` 遮住。`box` 依次是左、上、宽、高占画面的比例，时间按这条视频的秒数算。在聊天里直接说位置和时间就行。
+
+想让慢动作顺滑不卡顿，用 `--speed 0.5 --smooth`。原片缺少的画面由 framx 补上。动作很快的地方，请在成片里再看一眼。
+
+想做观众能自己开关的字幕，用 `--subtitle-tracks '[{"source":"/work/en.srt","language":"en"},{"source":"/work/ja.srt","language":"ja"}]'`。画面和声音原样保留，之后再剪，字幕也会跟着走。想把字幕直接画在画面上，用 `--subtitles /work/en.srt`。
 
 想改上一版，忘了放在哪？用 `framx app --inspect --query "Turn it up"` 或 `app(action="inspect", query="Turn it up")` 按片名、标题或原话找成片。先对照日期、画幅和版本号再改。也可以直接在 **Library** 里搜索，点击结果下的时间跳到对应画面。
 

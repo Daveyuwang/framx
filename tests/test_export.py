@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 from framx import media, render
-from framx.export import box_place, export
+from framx.export import export
 from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
@@ -109,7 +109,7 @@ class TestExport(IsolatedTestCase):
         review.adopt(out, "black and white")
         notes = "\n".join(export(out)["notes"])
         self.assertIn("two crops of one picture in clip 1", notes)
-        self.assertIn("A colour or picture behind a picture becomes black bars", notes)
+        self.assertIn("A colour or picture behind a picture becomes black", notes)
         self.assertNotIn("blurred fill", notes)  # the blurred card is a still of the render
         self.assertIn("own.ass is left out", notes)
         self.assertIn("its line in another style is not here", notes)
@@ -146,16 +146,13 @@ class TestExport(IsolatedTestCase):
         self.assertEqual([seconds(e.get("duration")) for e in passes], [Fraction(36, 30), Fraction(24, 30)])
         for e in passes:  # retimed, in the order the DTD asks for
             self.assertEqual([c.tag for c in e][:3], ["timeMap", "adjust-conform", "adjust-transform"])
-        # a key on each of the move's frames 15 to 29, in the clip's own time; it ends where a static box at `to` sits
-        place = lambda box: box_place({"box": box}, {"width": 60, "height": 40}, (320, 180))
+        # keys from the first of the move's frames to the last, 15 to 29, in the clip's own time; the second pass rests at `to`
         keys = passes[0].findall("adjust-transform/param[@name='position']/keyframeAnimation/keyframe")
-        self.assertEqual([seconds(k.get("time")) for k in keys], [Fraction(f - 6, 30) for f in range(15, 30)])
-        (s0, x0, y0), (s1, x1, y1) = place(move["from"]), place(move["to"])
-        self.assertEqual([keys[0].get("value"), keys[-1].get("value")], [f"{x0:.4f} {y0:.4f}", f"{x1:.4f} {y1:.4f}"])
-        scales = passes[0].findall("adjust-transform/param[@name='scale']/keyframeAnimation/keyframe")
-        self.assertEqual([scales[0].get("value"), scales[-1].get("value")], [f"{s0:.4f} {s0:.4f}", f"{s1:.4f} {s1:.4f}"])
-        self.assertEqual(passes[0].find("adjust-transform").get("position"), f"{x0:.4f} {y0:.4f}")
-        self.assertEqual(passes[1].find("adjust-transform").get("position"), f"{x1:.4f} {y1:.4f}")
+        self.assertEqual([seconds(keys[k].get("time")) for k in (0, -1)], [Fraction(15 - 6, 30), Fraction(29 - 6, 30)])
+        self.assertEqual([keys[k].get("value") for k in (0, -1)], ["-53.3333 -30.0000", "44.4444 30.0000"])
+        self.assertIsNone(passes[0].find("adjust-transform/param[@name='scale']"))  # both boxes have one size
+        self.assertEqual([dict(e.find("adjust-transform").attrib) for e in passes], [
+            {"position": "-53.3333 -30.0000", "scale": "0.200000 0.200000"}, {"position": "44.4444 30.0000", "scale": "0.200000 0.200000"}])
         self.assertIsNone(passes[1].find("adjust-transform/param"))
         fast = root.find(".//asset-clip[@lane='2']")
         self.assertIsNotNone(fast.find("timeMap"))
@@ -179,7 +176,8 @@ class TestExport(IsolatedTestCase):
         render.render_timeline({"size": "640x480", "fps": 30, "captions": False,
                                 "video": [{"source": str(self.talk), "in": 0, "out": 1, "fit": "pad", "mute": True}],
                                 "subtitles": [{"text": "Title", "start": 0.2, "end": 0.7}]}, out)
-        transform = ET.parse(export(out)["fcpxml"]).find(".//spine/asset-clip/adjust-transform")
+        r = export(out)
+        position = lambda kind: ET.parse(r[kind]).find(".//spine/asset-clip/adjust-transform").get("position")
         pixels = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(out), "-frames:v", "1",
                                           "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
         picture = np.frombuffer(pixels, np.uint8).reshape(480, 640, 3)
@@ -188,7 +186,8 @@ class TestExport(IsolatedTestCase):
         self.assertEqual(top, 72)
         self.assertEqual(height, 360)
         offset = (480 - height) / 2 - top
-        self.assertEqual(transform.get("position"), f"0.0000 {offset / height * 100:.4f}")
+        self.assertEqual(position("fcpxml"), f"0.0000 {offset / 480 * 100:.4f}")  # Final Cut Pro goes by the frame's height,
+        self.assertEqual(position("resolve"), f"0.0000 {offset / height * 100:.4f}")  # Resolve by the fitted picture's
 
     def test_voice_from_a_video_uses_only_its_audio_stream(self):
         out = self.root / "voice.mp4"
@@ -202,6 +201,52 @@ class TestExport(IsolatedTestCase):
         self.assertEqual(seconds(voice.get("duration")), 1)
         self.assertIsNotNone(voice.find("adjust-volume"))
         self.assertEqual(root.find(f".//asset[@id='{voice.get('ref')}']").get("hasVideo"), "1")
+
+    def test_an_export_leaves_alone_what_framx_did_not_write(self):
+        def make(name, shot):
+            render.render_timeline({"size": "160x120", "fps": 15, "captions": False, "video": [shot]}, self.root / name)
+            return self.root / name
+        card, shot = {"title": ["Hi"], "duration": 0.5}, {"source": str(self.talk), "in": 0, "out": 0.5}
+        own = self.root / "card project"
+        (own / "stills").mkdir(parents=True)
+        mine = [own / "stills" / "beach.png", own / "card.fcpxml"]
+        for path in mine:
+            path.write_text("mine")
+        first = Path(export(make("card.mp4", card))["folder"])
+        other = Path(export(make("card.mov", card))["folder"])  # another movie of the same name
+        self.assertEqual([first.name, other.name], ["card project 2", "card project 3"])
+        self.assertEqual(sorted(p for p in own.rglob("*") if p.is_file()), sorted(mine))
+
+        # The next version goes into the folder of the first. Only the card that framx itself put there goes.
+        mine += [first / "stills" / "beach.png", first / "stills" / ".DS_Store"]
+        for path in mine:
+            path.write_text("mine")
+        self.assertEqual(export(make("card.mp4", shot))["folder"], str(first))
+        self.assertEqual(sorted(p.name for p in (first / "stills").iterdir()), [".DS_Store", "beach.png"])
+        self.assertEqual({path.read_text() for path in mine}, {"mine"})
+
+        # A Final Cut Pro user saved over framx's file. That app gives each event an ID.
+        xml = first / "card.fcpxml"
+        xml.write_text(xml.read_text().replace('<event name="framx">', '<event name="framx" uid="1">'))
+        saved = xml.read_text()
+        self.assertEqual(Path(export(self.root / "card.mp4")["folder"]).name, "card project 4")
+        self.assertEqual(xml.read_text(), saved)
+
+    def test_a_failed_export_can_be_repeated_in_the_same_folder(self):
+        gone = self.talk.rename(self.root / "elsewhere.mp4")
+        with self.assertRaises((OSError, ValueError, subprocess.CalledProcessError)):
+            export(self.out)
+        gone.rename(self.talk)
+        self.assertEqual(Path(export(self.out)["folder"]).name, "clip project")
+
+    def test_text_with_control_characters_leaves_the_project_readable(self):
+        rec_path = render.record_path(self.out)
+        rec = json.loads(rec_path.read_text())
+        rec["timeline"]["overlays"][0]["text"] = "Opening\x0bnote\x07"  # \x0b is a line break in PowerPoint
+        rec_path.write_text(json.dumps(rec))
+        r = export(self.out)
+        for project in (r["fcpxml"], r["resolve"]):
+            self.assertEqual(ET.parse(project).getroot().find(".//marker").get("value"), "Opening note ")
 
     def test_an_older_render_without_track_levels_gets_them_again(self):
         rec_path = render.record_path(self.out)

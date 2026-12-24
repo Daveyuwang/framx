@@ -33,12 +33,12 @@ CODEX_APPS = ("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"
               "/Applications/Codex.app/Contents/Resources/codex")
 OPENCODE_PATHS = ("~/.opencode/bin/opencode", "/opt/homebrew/bin/opencode", "/usr/local/bin/opencode")
 SECRETS = ("FRAMX_CLOUD_API_KEY", "FRAMX_GEN_API_KEY", "FRAMX_VOICE_API_KEY")
-ENV_NAMES = ["HOME", "PATH", "HF_HUB_OFFLINE", "FRAMX_DATA", "FRAMX_CACHE", "FRAMX_NO_BROWSER",
-             "FRAMX_CLOUD_BASE_URL", "FRAMX_CLOUD_API_KEY",
-             "FRAMX_CLOUD_MODEL", "FRAMX_CLOUD_EXTRA", "FRAMX_GEN_API_KEY", "FRAMX_GEN_BASE_URL", "FRAMX_GEN_IMAGE_MODEL",
-             "FRAMX_GEN_VIDEO_MODEL", "FRAMX_GEN_LIMIT", "FRAMX_GEN_EXTRA", "FRAMX_GEN_PROVIDER", "FRAMX_GEN_PROJECT",
-             "FRAMX_GEN_REGION", "FRAMX_VOICE_PROVIDER", "FRAMX_VOICE_MODEL", "FRAMX_VOICE_API_KEY",
-             "FRAMX_VOICE_ID", "FRAMX_PIPER_BIN"]
+OLD_ENV_NAMES = ["HOME", "PATH", "FRAMX_DATA", "FRAMX_CACHE", "FRAMX_NO_BROWSER", "FRAMX_CLOUD_BASE_URL", "FRAMX_CLOUD_API_KEY",
+                 "FRAMX_CLOUD_MODEL", "FRAMX_CLOUD_EXTRA", "FRAMX_GEN_API_KEY", "FRAMX_GEN_BASE_URL", "FRAMX_GEN_IMAGE_MODEL",
+                 "FRAMX_GEN_VIDEO_MODEL", "FRAMX_GEN_LIMIT", "FRAMX_GEN_EXTRA"]  # what init wrote for Codex up to 0.9.2
+ENV_NAMES = [*OLD_ENV_NAMES, "HF_HUB_OFFLINE", "FRAMX_GEN_PROVIDER", "FRAMX_GEN_PROJECT", "FRAMX_GEN_REGION",
+             "FRAMX_VOICE_PROVIDER", "FRAMX_VOICE_MODEL", "FRAMX_VOICE_API_KEY", "FRAMX_VOICE_ID", "FRAMX_PIPER_BIN",
+             "FRAMX_USAGE_LOG", "FRAMX_DISABLED_TOOLS", "FRAMX_MCP_FULL"]
 
 
 def home() -> Path:
@@ -337,8 +337,10 @@ def codex(p: Plan, cmd: list[str]):
         return
     if server:
         existing = [server.get("command"), *(server.get("args") or [])]
+        # Codex passes on only the variables named here. Add the later ones to the list that init itself wrote.
+        named = text.replace(f"\nenv_vars = {q(OLD_ENV_NAMES)}\n", f"\nenv_vars = {q(ENV_NAMES)}\n") if ours(existing) else text
         if stale(p, existing, cmd):
-            new = _codex_repoint(text, cmd)
+            new = _codex_repoint(named, cmd)
             if new is None:  # a header init does not find, or args over several lines
                 p.status = "manual"
                 p.notes.append(f"framx's entry runs {' '.join(map(str, existing))}: set command = {q(cmd[0])} and "
@@ -346,6 +348,10 @@ def codex(p: Plan, cmd: list[str]):
             else:
                 p.write(path, new, 0o600)
                 moved(p, existing, cmd)
+        elif named != text:
+            p.write(path, named, 0o600)
+            p.status = "updated"
+            p.notes.append(f"{'add' if p.dry else 'added'} the newer settings to env_vars, the list of what Codex passes on")
         elif p.status != "stale":
             p.notes.append("framx is already registered")
         if (t := short_timeout(server)) is not None:

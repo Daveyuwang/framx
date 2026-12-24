@@ -144,7 +144,7 @@ class TestMoments(IsolatedTestCase):
         (c,) = found.candidates
         idx = edit.Index(path)
         # From the action, 3.00-5.00 s, the edges would fall 0.7 s outside it, inside "Look" and "now.".
-        self.assertEqual([w for _, w, _ in edit.clipped_edges(idx, 2.3, 5.7)], ["Look", "now."])
+        self.assertEqual([w["w"] for _, w, _ in edit.clipped_edges(idx, 2.3, 5.7)], ["Look", "now."])
         self.assertEqual(edit.speech_in(idx, 2.3, 5.7)["cut"], [{"t": 2.3, "w": "Look", "on": 2.0, "off": 2.9},
                                                                 {"t": 5.7, "w": "now.", "on": 5.45, "off": 6.25}])
         self.assertEqual(edit.clipped_edges(idx, c.a, c.b), [])

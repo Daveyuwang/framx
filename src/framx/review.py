@@ -5,27 +5,83 @@ import json
 import os
 import threading
 import time
+from collections import Counter
 from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
-from . import edit, feedback, records, render, sequence, timeline
+from . import (captioning, drafts, edit, edit_log, follow, footage, habits, hand_edits, hide, layers, memory, records,
+               reference_cuts, render, sequence, spoken_words, storage, subtitle_tracks, taste, timeline, timeline_diff)
 from .media import probe
 from .records import made_note
-from .render import index_of, record_path, render_preview, render_timeline
+from .edit import index_of
+from .render import record_path, render_preview, render_timeline
 
 CONTEXT = 12  # words shown around each spoken clip, so its edges can move out by a few words
+CAPTION_LOOK = "face", "size", "colour", "box", "bottom", "left", "right"  # what the page draws captions with
 
 
 def record(output) -> dict:
     out = Path(output).expanduser().resolve()
     path = record_path(out)
-    if not out.exists() or not path.exists():
+    if moved := render.moved_record(out):  # a copy, or another export now has this name
+        return moved
+    if not out.exists():
+        raise LookupError(f"{output}: no such file")
+    if not path.exists():
         raise LookupError(f"{output} was not rendered by framx: render it first")
     rec = json.loads(path.read_text())
     if "timeline" not in rec:
         raise LookupError(f"{output} was rendered by an older framx: render it again to review it")
     return rec
+
+
+def _earlier_cut(path, rec) -> bool:
+    """Whether the record at `path` is of an earlier cut of the same movie."""
+    try:
+        return timeline_diff.shared(json.loads(path.read_text())["timeline"], rec["timeline"]) >= hand_edits.SAME_MOVIE
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def reopen(output) -> dict:
+    """The record of a movie the app opens. One that was renamed, moved or copied first gets a record of its own, so it
+    can be saved where it is. The original's record stays."""
+    out = Path(output).expanduser().resolve()
+    if moved := render.moved_record(out):
+        if old := moved.pop("renamed", None):
+            if not _earlier_cut(record_path(out), moved):
+                record_path(out).unlink(missing_ok=True)  # the versions of another movie that had this name are not its own
+            render.save_record(record_path(out), moved, own=moved.get("history") or ())
+            drafts.follow(old, moved)
+            edit_log.follow(old, out)
+        elif "history" in moved:  # the same movie with a new date
+            storage.write_json(record_path(out), moved)
+        else:  # a backup of an earlier version, put back
+            render.save_record(record_path(out), moved)
+    return record(out)
+
+
+def follow_renames():
+    """Movies someone renamed get a record at their new name, so the library still lists them. Looks only for files of
+    the same length in the folder each missing movie was in."""
+    lengths = {digest: int(length) for length, _, digest in (f.stem.partition("-") for f in render._movies().glob("[!.]*.json"))}
+    missing = {}
+    for path in (storage.cache_dir() / "renders").glob("*.json"):
+        try:
+            rec = json.loads(path.read_text())
+            movie, length = Path(rec["output"]), lengths.get((rec.get("movie_hash") or "")[:16])
+        except (OSError, ValueError, KeyError):
+            continue
+        if length and not movie.exists():
+            missing.setdefault(movie.parent, set()).add(length)
+    for folder, gone in missing.items():
+        try:
+            for f in os.scandir(folder):
+                if f.is_file() and f.stat().st_size in gone and render.moved_record(f.path):
+                    reopen(f.path)
+        except OSError:  # a folder that is gone or cannot be read
+            continue
 
 
 def adopt(output, change: str) -> str:
@@ -43,12 +99,12 @@ def adopt(output, change: str) -> str:
     why = render.unlike(probe(out), rec["timeline"], out.name)
     if why:
         raise ValueError(why)
-    with feedback.locked():
+    with storage.locked():
         now = record(out)
         if now["mtime"] != rec["mtime"] or out.stat().st_mtime_ns != mtime:
             raise ValueError(f"{out.name} changed again while adopting it, or framx rendered it again: check it with "
                              "check_video, then adopt it again if it still has your change")
-        feedback._write(record_path(out), {**now, "mtime": mtime, "outside": (now.get("outside") or []) + [change]})
+        storage.write_json(record_path(out), {**now, "mtime": mtime, "outside": (now.get("outside") or []) + [change]})
     return (f"adopted {out}: {change}. check_video checks it with its timeline again and reads its captions and picture "
             "from the file; the app opens, checks and saves it. A new render of this file, yours or the user's in the "
             "app, starts from the timeline without this change.")
@@ -66,6 +122,7 @@ def parts_in(m: dict, a: dict) -> list:
 
 def word_range(words: list, start: int, stop: int) -> list:
     return [{"k": k, "w": words[k]["w"], "s": words[k]["on"], "e": words[k]["off"],
+             "cut": edit.span(words, k, k),  # where a shot starts at this word, and where one ends after it
              "fixed": words[k].get("src") == "user", "unsure": edit.unsure(words[k])}
             for k in range(max(0, start), min(len(words), stop))]
 
@@ -97,6 +154,11 @@ def _shot_state(entry: dict) -> dict:
     return out
 
 
+def _clear(c: dict) -> bool:
+    """Whether a shot can be transparent. Edits saved by framx 0.9.3 say so only for frame sequences, beside their frames."""
+    return bool(c.get("alpha") or c.get("sequence", {}).get("alpha"))
+
+
 def state(out: str) -> dict:
     """Everything the page shows: the timeline's clips (with their words where they are speech), its text,
     its sound with waveforms and beats, the settings, the profile."""
@@ -115,11 +177,16 @@ def state(out: str) -> dict:
     subtitles = []
     for row in req.get("subtitles") or []:
         start, end = float(row["start"]), float(row["end"])
-        first, stop = render.subtitle_frames(start, end, rate)
+        first, stop = captioning.subtitle_frames(start, end, rate)
         subtitles.append({"start": start, "end": end, "text": str(row["text"]),
                           "frame": first if first < min(n["frames"], stop) else None})
+    in_order = sorted(subtitles, key=lambda row: row["start"])
+    for row, words in zip(in_order, spoken_words.written_words(n, [(row["start"], row["end"], row["text"]) for row in in_order])):
+        row["words"] = [{"w": word["w"].strip(), "s": word["s"], "e": word["e"]} for word in words]
     tl_fit = req.get("fit") or "crop"
     tl_focus = req.get("focus")
+    look = captioning.caption_look(n, captioning.spoken_cjk(spoken_words.speech_of(n)))
+    caption_box = captioning.caption_box(n, look, look["rows"]) if n.get("subtitles") or rec.get("cues") else None
 
     def index(src):
         if src not in indexes:
@@ -132,6 +199,7 @@ def state(out: str) -> dict:
             info = probe(src)
             if target is not None:
                 target["has_audio"] = bool(info.get("audio"))
+                target["source_fps"] = None if info["alpha"] else info["fps"]  # nothing is drawn between transparent pictures
             return round(float(info["duration"]), 6)
         except (OSError, RuntimeError, ValueError, TypeError, KeyError):
             return None
@@ -144,20 +212,13 @@ def state(out: str) -> dict:
         if c.get("sequence"):
             return [int(c["sequence"]["width"]), int(c["sequence"]["height"])]
         src_path = c.get("source") or c.get("image")
-        if src_path and c["kind"] in ("clip", "freeze"):
-            idx = index(src_path)
-            if idx and idx.meta.get("width") and idx.meta.get("height"):
-                return [int(idx.meta["width"]), int(idx.meta["height"])]
         if src_path:
             if src_path not in pic_probed:
                 try:
                     meta = probe(src_path)
-                    pic_probed[src_path] = (
-                        [int(meta["width"]), int(meta["height"])]
-                        if meta.get("width") and meta.get("height") else None
-                    )
-                except (OSError, RuntimeError, ValueError):
-                    pic_probed[src_path] = None
+                except (OSError, RuntimeError, ValueError):  # a file that was moved may still have its transcript
+                    meta = getattr(index(src_path), "meta", {})
+                pic_probed[src_path] = [int(meta["width"]), int(meta["height"])] if meta.get("width") and meta.get("height") else None
             if pic_probed[src_path]:
                 return list(pic_probed[src_path])
         if c.get("link") and c["link"].get("media_size"):
@@ -170,19 +231,27 @@ def state(out: str) -> dict:
                 "source": c.get("source") or c.get("image"), "words": [], "first": None, "last": None,
                 "transition": c["transition"] and {"type": c["transition"]["type"],
                                                    "d": round(c["transition"]["frames"] / fps_val, 3)}}
-        clip.update({key: c[key] for key in ("in", "out", "speed", "reverse", "mute", "at", "title", "j_cut", "l_cut") if key in c},
+        clip.update({key: c[key] for key in ("in", "out", "speed", "reverse", "mute", "mute_at", "at", "title", "j_cut", "l_cut") if key in c},
                     split=timeline.split(c),  # two crops the agent placed, which the app's crop controls would replace
                     made=clip["source"] and made_note(clip["source"]))  # where the file came from, from its .made.json
         if c["kind"] == "color":
             clip["color"] = c["color"]
-        if path := rec.get("crop_paths", {}).get(str(k)):
-            clip["tracking"] = path
+        if c["kind"] == "sequence":
+            clip["sequence"] = c["sequence"]
+        if _clear(c):
+            clip["alpha"] = True
+        if path := c.get("crop_path") or rec.get("crop_paths", {}).get(str(k)):  # framx 0.9.3 kept it beside the edit
+            clip["tracking"] = {key: path[key] for key in ("in", "keys", "native", "window")}
         if c.get("background") and str(c["background"]).startswith("#"):
             clip["background"] = c["background"]
         if c.get("motion"):
             clip.update(motion=dict(c["motion"]), background=c["background"])
-        if c.get("filters") or c.get("slide_panels") or c.get("auto_window"):
+        if c.get("filters") or c.get("stabilize") or c.get("slide_panels") or c.get("auto_window"):
             clip["filtered"] = True
+        if view := _saved_view({**c, "crop_path": path} if path else c, n, caption_box):
+            clip["view"] = view
+        if c.get("hide"):
+            clip["hide"] = c["hide"]
         if c["kind"] == "clip":
             clip["source_duration"] = source_duration(c["source"], clip)
         if pic := clip_picture(c):
@@ -195,7 +264,7 @@ def state(out: str) -> dict:
             clip["gain"] = round(float(c["gain"]), 2)
         if c.get("camera"):  # the window moving inside the picture, its windows as [x, y, width, height] of the picture
             cam = c["camera"]
-            clip["camera"] = {**{key: cam[key] for key in ("from", "to", "start", "land", "ease")},
+            clip["camera"] = {**{key: cam[key] for key in timeline.CAMERA_KEYS if key in cam},
                               "windows": [[round(v, 4) for v in (w[0], w[1], w[2] - w[0], w[3] - w[1])] for w in cam["windows"]]}
         if c["kind"] == "clip" and c["speed"] == 1 and not c["reverse"]:
             idx = index(c["source"])
@@ -205,8 +274,9 @@ def state(out: str) -> dict:
                             words=word_range(idx.words, span[0] - CONTEXT, span[1] + CONTEXT + 1))
         raw_c = req_video[k] if k < len(req_video) and isinstance(req_video[k], dict) else None
         if raw_c:
-            if raw_c.get("stabilize"):
-                clip["stabilize"] = True
+            clip.update({key: True for key in ("stabilize", "smooth") if raw_c.get(key)})
+            if "camera" in clip and (raw_c.get("camera") or {}).get("land") is None:
+                clip["camera"]["land"] = None  # it lands as the shot ends, also when the page makes that shorter or longer
             if "region" in raw_c:
                 clip["region"] = raw_c["region"]
             if raw_c.get("fit") and raw_c["fit"] != tl_fit and not c.get("camera"):
@@ -246,6 +316,8 @@ def state(out: str) -> dict:
             "source", "start", "end", "in", "gain", "role", "loop", "fade_in", "fade_out")},
             "speed": a["speed"], "source_duration": source_duration(a["source"]),
             "under": note["under"], "duck": a["duck"]["by"] if a["duck"] else 0, "ducks": note["ducks"],
+            **({"mute_at": a["mute_at"]} if "mute_at" in a else {}),
+            **({"plays_on": True} if not a.get("anchor") and req_audio[k].get("end") is None else {}),  # until the movie or its file ends
             "wave": waves["audio"][k], "beats": place(m["beats"]) if m else [], "bars": place(m["bars"]) if m else [],
             "tempo": m["tempo"] if m else None, "parts": parts_in(m, a) if m else []}
         if a.get("anchor"):
@@ -265,25 +337,26 @@ def state(out: str) -> dict:
         audio.append(entry)
     first = next((c for c in n["video"] if c.get("source")), None)
     if first and first.get("link") and first["link"]["stage"] == "preview":
-        dimensions = {"width": first["link"]["size"][0], "height": first["link"]["size"][1]}
+        source_size = first["link"]["size"]
     else:
-        info = index(first["source"]) if first and not first.get("sequence") else None
-        dimensions = info.meta if info else (first or {}).get("sequence")
+        source_size = clip_picture({**first, "camera": None}) if first else None
     overlays = []
     req_overlays = req.get("overlays") or []
-    look = render.caption_look(n) if n.get("subtitles") or rec.get("cues") else None
-    caption_box = render.caption_box(n, look, look["rows"]) if look else None
     for k, o in enumerate(n["overlays"]):
         ov = {"i": k, **{key: o[key] for key in (
             "kind", "start", "end", "in", "speed", "loop", "fit", "opacity", "fade", "size", "color",
-            "background", "bold", "panel_box", "above_captions", "end_offset") if key in o}}
-        if o.get("filters") or o.get("sequence"):
+            "background", "bold", "panel_box", "above_captions", "end_offset", "alpha") if key in o}}
+        raw_o = req_overlays[k] if k < len(req_overlays) else {}
+        if o.get("filters") and (raw_o.get("filters") or not raw_o.get("region")):
             ov["filtered"] = True
+        if seq := o.get("sequence"):
+            ov.update(sequence=seq, source_duration=round(float(seq["count"] / Fraction(seq["fps"])), 6))
+        if o.get("hide"):
+            ov["hide"] = o["hide"]
         if o.get("move"):
             ov["moving"] = True
         if o["kind"] == "text":
-            ov.update(text=o["text"], position=o["position"], anchor=[render.text_anchor(o)[0],
-                       render.text_y(o, n, caption_box)], text_size=render._text_pixels(o, n) / min(n["size"]))
+            ov.update(text=o["text"], **_text_place(o, n, caption_box))
         elif o["kind"] == "waveform":
             ov.update(name=f"Waveform of the {o['waveform']}", waveform=o["waveform"], box=o["box"])
         else:
@@ -291,22 +364,27 @@ def state(out: str) -> dict:
                       blend=o.get("blend", "normal"))
             if not o["still"] and not o.get("sequence"):
                 ov["source_duration"] = source_duration(o["path"])
-            if k < len(req_overlays) and "region" in req_overlays[k]:
-                ov["region"] = req_overlays[k]["region"]
+            if o.get("focus"):
+                ov["focus"] = o["focus"]
+            if raw_o.get("region"):
+                ov["region"] = raw_o["region"]
+            if "focus" in ov or "region" in ov:
+                ov["picture"] = clip_picture({"kind": "image", "image": o["path"]})
             if note := made_note(o["path"]):
                 ov["made"] = note
             if shot := shot_map.get(f"overlay {k + 1}"):
                 ov["shot"] = _shot_state(shot)
         overlays.append(ov)
+    titles = memory.defaults(st.get("purpose")).get("title_style")
     names = list(dict.fromkeys(Path(c["source"]).name for c in clips if c["source"]))
-    logged = feedback.edits(out, include_rejected=True)
+    logged = edit_log.edits(out, include_rejected=True)
     own = n.get("caption_file")  # the agent's own subtitle script, which the app cannot change
     raw_story = req.get("story")
     story_beats = ([s.strip() for s in raw_story if isinstance(s, str) and s.strip()]
                    if isinstance(raw_story, list) else [])
     return {"output": out, "name": Path(out).name, "version": rec["mtime"], "duration": n["duration"],
             "fps": fps_val, "frames": int(n.get("frames", 0)),
-            "caption_look": look and {k: look[k] for k in ("face", "size", "colour", "box", "bottom", "left", "right")},
+            "caption_look": {**_caption_look(n, look), "places": [place for place in n.get("caption_places") or [] if place[2]]},
             "complex_picture": bool(n.get("filters") or n.get("caption_file")),
             **({"story": story_beats} if story_beats else {}),
             **({"compared_to": Path(rec["revision"]["base"]["output"]).name}
@@ -316,24 +394,32 @@ def state(out: str) -> dict:
             "outside": rec.get("outside") or [], "changed": bool(changed := render.changed_after(Path(out).expanduser().resolve())),
             "replaced": not changed and Path(out).expanduser().resolve().stat().st_mtime_ns != rec["mtime"],
             "source_name": names[0] if len(names) == 1 else f"{len(names)} files" if names else "titles",
-            "source_size": f"{dimensions['width']}x{dimensions['height']}" if dimensions else None, "size": st["size"],
+            "source_size": "x".join(map(str, source_size)) if source_size else None, "size": st["size"],
+            "other_fit": req.get("fit") or "auto",  # how a frame of another shape is filled unless the user chooses
             "settings": {**{k: st.get(k) for k in ("size", "fit", "focus", "captions", "length", "purpose", "caption_style")},
                          "focus": "follow" if st.get("reframe") == "follow" else st.get("focus"),
-                         "caption_style": feedback.kept_look(st.get("caption_style"), st.get("size"), whole=True),
+                         "caption_style": taste.kept_look(st.get("caption_style"), st.get("size"), whole=True),
                          **({"voice_clean": True} if n.get("voice_clean") else {}),
-                         "caption_highlight_default": render.caption_highlight_default(n)},
+                         "caption_highlight_default": captioning.caption_highlight_default(n)},
             "simple": bool(st.get("cuts")), "clips": clips, "audio": audio, "wave": waves["clips"],
             "overlays": overlays,
+            **({"hide_faces": True} if req.get("hide") else {}),  # also in what the user adds
+            # the look a title added here starts with
+            **({"title_style": {k: None if v == "none" else v for k, v in titles.items()}} if titles else {}),
             "subtitles": subtitles,
+            **({"subtitle_tracks": subtitle_tracks.summary(n["subtitle_tracks"])} if n.get("subtitle_tracks") else {}),
             **({"caption_words": n["caption_words"]} if n.get("caption_words") else {}),
-            "cues": rec.get("cues") or [], "sound": {k: rec["sound"].get(k) for k in ("loudness", "peak", "voices")},
+            "cues": rec.get("cues") or [], "track_speech": spoken_words.track_speech(n),
+            "talk_on_screen": bool(timeline.talk_on_screen(n)),
+            "sound": {k: rec["sound"].get(k) for k in ("loudness", "peak", "voices")},
             "history": [{"id": h["id"], "time": h["time"], "by": h["by"], "duration": h["duration"],
                          "size": h["size"], "clips": h["clips"], "outside": h.get("outside") or []}
                         for h in reversed(rec.get("history") or [])],
-            "reference_id": (ref := feedback.reference_for(out)) and ref["id"],
+            "saved": {"by": rec.get("by") or "agent", "time": rec.get("rendered_at", rec["mtime"] / 1e9)},
+            "reference_id": (ref := reference_cuts.reference_for(out)) and ref["id"],
             "reviews": sum(e.get("kind", "review") != "proposal_rejected" for e in logged),
             "asks": [asked(e) for e in logged if e.get("kind") == "proposal_rejected" or e.get("outcome") == "accepted"],
-            "profile": feedback.profile()}
+            "profile": memory.profile()}
 
 
 def save(out: str, body: dict, lock: threading.Lock) -> dict:
@@ -359,91 +445,71 @@ def _current_render(out: str, body: dict) -> dict:
     return rec
 
 
-def _piece(c: dict, t0: float, length: float, speed: float, fps: float, frame) -> dict:
-    """The part of clip c's camera move a piece of the clip shows: the piece starts t0 seconds into c, lasts `length`
-    of c's seconds and plays at `speed` against c's. Its windows where the move starts and lands in it, and their
-    times, are c's. Its ease is the one of the four that keeps the picture nearest to where c has it, at most, in
-    widths of the window: exact for a whole move, a linear one, the start of an ease_in, the end of an ease_out, and
-    each half of an ease_in_out."""
-    (a, b) = c["camera"]["frames"]
-    last = t0 + max(0.0, length - 1 / fps)  # the piece's last frame
-    u0, u1 = (min(max(f / fps, t0), last) for f in (a, b - 1))  # where its move starts and lands, in c's seconds
-    point = lambda u: timeline.camera_point(c, u * fps, frame)
-    if (u1 - u0) * fps < 1:  # under two frames of the move: the window it shows most
-        held = point(u1 if u1 >= (b - 1) / fps - 1e-9 else u0)
-        return {"from": held, "to": held}
-    xs = [j / 50 for j in range(51)]
-    want = [timeline.camera_at(c, (u0 + (u1 - u0) * x) * fps) for x in xs]
-
-    def off(ease):  # how far the piece's window strays from c's with this ease, at most, in widths of the window
-        return max(max(abs((1 - e) * p + e * q - v) for p, q, v in zip(want[0], want[-1], w)) / (w[2] - w[0])
-                   for x, w in zip(xs, want) for e in (timeline.eased(x, ease),))
-    out = {"from": point(u0), "to": point(u1), "ease": min(timeline.CAMERA_EASES, key=off)}
-    if (u0 - t0) * fps >= 0.5:
-        out["start"] = round((u0 - t0) * speed, 3)
-    if (last - u1) * fps >= 0.5:
-        out["land"] = round((u1 - t0) * speed + 1 / fps, 3)
-    return out
-
-
-def _cameras(rec: dict, video: list[dict], origins: list[dict]):
-    """Keep each camera on the picture it moves over after an edit in the app. Each part of a split clip takes its
-    piece of the move (_piece); a trimmed clip keeps its move, with start and land inside its new length; a frame held
-    from a clip with a camera holds the window shown there, in the picture the clip's own filters make."""
-    n, req = rec["timeline"], rec["request"]
-    fps = float(timeline.rate(n))
-    parts = {}
-    for row in origins:
-        if row.get("i") is not None:
-            parts[int(row["i"])] = parts.get(int(row["i"]), 0) + 1
+def _moves(rec: dict, tl: dict, origins: list[dict]):
+    """Keep each shot's picture where it was after an edit in the app. The parts of a shot that was cut in two go on with its zoom or
+    camera across the cut (timeline.move_piece); a trimmed one keeps its whole move, a camera with start and land inside its new length;
+    a frame held from a shot looks as the shot does there."""
+    n, video = rec["timeline"], tl["video"]
+    fps, rows, played = float(timeline.rate(n)), Counter(row.get("i") for row in origins), {}
     for k, (base, row) in enumerate(zip(video, origins)):
         if row.get("i") is None:
-            if "at" not in base or base.get("camera"):
-                continue
-            for near in (origins[k - 1] if k else None, origins[k + 1] if k + 1 < len(origins) else None):
-                c = n["video"][int(near["i"])] if near and near.get("i") is not None else None
-                if c and c.get("camera") and c["kind"] == "clip" and c["in"] <= base["at"] <= c["out"] \
-                        and c["source"] == str(Path(base["source"]).expanduser().resolve()):
-                    u = ((c["out"] - base["at"]) if c["reverse"] else (base["at"] - c["in"])) / c["speed"]
-                    held = timeline.camera_point(c, u * fps, n["size"])
-                    base["camera"] = {"from": held, "to": held}
-                    source = req["video"][int(near["i"])]
-                    base.update({key: source[key] for key in ("filters", "region") if source.get(key)})
-                    break
+            if "at" in base:  # of the nearest shot that shows this moment, also when that one was taken out
+                near = sorted((j for j, other in enumerate(origins) if other.get("i") is not None), key=lambda j: abs(j - k))
+                _hold(rec, tl, base, [*((int(origins[j]["i"]), video[j]) for j in near), *enumerate(rec["request"]["video"])])
+            if base.get("camera"):
+                _land(base, float(base["duration"]) if "duration" in base else (base["out"] - base["in"]) / float(base.get("speed", 1)), fps)
             continue
         c = n["video"][int(row["i"])]
-        if row.get("camera") is not None:
-            ranged = c["kind"] in ("clip", "sequence")
-            speed = float(base.get("speed", 1)) if ranged else 1.0
-            s_in, s_out = (float(base.get("in", c["in"])), float(base.get("out", c["out"]))) if ranged else (0.0, 0.0)
-            length = (s_out - s_in) / speed if ranged else float(base.get("duration", c["frames"] / fps))
-            orig_length = float(c["frames"] / fps)
-            cam = base["camera"]
-            raw_start = float(cam.get("start") or 0)
-            raw_land = float(cam["land"]) if cam.get("land") is not None else None
-            if length < orig_length - 1e-6 and (raw_land is None or raw_land > raw_start):
-                land = min(raw_land, length) if raw_land is not None else None
-                start = min(raw_start, max(0.0, (land if land is not None else length) - 2 / fps))
-                if (land is not None and land != cam["land"]) or start != raw_start:
-                    base["camera"] = {**cam, **({"land": round(land, 3)} if land is not None else {}),
-                                      **({"start": round(start, 3)} if "start" in cam or start else {})}
-            continue
-        if not base.get("camera") or not c.get("camera"):
-            continue
         ranged = c["kind"] in ("clip", "sequence")
         speed = float(base.get("speed", 1)) if ranged else 1.0
         s_in, s_out = (float(base.get("in", c["in"])), float(base.get("out", c["out"]))) if ranged else (0.0, 0.0)
         length = (s_out - s_in) / speed if ranged else float(base.get("duration", c["frames"] / fps))
-        if ranged and parts[int(row["i"])] > 1:  # one part of a split
-            t0 = ((c["out"] - s_out) if c["reverse"] else (s_in - c["in"])) / c["speed"]
-            base["camera"] = _piece(c, t0, (s_out - s_in) / c["speed"], c["speed"] / speed, fps, n["size"])
+        if row.get("camera") is None and (row.get("since") is not None or rows[row["i"]] > 1):  # one part of a shot
+            if ranged:
+                t0, lasts = ((c["out"] - s_out) if c["reverse"] else (s_in - c["in"])) / c["speed"], (s_out - s_in) / c["speed"]
+            else:  # it starts where the page says, or after the parts before it
+                t0, lasts = float(row["since"]) if row.get("since") is not None else played.get(row["i"], 0.0), length
+                played[row["i"]] = t0 + lasts
+            if base.get("zoom") or base.get("camera"):
+                base.update(timeline.move_piece(c, t0, lasts, c["speed"] / speed if ranged else 1, fps, n["size"]))
             continue
-        cam = base["camera"]
-        land = min(float(cam["land"]), length) if cam.get("land") is not None else None
-        start = min(float(cam.get("start") or 0), max(0.0, (land if land is not None else length) - 2 / fps))
-        if land is not None and land != cam["land"] or start != float(cam.get("start") or 0):
-            base["camera"] = {**cam, **({"land": round(land, 3)} if land is not None else {}),
-                              **({"start": round(start, 3)} if "start" in cam or start else {})}
+        if base.get("camera") and length < float(c["frames"] / fps) - 1e-6:
+            _land(base, length, fps)
+
+
+def _land(base: dict, length: float, fps: float):
+    """Bring the start and the land of a shot's camera move inside its length."""
+    cam = base["camera"]
+    begins, land = float(cam.get("start") or 0), None if cam.get("land") is None else min(float(cam["land"]), length)
+    if land is not None and float(cam["land"]) <= begins:
+        return  # not a move, which timeline.normalize explains
+    start = min(begins, max(0.0, (length if land is None else land) - 2 / fps))
+    if start != begins or land is not None and land != cam["land"]:
+        base["camera"] = {**cam, **({"land": round(land, 3)} if land is not None else {}),
+                          **({"start": round(start, 3)} if "start" in cam or start else {})}
+
+
+# What a shot shows of its file and how, apart from its zoom or camera.
+LOOK = ("fit", "focus", "region", "filters", "look", "background")
+
+
+def _hold(rec: dict, tl: dict, base: dict, shots: list[tuple[int, dict]]):
+    """Give a held frame the look that the shot it was taken from, the first of `shots` to show it, has at that moment."""
+    n, source = rec["timeline"], str(Path(base["source"]).expanduser().resolve())
+    fps = float(timeline.rate(n))
+    for i, shot in shots:
+        c = n["video"][i]
+        if c["kind"] != "clip" or c["source"] != source or not c["in"] <= base["at"] <= c["out"]:
+            continue
+        own = bool(base.get("camera"))  # a move that the user gave it
+        base.update({key: copy.deepcopy(shot[key]) for key in LOOK if key in shot and not (own and key in ("fit", "focus"))})
+        if own:
+            return
+        k = int(((c["out"] - base["at"]) if c["reverse"] else (base["at"] - c["in"])) / c["speed"] * fps + .05)
+        base.update(timeline.move_piece(c, k / fps, 1 / fps, 1, fps, n["size"]))
+        if (shot.get("fit") or tl.get("fit")) == "auto" and c["fit"] == "pad" and not (c.get("auto_window") or c.get("caption_safe")):
+            base.update(fit="pad", background=c["background"])  # what auto found there
+        return
 
 
 def _splits(rec: dict, tl: dict, origins: list[dict]):
@@ -579,6 +645,10 @@ def _edited_overlay(rec, change):
             for k in ("start", "end"):
                 if change.get(k) is not None:
                     base[k] = change[k]
+            # A picture that travels between two boxes takes that along when it moves as a whole.
+            by = [float(change[k]) - prev[k] for k in ("start", "end") if change.get(k) is not None]
+            if len(by) == 2 and abs(by[0] - by[1]) < 1e-6 and isinstance(base.get("box"), dict) and "during" in base["box"]:
+                base["box"] = {**base["box"], "during": [round(t + by[0], 6) for t in base["box"]["during"]]}
         elif "end_offset" in prev:
             base.pop("start", None)
             base.pop("end", None)
@@ -587,7 +657,8 @@ def _edited_overlay(rec, change):
         base.update(start=change.get("start", 0), end=change.get("end"))
     if change.get("size") is not None:
         base.pop("font_size", None)
-    base.update({k: change[k] for k in ("text", "position", "size", "in", "box", "blend") if change.get(k) is not None})
+    base.update({k: change[k] for k in ("text", "position", *timeline.TITLE_KEYS, "in", "box", "blend") if change.get(k) is not None
+                 and not (k == "position" and i is not None and change[k] == prev.get(k))})  # as the edit says it
     return base
 
 
@@ -635,13 +706,14 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
             base["duration"] = float(c["duration"])
         if c.get("speed") is not None and (base.get("source") or base.get("sequence")) and "at" not in base:
             base["speed"] = float(c["speed"])
-        if "stabilize" in c:
-            if type(c["stabilize"]) is not bool:
-                raise ValueError("Set stabilize to true or false.")
-            if c["stabilize"]:
-                base["stabilize"] = True
-            else:
-                base.pop("stabilize", None)
+        for key in ("stabilize", "smooth"):
+            if key in c:
+                if type(c[key]) is not bool:
+                    raise ValueError(f"Set {key} to true or false.")
+                if c[key]:
+                    base[key] = True
+                else:
+                    base.pop(key, None)
         if "transition" in c:  # {"type", "d"} from the clip before, or None for a straight cut
             base.pop("transition", None)
             if c["transition"]:
@@ -652,6 +724,10 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
                     base.pop(key, None)
                 else:
                     base[key] = float(c[key])
+        if "mute_at" in c:
+            base.pop("mute_at", None)
+            if c["mute_at"]:
+                base["mute_at"] = c["mute_at"]
         if "story" in c:
             if c["story"] is None or (isinstance(c["story"], str) and not c["story"].strip()):
                 base.pop("story", None)
@@ -691,15 +767,15 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
             if first.get("link") and first["link"]["stage"] == "preview":
                 meta = {"width": first["link"]["size"][0], "height": first["link"]["size"][1]}
             else:
-                meta = first.get("sequence")
-                if not meta:
-                    info = index(first["source"])
-                    meta = info.meta if info else probe(first["source"])
+                meta = first.get("sequence") or probe(first["source"])
             size = f"{meta['width']}x{meta['height']}"
         if size != before.get("size"):
             raise ValueError(f"The captions come from {Path(req['caption_file']).name}, which the agent wrote for this "
                              "shape. Ask the agent to change the shape.")
     tl = {**req, "video": video, "captions": bool(st.get("captions")), "size": size}
+    if tl.get("fps") is None:  # it comes from the first shot, which can be another one now
+        rate = timeline.rate(rec["timeline"])
+        tl["fps"] = rate.numerator if rate.denominator == 1 else str(rate)
     if "voice_clean" in st and st["voice_clean"] != bool(req.get("voice_clean")):
         tl["voice_clean"] = st["voice_clean"]
         if st["voice_clean"] and not tl.get("loudness"):
@@ -741,12 +817,13 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
         if card:
             card["duration"] = left
     tl["length"] = length if simple else None
-    _cameras(rec, video, origins)
+    _moves(rec, tl, origins)
     _splits(rec, tl, origins)
     if body.get("audio") is not None:
         tl["audio"] = []
         for a in body["audio"]:
             base = dict(req["audio"][int(a["i"])]) if a.get("i") is not None else {"source": a["source"]}
+            was = rec["timeline"]["audio"][int(a["i"])] if a.get("i") is not None else {}
             if a.get("i") is None and a.get("role"):
                 base["role"] = a["role"]
             if "pin" in a:
@@ -775,11 +852,11 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
                     base.pop("end", None)
             pinned = base.get("pin") is not None
             keys = ("in", "fade_in", "fade_out", "gain", "under") if pinned else ("start", "in", "end", "fade_in", "fade_out", "gain", "under")
-            for key in keys:
-                if a.get(key) is not None:
+            for key in keys:  # the page sends each level as it plays: one the user left alone stays as the edit has it, also open
+                if a.get(key) is not None and not (key in ("gain", "under") and a[key] == was.get(key)):
                     base[key] = float(a[key])
-            if a.get("under") is not None:
-                base.pop("gain", None)  # a level under the voices replaces the track's own gain
+            if a.get("under") not in (None, was.get("under")):
+                base.pop("gain", None)  # a new level under the voices replaces the track's own gain
             if "duck" in a:  # the page sets how far it comes up between the voices; the timing stays as it was
                 base["duck"] = {**(base["duck"] if isinstance(base.get("duck"), dict) else {}), "by": float(a["duck"])} if a["duck"] else None
             tl["audio"].append(base)
@@ -789,6 +866,9 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
         tl["subtitles"] = body["subtitles"]
     if body.get("overlays") is not None:
         tl["overlays"] = [_edited_overlay(rec, o) for o in body["overlays"]]
+    pictures = {"video": origins, "overlays": body.get("overlays") or []}
+    if any("hide" in row for rows in pictures.values() for row in rows):
+        tl = hide.changed(tl, {track: [row.get("hide") for row in rows] for track, rows in pictures.items()})
     for pos in swaps:
         plan = timeline.audition_plan(
             tl, pos,
@@ -810,11 +890,168 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
     return tl
 
 
+def laid_out(rec: dict, tl: dict, body: dict, cancel=None) -> dict:
+    """The timeline of a draft as it is rendered. In another shape than the saved edit has, its shots, zooms and small layers are laid
+    out as in chat. Then those that the user placed in that shape go there, which leaves the others where they are."""
+    from . import auto_frame, framing
+    size = tl["size"]
+    shape = "x".join(map(str, timeline.normalize(tl)["size"])) if size == "source" else size
+    if not auto_frame.reshapes(shape, rec):
+        return tl
+    before = {**tl, **{key: rec["request"].get(key) for key in ("fit", "caption_style")},
+              "size": "x".join(map(str, rec["timeline"]["size"]))}  # the draft in the saved shape
+    laid = framing.adapt(tl, shape, (body.get("settings") or {}).get("fit"),
+                         saved={**rec, "request": {k: v for k, v in before.items() if v is not None}}, finished=True, cancel=cancel)
+    return {**_placed(laid, body), "size": size}
+
+
+def _placed(tl: dict, body: dict) -> dict:
+    """A timeline with its overlays where the user put them in the shape that is on show (`layout` in what the page sends)."""
+    for o, sent in zip(tl.get("overlays") or (), body.get("overlays") or ()):
+        place = {key: value for key, value in (sent.get("layout") or {}).items() if key in ("position", "size", "box", "region")}
+        if "size" in place:
+            o.pop("font_size", None)
+        o.update(place)
+    return tl
+
+
+def layout(out: str, body: dict, cancel=None) -> dict:
+    """How the shots and layers of a draft lie in a frame of another shape than the saved edit has, for the page to draw them live."""
+    rec = render.with_paths(_current_render(out, body))
+    draft = _edited_timeline(rec, body, cache(edit.Index))
+    tl = laid_out(rec, draft, body, cancel)
+    n = timeline.normalize(tl)
+    speech = spoken_words.speech_of(n) if n["captions"] is not False else []
+    spoken_words.respell(speech, body.get("fixes") or [])
+    cues, look = captioning.caption_cues(n, speech, cancel=cancel)
+    block = captioning.caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None
+    overlays = []
+    for o, raw, sent in zip(n["overlays"], tl.get("overlays") or (), body.get("overlays") or ()):
+        if o["kind"] == "text":
+            row = {"text": o["text"], **_text_place(o, n, block)}
+            row["size"] = (sent.get("layout") or {}).get("size") or round(row["text_size"], 4)  # a long title is drawn below its own size
+        else:
+            row = {"box": o["box"], "region": raw.get("region"), **{key: o.get(key) for key in ("fit", "focus", "background")}}
+            if row["focus"] or row["region"]:
+                info = probe(o["path"])
+                row["picture"] = [info["width"], info["height"]]
+        overlays.append(row)
+    lines = [[*line, [{"w": word, "s": a, "e": b} for row in rows for a, b, word, *_ in row]]
+             for line, (_, _, rows) in zip(captioning.plain(cues), cues)] if n["captions"] is not False else []
+    return {"clips": _by_shot(draft, n["video"], [_view(c, n, block, cancel) for c in n["video"]]), "overlays": overlays, "cues": lines,
+            "caption_look": _caption_look(n, look)}
+
+
+def _by_shot(draft, clips, views):
+    """The `views` of clips for each shot of the draft. A film that is framed shot by shot has `parts`: the view of each of its own
+    shots, with the second of the file where that begins."""
+    if len(clips) == len(draft["video"]):
+        return views
+    rows, k = [], 0
+    for c in timeline.normalize(draft)["video"]:
+        first, k = k, k + 1
+        while c["kind"] == "clip" and k < len(clips) and clips[k - 1]["out"] < c["out"] - .001:
+            k += 1
+        rows.append(views[first] if k - first == 1 else {"parts": [[clips[j]["in"], views[j]] for j in range(first, k)]})
+    return rows
+
+
+def _caption_look(n: dict, look: dict) -> dict:
+    """What the page draws captions with, and where the written lines break that are too long for a row."""
+    if timeline.by_word(n):
+        cues, rows = captioning.plain(captioning.caption_cues(n, [])[0]), {}
+        for start, end, text in n["subtitles"]:
+            parts = [cue for cue in cues if start - .001 <= cue[0] < end]
+            if len(parts) == 1:
+                rows[text] = parts[0][2]
+    else:
+        texts = [part for *_, text in n["subtitles"] for part in (text, *text.split("\n", 1))]  # a bilingual stack draws its two parts on their own
+        rows = {text: "\n".join(edit.written_lines(text, look["max_chars"], look["keywords"])) for text in texts}
+    return {**{k: look[k] for k in CAPTION_LOOK}, "breaks": {text: row for text, row in rows.items() if row != text}}
+
+
+def _text_place(o: dict, n: dict, block: list | None) -> dict:
+    rows = "\n".join(captioning.title_rows(o, n))
+    return {"position": o["position"], "anchor": [captioning.text_anchor(o)[0], captioning.text_y(o, n, block)],
+            "text_size": captioning.text_pixels(o, n) / min(n["size"]), **({"rows": rows} if rows != o["text"] else {})}
+
+
+def _view(c: dict, n: dict, block: list | None, cancel) -> dict | None:
+    """The part of a shot's picture that the frame shows and where it lies in the frame, both as [x, y, width, height] in shares, the
+    path of a crop that moves, and what is drawn around the picture: a colour, its own edges drawn out ("edges"), a blurred copy
+    ("blur"), mostly in the colours of its `outer` sides where the render mixes those in, or its colours alone ("field"). A shot of a
+    `region` has the part of its file `within` which all of this lies, and a zoom enlarges the whole frame `about` a point. For a shot
+    with a camera that moves, only its move. None for a shot that shows two crops, is steadied or goes through other filters."""
+    if (cam := c.get("camera")) and cam["windows"][0] != cam["windows"][1]:
+        return {"camera": {key: cam[key] for key in timeline.CAMERA_KEYS if key in cam}}
+    if timeline.split(c) or not (c.get("source") or c.get("image")) or not (within := footage.cut(c)):
+        return None
+    w, h = n["size"]
+    (left, top, right, bottom), (x0, y0, x1, y1) = layers.showing({**c, "zoom": None}, n, block, cancel)
+    view = {"part": [left, top, right - left, bottom - top], "place": [x0 / w, y0 / h, (x1 - x0) / w, (y1 - y0) / h]}
+    if min(within[2:]) < 1 and not c.get("auto_window"):  # that window is a part of the whole picture already
+        view["within"] = list(within)
+    if c.get("zoom"):
+        view.update(zoom=c["zoom"], about=[.5, .5] if c["focus"] == "follow" else c["focus"])
+    if follow.moves(c) and c["kind"] == "clip":
+        view["tracking"] = {"in": c["in"], **dict(zip(("keys", "native", "window"), render.follow_plan(c, (w, h))))}
+    around = "blur" if c["fit"] == "blur" else c.get("background") or "#000000"
+    lifted = c.get("caption_safe") and block and block[0] > .32  # a slide above the captions, always on black
+    full = min(view["place"][2:]) > .998 and not _clear(c)  # nothing is left, nothing shows through
+    if lifted or full or around != "blur" and not around.startswith("#"):  # or it is a picture file
+        around = "#000000"
+    elif c.get("auto_window") or c.get("auto_surround"):
+        around = "edges" if c.get("auto_window") else "field"
+    elif around == "blur" and c.get("blur_edges"):
+        view["outer"] = c["blur_edges"]
+    return {**view, "around": around}
+
+
+def _saved_view(c: dict, n: dict, block: list | None) -> dict | None:
+    """`_view` of a shot as it was rendered. None for one with a camera, which the page draws itself, where its file is gone, where a
+    slide was laid out anew, and for a crop that follows someone without the path that later versions of framx keep."""
+    anew = c.get("slide_panels") and block and render.panel_layout(c, n["size"], block[0])
+    if c.get("camera") or anew or follow.moves(c) and "crop_path" not in c:
+        return None
+    try:
+        return _view(c, n, block, None)
+    except (OSError, RuntimeError, ValueError, KeyError):
+        return None
+
+
+def with_draft(rec: dict, *, listed: bool = False) -> dict:
+    """The saved edit with the changes the user has not saved in Studio, as **Save and render** would make it. To list them,
+    `listed` skips the layout for a new shape, which looks at the footage."""
+    kept = drafts.of(rec)
+    if not (save := kept.get("save")):
+        raise ValueError(f"framx has no unsaved changes to {Path(rec['output']).name} to build on.")
+    tl = _edited_timeline(rec, save, cache(edit.Index))
+    tl = _placed(tl, save) if listed else laid_out(rec, tl, save)
+    return {**rec, "request": tl, "timeline": timeline.normalize(tl), "fixes": save.get("fixes") or [],
+            "unsaved": _waiting(rec, kept)}
+
+
+def _waiting(rec, kept):
+    return {"video": rec["output"], "edited": time.strftime("%Y-%m-%d %H:%M", time.localtime(kept["time"]))}
+
+
+def unsaved(rec: dict) -> dict | None:
+    """What an agent needs to know about those changes before it builds on this movie."""
+    if not (kept := drafts.of(rec)):
+        return None
+    try:
+        draft = with_draft(rec, listed=True)
+    except (LookupError, OSError, ValueError):
+        return _waiting(rec, kept)  # its footage moved
+    return {**draft["unsaved"], **timeline_diff.listed(timeline_diff.changes(rec, draft)),
+            **({"corrected_words": len(draft["fixes"])} if draft["fixes"] else {})}
+
+
 def preview(out: str, body: dict, destination: Path, lock: threading.Lock) -> dict:
     with lock:
         rec = _current_render(out, body)
         notes: list[str] = []
-        tl = _edited_timeline(rec, body, cache(edit.Index), notes=notes)
+        tl = laid_out(rec, _edited_timeline(rec, body, cache(edit.Index), notes=notes), body)
         pf = body.get("preview_frames")
         if (pf is not None and isinstance(pf, (tuple, list)) and len(pf) == 2
                 and all(type(x) is int for x in pf) and 0 <= pf[0] < pf[1]):
@@ -827,22 +1064,33 @@ def preview(out: str, body: dict, destination: Path, lock: threading.Lock) -> di
         return res
 
 
-_UNSET = object()
-
-
 def _validate_fixes(body: dict, index):
     for f in body.get("fixes") or []:
         index(f["source"])
         int(f["k"])
 
 
-def apply_fixes(body: dict, index) -> list:
+def apply_fixes(body: dict, index=edit.Index) -> list:
     fixes = []
     for f in body.get("fixes") or []:
         idx, k, text = index(f["source"]), int(f["k"]), " ".join(str(f["text"]).split())
         if text and 0 <= k < len(idx.words) and text != idx.words[k]["w"]:
-            fixes.append({**idx.fix(k, text), "term": feedback.spelling(idx, k, text)})
+            fixes.append({**idx.fix(k, text), "term": taste.spelling(idx, k, text)})
     return fixes
+
+
+def _problems(n: dict, found: list[dict]) -> list[dict]:
+    """What the page says is wrong with a saved cut: what the render found, and clips that play the same words. In a plain
+    cut of one take only the words it clips count."""
+    cuts = timeline.cuts_of(n)
+    if not cuts or not index_of(cuts[0]):
+        return found
+    if not (any(c.get("j_cut") or c.get("l_cut") for c in n["video"])
+            or any(a.get("anchor") or a.get("lost") for a in n["audio"])):
+        found = [x for x in found if x["kind"] == "clipped_word"]
+    starts = [s for s, _ in timeline.times(n)]
+    return found + [{"kind": "repeated_words", "at": starts[k], "facts": {"clips": [j + 1, k + 1]}}
+                    for k, (s, e) in enumerate(cuts[1]) for j, (a, b) in enumerate(cuts[1][:k]) if a < e and s < b]
 
 
 def _save(out: str, body: dict) -> dict:
@@ -850,31 +1098,33 @@ def _save(out: str, body: dict) -> dict:
     index = cache(edit.Index)
     _validate_fixes(body, index)
     notes: list[str] = []
-    tl = _edited_timeline(rec, body, index, notes=notes)
+    own = _edited_timeline(rec, body, index, notes=notes)
+    tl = laid_out(rec, own, body)
     r = render_timeline(tl, out, by="user", use_defaults=False, fixes=body.get("fixes") or [])
+    drafts.keep(rec, drafts.timeline_id(rec), None)  # saved now
     warning = None
     try:
         fixes = apply_fixes(body, index)
     except (OSError, LookupError, ValueError) as err:
         fixes, warning = [], f"Saved the clip, but could not save word fixes to the source index: {err}"
-    saved_rec = record(out)
-    after = saved_rec["settings"]
+    mine = record(out)
+    if tl is not own:  # what framx laid out for the new shape is no change of the user's
+        n = timeline.normalize(_placed(own, body))
+        mine = {**mine, "request": own, "timeline": n,
+                "settings": render.review_settings(own, n, *(mine["settings"][key] for key in ("captions", "music")))}
     sent, had = (body.get("settings") or {}).get("length"), rec["settings"].get("length")
-    if after.get("length") is None and had is not None and sent not in (None, "") and float(sent) == float(had):
-        after = {**after, "length": had}  # the length yielded to the words the user left out; they did not change it
+    if mine["settings"].get("length") is None and had is not None and sent not in (None, "") and float(sent) == float(had):
+        # the length yielded to the words the user left out; they did not change it
+        mine = {**mine, **{k: {**mine[k], "length": had} for k in ("settings", "request")}}
     # the changes made outside framx that this save replaced, as the record it replaced had them (read under its lock)
-    logged = log_review(out, {**rec, "outside": r.get("replaced")}, after, r["duration"], body, fixes, final_rec=saved_rec)
-    n_saved = r["timeline"]
-    cuts = timeline.cuts_of(n_saved)
-    idx = index_of(cuts[0]) if cuts else None
-    has_sync = (any(c.get("j_cut") or c.get("l_cut") for c in n_saved["video"])
-                or any(a.get("anchor") or a.get("lost") for a in n_saved["audio"]))
-    if cuts and idx and not has_sync:
-        problems = [p for p in edit.check(idx, cuts[1]) if "overlaps" in p or "cuts into" in p]
-    else:
-        overlaps = [p for p in edit.check(idx, cuts[1]) if "overlaps" in p] if cuts and idx else []
-        problems = r["clipped"] + overlaps
-    out_res = {"state": state(out), **logged, "problems": problems}
+    logged = log_review(out, {**rec, "outside": r.get("replaced")}, mine, body, fixes)
+    out_res = {"state": state(out), **logged, "problems": _problems(r["timeline"], r["timeline_findings"])}
+    if r["reused"] not in ("picture", "movie"):
+        from . import capcheck
+        try:
+            out_res["problems"] += capcheck.faces_left(out, r["timeline"], r.get("copied_ranges") or ())
+        except (OSError, RuntimeError, ValueError) as err:
+            warning = " ".join(filter(None, (warning, f"Saved the clip, but framx could not look for faces that still show. {err}")))
     if notes:
         out_res["notes"] = notes
     if warning:
@@ -882,51 +1132,41 @@ def _save(out: str, body: dict) -> dict:
     return out_res
 
 
-def log_review(out, rec, after, duration, body, fixes, *, final_rec=None, instruction: str = "",
-               outcome: str | None = None, proposal_summary: str = "", proposal_ops: list | None = None,
-               after_source=_UNSET):
+def log_review(out, rec, mine, body, fixes, *, final=None, instruction: str = "", outcome: str | None = None,
+               proposal_summary: str = "") -> dict:
+    """Log what a save changed in the version `rec`. `mine` is the user's version, as a record. `final` is the one that
+    was saved when the user took up an agent's proposal, and `outcome` says that later edits may learn from it."""
     out = str(Path(out).expanduser().resolve())
-    before = rec["settings"]
-    src_before = rec.get("source")
-    src_after = (final_rec.get("source") if final_rec else src_before) if after_source is _UNSET else after_source
-    idx_manual = index_of(src_before) if src_before and src_before == src_after else None
-    ch = feedback.changes(idx_manual, before, after, fixes)
-    note = " ".join(str(body.get("note") or "").split())
-    clean_instr = " ".join(str(instruction or "").split())
-    final_seconds = None
-    if proposal_ops is not None and final_rec:
-        idx_final = index_of(src_before) if src_before and src_before == final_rec.get("source") else None
-        net_ch = feedback.changes(idx_final, before, final_rec["settings"], fixes)
-        ops_for_props = net_ch["ops"]
-        secs_for_props = net_ch["seconds"]
-        final_seconds = net_ch["seconds"]
-    else:
-        ops_for_props = ch["ops"] + (proposal_ops or [])
-        secs_for_props = ch["seconds"]
-    final_src = final_rec.get("source") if final_rec else src_after
-    idx_for_props = index_of(final_src) if final_src else None
-    props = feedback.proposals(idx_for_props, ops_for_props, before.get("purpose"), fixes, note, kept=duration,
-                               after=final_rec or after, seconds=secs_for_props, output=out,
-                               source=final_src, instruction=clean_instr)
-    payload = {"output": out, "source": src_before, "purpose": before.get("purpose"), "before": before,
-               "after": after, "ops": ch["ops"], "cost": ch["cost"], "seconds": ch["seconds"], "note": note,
-               "proposals": props}
-    if clean_instr:
-        payload["instruction"] = clean_instr
-    if outcome:
-        payload["outcome"] = outcome
-    if proposal_summary:
-        payload["proposal_summary"] = proposal_summary
-    if proposal_ops:
-        payload["proposal_ops"] = proposal_ops
-    if final_seconds:
-        payload["final_seconds"] = final_seconds
+    index = cache(index_of)
+
+    def compare(a, b, fixes=()):
+        idx = index(a["source"]) if a.get("source") and a["source"] == b.get("source") else None
+        return taste.changes(idx, a["settings"], b["settings"], fixes, timeline_diff.changes(a, b))
+
+    own, saved = compare(rec, mine, fixes), final or mine
+    whole = compare(rec, final, fixes) if final else own
+    learned = whole if outcome else own
+    note, instruction = (" ".join(str(x or "").split()) for x in (body.get("note"), instruction))
+    before, source = rec["settings"], saved.get("source")
+    props = habits.proposals(index(source) if source else None, learned["ops"], before.get("purpose"), fixes, note,
+                             kept=saved["timeline"]["duration"], was=rec["timeline"]["duration"], after=saved,
+                             seconds=learned["seconds"], output=out, source=source, instruction=instruction)
+    entry = {"output": out, "source": edit_log.video_of(rec), "purpose": before.get("purpose"), "before": before,
+             "after": mine["settings"], **own, "note": note, "proposals": props}
+    if final:
+        offered = compare(mine, final)
+        entry["proposal_edits"] = {k: offered[k] for k in ("edits", "total_edits")}
+        if outcome:
+            entry.update(instruction=instruction, outcome=outcome, proposal_summary=proposal_summary,
+                         proposal_ops=offered["ops"], final_seconds=whole["seconds"])
     if rec.get("outside"):  # the version this save replaced had changes made outside framx, which it leaves out
-        payload["outside"] = rec["outside"]
-    entry = feedback.log(payload)
+        entry["outside"] = rec["outside"]
+    logged = edit_log.log(entry)
     for p in props:
-        p["edit"] = entry["id"]
-    return {"edit": entry["id"], "changes": [feedback.say(o) for o in ch["ops"]], "cost": ch["cost"], "proposals": props}
+        p["edit"] = logged["id"]
+    return {"edit": logged["id"], "changes": taste.said(whole["ops"]), "edits": whole["edits"],
+            "total_edits": whole["total_edits"], "cost": own["cost"], "proposals": props,
+            "group": memory.place(before.get("purpose"))}
 
 
 def _snapshot_changes(hit: dict) -> tuple[list[str], list[str]]:
@@ -959,6 +1199,22 @@ def _snapshot_changes(hit: dict) -> tuple[list[str], list[str]]:
         if cur_stat != sh["identity"]:
             movie_changed.append(f"{track} (shot {sh['id']}, take {sh['take']}, {Path(sh['source']).name})")
     return seq_changed, movie_changed
+
+
+def history(out: str) -> dict:
+    """What each save of a movie changed, by version id, with "now" for the movie as it is. Earlier timelines are rebuilt
+    from their requests, so the page asks for this when its list opens. None when the files of a version have moved."""
+    rec = record(out)
+    found, before = {}, None
+    for i, save in enumerate([*(rec.get("history") or []), rec]):
+        try:
+            side = {"request": save["request"], "timeline": save.get("timeline") or timeline.normalize(save["request"])}
+        except (OSError, ValueError):
+            side = None
+        if i:
+            found[save.get("id", "now")] = timeline_diff.listed(timeline_diff.changes(before, side)) if before and side else None
+        before = side
+    return {"version": str(rec["mtime"]), "saves": found}
 
 
 def revert(out: str, rev_id: str, lock: threading.Lock) -> dict:

@@ -112,7 +112,7 @@ class TestFileSize(IsolatedTestCase):
         self.assertEqual(changed["cuts"], before["cuts"])
         self.assertTrue(changed["same_audio_packets"])
         flat = headless.edit_video(self.root / "Baked.mp4", video=first, flatten=True, dry_run=True)
-        self.assertIn("Use Cut.mp4 for earlier tracks", headless.summary(flat))
+        self.assertIn("Cut.mp4 is a saved edit, used here as one flat picture", headless.summary(flat))
         self.assertNotIn("resumed", flat)
 
     def test_normal_quality_if_the_file_fits_and_dry_run_is_only_a_plan(self):

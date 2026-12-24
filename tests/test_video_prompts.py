@@ -8,7 +8,7 @@ import os
 import sys
 from unittest import mock
 
-from framx import cli, creative, feedback, prompts, runs
+from framx import cli, creative, memory, prompts, runs, storage
 from framx.prompts import library
 from tests.helpers import IsolatedTestCase
 
@@ -287,7 +287,7 @@ assert "framx.prompts" not in sys.modules
 """], check=True, env={**os.environ, "FRAMX_DATA": str(self.root)})
 
     def test_saved_opt_out_precedes_built_in_examples(self):
-        feedback.remember("No examples", "Festival", confirmed=True, origin="note")
+        memory.remember("No examples", "Festival", confirmed=True, origin="note")
         for purpose, expected in (("Festival", False), ("Another audience", True)):
             m = runs.new_run("codex", None, "A product commercial", purpose, 10, None, "a.mp4")
             self.assertEqual("Optional example" in runs.first_prompt(m.meta), expected)
@@ -333,7 +333,7 @@ assert "framx.prompts" not in sys.modules
                 prompts.search("Paris", shape=shape)
 
     def test_cli(self):
-        feedback.remember("No music.", "Training", confirmed=True, origin="note")
+        memory.remember("No music.", "Training", confirmed=True, origin="note")
 
         def call(*args):
             out = io.StringIO()
@@ -392,10 +392,10 @@ assert "framx.prompts" not in sys.modules
         from mcp import Client
         from mcp.client.stdio import StdioServerParameters
 
-        feedback.remember("No examples", "Training", confirmed=True, origin="note")
+        memory.remember("No examples", "Training", confirmed=True, origin="note")
 
         def start(*args, **env):
-            settings = {"FRAMX_DATA": str(feedback.data_dir()), "FRAMX_CACHE": str(self.root / "cache"), **env}
+            settings = {"FRAMX_DATA": str(storage.data_dir()), "FRAMX_CACHE": str(self.root / "cache"), **env}
             return Client(StdioServerParameters(command=sys.executable, args=["-m", "framx", "mcp", *args], env=settings))
 
         async def names(client):

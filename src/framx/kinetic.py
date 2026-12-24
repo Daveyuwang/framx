@@ -12,7 +12,7 @@ STYLES = ("orbit", "wave", "stack", "marquee", "ripple")
 BACKGROUND = "#111214"
 ACCENT = "#FF602D"
 # Visual revisions affect cached frames and exported assets, never the soundtrack.
-ART_VERSION = {"marquee": 3, "ripple": 3, "wave": 2, "stack": 2, "orbit": 2}
+ART_VERSION = {"marquee": 4, "ripple": 4, "wave": 3, "stack": 3, "orbit": 3}
 
 
 def art_version(clip):
@@ -126,10 +126,25 @@ def _balance(rows, face, script, max_width):
             rows[i-1], rows[i] = pair
 
 
+def _lacking(font, index, text) -> bool:
+    """Whether a typeface does not have every character of a text. It draws an empty box for the others."""
+    from PIL import ImageFont
+    face = ImageFont.truetype(str(font), 40, index=index)
+    box = bytes(face.getmask("\U000fffff"))
+    return any(bytes(face.getmask(c)) == box for c in set("".join(text.split())))
+
+
 def _set(text, weight, max_width, size, lines):
     from PIL import ImageFont
+
+    from .edit import EMOJI
+    if not (text := EMOJI.sub("", text)).strip():
+        raise ValueError(f"Give the motion {weight} words. Emoji cannot be drawn.")
     script = _script(text)
     font, index = _face(script, weight)
+    other = _face("latin", "headline" if weight == "display" else "detail")
+    if _lacking(font, index, text) and not _lacking(*other, text):  # Vietnamese or Georgian, which Impact, Menlo and Baskerville have in part
+        font, index = other
     # Wrap at word boundaries, or between ideographs. Keep a short closing phrase together.
     parts = re.findall(r"[a-zA-Z0-9.,'’%/+:-]+ *|. *", text) if script != "latin" else re.findall(r"\S+ *", text)
     if len(text) > 240:
@@ -194,15 +209,24 @@ def _layout(size, title, label):
 def check_layout(size, title, motion):
     if max(size) > 8192 or size[0] * size[1] > 4096 * 2160:
         raise ValueError("Motion titles support up to 4096 × 2160 pixels per frame.")
+    return [{"text": "".join(line), "role": role, "font_px": font.size} for role, line, font, *_ in _rows(size, title, motion)]
+
+
+def _rows(size, title, motion):
     if motion["style"] == "marquee":
         from . import marquee
-        rows = marquee.layout(size, title, motion["label"])
-    elif motion["style"] == "ripple":
+        return marquee.layout(size, title, motion["label"])
+    if motion["style"] == "ripple":
         from . import ripple
-        rows, _ = ripple.layout(size, title, motion["label"])
-    else:
-        rows = _layout(size, title, motion["label"])
-    return [{"text": "".join(line), "role": role, "font_px": font.size} for role, line, font, *_ in rows]
+        return ripple.layout(size, title, motion["label"])[0]
+    return _layout(size, title, motion["label"])
+
+
+def letters_note(n) -> list[str]:
+    """What to tell of motion titles in a script that their typefaces do not have, such as Arabic, Hindi or Thai."""
+    rows = [(font, "".join(line)) for c in n["video"] if c.get("motion") for _, line, font, *_ in _rows(n["size"], c["title"], c["motion"])]
+    words = [*dict.fromkeys(word for font, line in rows for word in line.split() if _lacking(font.path, font.index, word))]
+    return [f"Motion titles cannot draw {', '.join(words[:4])} and show empty boxes instead. A title card without motion can draw them."] if words else []
 
 
 def _orbit(img, cx, cy, r, tick, reveal, accent, bg):
@@ -382,8 +406,8 @@ def draw_clip(clip, size, fps, target, count, cancel=None, *, output="compositor
     duration = float((clip["frames"]+offset)/fps)
     codec = {
         "compositor": ["-c:v", "libx264rgb", "-preset", "ultrafast", "-crf", "0"],
-        "preview": ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-crf", "17"],
-        "project": ["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le"],
+        "preview": ["-vf", media.bt709(), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "17"],
+        "project": ["-vf", media.bt709("yuv422p10le"), "-c:v", "prores_ks", "-profile:v", "3"],
     }[output]
     cmd = [media.ffmpeg(), "-v", "error", "-nostdin", "-f", "rawvideo", "-pix_fmt", "rgb24",
            "-s", f"{size[0]}x{size[1]}", "-framerate", str(fps), "-i", "pipe:0", "-an",

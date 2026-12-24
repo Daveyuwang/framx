@@ -5,23 +5,19 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from framx import headless, media, shot_sheet
+from framx import headless, index, media, shot_sheet
 from tests.helpers import IsolatedTestCase, make_video, make_index, sample_words
 
 
 class TestShots(IsolatedTestCase):
-    def test_slow_dissolves_suggest_handles_but_a_single_flash_does_not(self):
-        x = np.zeros((70, 8, 12, 3), np.uint8)
-        rows = [{"i":0, "s":0, "e":14}]
-        x[16:22] = np.linspace(0, 180, 6).astype(np.uint8)[:,None,None,None]
-        x[22:] = 180
-        x[46] = 40
-        split = shot_sheet.transitions(rows, x)
-        self.assertEqual(len(split), 2, split)
-        self.assertAlmostEqual(split[0]["e"], 3.8, delta=.45)
-        self.assertTrue(all(c.get("approximate") for c in split))
-        self.assertEqual(rows, [{"i":0, "s":0, "e":14}])
-        self.assertEqual(shot_sheet.transitions(rows, np.full_like(x, 160)), rows)
+    def test_a_dissolve_suggests_handles(self):
+        source = self.media_dir / "Dissolve.mp4"
+        media.capture([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "smptebars=s=320x180:r=30:d=3", "-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=5",
+                       "-filter_complex", "[0][1]xfade=transition=fade:duration=1:offset=2,format=yuv420p", "-c:v", "libx264", str(source)], check=True)
+        page = headless.prepare_edit(source)
+        self.assertEqual([shot.get("approximate") for shot in page["shots"]], [True, True])
+        self.assertAlmostEqual(page["shots"][1]["cut"][0], 2.5, delta=.1)
+        self.assertRegex(headless.summary(page), r"~ marks a shot that starts or ends in a dissolve[\s\S]*\n  ~\[0, 2\.")
 
     def test_extra_pictures_in_long_takes_and_stable_margin_thresholds(self):
         times = shot_sheet.moments([[0., 2.], [2., 152.], [152., 155.]])
@@ -50,6 +46,34 @@ class TestShots(IsolatedTestCase):
         normal = make_video(self.media_dir / "Sound.mp4")
         active = headless.prepare_edit(normal, mode="shots")
         self.assertNotIn("silent_track", active["media"])
+
+    def listen(self, video, *lines, **options):
+        """prepare_edit with a stand-in for Whisper, which writes these lines and how sure it is of each word."""
+        segments = [{"text": " ".join(word for word, _ in line), "words": [
+            {"word": " " + word, "start": n + k * .2, "end": n + k * .2 + .15, "probability": sure}
+            for k, (word, sure) in enumerate(line)]} for n, line in enumerate(lines)]
+        with mock.patch.multiple(index, asr_lock=lambda: self.root / "asr.lock", asr_model=lambda *a: "stand-in",
+                                 detect_language=lambda *a: "en", language_probs=lambda *a: {"en": 1.}), \
+                mock.patch("mlx_whisper.transcribe", return_value={"segments": segments}):
+            return headless.prepare_edit(video, **options)
+
+    def test_auto_shows_the_shots_when_whisper_only_guesses(self):
+        for n, line in enumerate(([("Thank", .09), ("you.", .99)], [("Music", .04)],
+                                  [("Субтитры", .8), ("создавал", .8), ("DimaTorzok", 1)])):
+            source = make_video(self.media_dir / f"Music {n}.mp4")
+            page = self.listen(source, line)
+            self.assertEqual((page["mode"], len(page["shots"])), ("shots", 1), line)
+            self.assertIn("No speech found", headless.summary(page))
+        self.assertEqual(self.listen(source, words=True)["passages"], [])
+        sound = self.media_dir / "Music.wav"
+        media.capture([media.ffmpeg(), "-v", "error", "-i", str(source), "-vn", str(sound)], check=True)
+        self.assertNotIn("shots", self.listen(sound, line)["hint"])  # it has no pictures
+
+    def test_words_that_name_a_sound_stay_in_speech(self):
+        source = make_video(self.media_dir / "Host.mp4")
+        page = self.listen(source, [(word, .9) for word in "A round of applause.".split()], [("[Music]", .9)],
+                           [("Thank", .2), ("you.", .99)])
+        self.assertEqual([row["text"] for row in page["passages"]], ["A round of applause.", "Thank you."])
 
     def test_spoken_passage_also_reports_the_matte_and_preserves_long_timecodes(self):
         source = make_video(self.media_dir / "Lecture.mp4")

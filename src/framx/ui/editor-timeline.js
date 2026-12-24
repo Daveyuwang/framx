@@ -1,8 +1,8 @@
 // Direct timeline editing. Transient feedback belongs to the pointer, edits to the shared history.
 import { tx } from "./i18n.js";
-import { h, icon, toast } from "./api.js";
-import { parseFps, said } from "./draft.js";
-import { applyDrag, dragResult, editTarget, splitAt } from "./timeline-edit.js";
+import { facts, h, icon, stamp, toast } from "./api.js";
+import { onlyShot, parseFps, said } from "./draft.js";
+import { applyDrag, countsMinutes, dragResult, editTarget, splitAt } from "./timeline-edit.js";
 
 const TRACKS = {
   clips: [".clip.v", "data-draft", "selected"],
@@ -33,10 +33,12 @@ export function createTimelineTools(context, studio) {
     onclick: () => zoom(1) }, tx("timeline.fit"));
   const slider = h("input", { type: "range", "aria-label": tx("timeline.timelineZoom"), min: 0, max: 6, step: .05, value: 0,
     oninput: () => zoom(2 ** Number(slider.value)) });
+  // At least 64×, and in a long cut far enough to tell single frames apart: 240 px for each second.
+  const most = () => Math.max(6, Math.log2(240 * (ui.span || 0) / Math.max(1, tlBody.clientWidth - 68)));
   const scaleLabel = h("span", { class: "num" }, "1×");
   const tools = h("div", { class: "tl-tools", role: "group", "aria-label": tx("timeline.timelineEditing"), hidden: true },
     split, magnet, hint, h("div", { class:"tl-zoom" }, scaleLabel, slider, fit));
-  const tip = h("output", { class: "trim-tip num", hidden: true });
+  const tip = h("output", { class: "trim-tip num facts", hidden: true });
   const guide = h("div", { class: "trim-guide", "aria-hidden": "true", hidden: true });
   el.timeline.insertBefore(tools, tlBody);
   shell.append(tip);
@@ -48,9 +50,9 @@ export function createTimelineTools(context, studio) {
     const anchor = pointerX ?? Math.min(left + width, Math.max(left,
       previous ? previous.left + previous.width * now() / ui.span : left));
     const fraction = previous ? (anchor - previous.left) / previous.width : 0;
-    scale = Math.min(64, Math.max(1,value));
+    scale = Math.min(2 ** most(), Math.max(1,value));
     slider.value = Math.log2(scale);
-    scaleLabel.textContent = +scale.toFixed(1) + "×";
+    scaleLabel.textContent = +scale.toFixed(scale < 10 ? 1 : 0) + "×";
     slider.setAttribute("aria-valuetext", scaleLabel.textContent);
     studio.viewer.drawTimeline();
     const scroller = tlBody.querySelector(".tl-scroll");
@@ -70,6 +72,7 @@ export function createTimelineTools(context, studio) {
     split.disabled = !!ui.busy;
     if (drag && !drag.button.isConnected) cancel();
     if (tools.hidden) return;
+    slider.max = most();
     for (const [kind, [selector, attr]] of Object.entries(TRACKS)) {
       for (const button of tlBody.querySelectorAll(selector)) {
         const index = Number(button.getAttribute(attr));
@@ -126,6 +129,37 @@ export function createTimelineTools(context, studio) {
     btn?.scrollIntoView({ block:"nearest", inline:"nearest" });
   }
 
+  // Delete does what Remove does in an item's settings: to the item with the focus, or to the selected one while its
+  // settings, the timeline with its buttons or nothing at all have the focus. Nothing on it is selected afterwards.
+  function remove(e) {
+    let item = e.target.closest?.(".clip");
+    if (!item && (e.target.matches?.("body, .passage, .clip-item, .sound") || el.timeline.contains(e.target))) {
+      const [selector, attr, key] = Object.values(TRACKS).findLast(([,, selected]) => ui[selected] != null) || TRACKS.clips;
+      item = tlBody.querySelector(`${selector}[${attr}="${ui[key]}"]`);
+    }
+    const kind = item && Object.keys(TRACKS).find(track => item.matches(TRACKS[track][0]));
+    if (!kind) return;
+    const [selector, attr] = TRACKS[kind], index = Number(item.getAttribute(attr));
+    if (!draft()[kind][index]) return; // the end card
+    e.preventDefault();
+    if (e.repeat) return;
+    if (kind === "clips" && onlyShot(draft(), draft().clips[index])) { toast(tx("clips.keepOne")); return; }
+    pause();
+    const place = [...tlBody.querySelectorAll(selector)].indexOf(item);
+    ui.selectedAudio = ui.selectedOverlay = ui.selectedSubtitle = null;
+    ui.selected = kind === "clips" ? index : null; // the settings of a removed shot can restore it
+    mutate(d => {
+      if (kind === "subtitles" || (kind === "overlays" && d.overlays[index].i === null)) d[kind].splice(index, 1);
+      else d[kind][index].removed = true;
+    }, {
+      redrawScript: studio.shell.hasScriptPane() && (kind === "clips" || kind === "audio"),
+      redrawSide: ui.sideTab !== "assistant",
+    });
+    const rest = tlBody.querySelectorAll(selector);
+    const next = item === e.target && (rest[place] || rest[place - 1]);
+    (next || tlBody.querySelector(".tl-scroll")).focus({ preventScroll: true });
+  }
+
   function cancel() {
     const prev = drag;
     drag = null;
@@ -145,6 +179,7 @@ export function createTimelineTools(context, studio) {
       if (!e.repeat) razor();
       return;
     }
+    if (["Delete","Backspace"].includes(e.key) && !e.altKey && !e.shiftKey) { remove(e); return; }
     const button = e.target.closest?.("[data-edit-track]");
     if (!button) return;
     const move = e.altKey && ["ArrowLeft","ArrowRight"].includes(e.key);
@@ -189,9 +224,9 @@ export function createTimelineTools(context, studio) {
     d.button.style.left = (100 * start / ui.span) + "%";
     d.button.style.width = "calc(" + (100 * (end - start) / ui.span) + "% - 2px)";
     const word = said(d.target.row) && d.target.edge !== "move";
-    const where = to != null ? tx("timeline.clip") + (to + 1) : d.target.kind !== "clips" ? timeLabel(start) :
+    const where = to != null ? tx("timeline.clip") + (to + 1) : d.target.kind !== "clips" ? (countsMinutes(ui.span) ? stamp : timeLabel)(start) :
       word ? tx("timeline.wordBoundary") : tx("timeline.duration");
-    tip.textContent = where + " · " + timeLabel(end - start);
+    tip.replaceChildren(...facts([where, timeLabel(end - start)]));
     tip.hidden = false;
     tip.style.left = Math.max(8, Math.min(innerWidth-tip.offsetWidth-8, e.clientX-tip.offsetWidth/2)) + "px";
     tip.style.top = Math.max(8, d.button.getBoundingClientRect().top-tip.offsetHeight-6) + "px";

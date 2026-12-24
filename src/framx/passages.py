@@ -10,10 +10,11 @@ from . import edit
 
 
 def identity(idx):
-    # Re-indexing can change timings and sentence boundaries even if the movie has not changed.
+    # Re-indexing can change timings and sentence boundaries even if the movie has not changed. Sharper word edges
+    # (fillers.tighten) leave the numbers as they are.
     source = Path(idx.source)
     stat = source.stat()
-    data = [str(source.resolve()), stat.st_mtime_ns, stat.st_size, idx.words, idx.sentences]
+    data = [str(source.resolve()), stat.st_mtime_ns, stat.st_size, [[w["w"], w["s"], w["e"]] for w in idx.words], idx.sentences]
     return hashlib.sha256(json.dumps(data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:16]
 
 

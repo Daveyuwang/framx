@@ -38,6 +38,8 @@ with tempfile.TemporaryDirectory() as root:
     if not os.environ.get("FRAMX_TEST_TALK"):
         from framx import headless
         headless.edit_video(Path(root)/"Retimed.mp4",video=src,cuts=[[.14,6.13]],speed=.943846,check="media")
+        views=[{"source":str(src),"in":t,"out":t+4} for t in (6,0)]
+        headless.edit_video(Path(root)/"Split.mp4",panels={"clips":views,"sound":1},size="960x270",check="media")
     a=app.App()
     print(a.url()+"#/cut/"+item["id"])
     sys.stdin.read()
@@ -198,6 +200,69 @@ with tempfile.TemporaryDirectory() as root:
       assert.equal(updated.settings.caption_style.preset,"word-pop");
       assert.equal(updated.settings.voice_clean,true);
       assert.deepEqual(updated.cues.map(c=>c.slice(0,2)),st.cues.map(c=>c.slice(0,2)));
+      // Mute a word from its menu, save it, then give it its sound back.
+      const word=name=>page.locator(".passage").getByRole("button",{name,exact:true});
+      await word("Say it.").click();
+      await button("Mute this word").click();
+      await word("Say it., muted").waitFor();
+      await button("Unmute “Say it.”").click();
+      await word("Say it.").waitFor();
+      await button("Undo").click();
+      await word("Say it., muted").waitFor();
+      const muted=page.waitForResponse(r=>r.url().endsWith("/save"));
+      await button("Save and render").click();
+      assert.ok((await muted).ok());
+      const silent=(await (await page.request.get(new URL("/api/clips/"+id,url).href)).json()).clips[0].mute_at;
+      assert.equal(silent.length,1);
+      assert.ok(silent[0][0]<5.65 && silent[0][1]>6.28);
+      if (process.env.FRAMX_TEST_CAPTURE)
+        await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/muted-word.png"});
+      await word("Say it., muted").click();
+      await page.getByRole("button",{name:"Unmute this word",exact:true}).click();
+      await word("Say it.").waitFor();
+      await button("Discard").click();
+      await word("Say it., muted").waitFor();
+      // Take a passage out and save with the playhead behind it.
+      const passages=page.locator(".passage");
+      await page.evaluate(()=>document.activeElement.blur());
+      for (const key of ["[","ArrowRight","ArrowRight","s","ArrowRight","s"]) await page.keyboard.press(key);
+      assert.equal(await passages.count(),3);
+      await passages.nth(1).hover();
+      await passages.nth(1).getByRole("button",{name:"Remove",exact:true}).click();
+      await button("Save and render").click();
+      await button("Save and render").waitFor();
+      assert.ok(await button("Save and render").isDisabled());
+      assert.equal(await passages.count(),2);
+      // An end card with only its second line is still there after a reload.
+      const line=page.locator('[data-card-line="2"]');
+      const card=page.locator('[data-sec="card"]');
+      if (!await card.evaluate(el=>el.open)) await card.locator("summary").click();
+      const kept=page.waitForResponse(r=>r.url().endsWith("/draft"));
+      await line.fill("Thank you");
+      await kept;
+      await page.reload();
+      await page.getByText(/^Unsaved changes restored/).waitFor();
+      await page.getByRole("tab",{name:"Inspector",exact:true}).click();
+      assert.equal(await line.inputValue(),"Thank you");
+      await button("Discard").click();
+      // After a cut the live picture and the track have the caption lines that framx writes for it. Capitals tell them from the page's own.
+      let written;
+      await page.route("**/layout",async route=>{
+        const answer=await (await route.fetch()).json();
+        for (const [,,,words] of answer.cues) for (const word of words) word.w=word.w.toUpperCase();
+        for (const cue of answer.cues) cue[2]=cue[2].toUpperCase();
+        written=answer.cues.map(cue=>cue[2]);
+        await route.fulfill({json:answer});
+      });
+      await passages.first().hover();
+      await passages.first().getByRole("button",{name:"Remove",exact:true}).click();
+      await page.evaluate(()=>document.activeElement.blur());
+      for (const key of ["[","[",...Array(9).fill("Shift+ArrowRight")]) await page.keyboard.press(key);
+      await page.waitForFunction(()=>/^[^a-z]+$/.test(document.querySelector('[data-layer="cue"] .layer-content')?.textContent));
+      const track=await page.locator('[data-lane="CC"] .clip').evaluateAll(lines=>lines.map(line=>line.title));
+      assert.ok(track.length>1);
+      assert.deepEqual(track,written);
+      await page.unroute("**/layout");
       const home=await (await page.request.get(new URL("/api/home",url).href)).json();
       const retimed=home.clips.find(c=>c.name==="Retimed.mp4");
       assert.ok(retimed);
@@ -211,6 +276,34 @@ with tempfile.TemporaryDirectory() as root:
       await page.getByText(/Trim retimed clips using source times/).waitFor();
       await page.getByRole("tab",{name:"Source transcript"}).click();
       await page.getByRole("button",{name:/Listen to.*Meetings matter/}).first().waitFor();
+      // A sentence that is added from there shows in the live picture.
+      await button("Add “Goodbye.” to the clip").click();
+      await page.waitForFunction(()=>document.querySelector(".saved-chip").textContent==="Live draft");
+      await button("Discard").click();
+      // A talk in a split screen: turn captions on, see them on the live picture and in the export.
+      const split=home.clips.find(c=>c.name==="Split.mp4");
+      await page.goto(url.split("#")[0]+"#/clip/"+split.id);
+      await page.getByRole("tab",{name:"Inspector",exact:true}).click();
+      await settings.waitFor();
+      if (!await settings.evaluate(el=>el.open)) await settings.locator("summary").click();
+      await page.getByLabel("Burn in captions",{exact:true}).check();
+      if (!await sound.evaluate(el=>el.open)) await sound.locator("summary").click();
+      await page.getByLabel("Clean up speech",{exact:true}).check();
+      const box=await ruler.boundingBox();
+      await ruler.click({position:{x:box.width*.4/4,y:6}});
+      await page.waitForFunction(()=>document.querySelector('[data-layer="cue"] .layer-content')?.textContent==="Hello.");
+      if (process.env.FRAMX_TEST_CAPTURE)
+        await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/split-captions.png"});
+      const burned=page.waitForResponse(r=>r.url().endsWith("/save"));
+      await button("Save and render").click();
+      assert.ok((await burned).ok());
+      let shown=[];
+      for (let k=0;k<60 && !shown.length;k++) {
+        await page.waitForTimeout(250);
+        const now=await (await page.request.get(new URL("/api/clips/"+split.id,url).href)).json();
+        shown=now.settings.voice_clean ? now.cues.map(c=>c[2]) : [];
+      }
+      assert.equal(shown[0],"Hello.");
       const tutorial=home.videos.find(v=>v.name==="演示.mp4");
       await page.goto(url.split("#")[0]+"#/cut/"+tutorial.id);
       await button("Select by text").click();

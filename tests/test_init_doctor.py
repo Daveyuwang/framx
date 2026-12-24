@@ -332,6 +332,28 @@ class TestInit(IsolatedTestCase):
         self.assertEqual(init.run(["claude"])["harnesses"][0]["status"], "already")
         self.assertFalse(self.calls.exists())
 
+    def test_init_again_adds_the_settings_that_a_newer_framx_reads(self):
+        """Codex passes on only the variables in this list. setup.md asks to run init again after an update."""
+        config = self.home / ".codex" / "config.toml"
+        config.parent.mkdir()
+        cmd = init.server_command()[0]
+
+        def entry(command, names):
+            return (f'[mcp_servers.framx]\ncommand = "{command}"\nargs = ["mcp"]\ntool_timeout_sec = 1800\n'
+                    f'env_vars = {names}\n\n[mcp_servers.other]\ncommand = "other"\n')
+        old = ('["HOME", "PATH", "FRAMX_DATA", "FRAMX_CACHE", "FRAMX_NO_BROWSER", "FRAMX_CLOUD_BASE_URL", "FRAMX_CLOUD_API_KEY", '
+               '"FRAMX_CLOUD_MODEL", "FRAMX_CLOUD_EXTRA", "FRAMX_GEN_API_KEY", "FRAMX_GEN_BASE_URL", "FRAMX_GEN_IMAGE_MODEL", '
+               '"FRAMX_GEN_VIDEO_MODEL", "FRAMX_GEN_LIMIT", "FRAMX_GEN_EXTRA"]')  # as 0.3.1 to 0.9.2 wrote it
+        for command in (cmd, "/gone/framx"):
+            config.write_text(entry(command, old))
+            self.assertEqual(init.run(["codex"])["harnesses"][0]["status"], "updated")
+            self.assertEqual(config.read_text(), entry(cmd, json.dumps(init.ENV_NAMES)))
+        self.assertLess({"FRAMX_GEN_PROVIDER", "FRAMX_VOICE_PROVIDER", "HF_HUB_OFFLINE", "FRAMX_USAGE_LOG"}, set(init.ENV_NAMES))
+        for mine in (entry(cmd, '["PATH", "FRAMX_GEN_API_KEY"]'), entry("/my/own/start-framx", old)):
+            config.write_text(mine)
+            init.run(["codex"])
+            self.assertEqual(config.read_text(), mine)
+
     def test_odd_but_valid_configs_never_stop_init_or_doctor(self):
         h = self.home
         (h / ".codex").mkdir()
@@ -699,6 +721,14 @@ class TestSkill(IsolatedTestCase):
         self.assertEqual(target, self.root / "skills" / "framx" / "SKILL.md")
         self.assertEqual(target.read_text(), generic)
         self.assertTrue((self.root / "skills" / "framx" / "references" / "timelines.md").is_file())
+
+    def test_a_plugin_that_names_variables_names_all_that_init_does(self):
+        """Codex passes on only these. With a key but no provider, the key would go to another company's server."""
+        configs = sorted((REPO / "plugins").glob("*/*mcp*.json"))
+        self.assertEqual([p.parent.name for p in configs], ["antigravity", "claude-code", "codex"])
+        named = {p.parent.name: names for p in configs
+                 if (names := json.loads(p.read_text())["mcpServers"]["framx"].get("env_vars"))}
+        self.assertEqual(named, {"codex": init.ENV_NAMES})
 
     def test_the_app_keeps_a_model_only_for_the_agent_that_can_run_it(self):
         from framx.app import App

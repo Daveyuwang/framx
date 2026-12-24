@@ -142,8 +142,8 @@ def search(brief: str, length=None, shape=None, *, pick=None, rules=(), timing=T
 
 def lookup(brief, length=None, shape=None, *, pick=None, purpose=None, timing=False):
     """Read confirmed preferences only for a requested search."""
-    from .. import feedback
-    rules = () if pick == "off" else feedback.brief_rules(purpose)
+    from .. import memory
+    rules = () if pick == "off" else memory.brief_rules(purpose)
     return search(brief, length, shape, pick=pick, rules=rules, timing=timing)
 
 

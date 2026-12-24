@@ -1,6 +1,7 @@
 """Session-scoped preview handles for the local editor's own sources and picked media."""
 from collections import OrderedDict
 from pathlib import Path
+import json
 import secrets
 import shutil
 import tempfile
@@ -13,6 +14,7 @@ TYPES = {
     ".mkv": "video/x-matroska", ".avi": "video/x-msvideo", ".mpg": "video/mpeg", ".mpeg": "video/mpeg",
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
     ".gif": "image/gif", ".bmp": "image/bmp", ".tif": "image/tiff", ".tiff": "image/tiff",
+    ".heic": "image/heic", ".heif": "image/heif", ".avif": "image/avif",
     ".mp3": "audio/mpeg", ".wav": "audio/wav", ".aiff": "audio/aiff", ".m4a": "audio/mp4",
     ".aac": "audio/aac", ".flac": "audio/flac", ".ogg": "audio/ogg", ".opus": "audio/ogg",
 }
@@ -36,6 +38,9 @@ class Sources:
             identity = (path, saved_comparison.stamp(path.stat()))
         except (OSError, RuntimeError):
             return None
+        return self._handle(identity)
+
+    def _handle(self, identity):
         with self._lock:
             if identity in self._keys:
                 key = self._keys[identity]
@@ -50,6 +55,7 @@ class Sources:
             return key
 
     def lookup(self, key):
+        """A file and its stamp when the handle was given out, or the pattern of a frame sequence, None and the sequence as JSON."""
         with self._lock:
             if key not in self._files:
                 raise LookupError("Reopen the clip to load its source.")
@@ -57,10 +63,30 @@ class Sources:
             return self._files[key]
 
     def attach(self, state):
-        for row in (*state["clips"], *state["overlays"], *state["audio"]):
-            if key := self.register(row.get("source") or row.get("path")):
+        added = [row for key in ("draft", "waiting") for row in _added((state.get(key) or {}).get("changes"))]
+        for row in added:
+            del row["media_id"]  # from the page that stored these changes
+        for row in (*state["clips"], *state["overlays"], *state["audio"], *added):
+            path, frames = row.get("source") or row.get("path"), row.get("sequence")
+            if key := self._handle((Path(path), None, json.dumps(frames))) if frames else self.register(path):
                 row["media_id"] = key
         return state
+
+    def confirm(self, changes):
+        """Before unsaved changes are stored: a file keeps its handle only when this server gave it out for that path."""
+        for row in _added(changes):
+            try:
+                known = self.lookup(row["media_id"])[0] == Path(row.get("source") or row["path"]).resolve()
+            except LookupError:
+                known = False
+            if not known:
+                del row["media_id"]
+
+
+def _added(changes):
+    """The files that unsaved changes bring in."""
+    return [row["set"] for track in ("clips", "overlays", "audio") for row in (changes or {}).get(track, ())
+            if row["set"].get("media_id")]
 
 
 def import_file(stream, name: str, count: int, root: Path):

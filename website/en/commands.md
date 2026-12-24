@@ -26,11 +26,23 @@ The last command changes one exact editable match. Check `text_change.path` and 
 
 Search tries the whole phrase first, then keywords. Check `best_match`, `match_type` and the surrounding lines. Add `--listen hit.wav` to hear up to 20 seconds starting one second before the best speech match. In MCP, use `listen_from="match"`. When punctuation is missing, framx looks for pauses in long passages.
 
-Use `--quote-range "When we arrived" "we packed up"` to keep everything from the first phrase through the last. In MCP use `quotes={"from":"When we arrived","through":"we packed up"}`. To keep the beginning, omit `from` or use `--quote-range "" "we packed up"`. On a saved edit with direct clip sound, the search follows the current playback order.
+Use `--quote-range "When we arrived" "we packed up"` to keep everything from the first phrase through the last. In MCP use `quotes={"from":"When we arrived","through":"we packed up"}`. To keep the beginning, omit `from` or use `--quote-range "" "we packed up"`. On a saved edit, the search follows the clips and narration in playback order, and music plays on across the cut.
 
 When a take repeats, use the 1-based sentence numbers from `prepare_edit`. Pass the same video, version and `selection` with the transcript ID and numbers in playback order. The CLI accepts `--selection pick.json`. Adjacent sentences preserve their pause. For a long recording, leave the query empty for sample lines and offsets. Re-read the transcript after a correction.
 
 To remove a single take or word, read `framx prepare-edit INPUT --words --json`. Pass the original video and version with `--remove '{"transcript":"<ID>","sentences":[2],"words":[32]}'` using the numbers you found. With known times, use `--remove '[[2,4]]'`. Listen around each `at` time in `removed`. Add `--captions` if requested.
+
+To cut every “um” and “uh”, use `--remove fillers`. framx also finds those the transcript leaves out, and listens to each cut so that the words around it stay whole. Add `--dry-run` to see the list first, and `--max-pause 0.5` to shorten long pauses as well. This works for English so far.
+
+To silence words and keep the picture and timing, use `--mute-parts '["big shot",[12.3,12.8]]'`. It mutes the words each time they are said, and those seconds of the video.
+
+To blur every face, use `--hide-faces`. The faces stay blurred when you cut, zoom or resize later. `--no-hide-faces` shows them again. For one clip, use [**Inspector → Blur**](../cut/#blur). Tiny, blurred or turned faces can be missed, so watch the video before you share it.
+
+To blur an address or a key on screen, use `--hide-areas '[{"box":[0.6,0.05,0.35,0.06],"start":3,"end":8}]'`. The box gives left, top, width and height as fractions of the frame, and the times are seconds of the video. In chat, just say where it is.
+
+For slow motion that moves in every frame, use `--speed 0.5 --smooth`. framx draws the pictures that the recording lacks. Watch fast movement in the result.
+
+For subtitles that viewers switch on in their player, use `--subtitle-tracks '[{"source":"/work/en.srt","language":"en"},{"source":"/work/ja.srt","language":"ja"}]'`. The picture and sound stay as they are, and the lines follow later cuts. `--subtitles /work/en.srt` draws the lines on the picture instead.
 
 Forgot the path of a previous export? Use `framx app --inspect --query "Turn it up"` or `app(action="inspect", query="Turn it up")` for clip names, saved titles and dialogue. Check the date, size and version before revising. In **Library**, click a matching time to open the edit there.
 

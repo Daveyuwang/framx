@@ -30,6 +30,7 @@ class TestKinetic(IsolatedTestCase):
         with mock.patch.object(kinetic, "_word_edges", return_value=None):
             fallback = kinetic._set("周末活动马上开始", "headline", 410, 95, 3)
             self.assertEqual("".join(row for row, _ in fallback), "周末活动马上开始")
+        self.assertEqual([row for row, _ in kinetic._set("🎬 Go now 🔥", "headline", 600, 60, 3)], ["Go now"])  # emoji have no outlines
         for style in kinetic.STYLES:
             clip = {"title": ["LIVE\nNOW"], "motion": {"style": style}, "duration": 2}
             spec = {"video": [clip], "size": "640x360"}
@@ -243,6 +244,16 @@ class TestKinetic(IsolatedTestCase):
         shot = headless.prepare_edit(wide["output"])["timeline"]["video"][0]
         self.assertEqual(shot["title"], ["CITY LIGHTS", "SUNDAY"])
         self.assertEqual(shot["motion"]["style"], "marquee")
+
+    def test_letters_that_a_typeface_lacks(self):
+        title = lambda *words, style="marquee": {"title": [*words], "motion": {"style": style}, "duration": .5}
+        # Impact has neither of these Vietnamese letters, so both cities used to show the same empty box.
+        done = headless.edit_video(self.out, timeline={"size": "480x270", "fps": 10, "video": [title("Huế"), title("Huệ")]}, check="media")
+        one, other = decoded(self.out)[[4, 9]].astype(int)
+        self.assertGreater(np.abs(one - other).max(), 100)
+        self.assertNotIn("empty boxes", str(done["notes"]))
+        plan = headless.edit_video(self.root / "Next.mp4", timeline={"size": "480x270", "video": [title("Opening", "ก้าวแรก", style="orbit")]}, dry_run=True)
+        self.assertIn("Motion titles cannot draw ก้าวแรก and show empty boxes", str(plan["notes"]))
 
     def test_automatic_layout_and_early_validation(self):
         for text in ["Sound in orbit", "让声音流动", "ふたつの音", "음악과 소리", "Mix 2026 / 节奏"]:

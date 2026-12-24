@@ -9,7 +9,7 @@ choice here. It checks the timeline, works every time out to the frame, and says
      "caption_file": "the agent's own .ass script, burned in over the picture"}
 
 A video clip is one of
-    {"source": video, "in": s, "out": s}        part of a video; also speed, reverse, gain, mute
+    {"source": video, "in": s, "out": s}        part of a video; also speed, smooth, reverse, gain, mute, mute_at
     {"source": video, "at": s, "duration": s}   one frame of it, held
     {"image": file, "duration": s}              a still
     {"color": "#101014", "duration": s}         a plain colour
@@ -29,30 +29,33 @@ import re
 import shlex
 from fractions import Fraction
 from pathlib import Path
+from typing import NamedTuple
 
-from . import caption_presets, grade, kinetic, records, sequence
-from .media import filtered_size, font as measured_font, probe
+from . import caption_presets, grade, hide, kinetic, records, sequence, smooth, subtitle_tracks
+from .edit import union
+from .media import IMAGES, filtered_size, font as measured_font, on_stored, opaque, probe
 
 TRANSITIONS = ("fade", "fadeblack", "fadewhite", "dissolve", "wipeleft", "wiperight", "wipeup", "wipedown",
                "slideleft", "slideright", "slideup", "slidedown", "smoothleft", "smoothright", "circleopen",
                "circleclose", "radial", "zoomin", "pixelize", "grain")
 FITS = ("crop", "pad", "blur", "auto")
-IMAGES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff", ".gif")
 DUCK = {"by": 12.0, "attack": 0.15, "release": 0.6}
 LOUDNESS = -14.0  # LUFS, what YouTube, TikTok and Spotify play back at
 UNDER = 18.0      # dB a music track sits under the voices when the timeline does not say
 EASES = ("linear", "ease_out", "ease_in_out")  # how a moving overlay box gets from one place to the other (cubic)
 CAMERA_EASES = ("linear", "ease_in", "ease_out", "ease_in_out")  # how a clip's camera moves (cubic)
-CAMERA_KEYS = ("from", "to", "start", "land", "ease")
+CAMERA_KEYS = ("from", "to", "start", "land", "ease", "part")
 PIN_KEYS = ("source", "at", "sync", "until")
 SPLIT_MAX = 5.0  # seconds a j_cut or l_cut may overhang its neighbour
 STORY_MAX = 80
 STORY_BEATS_MAX = 12
 SLOT_KEYS = ("transition", "mute", "gain", "j_cut", "l_cut")
+SOUND = ("mute", "mute_at", "gain", "j_cut", "l_cut")  # what leaves the picture of a clip or overlay as it is
+BLIP = .02  # seconds: less than this between two silent parts would only be a click
 SPEED = 0.1, 100  # a minute of screen recording can pass in under a second
 CAPTION_EDGE = 0.1, 1
-ALT_COMMON = ("fit", "caption_safe", "focus", "zoom", "camera", "look", "stabilize", "filters", "region", "background", "story")
-ALT_ALL_KEYS = frozenset((*ALT_COMMON, "source", "in", "out", "speed", "reverse", "at", "duration",
+ALT_COMMON = ("fit", "caption_safe", "focus", "zoom", "camera", "look", "stabilize", "filters", "region", "background", "story", "hide", "smooth")
+ALT_ALL_KEYS = frozenset((*ALT_COMMON, "source", "in", "out", "speed", "reverse", "mute_at", "at", "duration",
                           "image", "sequence", "title", "color", "colour", "motion"))
 SEQUENCE_KEYS = frozenset(("pattern", "start_number", "count", "fps"))
 
@@ -97,40 +100,6 @@ def _validate_timeline_story(v) -> list[str]:
         raise ValueError(f"story: give 1 to {STORY_BEATS_MAX} beats (got {len(v)}), each a non-empty string "
                          f"up to {STORY_MAX} characters")
     return [_story_text(beat, f"story beat {k}") for k, beat in enumerate(v, 1)]
-
-
-def _validate_camera_struct(v, what: str, fps: Fraction):
-    """Validate camera shape and bounds structurally, without probing media or needing the final slot length."""
-    if not isinstance(v, dict) or "from" not in v or "to" not in v:
-        raise ValueError(f'{what}: camera: give {{"from": [x, y, zoom], "to": [x, y, zoom]}}, with "start" and "land" '
-                         "(seconds from the clip's first frame) and \"ease\" if you want them")
-    bad = set(v) - set(CAMERA_KEYS)
-    if bad:
-        raise ValueError(f"{what}: camera takes {', '.join(CAMERA_KEYS)}, not {', '.join(sorted(map(str, bad)))}")
-    for key in ("from", "to"):
-        p = v[key]
-        try:
-            ok = isinstance(p, (list, tuple)) and len(p) == 3 and all(0 <= num(x, what) <= 1 for x in p[:2]) \
-                and 1 <= num(p[2], what) <= 4
-        except ValueError:
-            ok = False
-        if not ok:
-            raise ValueError(f"{what}: camera {key}: give [x, y, zoom]: the window's centre as shares of the clip's "
-                             "picture from 0 to 1 ([0, 0] is its top left), and a zoom from 1 (the widest window with "
-                             f"the frame's shape) to 4, not {p!r}")
-    ease = v.get("ease", "ease_in_out")
-    if ease not in CAMERA_EASES:
-        raise ValueError(f'{what}: camera ease: give "linear", "ease_in", "ease_out" or "ease_in_out" (the default), '
-                         f"not {ease!r}")
-    start = num(v["start"], f"{what} camera start", 0) if v.get("start") is not None else 0.0
-    land = num(v["land"], f"{what} camera land", 0) if v.get("land") is not None else None
-    if land is not None:
-        if land <= start:
-            raise ValueError(f"{what}: camera land {land:g} must come after start {start:g}")
-        a, b = overlay_frames({"start": start, "end": land}, fps)
-        if b - a < 2:
-            raise ValueError(f"{what}: camera: a move from {start:g} to {land:g} s must last at least two frames "
-                             f"({2 / float(fps):.3f} s at {float(fps):g} fps)")
 
 
 def _validate_alternative(alt, what: str, clip_index: int, fps: Fraction):
@@ -190,6 +159,7 @@ def _validate_alternative(alt, what: str, clip_index: int, fps: Fraction):
             num(alt["speed"], f"{what} speed", *SPEED)
         if "reverse" in alt and not isinstance(alt["reverse"], bool):
             raise ValueError(f"{what}: reverse: give true or false, not {alt['reverse']!r}")
+        _mute_at(alt, what)
     elif has_image:
         kind = "image"
         bad = [k for k in ("in", "out", "speed", "reverse", "at") if k in alt]
@@ -304,7 +274,7 @@ def _validate_alternative(alt, what: str, clip_index: int, fps: Fraction):
                              'and leave out "focus"')
         if picture_fit(alt.get("fit")) not in (None, "crop"):
             raise ValueError(f'{what}: camera fills the frame with its window: leave out "fit" or give "crop"')
-        _validate_camera_struct(alt["camera"], what, fps)
+        camera_of(alt["camera"], what, fps)
     if alt.get("look") is not None:
         grade.look(alt["look"], what)
     _picture_filters(alt, what)
@@ -337,11 +307,14 @@ def _validate_audition(v, video: list) -> int:
     return v
 
 
-def eased(p: float, ease: str) -> float:
+def eased(p: float, ease: str, part=None) -> float:
     """How far a move is at p, its share of the time from 0 to 1: linear, or cubic starting slowly (ease_in),
-    ending slowly (ease_out) or both (ease_in_out)."""
+    ending slowly (ease_out) or both (ease_in_out). A piece of such a move goes through only `part` of its time."""
     if ease == "linear":
         return p
+    if part:
+        first, last = (eased(q, ease) for q in part)
+        return (eased(part[0] + (part[1] - part[0]) * p, ease) - first) / (last - first)
     if ease == "ease_in":
         return p ** 3
     if ease == "ease_out":
@@ -360,46 +333,53 @@ def camera_window(picture, frame, point) -> list[float]:
     return [left, top, left + ww, top + wh]
 
 
-def camera_of(v, what: str, length: Fraction, fps: Fraction) -> dict:
+def camera_of(v, what: str, fps: Fraction, length: Fraction | None = None) -> dict:
     """A clip's camera as asked, checked: from and to as [x, y, zoom], start and land in seconds from the clip's first
-    frame (0 and its length when left out), the ease. `length` is the clip's playing time in seconds."""
+    frame (0 and its length when left out), the ease, and the `part` of it that a piece of a longer move has. `length` is
+    the clip's playing time in seconds, None where that is not known yet."""
     if not isinstance(v, dict) or "from" not in v or "to" not in v:
         raise ValueError(f'{what}: camera: give {{"from": [x, y, zoom], "to": [x, y, zoom]}}, with "start" and "land" '
                          "(seconds from the clip's first frame) and \"ease\" if you want them")
     bad = set(v) - set(CAMERA_KEYS)
     if bad:
         raise ValueError(f"{what}: camera takes {', '.join(CAMERA_KEYS)}, not {', '.join(sorted(map(str, bad)))}")
+
+    def numbers(p, tops):
+        try:
+            return isinstance(p, (list, tuple)) and len(p) == len(tops) and all(lo <= num(x, what) <= hi for x, (lo, hi) in zip(p, tops))
+        except ValueError:
+            return False
     out = {}
     for key in ("from", "to"):
-        p = v[key]
-        try:
-            ok = isinstance(p, (list, tuple)) and len(p) == 3 and all(0 <= num(x, what) <= 1 for x in p[:2]) \
-                and 1 <= num(p[2], what) <= 4
-        except ValueError:
-            ok = False
-        if not ok:
+        if not numbers(v[key], [(0, 1), (0, 1), (1, 4)]):
             raise ValueError(f"{what}: camera {key}: give [x, y, zoom]: the window's centre as shares of the clip's "
                              "picture from 0 to 1 ([0, 0] is its top left), and a zoom from 1 (the widest window with "
-                             f"the frame's shape) to 4, not {p!r}")
-        out[key] = [float(x) for x in p]
+                             f"the frame's shape) to 4, not {v[key]!r}")
+        out[key] = [float(x) for x in v[key]]
     ease = v.get("ease", "ease_in_out")
     if ease not in CAMERA_EASES:
         raise ValueError(f'{what}: camera ease: give "linear", "ease_in", "ease_out" or "ease_in_out" (the default), '
                          f"not {ease!r}")
-    seconds = float(length)
+    if (part := v.get("part")) is not None:
+        if not numbers(part, [(0, 1), (0, 1)]) or part[1] - part[0] < 1e-4:
+            raise ValueError(f"{what}: camera part: give where the piece starts and ends in the time of the whole move, such as "
+                             f"[0.4, 1], or leave it out, not {part!r}")
+        out["part"] = [float(x) for x in part]
+    seconds = None if length is None else float(length)
     start = num(v["start"], f"{what} camera start", 0) if v.get("start") is not None else 0.0
     land = num(v["land"], f"{what} camera land", 0) if v.get("land") is not None else seconds
     clock = "start and land count seconds from the clip's first frame, after its speed, not seconds of the source"
-    if start >= seconds:
+    if seconds is not None and start >= seconds:
         raise ValueError(f"{what}: camera start {start:g} s is not inside the clip, which plays {seconds:.2f} s: {clock}")
-    if land > seconds + 1 / float(fps):
+    if seconds is not None and land > seconds + 1 / float(fps):
         raise ValueError(f"{what}: camera land {land:g} s is after the clip ends at {seconds:.2f} s: {clock}")
-    if land <= start:
-        raise ValueError(f"{what}: camera land {land:g} must come after start {start:g}")
-    a, b = overlay_frames({"start": start, "end": land}, fps)
-    if b - a < 2:
-        raise ValueError(f"{what}: camera: a move from {start:g} to {land:g} s must last at least two frames "
-                         f"({2 / float(fps):.3f} s at {float(fps):g} fps)")
+    if land is not None:
+        if land <= start:
+            raise ValueError(f"{what}: camera land {land:g} must come after start {start:g}")
+        a, b = overlay_frames({"start": start, "end": land}, fps)
+        if b - a < 2:
+            raise ValueError(f"{what}: camera: a move from {start:g} to {land:g} s must last at least two frames "
+                             f"({2 / float(fps):.3f} s at {float(fps):g} fps)")
     return {**out, "start": start, "land": land if v.get("land") is not None else None, "ease": ease}
 
 
@@ -410,7 +390,7 @@ def camera_at(c: dict, k: int) -> tuple[float, float, float, float]:
     cam = c["camera"]
     (a, b), (first, last) = cam["frames"], cam["windows"]
     p = 1.0 if b - 1 <= a else min(1.0, max(0.0, (k - a) / (b - 1 - a)))
-    e = eased(p, cam["ease"])
+    e = eased(p, cam["ease"], cam.get("part"))
     return tuple((1 - e) * f + e * t for f, t in zip(first, last))
 
 
@@ -421,6 +401,42 @@ def camera_point(c: dict, k: float, frame) -> list[float]:
     (pw, ph), (w, h) = c["camera"]["picture"], frame
     widest = (w / h) / (pw / ph) if pw / ph > w / h else 1.0  # the zoom 1 window's width, as camera_window has it
     return [round((left + right) / 2, 6), round((top + bottom) / 2, 6), round(min(4.0, max(1.0, widest / (right - left))), 6)]
+
+
+def camera_piece(c: dict, t0: float, length: float, speed: float, fps: float, frame) -> dict:
+    """The part of clip c's camera move a piece of the clip shows: the piece starts t0 seconds into c, lasts `length`
+    of c's seconds and plays at `speed` against c's. Its windows where the move starts and lands in it, their times and
+    its pace are c's."""
+    cam, (a, b) = c["camera"], c["camera"]["frames"]
+    last = t0 + max(0.0, length - 1 / fps)  # the piece's last frame
+    u0, u1 = (min(max(f / fps, t0), last) for f in (a, b - 1))  # where its move starts and lands, in c's seconds
+    point = lambda u: camera_point(c, u * fps, frame)
+    if (u1 - u0) * fps < 1:  # under two frames of the move: the window it shows most
+        held = point(u1 if u1 >= (b - 1) / fps - 1e-9 else u0)
+        return {"from": held, "to": held}
+    # A time a little past its frame would start or land the move one frame late (overlay_frames), so round down.
+    ms = lambda seconds: math.floor(seconds * 1000 + 1e-6) / 1000
+    out = {"from": point(u0), "to": point(u1), "ease": cam["ease"]}
+    p0, p1 = cam.get("part") or (0, 1)
+    part = [round(p0 + (p1 - p0) * (u * fps - a) / (b - 1 - a), 6) for u in (u0, u1)]
+    if cam["ease"] != "linear" and part != [0, 1]:
+        out["part"] = part
+    if (u0 - t0) * fps >= 0.5:
+        out["start"] = ms((u0 - t0) * speed)
+    if (last - u1) * fps >= 0.5:
+        out["land"] = ms((u1 - t0) * speed + 1 / fps)
+    return out
+
+
+def move_piece(c: dict, t0: float, length: float, speed: float, fps: float, frame) -> dict:
+    """The zoom or camera of a piece of clip c, with which it shows what c shows there (see camera_piece)."""
+    if c.get("camera"):
+        return {"camera": camera_piece(c, t0, length, speed, fps, frame)}
+    if not c.get("zoom"):
+        return {}
+    z0, z1 = c["zoom"]
+    share = lambda t: min(1.0, max(0.0, t * fps / max(1, c["frames"] - 1)))
+    return {"zoom": [round(z0 + (z1 - z0) * share(t), 9) for t in (t0, t0 + max(0.0, length - 1 / fps))]}
 
 
 def keeps_audio_timing(filters: str | None) -> bool:
@@ -590,14 +606,10 @@ EVENT_FIELDS = ["layer", "start", "end", "style", "name", "marginl", "marginr", 
 
 
 def read_ass(path: str) -> tuple[dict, dict, list]:
-    """An .ass script's [Script Info] keys (lower case), the font of each style, and its Dialogue lines as (line
+    """An .ass script's [Script Info] keys and the fields of each style (both named in lower case), and its Dialogue lines as (line
     number, start, end, style, text with its override blocks), read by the Format lines. Comment lines are left out."""
-    try:
-        text = Path(path).read_text(encoding="utf-8-sig")
-    except UnicodeDecodeError:
-        raise ValueError(f"caption_file: {path}: save it as UTF-8 text") from None
-    info, fonts, lines, section, formats = {}, {}, [], "", {}
-    for k, raw in enumerate(text.splitlines(), 1):
+    info, styles, lines, section, formats = {}, {}, [], "", {}
+    for k, raw in enumerate(subtitle_tracks.written(path).splitlines(), 1):
         line = raw.strip()
         if line.startswith("[") and line.endswith("]"):
             section = line.lower()
@@ -612,7 +624,7 @@ def read_ass(path: str) -> tuple[dict, dict, list]:
             formats[section] = [x.strip().lower() for x in value.split(",")]
         elif key == "style" and section in ("[v4+ styles]", "[v4 styles]"):
             style = dict(zip(formats.get(section, STYLE_FIELDS), (x.strip() for x in value.split(","))))
-            fonts[style.get("name", "")] = style.get("fontname", "")
+            styles[style.get("name", "")] = style
         elif key == "dialogue" and section == "[events]":
             fields = formats.get(section, EVENT_FIELDS)
             event = dict(zip(fields, value.split(",", len(fields) - 1)))
@@ -621,7 +633,7 @@ def read_ass(path: str) -> tuple[dict, dict, list]:
                 raise ValueError(f"caption_file line {k}: give Dialogue: Layer, Start, End, Style, Name, MarginL, MarginR, "
                                  "MarginV, Effect, Text, with times as H:MM:SS.cc")
             lines.append((k, s, e, event["style"].strip(), event.get("text", "")))
-    return info, fonts, lines
+    return info, styles, lines
 
 
 def ass_seconds(v) -> float | None:
@@ -693,13 +705,13 @@ def caption_file(v, frame: tuple[int, int], duration: float) -> dict | None:
 
 def caption_file_fonts(path: str) -> list[tuple[str, str]]:
     """The fonts an .ass script asks for, each with where it does: the styles its lines use and its \\fn tags."""
-    _, fonts, lines = read_ass(path)
+    _, looks, lines = read_ass(path)
     used, out = {}, []
     for k, _, _, style, text in lines:
         _, asked, styles = ass_shown(text)
         used.update(dict.fromkeys([style, *styles]))
         out += [(f"line {k} (\\fn)", f) for f in asked]
-    return [(f'style "{s}"', fonts[s]) for s in used if fonts.get(s)] + out
+    return [(f'style "{s}"', looks[s]["fontname"]) for s in used if looks.get(s, {}).get("fontname")] + out
 
 
 def check_fonts(n: dict):
@@ -753,7 +765,7 @@ def from_cuts(source: str, cuts: list, fps: float, captions=None, size=None, fit
 
 EDIT_FIELDS = {"video", "overlays", "audio", "audition", "size", "fps", "fit", "focus", "background", "snap",
                "filters", "loudness", "voice_clean", "fade_in", "fade_out", "purpose", "story", "length", "captions",
-               "caption_file", "caption_words", "caption_style", "subtitles", "codec"}
+               "caption_file", "caption_words", "caption_style", "subtitles", "subtitle_tracks", "codec", "crop_paths", "hide"}
 
 
 def check_edit_fields(request):
@@ -765,10 +777,12 @@ def check_edit_fields(request):
             raise ValueError(f"{where} needs an object.")
         for key in item:
             if key not in allowed:
-                hint = suggestion(key, allowed) or f"Use fields from {', '.join(sorted(allowed))}."
+                hint = suggestion(key, allowed) or f"Use fields from {', '.join(sorted(set(allowed) - {'crop_paths'}))}."
                 raise ValueError(f"Unknown field {key!r} at {where}. {hint}")
 
     check(request, EDIT_FIELDS, "timeline")
+    for i, track in enumerate(request.get("subtitle_tracks") or []):
+        check(track, subtitle_tracks.FIELDS, f"subtitle_tracks[{i}]")
     for track in ("video", "overlays", "audio"):
         items = request.get(track)
         if items is None:
@@ -784,7 +798,7 @@ def check_edit_fields(request):
                 if isinstance(item.get("transition"), dict):
                     check(item["transition"], {"type", "duration"}, where + ".transition")
             elif track == "audio":
-                check(item, {"source", "role", "start", "end", "in", "speed", "loop", "gain", "duck", "under",
+                check(item, {"source", "role", "start", "end", "in", "speed", "loop", "gain", "mute_at", "duck", "under",
                              "fade_in", "fade_out", "filters", "pin"}, where)
             else:
                 common = {"start", "end", "fade", "opacity"}
@@ -793,8 +807,8 @@ def check_edit_fields(request):
                 elif "waveform" in item:
                     keys = {"waveform", "color", "box"}
                 else:
-                    keys = {"source", "image", "sequence", "in", "gain", "mute", "loop", "speed", "box",
-                            "region", "fit", "blend", "above_captions", "filters", "margin_credit"}
+                    keys = {"source", "image", "sequence", "in", "gain", "mute", "mute_at", "loop", "speed", "box",
+                            "region", "fit", "focus", "blend", "above_captions", "filters", "margin_credit", "hide", "smooth"}
                 check(item, common | keys, where)
 
 
@@ -805,6 +819,51 @@ def check_area(box, name):
         raise ValueError(f"{name} needs [left, top, width, height] inside the frame, in fractions from 0 to 1.")
 
 
+def _kept_whole(c, tl, size) -> dict | None:
+    """How a shot with fit="auto" stands in its edit as it was saved, so a part of it stays as it was."""
+    from . import follow
+    if c["kind"] not in ("clip", "freeze") or any(map(c.get, ("camera", "zoom", "link", "stabilize"))):
+        return None
+    try:
+        path = follow.known([path for path in tl.get("crop_paths") or () if "whole" in path
+                             and (c["kind"] == "freeze" or path["whole"].get("caption_safe") == c.get("caption_safe"))], c, size, "whole")
+    except (AttributeError, KeyError, TypeError):
+        raise ValueError(OWN_PATHS) from None
+    return path and path["whole"]
+
+
+def _whole(c, info, size):
+    """What fit="auto" comes down to for a whole picture: a plain background that goes on beside it, or a blur of the picture.
+    A slide that leaves room for captions fills a tall frame without its empty sides."""
+    from . import auto_frame
+    if c.get("caption_safe") is True:
+        if not (slide := auto_frame.slide_window(c, info)):
+            return {}
+        x, y, cw, ch = slide
+        panels = size[1] > 1.4 * size[0] and auto_frame.slide_panels(c, slide)
+        return {"slide_window": slide, "filters": f"crop={cw}:{ch}:{x}:{y}", **({"slide_panels": panels} if panels else {})}
+    window = auto_frame.window(c, info, size)
+    if isinstance(window, str):
+        return {"fit": "pad", "background": window}
+    if window:
+        x, y, cw, ch = window
+        return {"fit": "pad", "auto_window": window, "filters": f"crop={cw}:{ch}:{x}:{y}"}
+    return {"fit": "blur", **({"auto_surround": True} if c["kind"] in ("clip", "freeze") else {})}
+
+
+def _mute_at(item, what):
+    """The stretches of a sound to silence, in seconds of its file."""
+    if isinstance(item.get("mute"), (list, dict)):
+        raise ValueError(f'{what}: mute silences all of it. For a part use "mute_at": [[start, end]] in seconds of the file.')
+    rows = item.get("mute_at") or []
+    if not isinstance(rows, list) or not all(isinstance(row, (list, tuple)) and len(row) == 2 for row in rows):
+        raise ValueError(f"{what}: mute_at needs [[start, end], ...] in seconds of the file.")
+    spans = [[num(t, f"{what} mute_at", 0) for t in row] for row in rows]
+    if any(b - a < BLIP for a, b in spans):
+        raise ValueError(f"{what}: each part in mute_at must end at least {BLIP} s after it starts.")
+    return union(spans, BLIP)
+
+
 def _picture_filters(item, what):
     filters = item.get("filters")
     if filters is not None and not isinstance(filters, str):
@@ -812,12 +871,8 @@ def _picture_filters(item, what):
     if "stabilize" in item:
         if type(item["stabilize"]) is not bool:
             raise ValueError(f"{what}: use stabilize=true on a moving clip.")
-        if item["stabilize"]:
-            if "at" in item or not (item.get("source") or item.get("sequence")):
-                raise ValueError(f"{what}: stabilize needs a moving source or sequence.")
-            # Compute motion on the original canvas, then crop and frame.
-            motion = "deshake=rx=16:ry=16:edge=mirror:contrast=64:search=less"
-            filters = f"{motion},{filters}" if filters else motion
+        if item["stabilize"] and ("at" in item or not (item.get("source") or item.get("sequence"))):
+            raise ValueError(f"{what}: stabilize needs a moving source or sequence.")
     if "region" not in item:
         return filters
     if not any(k in item for k in ("source", "image", "sequence")) or "text" in item or "waveform" in item:
@@ -828,6 +883,106 @@ def _picture_filters(item, what):
     # any user-supplied filters and before fit, camera windows or overlay placement.
     crop = f"crop=iw*{w:.8f}:ih*{h:.8f}:iw*{x:.8f}:ih*{y:.8f}"
     return f"{filters},{crop}" if filters else crop
+
+
+OWN_PATHS = "Leave crop_paths out. framx keeps them with a saved edit."
+HELD = 1.0  # s. A frame of the source this close to what a clip plays shows the same scene
+
+
+def taken_from(video, k) -> int | None:
+    """The shot that a held frame is taken from: the nearest of those in the cut that show its moment, or the one that comes closest."""
+    source, at = video[k]["source"], video[k]["at"]
+    away = [(max(0, c["in"] - at, at - c["out"] + 1e-6), abs(j - k), j) for j, c in enumerate(video)
+            if c["kind"] == "clip" and c["source"] == source]
+    return min(away)[-1] if away and min(away)[0] <= HELD else None
+
+
+def framed_with(tl, video, k) -> int | None:
+    """The shot that a held frame is framed with: the one it is taken from, where framx frames that and the held frame asks for nothing else."""
+    from . import follow, footage
+    if video[k]["kind"] != "freeze" or (j := taken_from(video, k)) is None:
+        return None
+    (held, shot), (c, s) = ((rows[k], rows[j]) for rows in (tl["video"], video))
+    if s.get("auto_window") or s.get("slide_window"):  # framx cut to it
+        s = {**s, "filters": None}
+    open_ = lambda row, key: row.get(key) in (None, "auto", "follow")
+    fit = lambda row: row.get("fit") or tl.get("fit")
+    alike = ((fit(shot) == "auto" or s.get("caption_safe") or follow.moves(s)) and not (held.get("camera") or shot.get("camera"))
+             and (open_(held, "fit") or fit(held) in (fit(shot), s["fit"]))
+             and (open_(held, "focus") and open_(shot, "focus") or held.get("focus") == shot.get("focus"))
+             and (c["filters"] == s["filters"] or None is not footage.kept(c) == footage.kept(s)))
+    return j if alike else None
+
+
+def plays_on(a, b, fps) -> bool:
+    """Whether clip b goes on in its source where clip a, shown before it, stopped."""
+    return (all(a.get(key) == b.get(key) for key in ("source", "sequence", "reverse"))
+            and abs(a["in"] - b["out"] if b["reverse"] else b["in"] - a["out"]) <= 1.5 * a["speed"] / fps)
+
+
+def steadied(video, fps):
+    """Give each stabilized clip the stretch of its source to plan the camera's path over, as [in, out, speed]. Clips that
+    play on from one another share one stretch, so a split shows neither a jump nor a change of size. The last pictures
+    of smooth slow motion are on their way to the frame after the clip, so its stretch takes that in. A frame held from such
+    a clip belongs to its stretch as well, or the picture would change size where it stops."""
+    last = {}
+    for c in video:
+        if c["kind"] == "freeze":
+            continue
+        if c.get("stabilize"):
+            end = c["out"] + (1 / (probe(c["source"])["fps"] or 30) if c.get("smooth") else 0)
+            if last.get("stabilize") and plays_on(last, c, fps):
+                c["stabilize"] = shared = last["stabilize"]
+                shared[:] = min(shared[0], c["in"]), max(shared[1], end), max(shared[2], c["speed"])
+            else:
+                c["stabilize"] = [c["in"], end, max(1.0, c["speed"])]
+        last = c
+    for k, c in enumerate(video):
+        if c["kind"] == "freeze" and (j := taken_from(video, k)) is not None and (shared := video[j].get("stabilize")):
+            c["stabilize"] = shared
+            shared[:2] = min(shared[0], c["at"]), max(shared[1], c["at"] + .001)
+
+
+def followed(video, paths, size, fps):
+    """Give each shot whose crop follows its subject the path that its edit keeps in `paths`. Parts that play on from one another,
+    also around a held frame, are planned as one shot without such paths, so the picture neither jumps nor changes size between
+    them. A held frame stays where it was saved, and goes by its shot when it is new or that shot is planned again."""
+    from . import film, follow, recut
+    shots, held = [], None
+    for c in video:
+        if c["kind"] == "freeze":
+            held = c["source"]
+            continue
+        if follow.moves(c) and (path := follow.known(paths, c, size)):
+            c["crop_path"] = path
+        last = shots[-1][-1] if shots and held in (None, c.get("source")) else {}
+        if (all(x.get("kind") == "clip" and follow.moves(x) for x in (last, c)) and plays_on(last, c, fps)
+                and all(last.get(key) == c.get(key) for key in ("filters", "stabilize")) and recut.steady(c["filters"])):
+            shots[-1].append(c)
+        else:
+            shots.append([c])
+        held = None
+    unplanned = lambda parts: len(parts) > 1 and not all("crop_path" in c for c in parts)
+    for parts in (scene for shot in filter(unplanned, shots) for scene in filter(unplanned, film.scenes(shot))):
+        for c in parts:
+            c.pop("crop_path", None)
+        whole = {**parts[0], "in": min(c["in"] for c in parts), "out": max(c["out"] for c in parts)}
+        for c in parts:
+            c["crop_shot"] = whole
+    for k, c in enumerate(video):
+        if not follow.moves(c):
+            continue
+        shot = c.get("crop_shot")
+        if c["kind"] == "clip":
+            if "crop_path" not in c and (text := follow.text_in(paths, shot or c)) is not None:
+                (shot or c)["crop_text"] = text
+        elif not shot or "crop_path" in shot:
+            alone = not shot and taken_from(video, k) is None  # its shot has left the cut
+            if path := follow.known([path for path in paths if alone or path["in"] == path["out"] == c["at"]], c, size):
+                c["crop_path"] = path
+                c.pop("crop_shot", None)
+            elif not shot:
+                c["focus"] = [.5, .5]
 
 
 def loop_pass(info, start):
@@ -860,6 +1015,44 @@ def _text_size(o, what, edge):
         raise ValueError(f"{what}: use 0.01 to 0.4 of the short edge, or pixels from "
                          f"{max(4, edge * .01):g} to {edge * .4:g}.")
     return size
+
+
+TITLE_KEYS = ("size", "color", "background", "bold")
+
+
+def title_style(v) -> dict | None:
+    """The look other titles start from: size as a fraction of the short edge, color, a box behind ("none" for no box)
+    and bold."""
+    if not v:
+        return None
+    if not isinstance(v, dict) or set(v) - set(TITLE_KEYS):
+        raise ValueError(f"title_style: give an object with {', '.join(TITLE_KEYS)}")
+    out = {}
+    if v.get("size") is not None:
+        out["size"] = num(v["size"], "title_style size", .01, .4)
+    if v.get("color"):
+        out["color"] = _text_colour(v["color"], "title_style color")
+    if "background" in v:
+        box = str(v["background"] or "none")
+        out["background"] = "none" if box.lower() in ("none", "transparent") else _text_colour(box, "title_style background")
+    if v.get("bold") is not None:
+        out["bold"] = bool(v["bold"])
+    return out or None
+
+
+def is_label(title) -> bool:
+    """Whether a text overlay is a label at a side or in a corner, which has a size of its own."""
+    pos = title.get("position")
+    if isinstance(pos, str):
+        return "left" in pos.lower() or "right" in pos.lower()
+    return isinstance(pos, (list, tuple)) and type(pos[0]) in (int, float) and not .3 <= pos[0] <= .7 if pos else False
+
+
+def styled(title: dict, look: dict | None) -> dict:
+    """A text overlay that says nothing about its look takes the user's."""
+    if not look or {*TITLE_KEYS, "font_size", "panel"} & title.keys():
+        return title
+    return {**title, **{k: v for k, v in look.items() if k != "size" or not is_label(title)}}
 
 
 def text_fields(request):
@@ -919,7 +1112,7 @@ def normalize(tl: dict) -> dict:
     in frames and the frame it starts at. Raises ValueError naming what is wrong and where."""
     if not isinstance(tl, dict) or not tl.get("video"):
         raise ValueError('the timeline needs "video": a list with at least one clip')
-    tl = caption_presets.import_words(tl)
+    tl = subtitle_tracks.imported(caption_presets.import_words(tl))
     if "region" in tl:
         raise ValueError("Give region on each affected video clip or picture overlay.")
     if tl.get("story") is not None:
@@ -934,7 +1127,9 @@ def normalize(tl: dict) -> dict:
         if p not in seen:
             if not Path(p).is_file():
                 raise ValueError(f"{what}: {p}: no such file")
-            seen[p] = {**probe(p), "path": p, "still": p.lower().endswith(IMAGES)}
+            seen[p] = src = {**probe(p), "path": p, "still": p.lower().endswith(IMAGES)}
+            if src["still"] and src["alpha"]:
+                src["alpha"] = not opaque(p)
         return seen[p]
 
     sequences = {}
@@ -997,13 +1192,31 @@ def normalize(tl: dict) -> dict:
                 return Fraction(base * 1000, 1001)
         return Fraction(val).limit_denominator(1001)
 
-    fps = _fps(tl["fps"]) if tl.get("fps") is not None else \
-        _fps(first["fps"]) if first and first.get("fps") else Fraction(30)
+    own = first and first["fps"] or 30
+    if not 1 <= Fraction(own) <= 120:  # phones film slow motion at 240, and a recording of slides can average less than one
+        own = 60 if Fraction(own) > 120 else 30
+    fps = _fps(tl["fps"] if tl.get("fps") is not None else own)
     frames = lambda seconds: max(1, round(Fraction(str(seconds)) * fps))
     exact = lambda seconds: Fraction(str(seconds))
 
     if split(tl):
         raise ValueError("focus: two points split one clip into two crops; give them on that clip")
+    everywhere = hide.read(tl.get("hide"), "timeline")
+    if everywhere and everywhere["areas"]:
+        raise ValueError('hide: the whole timeline takes "faces". Give an area on the clip or the overlay that shows it.')
+
+    def hidden(item, what) -> dict:
+        """What to hide in this picture, as the field of a clip or an overlay, or nothing."""
+        found = hide.of(item, everywhere, what)
+        return {"hide": found} if found else {}
+
+    def shaped(item, out, src):
+        """Footage with wide or narrow pixels. Filters of the edit's own still get its picture as the file stores it."""
+        if "stored" in src:
+            out["stored"] = src["stored"]
+            if item.get("filters"):
+                out["filters"] = on_stored(out["filters"], src)
+
     video = []
     for n, c in enumerate(tl["video"], 1):
         what = f"video clip {n}"
@@ -1062,6 +1275,9 @@ def normalize(tl: dict) -> dict:
             if not src["width"]:
                 raise ValueError(f"{what}: {src['path']} has no picture; put sound under \"audio\"")
             out["source"], out["hdr"] = src["path"], src["hdr"]
+            if src["alpha"]:
+                out["alpha"] = True
+            shaped(c, out, src)
             if "alpha_decoder" in src:
                 out["alpha_decoder"] = src["alpha_decoder"]
             if "link" in src:
@@ -1073,12 +1289,14 @@ def normalize(tl: dict) -> dict:
                 a, b = num(c.get("in", 0), f"{what} in", 0), num(c.get("out", src["duration"]), f"{what} out", 0)
                 if b > src["duration"] + (1e-9 if "sequence" in src else 0.25):
                     raise ValueError(f"{what}: out {b:g} is past the end of {Path(src['path']).name}, which runs {src['duration']:g} s")
-                if b <= a or ("sequence" not in src and b - a < 0.02):
+                if b <= a or ("sequence" not in src and b - a < min(0.02, .5 / fps)):  # half a frame still shows one
                     raise ValueError(f"{what}: out {b:g} must come after in {a:g}")
                 speed = num(c.get("speed", 1), f"{what} speed", *SPEED)
                 out.update(kind="clip", speed=speed, reverse=bool(c.get("reverse")), exact=exact((b - a) / speed),
                            gain=num(c.get("gain", 0), f"{what} gain", -60, 24), mute=bool(c.get("mute")) or not src["audio"],
                            have=src["duration"])
+                if c.get("stabilize"):
+                    out["stabilize"] = True  # steadied sets its stretch once the cuts are final
                 # At 48 kHz, rounding a frame-aligned cut to milliseconds moves up
                 # to 24 samples. Keep the same precision as a pinned sound cue.
                 out["in"], out["out"] = round(a, 6), round(b, 6)
@@ -1099,6 +1317,8 @@ def normalize(tl: dict) -> dict:
             if not src["width"]:
                 raise ValueError(f"{what}: {src['path']} has no picture")
             out.update(kind="image", image=src["path"], hdr=src["hdr"], exact=exact(num(c.get("duration", 3), f"{what} duration", 0.04, 600)))
+            if src["alpha"]:
+                out["alpha"] = True
         elif c.get("title"):
             raw = [c["title"]] if isinstance(c["title"], str) else c["title"]
             if "motion" in c:
@@ -1126,7 +1346,7 @@ def normalize(tl: dict) -> dict:
             if out["kind"] in ("title", "color"):
                 raise ValueError(f"{what}: camera moves the frame inside a picture: give it to a video, held frame, image or "
                                  f"sequence clip, not a {'title card' if out['kind'] == 'title' else 'colour'}")
-            out["camera"] = camera_of(cam, what, out["exact"], fps)
+            out["camera"] = camera_of(cam, what, fps, out["exact"])
             pic = (src["width"], src["height"])
             if out["filters"]:  # the picture the clip's own filters make, which the window moves in
                 path, at = (str(sequence.frame_path(out["sequence"], sequence.source_range(out)[0])), 0) \
@@ -1179,6 +1399,14 @@ def normalize(tl: dict) -> dict:
                     raise ValueError(f'{what}: {key} needs speed 1 and forward playback; '
                                      f'leave out "speed" and "reverse", or remove "{key}"')
                 out[key] = v
+        if (parts := _mute_at(c, what)) and out["kind"] == "clip":
+            out["mute_at"] = parts
+        if out["kind"] not in ("title", "color"):
+            out.update(hidden(c, what))
+        elif c.get("hide"):
+            raise ValueError(f"{what}: hide needs a video or a picture.")
+        if smooth.wanted(c, out, fps, what):
+            out["smooth"] = True
         if c.get("story") is not None:
             _story_text(c["story"], f"{what}: story")
         if c.get("alternative") is not None:
@@ -1244,35 +1472,30 @@ def normalize(tl: dict) -> dict:
     # or reframing can invalidate it. The usual reservation below the picture still works.
     def same_frame(c):
         info = seen.get(c.get("source"))
-        return info and not c.get("filters") and info["width"] * h == info["height"] * w
+        return info and not (c.get("filters") or c.get("stabilize")) and info["width"] * h == info["height"] * w
 
     above_text = (w > h and not tl.get("filters") and
                   all(item.get("caption_safe") == "lower_third" for item in tl["video"]) and
                   all(map(same_frame, video)))
-    for k, c in enumerate(video, 1):  # with no focus given, a video cropped to a much narrower frame follows its subject
+    from . import follow
+    for k, c in sorted(enumerate(video, 1), key=lambda shot: shot[1]["kind"] == "freeze"):  # held frames last, as they go by their shots
+        if (j := framed_with(tl, video, k - 1)) is not None:
+            shot = video[j]
+            c.update({key: shot[key] for key in ("fit", "focus", "background", "auto_window", "auto_surround", "caption_safe", "slide_window", "slide_panels")
+                      if key in shot and not (key == "background" and tl["video"][k-1].get(key))})
+            if c.get("auto_window") or c.get("slide_window"):
+                c["filters"] = ",".join(filter(None, (c["filters"], shot["filters"])))
+            if follow.moves(c):
+                c["crop_shot"] = shot
+            continue
+        # with no focus given, a video cropped to a much narrower frame follows its subject
         if above_text:
             c["caption_safe"] = "lower_third"
-        if (c.get("caption_safe") and h > w and
-                (tl["video"][k-1].get("fit") or tl.get("fit")) == "auto"):
-            from . import auto_frame
-            if slide := auto_frame.slide_window(c, seen.get(c.get("source"))):
-                x, y, cw, ch = slide
-                c.update(slide_window=slide, filters=f"crop={cw}:{ch}:{x}:{y}")
-                if h > 1.4*w and (panels := auto_frame.slide_panels(c, slide)):
-                    c["slide_panels"] = panels
-        if c["fit"] == "auto":
-            from . import auto_frame
+        if c["fit"] == "auto" or c.get("caption_safe") is True and h > w and (tl["video"][k-1].get("fit") or tl.get("fit")) == "auto":
             # Persist the request, then lower its per-shot choice to the same geometry in previews and exports.
-            window = auto_frame.window(c, seen.get(c.get("source")), (w, h)) if not split(c) else None
-            c["fit"] = "blur"
-            if isinstance(window, str):
-                c.update(fit="pad", background=window)
-            elif window:
-                x, y, cw, ch = window
-                c.update(fit="pad", auto_window=window, filters=f"crop={cw}:{ch}:{x}:{y}")
-            elif c["kind"] == "clip":
-                c["auto_surround"] = True
-        elif c["fit"] == "blur" and c["kind"] == "clip" and not c.get("filters"):
+            src = seen.get(c.get("source")) if c["kind"] == "clip" and not split(c) else None
+            c.update(_kept_whole(c, tl, (w, h)) or _whole(c, src, (w, h)))
+        elif c["fit"] == "blur" and c["kind"] in ("clip", "freeze") and not c.get("filters"):
             # The defocused border should borrow colour from the edges it extends.
             geometry = seen[c["source"]]
             delta = geometry["width"]*h - geometry["height"]*w
@@ -1287,7 +1510,7 @@ def normalize(tl: dict) -> dict:
                 except ValueError as e:
                     raise ValueError(f"video clip {k}: {e}") from None
             narrow = bool(pic) and (w / h) < 0.8 * (pic[0] / pic[1])
-            c["focus"] = "follow" if narrow and c["kind"] == "clip" and c["fit"] == "crop" else [0.5, 0.5]
+            c["focus"] = "follow" if c["fit"] == "crop" and (c["kind"] == "freeze" or narrow and c["kind"] == "clip") else [0.5, 0.5]
     def _split_room_ok(clip: dict, clip_frames: int, prev_l, next_j, left_tr: int, right_tr: int) -> bool:
         c_len = Fraction(clip_frames, 1) / fps
         c_sound = clip["kind"] == "clip" and not clip["mute"]
@@ -1376,6 +1599,7 @@ def normalize(tl: dict) -> dict:
         room = min(video[n - 1]["frames"] - (video[n - 1]["transition"]["frames"] if video[n - 1]["transition"] else 0), c["frames"]) if n else 0
         if t and t >= room:
             raise ValueError(f"video clip {n + 1}: its {t / fps:.2f} s transition needs both clips to be longer than that")
+    steadied(video, fps)
     total, secs = video[-1]["start"] + video[-1]["frames"], lambda f: float(f / fps)
     duration = secs(total)
 
@@ -1543,10 +1767,6 @@ def normalize(tl: dict) -> dict:
             which = "voices" if o["waveform"] is True else o["waveform"]
             if which not in ("voices", "mix"):
                 raise ValueError(f'{what}: waveform: give "voices" (the speech alone) or "mix" (all the sound)')
-            if which == "voices" and not (any(c["kind"] == "clip" and not c["mute"] for c in video)
-                                          or any(isinstance(a, dict) and a.get("role") == "voice" for a in tl.get("audio") or [])):
-                raise ValueError(f'{what}: waveform "voices": no clip plays its own sound and no audio track has the role '
-                                 'voice, so there is no voice to draw; give "mix" to draw all the sound')
             out.update(kind="waveform", waveform=which, box=box_of(o, what, [0.1, 0.4, 0.8, 0.2]),
                        color=colour(o.get("color", "#FFFFFF"), f"{what} color"))
         elif o.get("source") or o.get("image") or "sequence" in o:
@@ -1554,11 +1774,17 @@ def normalize(tl: dict) -> dict:
             if not src["width"]:
                 raise ValueError(f"{what}: {src['path']} has no picture")
             fit = o.get("fit", "contain")
-            if fit not in ("contain", "cover"):
-                raise ValueError(f'{what}: fit: give "contain" or "cover"')
+            if fit not in ("contain", "cover", "auto"):
+                raise ValueError(f'{what}: fit: give "contain", "cover" or "auto"')
+            focus = o.get("focus")
+            if focus is not None and not (isinstance(focus, (list, tuple)) and len(focus) == 2
+                                          and all(0 <= num(v, f"{what} focus") <= 1 for v in focus)):
+                raise ValueError(f"{what}: focus: give the point to crop around as [x, y], each from 0 to 1")
             blend = o.get("blend", "normal")
             if blend not in ("normal", "multiply", "screen", "add"):
                 raise ValueError(f'{what}: blend: give "normal", "multiply", "screen" or "add"')
+            if o.get("stabilize"):
+                raise ValueError(f"{what}: stabilize works on clips of the video track.")
             filters = _picture_filters(o, what)
             path = o["box"] if isinstance(o.get("box"), dict) else None
             if path is not None and (set(path) - {"from", "to", "ease", "during"} or "from" not in path or "to" not in path):
@@ -1568,6 +1794,9 @@ def normalize(tl: dict) -> dict:
                        box=box_of({"box": path["from"]} if path else o, what, [0.6, 0.6, 0.35, 0.35]),
                        fit=fit, filters=filters, blend=blend, alpha=src["alpha"],
                        gain=num(o.get("gain", 0), f"{what} gain", -60, 24), mute=o.get("mute", True) or not src["audio"])
+            shaped(o, out, src)
+            if fit == "cover" and focus:
+                out["focus"] = [float(v) for v in focus]
             if "alpha_decoder" in src:
                 out["alpha_decoder"] = src["alpha_decoder"]
             if "link" in src:
@@ -1625,8 +1854,22 @@ def normalize(tl: dict) -> dict:
                                      "or use fit contain")
                 if to != out["box"]:
                     out["move"] = {"to": to, "ease": ease, "during": [t0, t1]}
+            if fit == "auto":
+                out["fit"] = "contain"
+                if out["box"] == [0, 0, 1, 1] and not (path or src["alpha"] or blend != "normal"):  # it hides the shots
+                    kind = "sequence" if "sequence" in src else "clip"  # a still is one frame of a clip
+                    end = min(src["duration"], out["in"] + (out["end"] - out["start"]) * speed)
+                    out.update(_whole({**out, "kind": kind, "source": src["path"], "out": end}, src, (w, h)))
         else:
             raise ValueError(f"{what}: give \"text\", \"waveform\", or \"source\" or \"image\" with a \"box\"")
+        if parts := _mute_at(o, what):
+            out["mute_at"] = parts
+        if out["kind"] == "media":
+            out.update(hidden(o, what))
+        elif o.get("hide"):
+            raise ValueError(f"{what}: hide needs a video or a picture.")
+        if smooth.wanted(o, out, fps, what):
+            out["smooth"] = True
         overlays.append(out)
 
     def resolve_pin(pin, what, cut, speed, src, loop) -> tuple[float, float, float, bool, dict]:
@@ -1734,8 +1977,6 @@ def normalize(tl: dict) -> dict:
         return round(float(start_exact), 6), round(float(end_exact), 6), round(float(cut_exact), 6), False, anchor
 
     audio = []
-    voices = any(c["kind"] == "clip" and not c["mute"] for c in video) or \
-        any(isinstance(a, dict) and a.get("role") == "voice" for a in tl.get("audio") or [])
     for n, a in enumerate(tl.get("audio") or [], 1):
         what = f"audio {n}"
         if not isinstance(a, dict) or not a.get("source"):
@@ -1782,24 +2023,34 @@ def normalize(tl: dict) -> dict:
             s_out, e_out, in_out = round(s, 3), round(e, 3), round(cut, 3)
         # A detached audio track can be the matching location sound of a
         # muted picture insert. Don't cut it to a beat or duck it as a song.
-        if ("role" not in a and pin is None and not loop and
-                any(o["kind"] == "media" and not o["still"] and o["mute"] and o["path"] == src["path"]
-                    and not o.get("loop") and abs(o["in"] - in_out) < .001
-                    and abs(o.get("speed", 1) - speed) < 1e-6
-                    and abs(o["start"] - s_out) < .001 and abs(o["end"] - e_out) < .001
-                    for o in overlays)):
+        if "role" not in a and pin is None and on_screen(
+                overlays, {"source": src["path"], "in": in_out, "start": s_out, "end": e_out, "speed": speed, "loop": loop}):
             role = "effect"
-        under = num(a["under"], f"{what} under", 0, 60) if a.get("under") is not None else \
-            UNDER if role == "music" and "gain" not in a and voices else None  # with no voices it keeps its own level
+        under = num(a["under"], f"{what} under", 0, 60) if a.get("under") is not None else None
         entry = {"source": src["path"], "start": s_out, "end": e_out, "in": in_out, "speed": speed,
                  "gain": num(a.get("gain", 0), f"{what} gain", -60, 24), "under": under, "loop": loop, "role": role,
                  "duck": duck or None, "filters": filters,
                  "fade_in": num(a.get("fade_in", 0), f"{what} fade_in", 0, 30),
                  "fade_out": num(a.get("fade_out", 0), f"{what} fade_out", 0, 30)}
+        if parts := _mute_at(a, what):
+            entry["mute_at"] = parts
         if pin is not None:
             entry["lost"] = lost
             entry["anchor"] = anchor
         audio.append(entry)
+    try:
+        followed(video, tl.get("crop_paths") or (), (w, h), fps)
+    except (AttributeError, KeyError, TypeError):
+        raise ValueError(OWN_PATHS) from None
+    hide.share(tl, {"video": video, "overlays": overlays})
+    heard = {"video": video, "overlays": overlays, "audio": audio, "duration": duration}
+    if has_voice(heard):  # without one, music keeps its own level
+        for a, entry in zip(tl.get("audio") or [], audio):
+            if entry["role"] == "music" and "gain" not in a and entry["under"] is None:
+                entry["under"] = UNDER
+    elif k := next((k for k, o in enumerate(overlays, 1) if o.get("waveform") == "voices"), None):
+        raise ValueError(f'overlay {k}: waveform "voices": no clip plays its own sound and no audio track has the role '
+                         'voice, so there is no voice to draw; give "mix" to draw all the sound')
     if (any(kinetic.reactive(c) for c in video)
             and not any(not a.get("lost") for a in audio)
             and not any(c["kind"] == "clip" and not c["mute"] for c in video)
@@ -1808,22 +2059,64 @@ def normalize(tl: dict) -> dict:
     clean = tl.get("voice_clean", False)
     if type(clean) is not bool:
         raise ValueError("Use voice_clean=true for high-pass, denoise, de-ess and compression.")
-    if clean and not (any(c["kind"] == "clip" and not c["mute"] for c in video) or
+    if clean and not (any(c["kind"] == "clip" and not c["mute"] for c in video) or talk_on_screen(heard) or
                       any(a["role"] == "voice" and not a.get("lost") for a in audio)):
         raise ValueError("voice_clean needs clip sound or a voice track. Remove mute or add narration.")
     loud = tl.get("loudness", -16. if clean else LOUDNESS)
     if tl.get("codec", "h264") not in ("h264", "h265", "hevc", "copy"):
         raise ValueError("Use codec h264, hevc or copy.")
+    text = {"captions": tl.get("captions"), "caption_style": caption_style(tl.get("caption_style"), (w, h)),
+            "subtitles": subtitles(tl.get("subtitles"), duration)}
+    if text["captions"] is None and "caption_words" not in tl and by_word({**text, "captions": False}):
+        text["captions"] = False  # the effect is for the lines the edit gives
+    if by_word(text):
+        for (a, _, first), (b, _, second) in zip(text["subtitles"], text["subtitles"][1:]):
+            if a == b:
+                raise ValueError(f"A word effect shows one line at a time. “{first[:30]}” and “{second[:30]}” both start at "
+                                 f"{a:g} s. Join them with a line break or give them different times.")
     return {**({"codec": "hevc"} if tl.get("codec") in ("hevc", "h265") else {}), "size": [w, h], "fps": f"{fps.numerator}/{fps.denominator}" if fps.denominator != 1 else str(fps.numerator),
             "frames": total, "duration": round(duration, 4), "video": video, "overlays": overlays, "audio": audio,
-            "captions": tl.get("captions"), "caption_style": caption_style(tl.get("caption_style"), (w, h)),
+            **text,
             **({"caption_words": caption_presets.validate(tl["caption_words"], duration)} if "caption_words" in tl else {}),
-            "subtitles": subtitles(tl.get("subtitles"), duration),
             "caption_file": caption_file(tl.get("caption_file"), (w, h), duration), "purpose": tl.get("purpose"),
             **({"voice_clean": True} if clean else {}),
+            **({"subtitle_tracks": subtitle_tracks.placed(tl["subtitle_tracks"], {
+                "video": video, "overlays": overlays, "audio": audio, "fps": str(fps), "duration": duration})}
+               if tl.get("subtitle_tracks") else {}),
             "loudness": None if loud in (None, False) else num(loud, "loudness", -40, -5),
             "fade_in": num(tl.get("fade_in", 0), "fade_in", 0, 10), "fade_out": num(tl.get("fade_out", 0), "fade_out", 0, 10),
             "filters": tl.get("filters"), "snap": {"to": tl["snap"], "moved": [round(float(d), 3) for d in moved], "far": far} if marks else None}
+
+
+def on_screen(overlays: list, a: dict) -> bool:
+    """Whether a track plays the sound of a picture that is on screen, muted, at the same time."""
+    return not a["loop"] and any(
+        o["kind"] == "media" and not o["still"] and o["mute"] and not o.get("loop") and o["path"] == a["source"]
+        and abs(o.get("speed", 1) - a["speed"]) < 1e-6 and all(abs(o[key] - a[key]) < .001 for key in ("in", "start", "end"))
+        for o in overlays)
+
+
+def talk_on_screen(n: dict) -> list:
+    """The pictures and tracks that speak when no clip plays its own sound and there is no narration, as in a split
+    screen. Their sound fills at least half of the video. A cutaway's moment of location sound is no voice."""
+    if any(c["kind"] == "clip" and not c["mute"] for c in n["video"]) or \
+            any(a["role"] == "voice" and not a.get("lost") for a in n["audio"]):
+        return []
+    found = [o for o in n["overlays"] if o["kind"] == "media" and not o["still"] and not o["mute"]] \
+        + [a for a in n["audio"] if a["role"] == "effect" and not a.get("lost") and on_screen(n["overlays"], a)]
+    return found if sum(x["end"] - x["start"] for x in found) >= n["duration"] / 2 else []
+
+
+def has_voice(n: dict) -> bool:
+    """Whether a voice plays, for music to sit under: a clip's own sound, narration or a talk on screen."""
+    return any(c["kind"] == "clip" and not c["mute"] for c in n["video"]) \
+        or any(a["role"] == "voice" for a in n["audio"]) or bool(talk_on_screen(n))
+
+
+def by_word(n: dict) -> bool:
+    """Whether a word effect plays on the written lines, which are then drawn word by word (captioning.caption_cues)."""
+    return bool(n.get("subtitles") and n.get("captions") is False
+                and (n.get("caption_style") or {}).get("preset") in caption_presets.BY_WORD)
 
 
 def rate(n: dict) -> Fraction:
@@ -1845,12 +2138,12 @@ def _fade(o, what):
 
 
 def overlay_frames(o: dict, fps: Fraction) -> tuple[int, int]:
-    """The output frames whose timestamps fall in the overlay's half-open interval."""
+    """The output frames whose timestamps fall in the overlay's half-open interval. A frame's time rounded to milliseconds,
+    as Studio and framx's answers give it, still names that frame."""
     def boundary(seconds):
         ticks = Fraction(str(seconds)) * fps
         nearest = round(ticks)
-        # Frame times and computed sequence ends can round-trip through float seconds.
-        return nearest if abs(ticks - nearest) <= 2 * math.ulp(ticks) else math.ceil(ticks)
+        return nearest if abs(ticks - nearest) < fps * Fraction(6, 10000) else math.ceil(ticks)
     return boundary(o["start"]), boundary(o["end"])
 
 
@@ -1904,6 +2197,72 @@ def sound_runs(n: dict) -> list[list[int]]:
     return runs
 
 
+def muted(n: dict, run: list[int]) -> list[list[float]]:
+    """The silenced stretches of a run of clips in seconds of its file. Each clip's own count only while it plays."""
+    rows = []
+    for k in run:
+        c = n["video"][k]
+        first, last = -math.inf if k == run[0] else c["in"], math.inf if k == run[-1] else c["out"]
+        rows += [[max(a, first), min(b, last)] for a, b in c.get("mute_at", ()) if a < last and b > first]
+    return union(rows, BLIP)
+
+
+class Heard(NamedTuple):
+    """A recording as the movie plays it: from `first` to `last` in its file, from `start` to `end` in the movie."""
+    track: str
+    i: int
+    start: float
+    end: float
+    first: float
+    last: float
+    speed: float = 1
+    reverse: bool = False
+
+    # A shot lasts whole frames, so `last` is only near its `end`. Reversed, it runs back to `first`, which is at its `end`.
+    def source(self, t: float) -> float:
+        """The moment of the file heard at an output time."""
+        if t <= self.start or t >= self.end:
+            return self.last if (t >= self.end) != self.reverse else self.first
+        return min(self.last, self.first + (self.end - t if self.reverse else t - self.start) * self.speed)
+
+    def output(self, t: float) -> float:
+        """When a moment of the file is heard."""
+        if t <= self.first + .002 or t >= self.last - .002:
+            return self.end if (t >= self.last - .002) != self.reverse else self.start
+        far = min(self.end - self.start, (t - self.first) / self.speed)
+        return self.end - far if self.reverse else self.start + far
+
+
+def heard(n: dict) -> list[Heard]:
+    """Every clip, layer and sound that is heard, apart from loops."""
+    rows, video, shown = [], n["video"], times(n)
+    for run in sound_runs(n):
+        c = video[run[0]]
+        if c["kind"] != "clip" or c["mute"]:
+            continue
+        # Across a J or L cut one sound gives way to the other. Inside a run the sound plays straight on.
+        before, after = video[run[0] - 1] if run[0] else {}, video[run[-1] + 1] if run[-1] + 1 < len(video) else {}
+        lead, tail = c.get("j_cut") or -before.get("l_cut", 0), video[run[-1]].get("l_cut") or -after.get("j_cut", 0)
+        start, zero = shown[run[0]][0], c["in"]
+        edges = [(start - lead, zero - lead), *((start + (video[k]["in"] - zero) / c["speed"], video[k]["in"]) for k in run[1:]),
+                 (shown[run[-1]][1] + tail, video[run[-1]]["out"] + tail)]
+        rows += [Heard("video", k, at, until, first, last, c["speed"], c["reverse"])
+                 for k, (at, first), (until, last) in zip(run, edges, edges[1:])]
+    for track in ("overlays", "audio"):
+        for i, item in enumerate(n[track]):
+            if not (item.get("lost") or item["loop"]) if track == "audio" else item["kind"] == "media" and not (item["mute"] or item["still"]):
+                speed = item.get("speed", 1)
+                rows.append(Heard(track, i, item["start"], item["end"], item["in"],
+                                  item["in"] + (item["end"] - item["start"]) * speed, speed))
+    return rows
+
+
+def silenced(n: dict) -> list[list[float]]:
+    """Where mute_at silences part of a recording, in output seconds."""
+    spans = [sorted(min(n["duration"], h.output(t)) for t in part) for h in heard(n) for part in n[h.track][h.i].get("mute_at", ())]
+    return union(span for span in spans if span[0] < span[1])
+
+
 def split(c: dict) -> bool:
     """Whether a clip gives two focus points, [[x, y], [x, y]]: two crops of its picture."""
     f = c.get("focus")
@@ -1935,15 +2294,18 @@ def layout(c: dict, size) -> str:
 def seamless(n: dict) -> set[int]:
     """The clips that play on from the clip before without a visible change: the same file, picked up where
     it stopped, at the same speed and framing, with no transition. The cut before such a clip is not seen. Two clips
-    with a camera frame alike when the window the first ends on is the one the second starts on."""
+    with a camera frame alike when the window the first ends on is the one the second starts on, and two with a zoom
+    when the second goes on from there."""
     f, out = float(rate(n)), set()
-    same = ("source", "speed", "reverse", "fit", "focus", "background", "zoom", "look", "filters")
+    same = ("source", "speed", "reverse", "fit", "focus", "background", "look", "stabilize", "filters")
     for k in range(1, len(n["video"])):
         a, b = n["video"][k - 1], n["video"][k]
         framed = not (a.get("camera") or b.get("camera")) or (bool(a.get("camera") and b.get("camera")) and all(
             abs(x - y) < 1e-6 for x, y in zip(camera_at(a, a["frames"] - 1), camera_at(b, 0))))
+        (z0, z1), (z2, _) = (c.get("zoom") or (1, 1) for c in (a, b))
+        framed = framed and a.get("hide") == b.get("hide") and abs(z2 - z1) <= 1.5 * abs(z1 - z0) / max(1, a["frames"] - 1) + 1e-6
         if a["kind"] == b["kind"] == "clip" and not b["transition"] and all(a.get(x) == b.get(x) for x in same) and framed \
-                and abs((a["in"] - b["out"]) if a["reverse"] else (b["in"] - a["out"])) <= 1.5 * a["speed"] / f:
+                and plays_on(a, b, f):
             out.add(k)
     return out
 
@@ -1972,6 +2334,10 @@ def name_of(c: dict) -> str:
     return f"colour {c['color']}"
 
 
+def _muted_text(item):
+    return f", silent at {', '.join(f'{a:g}-{b:g}' for a, b in item['mute_at'])} s of its file" if item.get("mute_at") else ""
+
+
 def describe(n: dict) -> str:
     """What the timeline plays, clip by clip, with output times."""
     name = lambda p: Path(p).name
@@ -1979,7 +2345,7 @@ def describe(n: dict) -> str:
              f"{len(n['overlays'])} overlays, {len(n['audio'])} audio tracks"]
     for k, (c, (s, e)) in enumerate(zip(n["video"], times(n)), 1):
         what = name_of(c) + ((", muted" if c["mute"] else f", {c['gain']:+g} dB" if c["gain"] else "") if c["kind"] == "clip" else "") \
-            + layout(c, n["size"])
+            + _muted_text(c) + layout(c, n["size"]) + hide.as_text(c) + (", smooth motion" if c.get("smooth") else "")
         tr = f", {c['transition']['type']} {c['transition']['frames'] / float(rate(n)):.2f} s from clip {k - 1}" if c["transition"] else ""
         split_cut = "".join(f", {label} {c[key]:.2f} s" for key, label in (("j_cut", "J-cut"), ("l_cut", "L-cut")) if c.get(key))
         lines.append(f"  {k}. {s:.2f}-{e:.2f} {what}{tr}{split_cut}")
@@ -1992,8 +2358,11 @@ def describe(n: dict) -> str:
         if o.get("blend", "normal") != "normal":
             what += f", {o['blend']} blend"
         what += "".join(x for x in (f", {o['speed']:g}x speed" if o.get("speed") else "", ", looped" if o.get("loop") else "",
-                                    ", above the captions" if o.get("above_captions") else ""))
+                                    ", above the captions" if o.get("above_captions") else "", hide.as_text(o),
+                                    ", smooth motion" if o.get("smooth") else ""))
         lines.append(f"  overlay {k}. {o['start']:.2f}-{o['end']:.2f} {what}")
+    if n.get("subtitle_tracks"):
+        lines.append("  " + subtitle_tracks.as_text(subtitle_tracks.summary(n["subtitle_tracks"])))
     own = n.get("caption_file")
     if own:
         lines.append(f"  {name(own['path'])}: Caption lines {len(own['captions'])}, compared with the speech; lines in "
@@ -2021,7 +2390,7 @@ def describe(n: dict) -> str:
                 pin_info += f"; {anchor['note']}"
             extra.append(pin_info)
         lines.append(f"  audio {k}. {a['start']:.2f}-{a['end']:.2f} {name(a['source'])} from its {a['in']:g} s ({a['role']}), "
-                     + ", ".join(extra))
+                     + ", ".join(extra) + _muted_text(a))
     runs, k = [], 1
     hidden = seamless(n)
     while k < len(n["video"]):
@@ -2427,6 +2796,11 @@ def audition_plan(request: dict, k: int, *, strict_snap: bool = True,
                 new_clip["mute"] = False
             if "gain" in orig_raw:
                 new_clip["gain"] = orig_raw["gain"]
+    if orig_raw.get("hide") and "hide" not in new_clip and {"source", "image", "sequence"} & new_clip.keys():
+        if new_clip.get("source") == orig_raw.get("source"):
+            new_clip["hide"] = copy.deepcopy(orig_raw["hide"])
+        elif hide.read(orig_raw["hide"], f"video clip {k + 1}")["faces"]:
+            new_clip["hide"] = "faces"  # another take can show the same people, but not in the same place
 
     dropped_splits: list[str] = []
     dropped_sides: set[int] = set()  # clip indices adjacent to a dropped split

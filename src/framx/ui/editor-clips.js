@@ -1,12 +1,13 @@
 import { tx } from "./i18n.js";
-import { $, clock, closePop, h, KIND, mins, plural, secs, setPopClose, SPEEDS, toast, TRANSITIONS } from "./api.js";
+import { $, clock, closePop, h, icon, KIND, mins, plural, request, secs, setPopClose, SPEEDS, toast, TRANSITIONS } from "./api.js";
 import {
-  alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, clipChanged, clipPreviewFrames,
-  cameraHolds, cloneDraft, deriveTimeline, describeCameraMove, EASE_LABELS, hasSourceRange, said,
+  alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, canSmooth, clipChanged, clipPreviewFrames,
+  cameraHolds, cloneDraft, deriveTimeline, describeCameraMove, EASE_LABELS, hasSourceRange, hidesAny, isSilent, joinWords, motionChanged, mutedParts, nameOf,
+  said, setSilent, wordSpan,
 } from "./draft.js";
 import { formatGain, formatLook, isPictureClip, round2, sentenceCase } from "./editor-utils.js";
 import { motionTitle } from "./motion-title.js";
-import { makeContinuation } from "./timeline-edit.js";
+import { cutInTwo, longestTransition } from "./timeline-edit.js";
 
 export function createClips(context, studio) {
   const { draft, draftField, draftPreview, el, isCurrent, mutate, numberValue, seek, server, ui } = context;
@@ -81,7 +82,7 @@ export function createClips(context, studio) {
   }
 
   function mediaBody(c, idx) {
-    const name = c.kind === "title" ? c.title.join(" / ") : c.label.split(" [")[0];
+    const name = nameOf(c);
     const [start, end] = timingFields(c, idx, name);
     const times = h("div", { class: "times" }, end ? [tx("ui.from"), start, tx("layers.to"), end, tx("layers.s")] : [tx("clips.lasts"), start, tx("layers.s")]);
     return h("div", { class: "media-row" },
@@ -287,6 +288,8 @@ export function createClips(context, studio) {
     if (activeCount > 0) notes.push(plural(activeCount, tx("clips.sound")));
 
     if (c.stabilize) notes.push(tx("clips.stabilized"));
+    if (c.smooth && canSmooth(server.clip, c)) notes.push(tx("clips.smooth"));
+    if (hidesAny(server.clip, c)) notes.push(tx("clips.blurred"));
     let lookTitle = "";
     if (!c.camera) {
       const zText = describeClipZoom(c.zoom);
@@ -299,6 +302,8 @@ export function createClips(context, studio) {
     if (!c.mute && typeof c.gain === "number" && Math.abs(c.gain) >= 0.05) {
       notes.push(formatGain(c.gain));
     }
+    const silent = mutedParts(server.clip, c).length;
+    if (silent) notes.push(plural(silent, tx("clips.mutedPart")));
     if (!c.camera && c.own_fit) {
       notes.push({ pad: tx("clips.fitBars"), blur: tx("clips.fitBlur"), crop: tx("clips.fitCrop"), auto: tx("clips.fitAutomatic") }[c.own_fit] || tx("clips.fitLabel", c.own_fit));
     }
@@ -341,7 +346,7 @@ export function createClips(context, studio) {
   }
 
   function openRangePreview(bounds, clipIndex = 0, opts = {}) {
-    if (!studio.layers.validSubtitles()) return;
+    if (!studio.layers.validLayers()) return;
     studio.script.stopListening();
     studio.stage.pause();
     const body = {
@@ -421,7 +426,7 @@ export function createClips(context, studio) {
       const limit = Math.round((st.fps || 30) * Math.min(3, spec.duration));
       const first = span?.[0] || 0;
       const bounds = [first, Math.min(span?.[1] ?? Infinity, first + limit)];
-      const response = await fetch(`/api/clips/${st.id}/preview`, {
+      const response = await request(`/api/clips/${st.id}/preview`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...buildSaveBody(st, next), version: st.version, preview_frames: bounds }), signal,
       });
@@ -473,20 +478,21 @@ export function createClips(context, studio) {
     if (c.kind !== "title") {
       const tr = c.transition || null;
       const trOpts = tr?.type && !TRANSITIONS.some(([v]) => v === tr.type) ? [...TRANSITIONS, [tr.type, tr.type]] : TRANSITIONS;
+      const longest = () => Math.min(3, longestTransition(ui.timeline || derived, i, server.clip.fps));
       const type = h("select", {
         "data-field": "transition", "aria-label": tx("clips.howClipComesIn", i + 1),
         onchange: (e) => {
           mutate((n) => {
-            n.clips[i].transition = e.target.value ? { type: e.target.value, d: n.clips[i].transition?.d || 0.5 } : null;
+            n.clips[i].transition = e.target.value ? { type: e.target.value, d: n.clips[i].transition?.d || Math.min(0.5, longest()) } : null;
           }, { redrawScript: studio.shell.hasScriptPane(), redrawSide: true });
           scopeEl.querySelector(`${focusPrefix}select[data-field="transition"]`)?.focus({ preventScroll: true });
         },
       }, trOpts.map(([v, label]) => h("option", { value: v, selected: (tr?.type || "") === v }, label)));
       const dur = tr ? h("input", {
-        type: "number", min: 0.1, max: 3, step: 0.1,
+        type: "number", min: 0.1, max: longest(), step: 0.1, title: tx("clips.transitionUpTo", longest()),
         "aria-label": tx("clips.lengthOfTheTransitionIntoClip", i + 1),
         ...draftField(tr.d, (n, v) => { if (n.clips[i]?.transition) n.clips[i].transition = { ...n.clips[i].transition, d: v }; },
-          (text) => { const v = numberValue(text); return v >= 0.1 && v <= 3 ? v : undefined; }),
+          (text) => { const v = numberValue(text); return v >= 0.1 && v <= longest() ? v : undefined; }),
       }) : null;
       const curSpeed = c.speed || 1;
       const speedOpts = SPEEDS.includes(curSpeed) ? SPEEDS : [...SPEEDS, curSpeed].sort((a, b) => a - b);
@@ -548,16 +554,16 @@ export function createClips(context, studio) {
     }
 
     const moving = ["clip","sequence"].includes(c.kind) && c.take !== "alternative" && !c.removed;
-    const stabilize = moving ? h("label", {class:"opt"}, h("input", {
-      type:"checkbox", "data-field":"stabilize", checked:!!c.stabilize,
+    const motion = (field, label) => h("label", {class:"opt"}, h("input", {
+      type:"checkbox", "data-field":field, checked:!!c[field],
       onchange:e=>{
-        mutate(n=>{ n.clips[i].stabilize=e.target.checked; }, {redrawScript:studio.shell.hasScriptPane(),redrawSide:true});
-        scopeEl.querySelector(`${focusPrefix}input[data-field="stabilize"]`)?.focus({preventScroll:true});
+        mutate(n=>{ n.clips[i][field]=e.target.checked; }, {redrawScript:studio.shell.hasScriptPane(),redrawSide:true});
+        scopeEl.querySelector(`${focusPrefix}input[data-field="${field}"]`)?.focus({preventScroll:true});
       },
-    }), tx("clips.stabilize")) : null;
-    const pending = moving && !!c.stabilize !== !!server.clip.clips[c.i]?.stabilize
-      ? h("span", {class:"hint"}, tx("clips.previewStabilize")) : null;
-    if (stabilize && !inSide) rows.push(h("div", {class:"clip-opt-row"}, stabilize, pending));
+    }), label);
+    const motions = moving ? [canSmooth(server.clip, c) && motion("smooth", tx("clips.smooth")), motion("stabilize", tx("clips.stabilize")),
+      motionChanged(c, server.clip.clips[c.i]) && h("span", {class:"hint"}, tx("clips.seeMotion"))] : null;
+    if (motions && !inSide) rows.push(h("div", {class:"clip-opt-row"}, motions));
 
     // In the inspector, Framing is already beside Timing.
     const hasCustomFraming = !inSide && isPictureClip(c) && Boolean(c.camera || (Array.isArray(c.zoom) && c.zoom.length === 2) || c.own_focus || c.own_fit);
@@ -571,6 +577,19 @@ export function createClips(context, studio) {
         ] : null,
         lookNote ? h("span", { class: "hint" }, lookNote) : null,
         gainNote ? h("span", { class: "hint num" }, gainNote) : null));
+    }
+
+    const silent = mutedParts(server.clip, c);
+    if (silent.length) {
+      rows.push(h("div", { class: "clip-opt-row" }, h("span", {}, tx("compare.mutedParts")), silent.map((part) => {
+        const words = (c.words || []).filter((w) => isSilent({ mute_at: [part] }, (w.s + w.e) / 2));
+        const name = words.length ? `“${joinWords(words.map((w) => w.w))}”` : `${part.map((t) => t.toFixed(2)).join("–")} s`;
+        return h("button", { type: "button", class: "small clip-unmute num", "aria-label": tx("clips.unmute", name), title: tx("clips.unmute", name),
+          onclick: () => {
+            mutate((n) => setSilent(n.clips[i], part, false), { redrawScript: studio.shell.hasScriptPane(), redrawSide: true });
+            scopeEl.querySelector(`${focusPrefix}.clip-unmute`)?.focus({ preventScroll: true });
+          } }, name, " ", icon("x"));
+      })));
     }
 
     // 4. Alternative take controls.
@@ -601,7 +620,7 @@ export function createClips(context, studio) {
     if (soundsEl) rows.push(soundsEl);
 
     const options = rows.length ? h("div", { class: "clip-opts" }, rows) : null;
-    return inSide ? [studio.inspector.section("clip-item", tx("ui.timing"), studio.inspector.clipTimeText(i, c, derived), times, playback, stabilize, pending), options] : options;
+    return inSide ? [studio.inspector.section("clip-item", tx("ui.timing"), studio.inspector.clipTimeText(i, c, derived), times, playback, motions), options] : options;
   }
 
   function swap(i, j, from) {
@@ -643,13 +662,12 @@ export function createClips(context, studio) {
       items.push(act(tx("clips.leaveThisWordOut"), (n, x) => {
         if (w.k === x.first) x.first += 1;
         else if (w.k === x.last) x.last -= 1;
-        else {
-          const cont = makeContinuation(x, { first: w.k + 1 });
-          x.last = w.k - 1;
-          delete x.l_cut;
-          n.clips.splice(clipIdx + 1, 0, cont);
-        }
+        else n.clips.splice(clipIdx, 1, ...cutInTwo(server.clip, n, x, { last: w.k - 1 }, { first: w.k + 1 }));
       }));
+    }
+    if (w.k >= c.first && w.k <= c.last && !c.mute) {
+      const silent = isSilent(c, (w.s + w.e) / 2);
+      items.push(act(silent ? tx("clips.unmuteThisWord") : tx("clips.muteThisWord"), (_, x) => setSilent(x, wordSpan(c.words, w), !silent)));
     }
     const key = `${c.source}|${w.k}`;
     const prevFix = draft().fixes[key]?.text ?? w.w;
@@ -694,7 +712,7 @@ export function createClips(context, studio) {
   }
 
   return {
-    actionPopover, clipOptions, clipPreviewBounds, framingSummaryText, makeContinuation, mediaBody, openPop,
+    actionPopover, clipOptions, clipPreviewBounds, framingSummaryText, mediaBody, openPop,
     openRangePreview, openTitle, optionNote, placePop, selectRow, shotDetails, sourceNote, swap,
     syncPassageRows, timingFields, toggleAlternative,
   };

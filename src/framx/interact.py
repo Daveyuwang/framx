@@ -13,7 +13,7 @@ from mcp.server.mcpserver import Context
 from mcp.shared.exceptions import MCPError, NoBackChannelError
 from pydantic import BaseModel, Field
 
-from . import feedback as fb
+from . import briefing, memory
 
 
 class ConfirmRuleReplace(BaseModel):
@@ -54,7 +54,7 @@ def supports_mcp_apps(ctx: Context | None) -> bool:
     return bool(caps and caps.extensions and "io.modelcontextprotocol/ui" in caps.extensions)
 
 
-FeedbackBatch = Annotated[tuple[str, dict | None, list[str]], Resolve(fb.pending_feedback)]
+FeedbackBatch = Annotated[tuple[str, dict | None, list[str]], Resolve(briefing.pending_feedback)]
 
 
 def ask_feedback(ctx: Context, batch: FeedbackBatch):
@@ -73,7 +73,7 @@ def ask_feedback(ctx: Context, batch: FeedbackBatch):
 def ask_replacement(ctx: Context, rule, replaces, confirmed, reference):
     if not (rule.strip() and replaces and not confirmed and not reference and can_elicit_form(ctx)):
         return None
-    protected = [r for r in fb.profile()["rules"] if r["id"] in replaces and fb.stated(r)]
+    protected = [r for r in memory.profile()["rules"] if r["id"] in replaces and memory.stated(r)]
     if protected:
         existing = "; ".join(f'[{r["id"]}] {r["text"]}' for r in protected)
         return Elicit(f'Replace user-confirmed rule ({existing}) with: "{rule.strip()}"?', ConfirmRuleReplace)

@@ -1,10 +1,10 @@
-"""Per-destination shot and overlay framing. No layout can change timing, text, sources or the mix."""
+"""Per-destination shot and overlay framing. No layout can change timing, words, sources or the mix."""
 from copy import deepcopy
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 
-from . import delivery, headless, media, render, timeline
+from . import auto_frame, captioning, delivery, film, headless, layers, media, render, timeline
 
 
 def _fraction(x):
@@ -40,7 +40,7 @@ def _update(item, data, what, keys):
 def _anchor_captions(tl, original, size):
     """Keep a custom subtitle baseline and type size with the fitted picture."""
     style = tl.get("caption_style") or {}
-    if (not original or not tl.get("subtitles") or style.get("position") is None
+    if (not tl.get("subtitles") or style.get("position") is None
             or any(clip.get("caption_safe") or clip.get("camera") or timeline.split(clip) for clip in tl["video"])):
         return
     dimensions = re.fullmatch(r"\s*(\d{2,5})\s*[xX]\s*(\d{2,5})\s*", str(size))
@@ -55,24 +55,33 @@ def _anchor_captions(tl, original, size):
     height = oh * scale / h
     style["position"] = round(.5 + (look["position"] - .5) * height, 5)
     font = look.get("size", 1) * min(ow, oh) * scale / min(w, h)
-    font *= (1.1 if render.feed(ow, oh) else 1) / (1.1 if render.feed(w, h) else 1)
+    font *= (1.1 if captioning.feed(ow, oh) else 1) / (1.1 if captioning.feed(w, h) else 1)
     style["size"] = round(min(2, max(.5, font)), 3)
 
 
-def adapt(request, size, fit, layout=None, *, source_size=None, cancel=None):
-    """Materialize layout overrides into a normal editable timeline before preflight."""
-    fit = timeline.picture_fit(fit)
-    if fit not in timeline.FITS:
-        raise ValueError("Choose auto, blur, pad or crop.")
+def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel=None):
+    """Materialize layout overrides into a normal editable timeline before preflight. fit=None keeps the timeline's own, or
+    "auto" in another shape. "auto" decides for the shots without a fit of their own. `saved` is the record the request comes
+    from, whose zooms, captions and small layers are laid out for that shape. With `finished`, the footage can be a film of many
+    shots, and in a new shape "auto" and a crop without a focus frame each of them on its own."""
     tl = deepcopy(request)
-    tl.update(size=size, fit=fit)
-    for clip in tl["video"]:
-        if not clip.get("camera") and not timeline.split(clip):
-            clip.pop("fit", None)
-    if fit in ("pad", "blur") and (not isinstance(layout, dict) or not layout.get("caption_style")):
-        _anchor_captions(tl, source_size, size)
+    reshaped = bool(saved) and auto_frame.reshapes(size, saved)
+    pushes = auto_frame.carry_framing(tl, saved, size, cancel) if reshaped else []
+    tl["size"] = size
+    if fit:
+        tl["fit"] = fit = timeline.picture_fit(fit)
+        if fit not in timeline.FITS:
+            raise ValueError("Choose auto, blur, pad or crop.")
+        for clip in tl["video"]:
+            if (fit != "auto" or clip.get("fit") == "auto") and not clip.get("camera") and not timeline.split(clip):
+                clip.pop("fit", None)
+    elif reshaped:
+        fit = tl["fit"] = tl.get("fit") or "auto"
     if layout is None:
         layout = {}
+    if (fit in ("pad", "blur") and saved and isinstance(layout, dict) and not layout.get("caption_style")
+            and tl.get("caption_style") == saved["request"].get("caption_style")):
+        _anchor_captions(tl, saved["timeline"]["size"], size)
     if not isinstance(layout, dict) or set(layout) - {"video", "overlays", "caption_style"}:
         raise ValueError(f"{size} layout takes video and overlays maps keyed by zero-based index, and caption_style.")
     for kind, entries in layout.items():
@@ -102,11 +111,28 @@ def adapt(request, size, fit, layout=None, *, source_size=None, cancel=None):
                 # An explicit framing decision overrides automatic chart protection.
                 item.pop("caption_safe", None)
             _update(item, options, what, keys)
+    placed = layout.get("overlays") or ()
+    graphics = layers.full_frame(tl, saved, placed) if reshaped else ()
+    finished = finished and (reshaped or not saved)
     if fit == "auto":
-        from . import auto_frame
-        # Evaluate the final caption lane. Never override a user-chosen crop.
-        auto_frame.frame_presenters(tl, size, layout.get("video", {}), cancel=cancel)
+        auto_frame.fill(tl, size, graphics, finished=finished, cancel=cancel)
+    elif fit == "crop" and finished and not isinstance(tl.get("focus"), list):
+        film.split(tl, cancel)
+    if fit not in ("pad", "blur"):
+        auto_frame.fill_overlays(tl, () if reshaped or not saved else saved["request"].get("overlays") or (), cancel=cancel)
+    for clip, point, picture in pushes:
+        if (clip.get("fit") or tl.get("fit") or "crop") != "crop":
+            auto_frame.aim(clip, point, picture, size)
+    if reshaped:
+        layers.lay_out(tl, saved, placed, graphics, cancel=cancel)
     return tl
+
+
+def in_size(rec, size, fit, layout=None, cancel=None):
+    """The timeline of a saved edit, or of a file as its own footage, in one more size. In the shape it has, "auto" changes nothing."""
+    if fit == "auto" and not auto_frame.reshapes(size, rec):
+        fit = None
+    return adapt(rec["request"], size, fit, layout, saved=rec, finished=True, cancel=cancel)
 
 
 def check_times(times, clock, count):
@@ -133,20 +159,26 @@ def frame(request, at, clock, target, cancel=None):
 
 
 def preview(video, size, fit, version, layout, at):
-    """One draft frame for the local editor. Only offer the app's known destinations."""
+    """One draft frame for the local editor, and the {box, region} of each shot and overlay that this shape gives a new one,
+    as {"video": {index: …}, "overlays": …}. Only offer the app's known destinations."""
     if size not in headless.SIZES or not version:
         raise ValueError("Reopen the clip and choose an output shape.")
     path = Path(video).resolve(strict=True)
     rec = headless._saved(path, delivery.version(path, version))
     verify = headless.revision_guard(path, rec)
     verify()
-    request = adapt(rec["request"], headless.SIZES[size], fit, layout, source_size=rec["timeline"]["size"])
+    request = in_size(rec, headless.SIZES[size], fit, layout)
     with TemporaryDirectory(prefix="framx-framing-") as directory:
         dest = Path(directory) / "frame.mp4"
         frame(request, at, rec["timeline"], dest)
         image = media.frames(dest, [0], width=540 if size in ("9:16", "4:5") else 800)[0][1]
     verify()
-    return image
+    moved = lambda now, was: {key: now[key] for key in ("box", "region") if isinstance(now.get(key), list) and now[key] != was.get(key)}
+    starts = lambda tl: [c["start"] for c in timeline.normalize(tl)["video"]]
+    first = dict(zip(starts(request), request["video"]))  # a clip can be several shots now
+    rows = {"video": [first[start] for start in starts(rec["request"])], "overlays": request.get("overlays") or []}
+    return image, {kind: {k: changed for k, (now, was) in enumerate(zip(laid, rec["request"].get(kind) or []))
+                          if (changed := moved(now, was))} for kind, laid in rows.items()}
 
 
 def sheet(renderings, times, clock, report, cancel):

@@ -37,6 +37,17 @@ def _transform(x=0.0, y=0.0, scale=1.0, alpha=1.0):
             "alpha": alpha, "flip": {"horizontal": False, "vertical": False}}
 
 
+def _keyframes(rows):
+    """A move as one list for each property, from rows of (microseconds from the segment's start, x, y, scale). Straight lines join them."""
+    lists = []
+    for kind, column in (("PositionX", 1), ("PositionY", 2), ("ScaleX", 3), ("ScaleY", 3)):
+        if len({row[column] for row in rows}) > 1:
+            lists.append({"id": _id(), "material_id": "", "property_type": f"KFType{kind}", "keyframe_list": [
+                {"id": _id(), "curveType": "Line", "graphID": "", "left_control": {"x": 0.0, "y": 0.0},
+                 "right_control": {"x": 0.0, "y": 0.0}, "time_offset": row[0], "values": [row[column]]} for row in rows]})
+    return lists
+
+
 def _wave(path, samples):
     # Keep headroom for tracks that cancel one another at the mix bus.
     scale = max(1.0, float(np.abs(samples).max()))
@@ -91,7 +102,7 @@ class Draft:
         return item
 
     def _place(self, kind, label, material, start, end, source=None, speed=1, frame=None, volume=0.0,
-               reverse=False):
+               reverse=False, keys=()):
         start, end = max(start, 0), min(end, self.length)
         if end <= start:
             return
@@ -99,7 +110,7 @@ class Draft:
         segment = {"id": _id(), "material_id": material["id"], "target_timerange": target,
                    "source_timerange": source, "speed": float(speed), "volume": float(volume),
                    "last_nonzero_volume": float(volume or 1), "reverse": bool(reverse), "visible": True,
-                   "extra_material_refs": [], "common_keyframes": [], "keyframe_refs": []}
+                   "extra_material_refs": [], "common_keyframes": list(keys), "keyframe_refs": []}
         if frame is not None:
             segment["clip"] = frame
         if kind != "text":
@@ -127,18 +138,16 @@ class Draft:
         audio = self._media(path, "audio", _us(Fraction(len(samples), sound.RATE)))
         self._place("audio", role, audio, start, end, _span(0, audio["duration"]), volume=scale)
 
-    def _video(self, name, path, first, end, offset=0, speed=1, reverse=False, *, base=None, overlay=None):
-        from .export import box_place, picture_transform
-        info = self.files(path)
-        size = (self.w, self.h)
-        frame = _transform()
-        if base and base.get("fit"):
-            pose = picture_transform(base, info, size, None)
-            dx, dy = [float(v) for v in pose.get("position", "0 0").split()]
-            frame = _transform(dx * self.h / (50 * self.w), dy / 50, float(pose.get("scale", "1").split()[0]))
-        if overlay:
-            zoom, dx, dy = box_place(overlay, info, size)
-            frame = _transform(dx * self.h / (50 * self.w), dy / 50, zoom, overlay.get("opacity", 1))
+    def _video(self, name, path, first, end, offset=0, speed=1, reverse=False, *, picture=None, begin=0, block=None):
+        """A picture on its track. `picture` is the shot or overlay that says where it lies, from its frame `begin` on."""
+        from .export import poses
+        info, frame, keys = self.files(path), _transform(), []
+        if picture:
+            layer = picture["kind"] == "media"
+            rows = poses(picture, self.timeline, range(begin, begin + end - first), info, first - begin if layer else 0, block)
+            rows = [(self.frame(first + k - begin) - self.frame(first), 2 * x / self.w, 2 * y / self.h, scale) for k, scale, x, y in rows]
+            frame = _transform(*rows[0][1:], picture["opacity"] if layer else 1)
+            keys = _keyframes(rows)
         start, stop = self.frame(first), self.frame(end)
         source_at = _us(offset)
         need = _us((end - first) / self.fps * Fraction(str(speed)))
@@ -153,7 +162,7 @@ class Draft:
             if need <= 0:
                 raise ValueError(f"Cannot export {Path(path).name} beyond its last frame.")
         item = self._media(path, "photo" if still else "video", length, info["width"], info["height"], info.get("audio"))
-        self._place("video", name, item, start, stop, _span(source_at, source_at + need), speed, frame, reverse=reverse)
+        self._place("video", name, item, start, stop, _span(source_at, source_at + need), speed, frame, reverse=reverse, keys=keys)
 
     def _text(self, label, text, start, end, position="bottom", color="#FFFFFF", bold=True):
         if not text or end <= start:
@@ -178,16 +187,17 @@ class Draft:
         self.materials["texts"].append(item)
         self._place("text", label, item, start, end, frame=_transform(x, y))
 
-    def finish(self, items, stills, lines, rec, ai_files, shots):
-        from .export import passes
+    def finish(self, items, stills, lines, rec, ai_files, shots, block=None):
+        from .export import cut_away, having, passes
         for k, item in enumerate(items):
             c, first = item["c"], item["at"]
             path = str(stills[k]) if k in stills else c.get("source") or c["image"]
             offset = item.get("in", 0)
             if c.get("reverse"):
                 offset = max(0, Fraction(str(c["out"])) - (item["frames"] + item["fade"]) / self.fps * item["speed"])
+            drawn = c["kind"] in ("title", "color") or c.get("motion")  # framx drew the whole frame
             self._video("Picture", path, first, first + item["frames"], offset, item.get("speed", 1),
-                        c.get("reverse"), base=c)
+                        c.get("reverse"), picture=None if drawn else c, begin=item["fade"], block=block)
         n = self.timeline
         for k, o in enumerate(n["overlays"], 1):
             first, end = (min(f, n["frames"]) for f in timeline.overlay_frames(o, self.fps))
@@ -198,7 +208,7 @@ class Draft:
             elif o["kind"] == "media":
                 for a, b in passes(o, first, end, self.files, self.fps):
                     if b > a:
-                        self._video(f"Overlay {k}", o["path"], a, b, o.get("in", 0), o.get("speed", 1), overlay=o)
+                        self._video(f"Overlay {k}", o["path"], a, b, o.get("in", 0), o.get("speed", 1), picture=o, begin=a - first, block=block)
             else:
                 self.notes.append(f"Overlay {k} is a waveform. Rebuild it from the audio.")
         for s, e, text in lines:
@@ -208,11 +218,21 @@ class Draft:
             self.notes.append("Transitions become cuts at their midpoints. Audio keeps its crossfades.")
         if any(c.get("motion") for c in n["video"]) or stills:
             self.notes.append("Cards and held frames use rendered media. Edit their contents in framx.")
-        if any(c.get("filters") or c.get("look") or c.get("camera") or c.get("zoom") or c.get("reverse")
-               or c.get("focus") == "follow" or c.get("background") == "blur" for c in n["video"]) or n.get("filters"):
-            self.notes.append("Check framing and reverse playback. Recreate tracking, colour, filters and camera moves.")
+        if any(c.get("stabilize") or c.get("filters") or c.get("look") or c.get("reverse") or c.get("background") == "blur" for c in n["video"]) \
+                or n.get("filters"):
+            self.notes.append("Check reverse playback. Recreate stabilization, colour, filters and blurred backgrounds.")
+        if any(track["common_keyframes"] for tracks in self.tracks for track in tracks["segments"]):
+            self.notes.append("Moves of a picture are keyframes for its position and scale. Check them against the movie.")
+        if beside := cut_away(n):
+            self.notes.append(f"The movie shows a part of the picture in {', '.join(beside)}. Crop the rest away.")
         if n["overlays"] or lines or n.get("caption_file"):
             self.notes.append("Check text size, placement and stacking. Styling, masks and layer animation are approximate.")
+        if n.get("subtitle_tracks"):
+            self.notes.append("Subtitle tracks viewers switch on are left out. The other project format saves them as .srt files.")
+        if having(n, "hide"):
+            self.notes.append("WARNING: faces and areas blurred in framx can be seen in this draft. Blur them there before you share it.")
+        if drawn := having(n, "smooth"):
+            self.notes.append(f"Turn on smooth slow motion for {', '.join(drawn)}. The draft repeats pictures there.")
         if self.materials["audios"]:
             self.notes.append("Video sound is muted. Separate WAV tracks include fades, ducking and mastering."
                               + (" Cleaned dialogue shares a single track." if n.get("voice_clean") else ""))

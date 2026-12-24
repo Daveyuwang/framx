@@ -19,7 +19,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import __version__, feedback
+from . import __version__, storage
 from .jobs import CURRENT_JOB
 
 CURRENT: contextvars.ContextVar[dict | None] = contextvars.ContextVar("framx_usage_call", default=None)
@@ -35,7 +35,7 @@ PRICES = {"claude-sonnet-5-5": {"input": 2.0, "write_5m": 2.5, "write_1h": 4.0, 
 
 
 def log_path() -> Path:
-    return feedback.data_dir() / "usage.jsonl"
+    return storage.data_dir() / "usage.jsonl"
 
 
 def picture_tokens(w, h) -> int:
@@ -160,7 +160,7 @@ def _finish(rec: dict, result):
             if result.get("isError"):
                 rec["ok"], rec["error"] = False, rec["error"] or _error(result)
         line = json.dumps({k: v for k, v in rec.items() if k != "_t0"}, ensure_ascii=False, default=str)
-        with feedback.locked(), log_path().open("a") as f:
+        with storage.locked(), log_path().open("a") as f:
             f.write(line + "\n")
     except Exception:  # noqa: BLE001  recording never fails a call
         pass

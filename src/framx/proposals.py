@@ -9,8 +9,10 @@ import threading
 from functools import cache
 from pathlib import Path
 
-from . import edit, feedback, frame_notes, review, review_agent, revision, runs, self_review, sequence, timeline, verify
-from .render import _defaults, _stamp, index_of, previous_srt, record_path, render_timeline, review_settings, save_record, speech_of
+from . import (briefing, edit, edit_log, frame_notes, memory, review, review_agent, revision, runs, self_review, sequence,
+               storage, subtitle_tracks, timeline, timeline_diff, verify)
+from .render import with_defaults, _stamp, previous_srt, record_path, remember_movie, render_timeline, review_settings, save_record
+from .spoken_words import speech_of
 
 CAPTION_LOOK = (
     "caption_style is the caption look. Give only the keys you change; a key set to null goes back to framx's "
@@ -152,28 +154,28 @@ class Proposal:
                 raise ValueError("The picture is protected. A visual review cannot change it.")
         if not saved and rec.get("outside"):
             raise ValueError("This draft cannot reproduce the external edit. Review the saved movie first.")
-        tl, _ = _defaults(rec["request"] if saved else review._edited_timeline(rec, body, cache(edit.Index)), False)
+        tl, _ = with_defaults(rec["request"] if saved else review.laid_out(
+            rec, review._edited_timeline(rec, body, cache(edit.Index)), body), {})
         self.timeline = tl
         normalized = timeline.normalize(tl)
         self.base_versions = _versions(_inputs(normalized) | _files(self.output, record_path(self.output)))
-        has_voices = any(c["kind"] == "clip" and not c["mute"] for c in normalized["video"]) or \
-            any(a["role"] == "voice" for a in normalized["audio"])
-        music = next((a["under"] for a in normalized["audio"] if a["role"] == "music" and a["under"] is not None), None) if has_voices else None
+        music = next((a["under"] for a in normalized["audio"] if a["role"] == "music" and a["under"] is not None), None) \
+            if timeline.has_voice(normalized) else None
         orig_unmuted = {c.get("source") for c in rec["timeline"]["video"] if c.get("kind") == "clip" and not c.get("mute")}
         cur_unmuted = {c.get("source") for c in normalized["video"] if c["kind"] == "clip" and not c["mute"]}
         if music is not None and rec["settings"].get("music") is None and not (rec.get("sound") or {}).get("voices") \
                 and not any(a["role"] == "voice" for a in normalized["audio"]) and cur_unmuted <= orig_unmuted:
             music = None
-        self.manual_source = next((c["source"] for c in normalized["video"] if c["kind"] == "clip"), None)
-        self.manual_settings = rec["settings"] if saved else review_settings(tl, normalized, tl["captions"], music)
-        self.manual_duration = normalized["duration"]
+        self.manual = rec if saved else {
+            "request": tl, "timeline": normalized, "settings": review_settings(tl, normalized, tl["captions"], music),
+            "source": next((c["source"] for c in normalized["video"] if c["kind"] == "clip"), None)}
         if not visual:
             speech = draft_speech(normalized, body.get("fixes") or [])
             purpose = tl.get("purpose")  # without one, no platform's preferences apply, as in a render
             prefs = (f"The user's preferences for this purpose, as the profile tool gives them. Use them to decide how to "
                      f"make the requested change; change nothing else in the draft to match them. Settings you leave out "
                      f"of changes are not filled from these defaults here: give the value you want. The kept defaults as "
-                     f"values: {json.dumps(feedback.defaults(purpose), ensure_ascii=False)}\n{feedback.profile_text(purpose)}\n"
+                     f"values: {json.dumps(memory.defaults(purpose), ensure_ascii=False)}\n{briefing.profile_text(purpose)}\n"
                      if purpose else "")
         workspace = tempfile.TemporaryDirectory(dir=self.output.parent, prefix=".framx-proposal-")
         self.movie = Path(workspace.name) / ("candidate" + self.output.suffix)
@@ -213,7 +215,7 @@ class Proposal:
                 self.review_goals["suggest"] = self.request_text
                 if 0 < len(self.brief) <= self_review.MAX_BRIEF:
                     self.review_goals["brief"] = self.brief
-        decisions = [row["instruction"] for row in feedback.edits(self.output, include_chat=True)
+        decisions = [row["instruction"] for row in edit_log.edits(self.output, include_chat=True)
                      if row.get("instruction")][-3:]
         prompt = (
             f"Respond to the user's request about this {'saved' if saved else 'unsaved'} framx cut. "
@@ -236,12 +238,12 @@ class Proposal:
             f"{CAPTION_LOOK}\n"
             f"Original brief: {self.brief}\nPrior accepted requests: {json.dumps(decisions, ensure_ascii=False)}\n"
             f"Binding constraints: {json.dumps(self.rules or {}, ensure_ascii=False)}\n{context}"
-            f"Timeline: {json.dumps(tl, ensure_ascii=False)}\n"
+            f"Timeline: {json.dumps(subtitle_tracks.brief(tl), ensure_ascii=False)}\n"
             f"Speech in the draft [first word onset, last word end, words], in SOURCE seconds: {json.dumps(speech, ensure_ascii=False)}\n"
             "For a spoken ending, place the out point just after the requested words, ahead of the next sound. "
             "Use these indexed timings for speech, and look up other passages when needed.\n"
             f"Unsaved word corrections: {json.dumps(body.get('fixes') or [], ensure_ascii=False)}\n"
-            f"{prefs}{feedback.confirmed_guidance(purpose)}"
+            f"{prefs}{memory.confirmed_guidance(purpose)}"
             f"Review note: {body.get('note') or ''}\n{frame_context}User request: {text}"
         )
 
@@ -336,7 +338,7 @@ class Proposal:
         self.run.emit("step", id="proposal-render", state="running", doing="Rendering the proposed edit")
         try:
             timeline.check_edit_fields(self.changes)
-            request = revised(self.timeline, self.changes)
+            request = subtitle_tracks.carried(revised(self.timeline, self.changes), self.timeline)
             if request.get("audition") is not None:
                 if not isinstance(request.get("video"), list) or not request.get("video"):
                     raise ValueError('the timeline needs "video": a list with at least one clip')
@@ -366,7 +368,8 @@ class Proposal:
             self.run.emit("step", id="compare", state="done" if frac == 1 else "running", doing=msg)
 
         result = revision.compare(self.before, self.movie, self.rules, report=progress, cancel=self.run.cancel_event,
-                                  focus=focus, picture_window=window)
+                                  focus=focus, picture_window=window,
+                                  spans=timeline_diff.aligned(self._before_record["timeline"], rendered["timeline"]))
         self.check_files()
         if window is None and not result["changes"] and result["alignment"] and all(c["state"] == "checked" for c in result["coverage"]):
             raise ValueError("The proposed cut has no detected changes. The original is untouched.")
@@ -417,7 +420,7 @@ class Proposal:
             staged_record.write_bytes(saved_record.read_bytes())
             save_record(staged_record, rec)
             if candidate_words.exists():
-                feedback._write(staged_words, {**json.loads(candidate_words.read_text()), "output": str(self.output)})
+                storage.write_json(staged_words, {**json.loads(candidate_words.read_text()), "output": str(self.output)})
             self._check_base()
             if _versions(self.candidate_versions) != self.candidate_versions:
                 raise ValueError("The proposed cut changed while preparing to save.")
@@ -450,6 +453,7 @@ class Proposal:
                 raise OSError("Could not restore " + ", ".join(failures)) from error
             raise
         else:
+            remember_movie(saved_record, rec)
             for _, _, backup in backups:
                 if backup:
                     try:
@@ -462,20 +466,15 @@ class Proposal:
             staged_words.unlink(missing_ok=True)
         # Attribute only the edits already present at handoff to the human reviewer, while recording
         # the user's instruction and accepted proposal delta so later clips learn why the cut changed.
-        self.accepted = {"problems": rec["clipped"]}
+        self.accepted = {"problems": rec["findings"]}
         if cleanup_warning:
             self.accepted["warning"] = cleanup_warning
         try:
             fixes = review.apply_fixes(self.body, cache(edit.Index))
-            idx = index_of(rec["source"]) if rec.get("source") and rec.get("source") == self.manual_source else None
             # A review goal describes one film. Do not teach it as an editing instruction or infer
             # a standing preference from the agent's own suggestion. Keep the user's manual edits.
-            notes = {} if self.visual else dict(
-                instruction=self.request_text, outcome="accepted", proposal_summary=self.summary,
-                proposal_ops=feedback.changes(idx, self.manual_settings, rec["settings"], [])["ops"])
-            self.accepted.update(review.log_review(str(self.output), old, self.manual_settings,
-                                                   rec["timeline"]["duration"], self.body, fixes, final_rec=rec,
-                                                   after_source=self.manual_source, **notes))
+            notes = {} if self.visual else dict(instruction=self.request_text, outcome="accepted", proposal_summary=self.summary)
+            self.accepted.update(review.log_review(str(self.output), old, self.manual, self.body, fixes, final=rec, **notes))
         except (OSError, LookupError, ValueError) as err:
             self.accepted["warning"] = f"Saved the cut. Could not record all review details: {err}"
         return self.accepted
@@ -493,7 +492,7 @@ class Proposal:
         row = None
         if should_log:
             try:
-                row = feedback.log_proposal_rejection(str(self.output), self.source, self.purpose,
+                row = edit_log.log_proposal_rejection(str(self.output), self.source, self.purpose,
                                                       self.request_text, self.summary)
             except OSError:
                 pass

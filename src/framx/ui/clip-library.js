@@ -35,7 +35,8 @@ function tile(c, phrase) {
       h("b", { title: c.name }, c.name.replace(/\.[^.]+$/, "")),
       h("span", { class: "meta num" }, h("span", {}, shape(c.size)), h("span", {}, when(c.time))),
       h("span", { class: "status-line" }, h("span", { class: `dot ${status === "issues" ? "warn" : status === "passed" ? "ok" : ""}` }),
-        c.issues ? tx("ui.toReview", plural(c.issues, tx("ui.issue"))) : labels[status])),
+        c.issues ? tx("ui.toReview", plural(c.issues, tx("ui.issue"))) : labels[status]),
+      c.draft ? h("span", { class: "unsaved" }, tx("clipLibrary.unsavedChanges")) : null),
     h("a", { class: "quick-review", href: `#/review/${c.id}`, "aria-label": tx("clipLibrary.reviewCardFor", c.name) }, icon("film"), tx("ui.review")),
     first ? h("div", { class: "clip-matches" }, c.matches.map(m => moment(c, m, phrase))) : null);
 }

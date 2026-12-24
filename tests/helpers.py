@@ -3,17 +3,26 @@
 Every fixture produces real files with bundled imageio-ffmpeg and numpy so tests exercise
 actual probing, rendering, audio mixing, indexing reads, review saves, and HTTP endpoints.
 """
+import asyncio
+import glob
 import json
 import os
 import subprocess
 import tempfile
 import unittest
+import urllib.request
 import wave
 from pathlib import Path
 
 import numpy as np
 
 from framx import edit, media, render, runs, sound
+
+EMPTY_BOX = b"\0\0\0\x08free"  # ends an MP4 that another tool wrote, so its bytes are no longer framx's own export
+# macOS installs PingFang SC with the system. GitHub's macOS runner image leaves it out, and there libass finds no face
+# for the Chinese of most fonts and draws empty boxes instead.
+PINGFANG = bool(glob.glob("/System/Library/AssetsV2/com_apple_MobileAsset_Font*/*/AssetData/PingFang.ttc"))
+NO_PINGFANG = "PingFang SC is not installed on this Mac"
 
 
 class IsolatedTestCase(unittest.TestCase):
@@ -42,6 +51,50 @@ class IsolatedTestCase(unittest.TestCase):
             else:
                 os.environ[k] = v
         self._tmp.cleanup()
+
+
+class SessionTestCase(IsolatedTestCase):
+    """A person in the app and an agent over MCP take turns on the same movies."""
+
+    def setUp(self):
+        from framx import app
+        super().setUp()
+        self.app = app.App()
+        self.port = self.app.start(0)
+        self.addCleanup(self.app.server.server_close)
+        self.addCleanup(self.app.server.shutdown)
+
+    def agent(self, tool, **arguments):
+        from mcp import Client
+        from framx import server
+
+        async def call():
+            async with Client(server.mcp) as client:
+                return await client.call_tool(tool, arguments)
+        reply = asyncio.run(call())
+        self.assertFalse(reply.is_error, reply.content[0])
+        return reply.structured_content, reply.content[0].text
+
+    def edit(self, name, **arguments):
+        return self.agent("edit_video", output=str(self.root / name), **arguments)
+
+    def page(self, movie, path="", body=None):
+        """What the open editor page asks the app about a movie."""
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/clips/{runs.uid(Path(movie))}{path}",
+                                         json.dumps(body).encode() if body else None,
+                                         {"X-Framx-Key": self.app.key, "Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=60) as reply:
+            return json.load(reply)
+
+    def studio(self, movie, **changes):
+        """Open a movie in the app, change part of what the page sends and save it."""
+        now = self.page(movie)
+        settings = {**{k: now["settings"][k] for k in ("fit", "focus", "captions", "length", "caption_style")}, "size": "source",
+                    **changes.pop("settings", {})}
+        overlays = [{**{k: o[k] for k in ("i", "start", "end")}, **{k: o[k] for k in ("text", "position") if o["kind"] == "text"}}
+                    for o in now["overlays"]]
+        return self.page(movie, "/save", {"version": now["version"], "note": "", "fixes": [], "settings": settings,
+                                          "clips": [{"i": i} for i in range(len(now["clips"]))], "overlays": overlays, **changes})
 
 
 def make_video(path: Path, duration: float = 3.0, size: str = "640x360", fps: int = 30,
@@ -75,6 +128,14 @@ def make_video(path: Path, duration: float = 3.0, size: str = "640x360", fps: in
     wav.unlink(missing_ok=True)
     if r.returncode:
         raise RuntimeError(f"failed to create test video: {r.stderr}")
+    return path
+
+
+def make_recording(path: Path, rate: str | int = 30) -> Path:
+    """Twenty seconds in which no two moments look or sound alike."""
+    subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", f"testsrc2=s=320x180:r={rate}:d=20,boxblur=2", "-f", "lavfi", "-i",
+                    "aevalsrc='0.3*sin(2*PI*(150+20*t)*t)*(0.6+0.4*sin(9*t))':s=44100:d=20", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", str(path)], check=True)
     return path
 
 

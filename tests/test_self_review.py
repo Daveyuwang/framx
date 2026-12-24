@@ -3,6 +3,7 @@ import asyncio
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -11,7 +12,8 @@ from unittest import TestCase, mock
 
 from PIL import Image
 
-from framx import proposals, render, review, review_agent, review_frames, revision, runs, self_review, timeline
+from framx import (briefing, edit_log, learning, proposals, render, review, review_agent, review_frames, revision, runs,
+                   self_review, timeline)
 from tests.helpers import IsolatedTestCase, make_video
 
 
@@ -178,6 +180,9 @@ class SelfReview(IsolatedTestCase):
         self.assertEqual(len(review.record(self.out)["history"]), 1)
         self.assertEqual(review.record(self.out)["self_review"]["move"], "time")
         self.assertFalse(review.state(str(self.out))["asks"])
+        told = briefing.feedback_text(self.out)  # the agent hears of it, and learns nothing from it
+        self.assertRegex(told, r'\n- \(from accepted proposal\) /overlays/0 "REVEAL" start 0.5 → 2\n')
+        self.assertFalse(learning._eligible(edit_log.edits(self.out)[0]))
 
     def test_abstention_and_invalid_output_stop_before_render(self):
         with mock.patch.object(proposals, "render_timeline", side_effect=AssertionError("rendered on keep")):
@@ -391,6 +396,8 @@ class SelfReview(IsolatedTestCase):
         self.assertEqual(render._movie_hash(target), review.record(target)["movie_hash"])
         self.assertEqual(review.record(target)["request"]["overlays"][0]["start"], 2)
         self.assertEqual(json.loads(target.with_suffix(".words.json").read_text())["output"], str(target))
+        copied = shutil.copyfile(target, self.root / "copy of review.mp4")
+        self.assertEqual(review.record(copied)["request"], review.record(target)["request"])
         with self.assertRaisesRegex(ValueError, "fresh"):
             self_review.review_copy(self.out, "Try again", "codex", target)
         target.unlink()

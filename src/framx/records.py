@@ -342,15 +342,6 @@ def read_shot(file, *, what: str, seq: dict | None = None, media: dict | None = 
 
 # --- status ---
 
-def _overlay_frames(o: dict, fps: Fraction) -> tuple[int, int]:
-    """Match timeline.overlay_frames without importing timeline at module load time."""
-    def boundary(seconds):
-        ticks = Fraction(str(seconds)) * fps
-        nearest = round(ticks)
-        return nearest if abs(ticks - nearest) <= 2 * math.ulp(ticks) else math.ceil(ticks)
-    return boundary(o["start"]), boundary(o["end"])
-
-
 def _discrete_tick(k: Fraction, out_frames: int, fps: Fraction, play_rate: Fraction, reverse: bool) -> int:
     """Exact inverse of render.last_frame: first output tick showing source frame k (forward or reversed)."""
     if reverse:
@@ -372,7 +363,8 @@ def _item_timing(item: dict, layer: str, fps: Fraction, total_frames: int) -> tu
         reverse = bool(item.get("reverse"))
         speed = item.get("speed", 1)
     else:
-        raw_a, raw_b = _overlay_frames(item, fps)
+        from .timeline import overlay_frames
+        raw_a, raw_b = overlay_frames(item, fps)
         out_start = max(0, raw_a)
         out_end = min(total_frames, raw_b)
         out_frames = max(0, out_end - out_start)

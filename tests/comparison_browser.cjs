@@ -28,8 +28,12 @@ with tempfile.TemporaryDirectory() as root:
                   "audio":[{"source":src,"role":"music","in":3}],"captions":False})
     alignment = saved_comparison.read(review.record(cut), playback=True)["alignment"]
     assert alignment[0]["before_s"] == [3,5]
+    middle = Path(root)/"No title.mp4"
+    headless.edit_video(middle, base=a, version=v1["version"], check="media",
+        timeline={"size":"960x540","fps":30,"video":[{"source":src,"in":.3,"out":1.3,"mute":True},{"source":src,"in":8,"out":10,"mute":True}],
+                  "audio":[{"source":src,"role":"music"}],"captions":False})
     server = app.App()
-    print(json.dumps([server.url() + "#/clip/" + app.uid(file) for file in (b,cut)]))
+    print(json.dumps([server.url() + "#/clip/" + app.uid(file) for file in (b,cut,middle)]))
     hashes=[p.read_bytes() for p in (a,b)]
     if sys.stdin.readline().strip() == "move":
         assert hashes == [p.read_bytes() for p in (a,b)]
@@ -51,7 +55,7 @@ with tempfile.TemporaryDirectory() as root:
       page.setDefaultTimeout(8000);
       page.on("pageerror",e=>errors.push(e.message));
       page.on("request",r=>{if(r.url().includes("/proposals/"))errors.push("unexpected proposal");});
-      const [original, trimmed] = JSON.parse(raw.toString());
+      const [original, trimmed, middle] = JSON.parse(raw.toString());
       await page.goto(original);
       const button = name => page.getByRole("button",{name,exact:true});
       const modal = page.locator("dialog.proposed[open]");
@@ -159,6 +163,12 @@ with tempfile.TemporaryDirectory() as root:
       if (width===900) {
         await page.goto(trimmed);
         await compare.click();
+        await modal.locator("summary").click();
+        const rows = await modal.locator(".saved-notes ul:not(.measured) li").allTextContents();
+        assert.ok(rows.includes('Original shot 2 "On the move." Removed'), rows.join("\n"));
+        assert.ok(rows.includes("Audio 1 in 0 s 3 s"), rows.join("\n"));
+        await capture("comparison-items");
+        await modal.locator("summary").click();
         await button("Compare frames").click();
         await button("Play comparison").click();
         await audio.selectOption("before");
@@ -172,6 +182,47 @@ with tempfile.TemporaryDirectory() as root:
         assert.match(await modal.locator(".pair-settings .num").textContent(),/3\.000 s \/ 0\.000 s/);
         await capture("compare-trim");
         await button("Close").click();
+      }
+      // Two seconds were cut from the middle. Playback, single frames and both sides follow.
+      if (width===1440 || width===390) {
+        await page.goto(middle);
+        await compare.click();
+        const player = modal.locator("fieldset > video");
+        await player.waitFor();
+        assert.equal(await modal.getByText(/no common clock/i).count(),0);
+        assert.match(await modal.locator(".comparison-time").textContent(),/^Removed from original.*0\.00 to 4\.00 s$/);
+        await modal.locator("summary").click();
+        assert.deepEqual(await modal.locator(".saved-notes .measured li").allTextContents(),["Timing removed from original1.000 to 3.000 s"]);
+        await modal.locator("summary").click();
+        await button("Full video").click();
+        await button("After").click();
+        await player.evaluate(v=>new Promise(done=>{ v.pause(); v.onseeked=done; v.currentTime=2; }));
+        await button("Before").click();
+        await page.waitForFunction(()=>Math.abs(document.querySelector("dialog[open] fieldset > video").currentTime-4)<.05);
+        assert.ok(await player.evaluate(v=>v.paused));
+        await button("Compare frames").click();
+        assert.equal(await frame.getAttribute("max"),"89");
+        assert.equal(await frame.inputValue(),"60");
+        const label = modal.locator(".pair-settings .num");
+        assert.match(await label.textContent(),/4\.000 s \/ 2\.000 s/);
+        await frame.fill("29");
+        assert.match(await label.textContent(),/^0\.967 s$/);
+        await button("Next frame").click();
+        assert.match(await label.textContent(),/3\.000 s \/ 1\.000 s/);
+        await page.waitForFunction(()=>[...document.querySelectorAll("dialog .pair-images video")].every((v,i)=>!v.seeking && Math.abs(v.currentTime-[3,1][i]-.0167)<.01));
+        await capture("compare-middle-"+width);
+        for (const side of ["after","before"]) {
+          await audio.selectOption(side);
+          await frame.fill("15");
+          await button("Play comparison").click();
+          await page.waitForFunction(()=>{
+            const [a,b] = document.querySelectorAll("dialog .pair-images video");
+            return b.currentTime>1.3 && !a.paused && !b.paused && Math.abs(a.currentTime-b.currentTime-2)<.1;
+          });
+          await button("Pause comparison").click();
+        }
+        await button("Close").click();
+        await page.goto(original);
       }
       if(width===320) {
         app.stdin.write("move\n");

@@ -4,9 +4,9 @@ import { tx } from "./i18n.js";
 import { h, icon } from "./api.js";
 
 export function subtitleEditor({ lines, selected, draftField, current, onSelect, onRemove, onPlay }) {
-  if (!lines.length) return null;
   const sorted = current().subtitles;
-  const index = lines[selected] ? selected : sorted[0].index;
+  if (!sorted.length) return null;
+  const index = sorted.some(x => x.index === selected) ? selected : sorted[0].index;
   const line = lines[index];
   const place = h("span", { class: "num", "aria-live": "polite" });
   const step = (dir, label) => h("button", {
@@ -36,14 +36,14 @@ export function subtitleEditor({ lines, selected, draftField, current, onSelect,
   };
   const field = (key, parse) => draftField(line[key], (n, v) => { n.subtitles[index][key] = v; }, parse, update);
   const time = (key, label) => h("input", {
-    type: "number", min: 0, step: .001, "aria-label": tx("subtitles.subtitleSeconds", label),
+    type: "number", min: 0, step: .001, "aria-label": label,
     ...field(key, t => t && Number.isFinite(+t) && +t >= 0 ? Math.round(+t * 1000) / 1000 : undefined),
   });
   const text = h("textarea", {
     "aria-label": tx("subtitles.subtitleText"), placeholder: tx("subtitles.writeASubtitle"), rows: 3,
     ...field("text", String),
   });
-  const start = time("start", "start"), end = time("end", "end");
+  const start = time("start", tx("subtitles.startSeconds")), end = time("end", tx("subtitles.endSeconds"));
   update();
   return h("div", { class: "subtitle-editor" },
     h("div", { class: "subtitle-nav" }, place, prev,

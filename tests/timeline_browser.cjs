@@ -54,7 +54,7 @@ async function workflow(browser,width,colorScheme,zh) {
   assert.ok(await ticks.evaluateAll(labels=>labels.length>1 && labels.every(label=>
     label.offsetTop + label.offsetHeight <= label.parentElement.clientHeight)), "Time and unit stay on one line");
   const format = page.locator('[data-sec="format"] .sec-value');
-  assert.ok((await format.textContent()).includes(zh ? "跟随 · 留边" : "Follow · bars"));
+  assert.ok((await format.textContent()).includes(zh ? "跟随, 留边" : "Follow, bars"));
   const capture=async name=>{
     if(process.env.FRAMX_TEST_CAPTURE) await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+
       "/"+name+"-"+width+"-"+colorScheme+(zh?"-zh":"")+".png",fullPage:true});
@@ -109,6 +109,31 @@ async function workflow(browser,width,colorScheme,zh) {
       assert.ok(await save.isEnabled(),track);
       await act(undo);
     }
+    for(const track of [".clip.v",".clip.t",".clip.subtitle",".clip.m"]){
+      const items=page.locator(track), count=await items.count();
+      await items.first().focus();
+      await page.keyboard.press("Delete");
+      assert.equal(await items.count(),count-1,track);
+      if(count>1) assert.ok(await items.first().evaluate(el=>el===document.activeElement),"The item in its place has the focus");
+      await page.keyboard.press("Meta+z");
+      assert.equal(await items.count(),count,track);
+      if(count>1) assert.ok(await items.first().evaluate(el=>el===document.activeElement),"Undo leaves the focus on the timeline");
+    }
+    const shape=page.getByLabel(zh?"画幅":"Shape",{exact:true}), first=await shape.inputValue();
+    await page.locator('[data-sec="format"] summary').focus();
+    await page.keyboard.press("Space"); // on a heading it opens the section and does not play
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem("framx.inspector"))?.format);
+    await page.keyboard.press("Tab");
+    await shape.selectOption("1080x1080");
+    assert.ok(await shape.evaluate(el=>el===document.activeElement),"The shape menu keeps the focus");
+    await page.keyboard.press("Meta+z");
+    assert.equal(await shape.inputValue(),first);
+    // A clicked item goes too, also after a jump to the next cut. The next press leaves the rest alone.
+    await video.nth(1).click();
+    await page.locator(".transport button").last().click();
+    for(const key of ["Backspace","Backspace"]) await page.keyboard.press(key);
+    assert.equal(await video.count(),1);
+    await act(undo);
     const before=await video.first().getAttribute("aria-label");
     await drag(page,video.first(),px*3,false);
     assert.notEqual(await video.first().getAttribute("aria-label"),before);
@@ -141,10 +166,31 @@ async function workflow(browser,width,colorScheme,zh) {
   await act(undo);
   assert.equal(await video.count(),2);
   assert.equal(await page.locator("#total").innerText(),"0:05.5");
+  if(width===1440 && !zh) {
+    const smooth=page.getByRole("checkbox",{name:"Smooth motion",exact:true});
+    await video.nth(1).click();
+    assert.equal(await smooth.count(),0);
+    await page.getByLabel("Speed of clip 2",{exact:true}).selectOption("0.5");
+    await smooth.check();
+    await act(undo);
+    assert.ok(!await smooth.isChecked());
+    await smooth.check();
+    await capture("smooth");
+    const slowed=page.waitForResponse(r=>r.url().endsWith("/save"));
+    await page.keyboard.press("Meta+s");
+    assert.deepEqual((await (await slowed).json()).state.clips.map(c=>c.smooth),[undefined,true]);
+    assert.equal((await request("read")).frames,204);
+  }
   assert.deepEqual(errors,[]);
   console.log(width,colorScheme,"one undo, 132 decoded frames, reload");
   await context.close();
 }
+
+// How many seconds of drawn sound each shot has.
+const soundOf=p=>p.locator('[data-lane="A1"] .clip').evaluateAll((blocks,span)=>blocks.map(b=>{
+  const drawn=b.querySelector(".wave")?.getBoundingClientRect().width || 0;
+  return Math.round(drawn/b.parentElement.getBoundingClientRect().width*span*10)/10;
+}),72*1.02);
 
 async function longCut(browser,zh,width,colorScheme) {
   const {url}=await request("long");
@@ -165,6 +211,16 @@ async function longCut(browser,zh,width,colorScheme) {
     await slider.fill("5");
   }
   assert.equal(await ruler.getAttribute("data-step"),"0.5");
+  assert.deepEqual(await soundOf(p),Array(6).fill(12));
+  const seen=()=>scroller.evaluate(n=>{
+    const x=document.querySelector("#playhead").offsetLeft-n.scrollLeft;
+    return x>=0 && x<=n.clientWidth;
+  });
+  await p.evaluate(()=>document.activeElement.blur());
+  for(const [key,times] of [["]",4],["ArrowLeft",20],["ArrowRight",15]]) {
+    for(let k=0;k<times;k++) await p.keyboard.press(key);
+    assert.ok(await seen(),"The timeline comes along with "+key);
+  }
   await scroller.evaluate(n=>n.scrollLeft=n.scrollWidth*.5);
   const b=await ruler.boundingBox();
   const t=38.5;
@@ -175,13 +231,40 @@ async function longCut(browser,zh,width,colorScheme) {
   await p.keyboard.press("s");
   const items=p.locator(".clip.v");
   assert.equal(await items.count(),7);
+  assert.deepEqual(await soundOf(p),[12,12,12,2.5,9.5,12,12],"Each piece keeps its part of the waveform");
   const splitWidth=(await items.nth(3).boundingBox()).width;
   assert.ok(Math.abs((splitWidth+2)*72*1.02/b.width-2.5)<.01);
+  await p.keyboard.press("Meta+z");
+  assert.equal(await items.count(),6);
+  // Undo takes away the part that the playhead stands on.
+  for(const key of ["]","]","ArrowRight","s"]) await p.keyboard.press(key);
+  assert.equal(await items.count(),7);
   await p.keyboard.press("Meta+z");
   assert.equal(await items.count(),6);
   await p.getByRole("button",{name:zh?"适应时间轴":"Fit timeline"}).click();
   assert.ok(await scroller.evaluate(n=>n.scrollLeft===0 && n.scrollWidth<=n.clientWidth+1));
   console.log(zh?"zh":"en",width,colorScheme,"72 seconds, wheel, zoom, scrub, split, undo, fit");
+  await p.close();
+}
+
+// An hour reads in minutes and seconds, like the transport, and zooms in until single frames can be told apart.
+async function hourCut(browser,zh,width,colorScheme) {
+  const {url}=await request("hour");
+  const p=await browser.newPage({locale:zh?"zh-CN":"en-US",viewport:{width,height:900},colorScheme,reducedMotion:"reduce"});
+  p.setDefaultTimeout(10000);
+  await p.goto(url);
+  await p.locator(".clip.v").first().waitFor();
+  const labels=p.locator(".ruler span:not(.seek-marker)");
+  const whole=await labels.allTextContents();
+  assert.ok(whole[0]==="0:00" && whole.includes("40:00") && whole.includes("1:00:00"),whole.join(" "));
+  await p.getByLabel(zh?"时间轴缩放":"Timeline zoom").press("End");
+  assert.ok((await p.locator(".lane").first().boundingBox()).width/(3660*1.02)>225,"A second is not wide enough to tell frames apart");
+  await p.locator(".tl-scroll").evaluate(n=>{n.scrollLeft=n.scrollWidth/2;});
+  await labels.filter({hasText:/^31:07$/}).click();
+  assert.ok(await labels.count()<120,"Labels far outside the view were drawn");
+  await p.waitForFunction(()=>Math.abs(document.querySelector(".screen video").currentTime-(31*60+7))<.02);
+  await p.locator(".transport .num").first().filter({hasText:/^31:07\.0$/}).waitFor();
+  console.log(zh?"zh":"en",width,colorScheme,"an hour, labels, single frames, seek");
   await p.close();
 }
 (async () => {
@@ -192,6 +275,7 @@ async function longCut(browser,zh,width,colorScheme) {
         await workflow(browser,width,theme,zh);
         await longCut(browser,zh,width,theme);
       }
+      await hourCut(browser,zh,zh?390:1440,zh?"light":"dark");
     }
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>server.stdin.end());

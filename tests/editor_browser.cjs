@@ -8,7 +8,7 @@ const fixture = spawn("python", ["-u", "-c", `
 import json, os, sys, tempfile
 from pathlib import Path
 from unittest.mock import patch
-from framx import app, render, runs
+from framx import app, headless, render, review, runs
 from tests.helpers import make_video
 with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", return_value=[]):
     os.environ.update(FRAMX_CACHE=folder+"/cache", FRAMX_DATA=folder+"/data", FRAMX_NO_BROWSER="1")
@@ -33,6 +33,16 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     print(json.dumps([a.clip_url(out), a.url("/run/"+pair.id), a.clip_url(paths[0])]))
     sys.stdin.readline()
     pair.finish_turn("done", True, "Ready")
+    sys.stdin.readline()
+    told = headless.prepare_edit(out)["unsaved"]
+    headless.edit_video(Path(folder)/"next.mp4", video=out, unsaved=True, add_text={"text":"Next", "end":1}, check="media")
+    made = review.record(Path(folder)/"next.mp4")["timeline"]
+    print(json.dumps([told["total_edits"], [c["in"] for c in made["video"]], [o["text"] for o in made["overlays"]]]))
+    for text in ("Ready", "Set", "Go", "Done"):
+        sys.stdin.readline()
+        render.render_timeline(dict(size="640x360", fps=24, captions=False,
+            video=[{"source":str(src), "in":t, "out":t+2} for t in (0,2,4)], overlays=[{"text":text, "end":2}]), out)
+        print("rendered")
     sys.stdin.read()
     a.server.shutdown()
 `], { stdio: ["pipe", "pipe", "inherit"] });
@@ -80,10 +90,18 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await button("Remove clip").click();
     fixture.stdin.write("finish\n");
     await page.getByText("2 clips are ready for review.").waitFor();
+    // Unsaved changes wait with their clip. Nothing asks before the user looks at the other one.
+    const asked = [];
+    page.on("dialog", dialog => { asked.push(dialog.message()); dialog.dismiss(); });
     await button("B Idea").click();
-    await page.getByText("Save or discard your edits before you open another clip.").waitFor();
-    assert.equal(await button("A Brief").getAttribute("aria-pressed"), "true");
+    await selected("B Idea");
+    assert.ok(await button("Save and render").isDisabled());
+    await button("A Brief").click();
+    await page.getByText(/^Unsaved changes restored. Last edited: Today \d/).waitFor();
+    assert.equal(await page.locator("button.clip.v").count(), 1);
     await button("Undo").click();
+    assert.equal(await page.locator("button.clip.v").count(), 2);
+    assert.ok(await button("Save and render").isDisabled());
     await button("B Idea").click();
     await selected("B Idea");
     await page.reload();
@@ -164,7 +182,7 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await sizes();
     await card.getByRole("slider").press("End");
     await card.getByRole("button", { name: "Open in editor" }).press("Enter");
-    const time = () => document.querySelector(".screen video")?.currentTime;
+    const time = () => +document.querySelector(".screen video")?.currentTime.toFixed(3);
     await page.waitForFunction(() => document.querySelector(".screen video")?.currentTime > 5);
     await sizes();
     await page.setViewportSize({ width: 1440, height: 850 });
@@ -217,11 +235,130 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
       await tab.locator("#now").getByText("0:02.3").waitFor();
       return tab;
     };
+    const stored = id => page.evaluate(async id => (await (await fetch("/api/clips/" + id)).json()).draft, id);
+    while (!await stored(clip.split("/").at(-1))) await page.waitForTimeout(50);
     const second = await reopen("second");
-    await second.getByText(/Another tab has unsaved changes/).waitFor();
+    await second.getByText(/Another tab has this clip open with unsaved changes/).waitFor();
+    assert.equal(await second.locator("button.clip.v").count(), 2);
     assert.ok(await button("Save and render").isEnabled());
     await second.close();
+    await page.reload();
+    await page.getByText(/^Unsaved changes restored/).waitFor();
+    assert.equal(await page.locator("button.clip.v").count(), 2);
+    await page.goto(root + "#/");
+    await page.locator(".tile", { hasText: "cut" }).getByText("Unsaved changes").waitFor();
+
+    // An agent asked for the next change starts from the unsaved cut.
+    fixture.stdin.write("continue\n");
+    const [agent] = await once(fixture.stdout, "data");
+    assert.deepEqual(JSON.parse(agent.toString()), [1, [0, 4], ["Next"]]);
+
+    // An agent renders over the clip. Its version opens as it is, and takes the changes from the earlier one on request.
+    const agentRenders = async () => {
+      fixture.stdin.write("render\n");
+      await once(fixture.stdout, "data");
+    };
+    const note = page.getByRole("note"), clips = page.locator("button.clip.v"), titles = page.locator("button.clip.t");
+    await agentRenders();
+    await page.goto(root + "#" + clip);
+    await note.getByText(/^Your unsaved changes on v1 are not in this version. Last edited: Today/).waitFor();
+    assert.deepEqual([await clips.count(), await titles.innerText()], [3, "Ready"]);
+    await sizes();
+    if (process.env.FRAMX_TEST_CAPTURE) await page.screenshot({ path: process.env.FRAMX_TEST_CAPTURE + "/waiting-390.png" });
+    await page.setViewportSize({ width: 1440, height: 850 });
+    if (process.env.FRAMX_TEST_CAPTURE) await page.screenshot({ path: process.env.FRAMX_TEST_CAPTURE + "/waiting-1440.png" });
+    await button("Add to this version").click();
+    await page.getByText("Added your changes. Undo shows this version without them.").waitFor();
+    assert.deepEqual([await clips.count(), await titles.innerText(), await note.isVisible()], [2, "Ready", false]);
     await button("Undo").click();
+    assert.deepEqual([await clips.count(), await note.isVisible()], [3, false]);
+    await button("Redo").click();
+
+    // It renders again while the page is open, so a save would drop its version.
+    await agentRenders();
+    await button("Save and render").click();
+    await note.getByText("This video got a new version while you were editing. Your changes are not in it.").waitFor();
+    await button("Open it with my changes").click();
+    await titles.getByText("Set").waitFor();
+    assert.deepEqual([await clips.count(), await note.isVisible()], [2, false]);
+
+    // So does one the user saves in another tab, which clears the changes stored for the version both had open.
+    await button("Discard").click();
+    while (await stored(clip.split("/").at(-1))) await page.waitForTimeout(50);
+    const other = await ctx.newPage();
+    await other.goto(root + "#" + clip);
+    await other.locator("button.clip.v").first().waitFor();
+    await clips.first().focus();
+    await page.keyboard.press("Delete");
+    assert.equal(await clips.count(), 2);
+    await other.locator("button.clip.t").first().focus();
+    await other.keyboard.press("Delete");
+    await other.getByRole("button", { name: "Save and render", exact: true }).click();
+    await note.getByText("This video got a new version while you were editing. Your changes are not in it.").waitFor();
+    assert.deepEqual([await clips.count(), await titles.count()], [2, 1]);
+    await button("Open it with my changes").click();
+    await titles.first().waitFor({ state: "detached" });
+    assert.deepEqual([await clips.count(), await note.isVisible()], [2, false]);
+    await button("Save and render").click();
+    await other.waitForFunction(() => document.querySelectorAll("button.clip.v").length === 2); // without changes of its own it follows
+    await other.close();
+
+    // The user comes back from the chat, where the agent made a new version. The page says so before a save does.
+    const comeBack = async () => {
+      const asked = page.waitForResponse(r => r.url().endsWith("/api/clips/" + clip.split("/").at(-1)));
+      await page.evaluate(() => dispatchEvent(new Event("focus")));
+      await asked;
+    };
+    await clips.first().focus();
+    await page.keyboard.press("Delete");
+    await comeBack();
+    assert.deepEqual([await clips.count(), await note.isVisible()], [1, false]);
+    // The last clip stays, and the page says why.
+    await page.keyboard.press("Delete");
+    await page.getByText("A video needs at least one clip. Add another before you remove this one.").waitFor();
+    await clips.first().click();
+    await button("Clip actions").click();
+    assert.deepEqual([await clips.count(), await button("Remove clip").isDisabled()], [1, true]);
+    await page.keyboard.press("Escape");
+    await agentRenders();
+    await comeBack();
+    await note.getByText("This video got a new version while you were editing. Your changes are not in it.").waitFor();
+    // Without the changes, the newest version opens as the agent made it.
+    await button("Discard").click();
+    await titles.getByText("Go").waitFor();
+    assert.deepEqual([await clips.count(), await note.isVisible()], [3, false]);
+    // A page without changes goes on with the new version where it stands.
+    await button("Next cut").click();
+    await agentRenders();
+    await comeBack();
+    await titles.getByText("Done").waitFor();
+    await page.waitForFunction(() => document.querySelector(".screen video").currentTime.toFixed(1) === "2.0");
+
+    const versions = page.locator('[data-sec="versions"]');
+    await versions.getByText("6, unsaved changes").waitFor();
+    await versions.locator("summary").click();
+    await versions.locator('[data-save="v1"]').getByText(/^Unsaved changes here. Last edited: Today/).waitFor();
+    await sizes();
+    await page.setViewportSize({ width: 1440, height: 850 });
+    await versions.locator('[data-save="v1"]').getByRole("button", { name: "Revert" }).click();
+    await page.getByText("Reverted to v1 with your unsaved changes.").waitFor();
+    assert.equal(await page.locator("button.clip.v").count(), 2);
+    assert.ok(await button("Save and render").isEnabled());
+
+    // Without framx the page says so at once, and only then asks before the user leaves.
+    await page.route("**/api/clips/*/draft", r => r.abort());
+    await button("Undo").click();
+    await page.getByText(/^framx stopped responding, so your latest change is only on this page/).waitFor();
+    assert.deepEqual(asked, []);
+    await page.getByRole("link", { name: "Library", exact: true }).first().click();
+    assert.deepEqual(asked, ["framx could not store your latest changes. Leave this clip and discard them?"]);
+    await page.unroute("**/api/clips/*/draft");
+    await button("Redo").click();
+    await page.route("**/api/clips/*/save", r => r.abort());
+    await button("Save and render").click();
+    await page.getByText("framx stopped responding. Open it again to continue.").waitFor();
+    await button("Discard").click();
+    assert.equal(await page.locator("button.clip.v").count(), 3);
     await page.close();
     await (await reopen("third")).close();
     assert.deepEqual(errors, []);

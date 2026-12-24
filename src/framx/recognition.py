@@ -10,13 +10,13 @@ import os
 from pathlib import Path
 import tempfile
 
-from . import checks, index, render
+from . import checks, index, storage
 
 _LIMIT = 4 * 1024 * 1024
 
 
 def _path(movie):
-    return checks.cache_path(render.record_path(movie)).with_suffix(".recognition.json")
+    return checks.cache_path(storage.record_path(movie)).with_suffix(".recognition.json")
 
 
 def _key(*parts):
@@ -34,10 +34,19 @@ def speech_key(audio, lang):
                 Path(config).parent.name, importlib.metadata.version("mlx-whisper"))
 
 
+def engine(binary, languages):
+    return _key("vision-v1", os.uname().release, languages, hashlib.sha256(Path(binary).read_bytes()).hexdigest())
+
+
 def image_keys(paths, binary, languages):
-    engine = _key("vision-v1", os.uname().release, languages, hashlib.sha256(Path(binary).read_bytes()).hexdigest())
+    reader = engine(binary, languages)
     for path in paths:
-        yield _key(engine, hashlib.sha256(path.read_bytes()).hexdigest())
+        yield _key(reader, hashlib.sha256(path.read_bytes()).hexdigest())
+
+
+def frame_key(reader, movie_hash, frame, top):
+    """One frame of a movie, from `top` down. A later movie can hold the same encoded picture."""
+    return _key(reader, movie_hash, frame, top)
 
 
 class Readings:

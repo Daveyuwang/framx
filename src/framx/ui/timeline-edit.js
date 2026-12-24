@@ -1,14 +1,18 @@
 // All time coordinates are output seconds. Convert once, at the selected source boundary.
-import { clipDuration, clipSourceRange, hasSourceRange, parseFps, said } from "./draft.js";
+import { clipDuration, clipSourceRange, hasSourceRange, parseFps, said, sameCamera } from "./draft.js";
+import { cameraBox, cameraTimes, shapeOf } from "./stage-geometry.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const seconds = v => Math.round(v * 1e6) / 1e6;
 
+// Seconds between two labels of the ruler: round in seconds, then in minutes and hours.
 export function tickSpacing(pxPerSecond) {
   const gap = 52 / Math.max(.0001, pxPerSecond);
-  const order = 10 ** Math.max(0, Math.floor(Math.log10(gap)));
-  return [.5, 1, 2, 5, 10].map(n => n * order).find(t => t >= gap) || 10 * order;
+  return [.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 1800].find(t => t >= gap) || 3600 * Math.ceil(gap / 3600);
 }
+
+// From about a minute on, a cut counts minutes and seconds, as the transport does.
+export const countsMinutes = span => span > 64;
 
 export function trackItems(timeline, kind) {
   if (kind === "clips") return timeline.segs.map(s => ({ index: s.draftIndex, start: s.t, end: s.t + s.d }));
@@ -57,13 +61,27 @@ function snapDelta(target, delta, tolerance) {
   return { delta: change, guide };
 }
 
+// The shortest shot that framx takes, in whole frames: half a frame or .02 seconds of a video, .04 of a still and half a second of a title.
+function shortest(row, fps) {
+  const least = { clip: Math.min(.02, .5 / fps) / (row.speed || 1), sequence: 0, title: .5 }[row.kind] ?? .04;
+  return Math.max(1, Math.ceil(least * fps - 1e-6)) / fps;
+}
+
+// The longest transition into a shot, in seconds. It leaves a frame of both shots, beside the transition before and the one after.
+export function longestTransition({ segs }, index, fps) {
+  const k = segs.findIndex((s) => s.draftIndex === index), [prev, seg, next] = [segs[k - 1], segs[k], segs[k + 1]];
+  if (!prev) return 0;
+  const frames = (t) => Math.round(t * fps), room = Math.min(frames(prev.d) - frames(prev.fade), frames(seg.d) - frames(next?.fade || 0));
+  return Math.max(0, Math.floor((room - 1) / fps * 100) / 100);
+}
+
 function trimClip(target, delta, key) {
   const { st, row, index, items, edge, start, end, fps } = target;
   const head = edge === "start";
   const duration = end - start;
   const next = items[items.findIndex(item => item.index === index) + 1];
   const nextFade = next ? Math.max(0, end - next.start) : 0;
-  const min = Math.min(duration, 1 / fps + (row.transition?.d || 0) + nextFade);
+  const min = Math.min(duration, Math.max(shortest(row, fps), 1 / fps + (row.transition?.d || 0) + nextFade));
   const speed = row.speed || 1;
   const original = st.clips[row.i];
   const patch = {};
@@ -152,12 +170,38 @@ export function applyDrag(d, { kind, index }, result) {
   } else Object.assign(d[kind][index], result.patch);
 }
 
-export function makeContinuation(row, patch) {
-  const next = { ...structuredClone(row), ...patch, t: undefined, transition: null };
-  delete next.alternative;
-  delete next.take;
-  delete next.j_cut;
-  return next;
+// The part of a shot's camera move that its frames from `begins` up to `ends` show, as timeline.camera_piece in framx divides it.
+function cameraPiece(row, frame, fps, length, begins, ends) {
+  const { ease, part: [p0, p1] = [0, 1] } = row.camera, still = { start: 0, land: null, ease };
+  const due = (t) => (Math.abs(t * fps - Math.round(t * fps)) < 6e-4 * fps ? Math.round(t * fps) : Math.ceil(t * fps));
+  const [first, end] = cameraTimes(row.camera, length / fps, fps).map(due), last = end - 1; // the frames that start and land the move
+  const [from, to] = [first, last].map((k) => clamp(k, begins, ends - 1));
+  const whole = { picture: row.picture, camera: { ...row.camera, start: first / fps, land: (last + 1) / fps } };
+  const widest = cameraBox({ picture: row.picture }, frame)[2];
+  const at = (k) => {
+    const [x, y, w, h] = cameraBox(whole, frame, k / fps, length / fps, { fps });
+    return [x + w / 2, y + h / 2, widest / w];
+  };
+  if (from === to) return { from: at(from), to: at(from), ...still };
+  const share = (k) => seconds(p0 + (p1 - p0) * (k - first) / (last - first));
+  return { from: at(from), to: at(to), ...still, start: (from - begins) / fps, ...(to < ends - 1 ? { land: (to + 1 - begins) / fps } : {}),
+    ...(ease === "linear" ? {} : { part: [share(from), share(to)] }) };
+}
+
+// The two parts of a shot that is cut in two. `since` marks them and says where each starts in the shot, in seconds: framx goes on
+// with the zoom or camera of a saved shot from there. A camera move that is not saved yet is divided here.
+export function cutInTwo(st, d, row, first, second, past = 0) {
+  const since = row.since || 0, orig = st.clips[row.i];
+  const a = { ...row, ...first, since };
+  const b = { ...structuredClone(row), ...second, since: seconds(since + past), t: undefined, transition: null };
+  delete a.l_cut;
+  for (const key of ["alternative", "take", "j_cut"]) delete b[key];
+  if (row.camera && !sameCamera(row.camera, orig?.camera)) {
+    const fps = parseFps(st.fps), [length, left, right] = [row, a, b].map((c) => Math.round(clipDuration(c, orig) * fps));
+    const piece = (begins, ends) => cameraPiece(row, shapeOf(st, d), fps, length, begins, ends);
+    [a.camera, b.camera] = [piece(0, left), piece(length - right, length)];
+  }
+  return [a, b];
 }
 
 export function splitAt(st, d, timeline, time) {
@@ -169,7 +213,7 @@ export function splitAt(st, d, timeline, time) {
   const count = Math.round((t - seg.t) * fps);
   const left = count / fps;
   const right = (Math.round(seg.d * fps) - count) / fps;
-  if (Math.min(left, right) < .999 / fps || left <= (row.transition?.d || 0)) return null;
+  if (Math.min(left, right) < shortest(row, fps) - .001 / fps || left <= (row.transition?.d || 0)) return null;
   let first, second;
   if (said(row)) {
     const point = clipSourceRange(st, row)[0] + left;
@@ -189,7 +233,5 @@ export function splitAt(st, d, timeline, time) {
     first = { d: seconds(left), newD: seconds(left) };
     second = { d: seconds(right), newD: seconds(right) };
   }
-  const a = { ...row, ...first };
-  delete a.l_cut;
-  return { index: seg.draftIndex, parts: [a, makeContinuation(row, second)] };
+  return { index: seg.draftIndex, parts: cutInTwo(st, d, row, first, second, left) };
 }

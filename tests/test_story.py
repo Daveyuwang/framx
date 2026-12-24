@@ -11,7 +11,8 @@ from unittest import mock
 
 import numpy as np
 
-from framx import capcheck, checks, edit, export, media, proposals, render, review, self_review, sound, timeline, visual
+from framx import (capcheck, captioning, checks, edit, export, media, proposals, render, review, self_review, sound, spoken_words,
+                   timeline, timeline_checks, visual)
 from tests.helpers import IsolatedTestCase, make_index, make_music, sample_words
 
 
@@ -227,8 +228,8 @@ class TestValidationAndAdditivity(StoryMedia):
         n_ann = timeline.normalize(annotated)
         self.assertEqual(n_plain, n_ann)
 
-        c_plain = render._caption_cues(n_plain, render.speech_of(n_plain))
-        c_ann = render._caption_cues(n_ann, render.speech_of(n_ann))
+        c_plain = captioning.caption_cues(n_plain, spoken_words.speech_of(n_plain))
+        c_ann = captioning.caption_cues(n_ann, spoken_words.speech_of(n_ann))
         self.assertEqual(render.frame_layout(n_plain, c_plain), render.frame_layout(n_ann, c_ann))
         self.assertEqual(timeline.describe(n_plain), timeline.describe(n_ann))
 
@@ -414,8 +415,8 @@ class TestSwapAndAudition(StoryMedia):
             n1 = timeline.normalize(swapped)
             self.assertTrue(n1["video"][0]["mute"])
             self.assertEqual(sound.plays(n0), sound.plays(n1))
-            l0 = render.frame_layout(n0, render._caption_cues(n0, []))
-            l1 = render.frame_layout(n1, render._caption_cues(n1, []))
+            l0 = render.frame_layout(n0, captioning.caption_cues(n0, []))
+            l1 = render.frame_layout(n1, captioning.caption_cues(n1, []))
             self.assertEqual(l0["streams"]["mix"], l1["streams"]["mix"])
 
         # Round-tripping an unmuted clip through an image or audio-less video does not mute it or write mute onto images.
@@ -1294,7 +1295,7 @@ class TestStoryRegressions(StoryMedia):
             info = timeline.alternative_info(req["video"][0], n, 0)
             self.assertFalse(info["fits"], label)
             self.assertTrue(info["reason"], label)
-            notes = "\n".join(render.story_notes(req, n))
+            notes = "\n".join(timeline_checks.story_notes(req, n))
             if label == "audio_only":
                 self.assertFalse(info["missing"])
                 self.assertIn("no picture", notes)
@@ -1319,7 +1320,7 @@ class TestStoryRegressions(StoryMedia):
         self.assertIn("needs 2.00 s more source at 2x", msg)
         self.assertIn("source handles in alt_shot.mov", msg)
         self.assertNotIn("[1, 1]", msg)
-        notes_2x = "\n".join(render.story_notes(req_2x, timeline.normalize(req_2x)))
+        notes_2x = "\n".join(timeline_checks.story_notes(req_2x, timeline.normalize(req_2x)))
         self.assertIn("needs 2.00 s more source at 2x; source handles:", notes_2x)
 
     def test_split_cut_overshoot_neighbour_conflicts_and_clean_swap_error(self):
@@ -1466,7 +1467,7 @@ class TestStoryRegressions(StoryMedia):
                 {"source": str(self.vid_c), "in": 0.0, "out": 1.0, "mute": True, "story": "calm"},
             ],
         }
-        notes = "\n".join(render.story_notes(req, timeline.normalize(req)))
+        notes = "\n".join(timeline_checks.story_notes(req, timeline.normalize(req)))
         self.assertIn("clips 1 and 3 both come from shot 1 of clip_a.mov", notes)
         self.assertIn("clip 1 action peak at 1.90 s, 0.20 s after cut", notes)
         self.assertNotIn('("calm" -> "calm")', notes)

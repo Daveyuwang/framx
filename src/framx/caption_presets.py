@@ -1,15 +1,77 @@
 """Output-clock caption tracks. Retain what was said independently of its presentation."""
+from difflib import SequenceMatcher
 import json
 import math
 from pathlib import Path
+import re
+
+from . import edit
 
 PRESETS = {
     "clean": {"highlight": False},
     "bold-box": {"background": "#11131CF2", "highlight": False},
     "karaoke-highlight": {"highlight": "#FFD60A"},
-    "word-pop": {"size": 1.32, "highlight": False},
+    "word-pop": {"highlight": False},
     "bilingual-stack": {"highlight": False},
 }
+BY_WORD = ("karaoke-highlight", "word-pop")
+ALONE = 2  # a word on its own is this many times as large as in a line, so it stands as high as two rows
+BRIEF = .1  # seconds
+NEAR = .5  # how far outside its line, in seconds, a spoken word can still belong to it
+OPEN = r"“‘「『（《【〈(\[{"
+# One Chinese or Japanese character with the marks that touch it, as the speech is timed, or a run without spaces.
+WORD = re.compile(rf"[{OPEN}]*[{edit.HAN}][^\w\s{OPEN}]*|(?:(?![{OPEN}]+[{edit.HAN}])[^\s{edit.HAN}])+")
+
+
+def words_in(text):
+    """A written line as the words an effect steps through, and which of them start a new row of the user's. Marks on
+    their own stay with the word before them, and edit.join gives the text back as it was written."""
+    words, rows = [], set()
+    named = lambda word: any(map(str.isalnum, word))
+    for m in WORD.finditer(text):
+        part, before = m[0], text[m.start() - 1:m.start()]
+        left, right = words and edit.TIGHT.match(words[-1][-1]), edit.TIGHT.match(part)
+        if before == "\n":
+            rows.add(len(words))
+        elif words and not (named(words[-1]) and named(part) and (before == " " or left or right)):
+            words[-1] += before[:before == " "] + part
+            continue
+        if before in ("\n", " ") and left:
+            part = " " + part  # a space join leaves out beside such a character
+        elif before in ("\n", " ") and words and right:
+            words[-1] += " "
+        words.append(part)
+    return words, rows
+
+
+def time_lines(lines, heard):
+    """The words of each written line with their times. `heard` is what plays (spoken_words.played_words), in output seconds.
+
+    A line keeps its start, and its end unless the next line starts first. A word the speech also says starts when it is
+    said. The words between share the time by their length, and so does a whole line the speech does not say, such as a
+    translation or a lyric.
+    """
+    timed = []
+    for k, (start, end, text) in enumerate(lines):
+        end = min([end, *(line[0] for line in lines[k + 1:k + 2])])
+        row, rows = words_in(text)
+        near = [(s, edit.bare(w["w"])) for s, e, w, *_ in heard if e > start - NEAR and s < end + NEAR]
+        same = SequenceMatcher(None, [edit.bare(w) for w in row], [w for _, w in near], autojunk=False)
+        marks = [(0, start)]
+        for tag, a, b, c, _ in same.get_opcodes():
+            for i in range(a, b) if tag == "equal" else [a] if tag == "replace" else []:
+                at = near[c + i - a][0]
+                if i and marks[-1][1] < at < end:
+                    marks.append((i, at))
+        words = []
+        for (i, at), (j, until) in zip(marks, [*marks[1:], (len(row), end)]):
+            share = (until - at) / sum(edit.width(w) + 1 for w in row[i:j])
+            for n, w in enumerate(row[i:j], i):
+                stop = at + share * (edit.width(w) + 1)
+                words.append({"w": w, "s": round(at, 3), "e": round(stop, 3), **({"new_row": True} if n in rows else {})})
+                at = stop
+        timed.append(words)
+    return timed
 
 
 def import_words(request, output=None):
@@ -62,15 +124,19 @@ def validate(raw, duration):
 
 
 def pop_events(rows, stop, fps):
-    """One event per visible onset. Group tokens on the same frame instead of dropping them."""
-    groups = []
+    """One event per visible onset. A word too brief to read shares the screen with the next one, or with the one
+    before it at the end of a caption."""
+    groups, least = [], max(1, round(BRIEF * fps))
     for row in rows:
         for word in row:
             start = word[0]
             frame = math.ceil((start - .0005) * fps)
-            if not groups or groups[-1][0] != frame:
+            if not groups or frame - groups[-1][0] >= least:
                 groups.append((frame, []))
             groups[-1][1].append(word)
+    if len(groups) > 1 and math.ceil((stop - .0005) * fps) - groups[-1][0] < least:
+        brief = groups.pop()[1]
+        groups[-1][1].extend(brief)
     for i, (frame, words) in enumerate(groups):
         start = float(frame / fps)
         end = float(groups[i + 1][0] / fps) if i + 1 < len(groups) else stop

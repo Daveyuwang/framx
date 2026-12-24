@@ -2,10 +2,11 @@
 from concurrent.futures import CancelledError, ThreadPoolExecutor
 import os
 from pathlib import Path
+import subprocess
 import threading
 from unittest import mock
 
-from framx import media
+from framx import headless, media
 from tests.helpers import IsolatedTestCase, make_video
 
 
@@ -27,6 +28,17 @@ class TestProbeReuse(IsolatedTestCase):
         path.unlink()
         with self.assertRaises(ValueError):
             media.probe(path)
+
+    def test_a_recording_from_a_browser_is_read_once_for_its_length(self):
+        path = self.media_dir / "screen.webm"  # written while it was recorded, so nothing in it says how long it is
+        path.write_bytes(subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(make_video(self.media_dir / "talk.mp4", size="160x120")),
+                                         "-c:v", "libvpx", "-c:a", "libopus", "-f", "webm", "-"], capture_output=True, check=True).stdout)
+        with mock.patch.object(media, "capture", wraps=media.capture) as read:
+            self.assertAlmostEqual(media.probe(path)["duration"], 3, delta=.05)
+            media.probe(path)
+            self.assertEqual(read.call_count, 2)
+        cut = headless.edit_video(self.root / "Cut.mp4", video=path, cuts=[[1, 2.5]], check="media", sidecars="none")
+        self.assertEqual(cut["media"]["frames"], 45)
 
     def test_replace_even_with_old_mtime(self):
         path = make_video(self.media_dir / "story.mp4", size="160x120")

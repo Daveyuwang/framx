@@ -8,7 +8,7 @@ Choose **Review** in **Library**, or open the card in a chat that supports MCP A
 
 1. Click the filmstrip or a timestamped finding to pin a moment. Click the same finding again to clear it.
 2. Choose **Open in editor**. With the filmstrip focused, the arrow keys step between samples, Enter opens the editor and Escape clears the pin.
-3. If you closed the editor, open it again from the card. If your browser opens a second tab, unsaved changes stay in the first one. [Use the fallback link](../help/#browser) if no window appears.
+3. If you closed the editor, open it again from the card. If your browser opens a second tab, it shows the same unsaved changes. Continue in one of them. [Use the fallback link](../help/#browser) if no window appears.
 
 ## Change the shot order {#shots}
 

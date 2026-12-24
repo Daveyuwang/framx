@@ -12,24 +12,27 @@ import subprocess
 import tempfile
 import threading
 import time
+import traceback
 import urllib.parse
 import wave
 from collections import deque
+from concurrent.futures import CancelledError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from . import __version__, app_media, checks, cloud, edit, feedback, lessons, library_search, local_cut, proposals, review, runs, saved_comparison
+from . import (__version__, app_media, checks, cloud, drafts, edit, edit_log, habits, lessons, library_search, local_cut,
+               memory, proposals, reference_cuts, review, runs, saved_comparison, sequence, storage)
 from .runs import uid
 from .agent_settings import settings, settings_path as settings_path, update_settings, resolve
 
 UI = Path(__file__).with_name("ui")
 # A closed list. A file placed beside the app cannot become a server route.
 UI_MODULES = """
-    api app i18n clip-library compare draft draft-model draft-preview editor editor-assistant editor-checks
-    editor-assets editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
+    api app carry-draft i18n clip-library compare draft draft-model draft-preview edit-list editor editor-assistant editor-checks
+    editor-assets editor-blur editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
     editor-stage stage-geometry stage-layers stage-media
-    editor-timeline editor-utils editor-viewer frame-notes framing handoff memory motion-title new-clip proposal quick-cut
-    settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
+    editor-timeline editor-utils editor-viewer frame-notes framing handoff kept-draft live-layout memory motion-title new-clip problems
+    proposal quick-cut settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
 """.split()
 ASSETS = {
     **{f"/{name}.js": "text/javascript; charset=utf-8" for name in UI_MODULES},
@@ -48,28 +51,25 @@ def scene_size(size, purpose, *, prof=None):
         if size not in SHAPES[1:]:
             raise ValueError("choose a shape for the new scene")
         return size
-    default = feedback.defaults(purpose, prof=prof).get("size")
+    default = memory.defaults(purpose, prof=prof).get("size")
     return default if default in SHAPES[1:] else "1920x1080"
 
 
 def videos_path() -> Path:
-    return feedback.data_dir() / "videos.json"
+    return storage.data_dir() / "videos.json"
 
 
 def indexed(path) -> dict | None:
     try:
-        m = edit.index_dir(path) / "meta.json"
-        meta = json.loads(m.read_text()) if m.exists() else None
+        meta = storage.read_json(edit.index_dir(path) / "meta.json")
     except (OSError, ValueError):
         return None
-    return meta if meta and meta.get("version") == edit.VERSION else None
+    return meta if edit.current(meta, path) else None
 
 
 def videos() -> list[dict]:
-    path = videos_path()
-    rows = json.loads(path.read_text()) if path.exists() else []
     out = []
-    for v in rows:
+    for v in storage.read_json(videos_path(), []):
         p = Path(v["path"])
         if p.is_file():
             meta = indexed(p)
@@ -86,13 +86,11 @@ def add_video(path: str) -> dict:
     info = probe(p)
     if not info["width"] or not info["duration"]:
         raise ValueError(f"{p.name} is not a video")
-    with feedback.locked():
-        vp = videos_path()
-        rows = json.loads(vp.read_text()) if vp.exists() else []
-        rows = [r for r in rows if r["path"] != str(p)]
+    with storage.locked():
+        rows = [r for r in storage.read_json(videos_path(), []) if r["path"] != str(p)]
         rows.append({"path": str(p), "added": time.time(), "duration": info["duration"],
                      "size": f"{info['width']}x{info['height']}", "audio": bool(info["audio"])})
-        feedback._write(vp, rows)
+        storage.write_json(videos_path(), rows)
     return next(v for v in videos() if v["path"] == str(p))
 
 
@@ -107,7 +105,7 @@ def clips(*, with_checks=False, query=None, clip_id=None) -> list[dict]:
             return []
         pattern = clip_id + "??.json"
     out = []
-    for path in (edit.cache_dir() / "renders").glob(pattern):
+    for path in (storage.cache_dir() / "renders").glob(pattern):
         try:
             rec = json.loads(path.read_text())
             o = Path(rec["output"])
@@ -127,7 +125,7 @@ def clips(*, with_checks=False, query=None, clip_id=None) -> list[dict]:
             continue
         if with_checks:
             report = checks.latest(path, str(stat.st_mtime_ns)) if stat.st_mtime_ns == rec.get("mtime") else None
-            row["issues"] = len(report["findings"]) if report else None
+            row.update(issues=len(report["findings"]) if report else None, draft=drafts.of(rec).get("time"))
         out.append(row)
     return sorted(out, key=lambda c: -c["time"])
 
@@ -139,8 +137,9 @@ def clip(cid: str) -> dict:
     return found
 
 
-def clip_state(cid: str) -> dict:
+def clip_state(cid: str, start: str | None = None) -> dict:
     c = clip(cid)
+    review.reopen(c["output"])
     st = review.state(c["output"])
     for x in st["clips"]:
         x["source_id"] = uid(x["source"]) if x["source"] else None
@@ -149,9 +148,9 @@ def clip_state(cid: str) -> dict:
     # Nanosecond timestamps exceed the exact integer range in a browser.
     version = str(st["version"])
     check = checks.latest(review.record_path(c["output"]), version) if str(Path(c["output"]).stat().st_mtime_ns) == version else None
-    st.update(library=feedback.library_overrides(), id=cid, version=version, check=check,
+    st.update(library=storage.library_overrides(), id=cid, version=version, check=check,
               source_id=first["source_id"] if first else None, runs=runs.for_output(c["output"]))
-    return st
+    return drafts.attach(st, review.record(c["output"]), start)
 
 
 NAMING = threading.Lock()
@@ -230,7 +229,7 @@ def thumb(path: str, t: float) -> bytes:
     p = Path(path)
     st = p.stat()
     key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{t:.6f}|hold".encode()).hexdigest()[:16]
-    cached = edit.cache_dir() / "thumbs" / f"{key}.jpg"
+    cached = storage.cache_dir() / "thumbs" / f"{key}.jpg"
     if not cached.exists():
         cached.parent.mkdir(parents=True, exist_ok=True)
         picture = frames(p, [t], 480)[0][1]
@@ -245,10 +244,10 @@ def remembers() -> dict:
     """The profile as the page shows it: typed defaults, rules, grounded examples, suggestions and check lessons."""
     library = clips()
     clip_ids = {c["output"]: c["id"] for c in library}
-    with feedback.locked():
-        prof = feedback.profile()
-        history = feedback.edits(include_chat=True, include_rejected=True)
-        suggestions = feedback.suggestions(include_dismissed=True, rows=history)
+    with storage.locked():
+        prof = memory.profile()
+        history = edit_log.edits(include_chat=True, include_rejected=True, include_revisions=True)
+        suggestions = habits.suggestions(include_dismissed=True, rows=history)
     sources = {e["id"]: e.get("source") or e.get("output") for e in history if e.get("kind") != "proposal_rejected"}
     evidence = {e["id"]: {"id": e["id"], "time": e.get("time"), "name": Path(e["output"]).name,
                           "clip_id": clip_ids.get(e["output"]), "purpose": e.get("purpose")}
@@ -256,32 +255,32 @@ def remembers() -> dict:
     rows = [{**evidence[e["id"]], "cost": e["cost"]} for e in history
             if e["id"] in evidence and e.get("cost") and e.get("kind", "review") == "review"]
     for r in prof["rules"]:
-        r.update(version=feedback.memory_version(r), active=feedback.active(r, sources),
-                 videos=feedback.videos_behind(r, sources), stated=feedback.stated(r))
+        r.update(version=memory.memory_version(r), active=memory.active(r, sources),
+                 videos=memory.videos_behind(r, sources), stated=memory.stated(r))
     for d in prof["defaults"]:
-        d["group"] = feedback.where(d.get("purpose"))
+        d["group"] = memory.place(d.get("purpose"))
     for r in prof["rules"]:
-        r["group"] = feedback.where(r.get("purpose"))
+        r["group"] = memory.place(r.get("purpose"))
     for x in prof["examples"]:
-        x["group"] = feedback.where(x.get("purpose"))
+        x["group"] = memory.place(x.get("purpose"))
         if x.get("output") in clip_ids:
             x["clip_id"] = clip_ids[x["output"]]
     pats = lessons.patterns()
-    lesson_rows = [{"kind": k, "label": lessons.READS.get(k, k), "found": r["found"], "fixed": r["fixed"],
-                    "left": r["left"], "pattern": k in pats, "videos": r["videos"][-4:]}
+    lesson_rows = [{"kind": k, "found": r["found"], "fixed": r["fixed"], "left": r["left"], "pattern": k in pats,
+                    "videos": r["videos"][-4:]}
                    for k, r in sorted(lessons.summary().items(), key=lambda kv: (-kv[1]["left"], -kv[1]["found"]))
                    if r["left"] > 0]
     purposes = list(dict.fromkeys(p for p in [*(c.get("purpose") for c in library),
                                               *(r.get("purpose") for r in prof["rules"]),
                                               *(d.get("purpose") for d in prof["defaults"]),
                                               *(x.get("purpose") for x in prof["examples"])] if p))
-    accepted = [{"id": x["id"], "text": feedback.describe(x), "scope": x["scope"], "clip_id": clip_ids.get(x["output"])}
-                for x in feedback.accepted()]
-    return {"profile": prof, "defaults": feedback.display_defaults(prof), "edits": rows,
+    accepted = [{"id": x["id"], "kind": x["kind"], "track": x["key"][1], "at": x["key"][2], "clip": Path(x["output"]).name, "scope": x["scope"],
+                 "purpose": x["purpose"], "clip_id": clip_ids.get(x["output"])} for x in memory.accepted()]
+    return {"profile": prof, "defaults": memory.display_defaults(prof), "edits": rows,
             "examples": prof["examples"], "evidence": evidence,
             "suggestions": [s for s in suggestions if not s["dismissed"]],
             "dismissed": [s for s in suggestions if s["dismissed"]],
-            "lessons": lesson_rows, "proposals": feedback.proposal_stats(), "purposes": purposes, "accepted": accepted}
+            "lessons": lesson_rows, "proposals": habits.proposal_stats(), "purposes": purposes, "accepted": accepted}
 
 
 def models(sessions: dict, prefs: dict, *, choices=True) -> dict:
@@ -314,7 +313,7 @@ def services() -> dict:
 
 
 def about(*, quick=False) -> dict:
-    return {"version": __version__, "data": str(feedback.data_dir()), "cache": str(edit.cache_dir()),
+    return {"version": __version__, "data": str(storage.data_dir()), "cache": str(storage.cache_dir()),
             **services(), "settings": settings(),
             "agents": [{"id": k, "name": v, "checking": True} for k, v in runs.NAMES.items()] if quick else runs.statuses()}
 
@@ -351,23 +350,24 @@ def picked(path: str) -> dict:
     except ValueError:
         return {}
     return {"still": path.lower().endswith(IMAGES), "duration": info["duration"], "video": bool(info["width"]),
-            "audio": bool(info["audio"]), "picture": [info["width"], info["height"]] if info["width"] else None}
+            "audio": bool(info["audio"]), "picture": [info["width"], info["height"]] if info["width"] else None, "alpha": info["alpha"],
+            "source_fps": None if info["alpha"] else info["fps"]}
 
 
 def known_path(path: str) -> bool:
     p = Path(path).expanduser().resolve()
     ps = str(p)
-    data_root = feedback.data_dir().expanduser().resolve()
+    data_root = storage.data_dir().expanduser().resolve()
     clips_root = Path(settings()["clips"]).expanduser().resolve()
     outputs = [Path(c["output"]).expanduser().resolve() for c in clips()]
     return (any(ps == str(Path(v["path"]).expanduser().resolve()) for v in videos())
-            or any(p == o or p.is_relative_to(o.with_name(f"{o.stem} project")) for o in outputs)
+            or any(p == o or re.match(re.escape(f"{o.with_suffix('')} project") + r"( \d+)?(/|$)", ps) for o in outputs)
             or p.is_relative_to(data_root)
             or p == clips_root)
 
 
 def app_state_path() -> Path:
-    return edit.cache_dir() / "app.json"
+    return storage.cache_dir() / "app.json"
 
 
 def running_instance() -> dict | None:
@@ -403,6 +403,7 @@ class App:
     def __init__(self):
         from .app_jobs import TranscriptJobs, VersionJobs
         self.server, self.key, self.lock = None, secrets.token_urlsafe(16), threading.Lock()
+        self.layouts, self.laying_out = {}, threading.Lock()
         self.version_jobs = VersionJobs()
         self.transcript_jobs = TranscriptJobs()
         self.proposals = {}
@@ -415,8 +416,8 @@ class App:
         self._waiters: dict[tuple[str, str], tuple[threading.Event, float]] = {}
         self._published = False
 
-    def edit_state(self, cid):
-        return self.sources.attach(clip_state(cid))
+    def edit_state(self, cid, start=None):
+        return self.sources.attach(clip_state(cid, start))
 
     def media_entry(self, path):
         return {"path": path, "name": Path(path).name, "media_id": self.sources.register(path), **picked(path)}
@@ -476,6 +477,21 @@ class App:
                 self.proposals.pop(rid, None)
             proposal.close()
             raise
+
+    def layout(self, rid: str, output: str, body: dict) -> dict:
+        """Lay out a draft for its live picture, one at a time. Other shots or another shape end the layout under way. One that moved
+        only a title waits for it, since both look at the same footage."""
+        asks = json.dumps([body.get("clips"), body.get("settings")], sort_keys=True)
+        asked, ended = self.layouts.get(rid) or (asks, threading.Event())
+        if asked != asks:
+            ended.set()
+            ended = threading.Event()
+        self.layouts[rid] = asks, ended
+        with self.laying_out:
+            try:
+                return review.layout(output, body, ended)
+            except CancelledError:
+                raise ValueError("The draft has changed since.") from None
 
     def use_model(self, model: str):
         """Offer a compatible session hint to agents whose model is set to Auto."""
@@ -568,7 +584,7 @@ class App:
 
     def clip_url(self, output, port=0, eid: str = "") -> str:
         out = str(Path(output).expanduser().resolve())
-        review.record(out)
+        review.reopen(out)
         return self.url(f"/clip/{uid(out)}", port, eid=eid)
 
 
@@ -593,7 +609,10 @@ def handler(app: App):
             return app.server.server_address[1]
 
         def host_ok(self) -> bool:
-            return self.headers.get("Host") in (f"127.0.0.1:{self.port}", f"localhost:{self.port}")
+            host = self.headers.get("Host")
+            # A browser sends the cookie to every port of this Mac. Pages there have it too, but not our origin.
+            return (host in (f"127.0.0.1:{self.port}", f"localhost:{self.port}")
+                    and self.headers.get("Origin", f"http://{host}") == f"http://{host}")
 
         def key_ok(self, query: dict) -> bool:
             jar = dict(c.strip().split("=", 1) for c in (self.headers.get("Cookie") or "").split(";") if "=" in c)
@@ -605,6 +624,7 @@ def handler(app: App):
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Frame-Options", "SAMEORIGIN")  # Studio frames its review card
             for k, v in headers:
                 self.send_header(k, v)
             self.end_headers()
@@ -622,6 +642,9 @@ def handler(app: App):
             if not self.host_ok():
                 return self.reply(403, b"forbidden", "text/plain")
             if path in ASSETS:
+                if path == "/review-card.html":
+                    from .mcp_app import card_page
+                    return self.reply(200, card_page().encode(), ASSETS[path])
                 return self.reply(200, (UI / path[1:]).read_bytes(), ASSETS[path])
             if not self.key_ok(query):
                 return self.reply(403, b"Open framx with the address `framx app` printed.", "text/plain; charset=utf-8")
@@ -641,7 +664,8 @@ def handler(app: App):
                 prefs = settings()
                 data = {"settings": prefs}
                 if what == "home":
-                    data.update(library=feedback.library_overrides(), videos=videos(), clips=clips(with_checks=True),
+                    review.follow_renames()
+                    data.update(library=storage.library_overrides(), videos=videos(), clips=clips(with_checks=True),
                                 runs=runs.recent(12), exports=app.version_jobs.active())
                 if what == "agents" or not query.get("quick"):
                     data.update(agents=runs.statuses(), models=models(app.models, prefs, choices=False))
@@ -659,12 +683,14 @@ def handler(app: App):
                     return self.send_json({"settings": prefs, "models": models(app.models, prefs)})
                 return self.send_json(prefs)
             if what == "source" and rid and not post:
-                path, proof = app.sources.lookup(rid)
+                path, proof, *frames = app.sources.lookup(rid)
                 if sub == "thumb":
                     if proof != saved_comparison.stamp(path.stat()):
                         raise ValueError("The source changed. Reopen this clip.")
                     return self.reply(200, thumb(str(path), 0), "image/jpeg")
-                return self.file(str(path), proof=proof, ctype=app_media.TYPES[path.suffix.lower()])
+                from .media import photo
+                shown = sequence.movie(json.loads(*frames), hevc="hevc" in query) if frames else Path(photo(path))  # as the movie has it
+                return self.file(str(shown), proof=proof if shown == path else None, ctype=app_media.TYPES[shown.suffix.lower()])
             if what == "import" and post:
                 if self.headers.get("X-Framx-Import") != "local" or self.headers.get("Origin") != "http://" + self.headers["Host"]:
                     return self.reply(403, b"Open this project in the local editor.", "text/plain")
@@ -710,7 +736,7 @@ def handler(app: App):
                     from .media import probe
                     info = probe(v["path"])
                     return self.send_json({"name": v["name"], "duration": info["duration"], "fps": info["fps"],
-                                           "audio": info["audio"], "source": v["path"], "library": feedback.library_overrides(),
+                                           "audio": info["audio"], "source": v["path"], "library": storage.library_overrides(),
                                            "version": str(Path(v["path"]).stat().st_mtime_ns),
                                            "size": f'{info["width"]}×{info["height"]}'})
                 if sub == "speech":
@@ -750,9 +776,9 @@ def handler(app: App):
                 data = self.body()
                 purpose = " ".join(str(data.get("purpose") or "").split()) or None
                 # One snapshot per request. An audience's shape and rules must agree even during a save.
-                profile = feedback.profile()
+                profile = memory.profile()
                 size = scene_size(data.get("size"), purpose, prof=profile)
-                rules = feedback.brief_rules(purpose, prof=profile)
+                rules = memory.brief_rules(purpose, prof=profile)
                 choices = prompts.preview(data.get("want"), data.get("length"), size, rules)
                 return self.reply(200, json.dumps(choices, ensure_ascii=False, separators=(",", ":")).encode())
             if what == "runs" and post and not rid:
@@ -798,7 +824,9 @@ def handler(app: App):
                         proposal = app.proposals.get(rid)
                         if not proposal:
                             raise LookupError("This proposal has expired.")
+                        rec = review.record(proposal.output)
                         result = proposal.accept()
+                        drafts.keep(rec, drafts.timeline_id(rec), None)  # part of the accepted edit now
                         app.proposals.pop(rid, None)
                     try:
                         state = app.edit_state(uid(proposal.output))
@@ -852,9 +880,9 @@ def handler(app: App):
                 if sub == "framing" and post:
                     from . import framing
                     body = self.body()
-                    image = framing.preview(clip(rid)["output"], body.get("size"), body.get("fit", "blur"),
-                                            body.get("version"), body.get("layout"), body.get("at"))
-                    return self.reply(200, image, "image/jpeg")
+                    image, placed = framing.preview(clip(rid)["output"], body.get("size"), body.get("fit", "auto"),
+                                                    body.get("version"), body.get("layout"), body.get("at"))
+                    return self.reply(200, image, "image/jpeg", [("X-Framx-Layout", json.dumps(placed))])
                 if sub == "versions":
                     if not post:
                         return self.send_json(app.version_jobs.state(rid))
@@ -864,7 +892,7 @@ def handler(app: App):
                     return self.send_json(app.version_jobs.start(clip(rid)["output"], body))
                 c = clip(rid)
                 if sub is None:
-                    return self.send_json({**app.edit_state(rid), "reviewing": app.reviewing(rid, query.get("eid", [None])[0])})
+                    return self.send_json({**app.edit_state(rid, query.get("start", [None])[0]), "reviewing": app.reviewing(rid, query.get("eid", [None])[0])})
                 if sub == "card" and not post:
                     from .mcp_app import review_card_payload
                     return self.send_json(review_card_payload(c["output"], scrub=query.get("scrub") == ["1"], local=True))
@@ -900,6 +928,16 @@ def handler(app: App):
                                            for s in edit.rank(idx, query.get("q", [""])[0], 8)])
                 if sub == "preview" and post:
                     return self.preview(c["output"], self.body())
+                if sub == "layout" and post:
+                    return self.send_json(app.layout(rid, c["output"], self.body()))
+                if sub == "draft" and post:
+                    body, rec = self.body(), review.record(c["output"])
+                    if body.get("settle"):  # changes from an earlier version
+                        drafts.settle(rec)
+                    else:
+                        app.sources.confirm(body.get("changes"))
+                        drafts.keep(rec, body.get("start"), body.get("changes"), body.get("save"))
+                    return self.send_json({"ok": True})
                 if sub == "save" and post:
                     body = self.body()
                     r = review.save(c["output"], body, app.lock)
@@ -920,6 +958,8 @@ def handler(app: App):
                     from .export import export
                     with app.lock:  # not while a save renders this clip again
                         return self.send_json(export(c["output"]))
+                if sub == "history" and not post:
+                    return self.send_json(review.history(c["output"]))
                 if sub == "revert" and post:
                     r = review.revert(c["output"], str(self.body().get("id") or ""), app.lock)
                     r["state"] = app.edit_state(rid)
@@ -935,50 +975,50 @@ def handler(app: App):
                     return self.send_json(self.change(c, self.body()))
             if what == "defaults":
                 purpose = query.get("purpose", [None])[0]
-                return self.send_json({**feedback.defaults(purpose), "group": feedback.where(purpose),
-                                       "rules": feedback.brief_rules(purpose)})
+                return self.send_json({**memory.defaults(purpose), "group": memory.place(purpose),
+                                       "rules": memory.brief_rules(purpose)})
             if what == "remembers":
                 return self.send_json(remembers())
             if what == "keep" and post:
-                return self.send_json({"kept": feedback.keep(self.body()["items"]), "profile": feedback.profile()})
+                return self.send_json({"kept": reference_cuts.keep(self.body()["items"]), "profile": memory.profile()})
             if what == "examples" and post:
                 b = self.body()
                 if b.get("clip_id"):
                     target = clip(b["clip_id"])["output"]
-                    item = feedback.add_reference(target, purpose=b.get("purpose"), note=b.get("note") or "")
+                    item = reference_cuts.add_reference(target, purpose=b.get("purpose"), note=b.get("note") or "")
                 elif b.get("path"):
                     with runs.INDEXING:
-                        item = feedback.add_reference(b["path"], purpose=b.get("purpose"), note=b.get("note") or "")
+                        item = reference_cuts.add_reference(b["path"], purpose=b.get("purpose"), note=b.get("note") or "")
                 else:
                     raise ValueError("give clip_id or path to save a reference cut")
-                return self.send_json({"example": item, "profile": feedback.profile()})
+                return self.send_json({"example": item, "profile": memory.profile()})
             if what == "rules" and post:
                 b = self.body()
                 if rid:
-                    feedback.change_rule(rid, b.get("version"), b.get("action"), b.get("text"), b.get("purpose"))
+                    memory.change_rule(rid, b.get("version"), b.get("action"), b.get("text"), b.get("purpose"))
                     return self.send_json({"ok": True})
-                item = feedback.remember(b.get("text") or "", purpose=b.get("purpose") or None,
-                                         replaces=b.get("replaces") or (), confirmed=True, origin="note")
-                return self.send_json({"rule": item, "profile": feedback.profile()})
+                item = memory.remember(b.get("text") or "", purpose=b.get("purpose") or None,
+                                       replaces=b.get("replaces") or (), confirmed=True, origin="note")
+                return self.send_json({"rule": item, "profile": memory.profile()})
             if what == "suggestions" and rid == "decide" and post:
                 b = self.body()
-                feedback.decide_suggestion(b.get("key"), b.get("version"), b.get("action"))
+                habits.decide_suggestion(b.get("key"), b.get("version"), b.get("action"))
                 return self.send_json({"ok": True})
             if what == "suggestions" and rid == "dismiss" and post:
-                feedback.dismiss(self.body().get("key") or "")
+                memory.dismiss(self.body().get("key") or "")
                 return self.send_json({"ok": True})
             if what == "confirm" and post:
-                return self.send_json({"rule": feedback.confirm(self.body()["id"]), "profile": feedback.profile()})
+                return self.send_json({"rule": memory.confirm(self.body()["id"]), "profile": memory.profile()})
             if what == "answer" and post:  # the user's answer to a review's content question
                 b = self.body()
-                kept = feedback.answer(b.get("purpose"), b.get("edit"), b.get("text") or "", b.get("replaces") or (), b.get("seconds"))
-                return self.send_json({"kept": kept, "profile": feedback.profile()})
+                kept = memory.answer(b.get("purpose"), b.get("edit"), b.get("text") or "", b.get("replaces") or (), b.get("seconds"))
+                return self.send_json({"kept": kept, "profile": memory.profile()})
             if what == "forget" and post:
                 b = self.body()
                 if "ids" in b:
-                    feedback.forget_defaults(b["ids"])
+                    memory.forget_defaults(b["ids"])
                     return self.send_json({"ok": True})
-                return self.send_json({"said": feedback.forget(b["id"]), "profile": feedback.profile()})
+                return self.send_json({"said": memory.forget(b["id"]), "profile": memory.profile()})
             if what == "exceptions" and post:  # the user accepts a problem of a clip's check, or declines the agent's ask
                 b = self.body()
                 if b.get("action") not in ("accept", "decline"):
@@ -1193,9 +1233,12 @@ def handler(app: App):
                 self.route()
             except (BrokenPipeError, ConnectionResetError):
                 pass  # the browser closed a video range or an event stream it no longer needs
-            except (OSError, LookupError, ValueError, RuntimeError, KeyError, subprocess.SubprocessError) as e:
+            except Exception as e:
+                known = isinstance(e, (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError))
+                if not known:  # without an answer the page would say that framx stopped
+                    traceback.print_exc()
                 try:
-                    self.send_json({"error": str(e)}, 400)
+                    self.send_json({"error": str(e) if known else f"framx made an error ({type(e).__name__}: {e})"}, 400 if known else 500)
                 except OSError:
                     pass
 

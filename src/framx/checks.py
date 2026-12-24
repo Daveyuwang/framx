@@ -10,7 +10,7 @@ import re
 import time
 from pathlib import Path
 
-from . import edit, feedback, lessons
+from . import lessons, memory, storage
 
 TIERS = {
     # never: the file is broken or its captions are wrong
@@ -19,7 +19,7 @@ TIERS = {
     "shot_stale": "never",
     # clip: the user may accept it for this render, after watching it
     "caption_listen": "clip", "clipped_word": "clip", "flash": "clip", "subject_cut": "clip", "dead_air": "clip",
-    "covers_captions": "clip", "cue_lost": "clip",
+    "covers_captions": "clip", "cue_lost": "clip", "face_shows": "clip",
     "shot_preview": "clip", "shot_source_changed": "clip", "shot_timing": "clip",
     # purpose: what clips for some purposes may want
     "still_picture": "purpose", "missing_subtitle": "purpose", "caption_under_buttons": "purpose",
@@ -41,10 +41,14 @@ def _track(label: str) -> dict | None:
 
 
 def finding(title: str, detail: str, at: float | None = None, end: float | None = None, *, kind: str,
-            track: str | None = None) -> dict:
+            track: str | None = None, **facts) -> dict:
+    """The title and detail are for the agent. The page words the problem itself (ui/problems.js), from its kind, its
+    times and these facts, such as the word a cut clips."""
     issue = {"title": title, "detail": detail, "at": at, "end": end, "kind": kind}
     if track:
         issue.update(detail=f"{track}: {detail}", track=_track(track))
+    if facts:
+        issue["facts"] = facts
     return issue
 
 
@@ -95,7 +99,7 @@ def _asked(issue: dict) -> str:
 
 
 def cache_path(record: Path) -> Path:
-    return edit.cache_dir() / "checks" / record.name
+    return storage.cache_dir() / "checks" / record.name
 
 
 def latest(record: Path, version: str) -> dict | None:
@@ -116,10 +120,10 @@ def latest(record: Path, version: str) -> dict | None:
 
 
 def save(video: Path, record: Path, result: dict):
-    with feedback.locked():
+    with storage.locked():
         if str(video.stat().st_mtime_ns) != result["version"]:
             raise ValueError("The video changed during the check. Check the new render.")
-        feedback._write(cache_path(record), result)
+        storage.write_json(cache_path(record), result)
 
 
 def numbers_path(record: Path) -> Path:
@@ -129,15 +133,14 @@ def numbers_path(record: Path) -> Path:
 def numbered(video, result: dict):
     """Keep which problem each number of the agent's report names, for ask(). Only the agent's check_video writes
     this, so a check run from the app or a decision there since does not move the numbers."""
-    from .render import record_path
-    record = record_path(Path(video).expanduser().resolve())
-    with feedback.locked():
+    record = storage.record_path(Path(video).expanduser().resolve())
+    with storage.locked():
         try:
             saved = json.loads(cache_path(record).read_text())["version"]
         except (OSError, ValueError, KeyError, TypeError):
             return  # not a render framx made: nothing in it can be asked about
         if saved == result["version"]:
-            feedback._write(numbers_path(record), {"version": result["version"],
+            storage.write_json(numbers_path(record), {"version": result["version"],
                                                    "keys": [_key(x) for x in result["findings"]]})
 
 
@@ -189,7 +192,7 @@ def refusal(issue: dict, scope: str, purpose: str | None) -> str | None:
         return "can be accepted for this clip only"
     if scope == "purpose" and not purpose:
         return "can be accepted for clips like this only when the render has a purpose"
-    if kind == "caption_under_buttons" and (feedback.platforms(purpose)[0] & {"TikTok", "Instagram", "YouTube Shorts"}
+    if kind == "caption_under_buttons" and (memory.platforms(purpose)[0] & {"TikTok", "Instagram", "YouTube Shorts"}
                                             or re.search(r"\breels?\b|\bshorts\b|\btik[ -]?toks?\b|\binstagrams?\b|\big\b",
                                                       purpose or "", re.I)):
         return "cannot be accepted for a video for TikTok, Instagram, Reels or Shorts, where the app's buttons cover the captions"
@@ -201,12 +204,12 @@ def apply(result: dict, output: str | None, purpose: str | None) -> dict:
     accepts it; any other stays, with the scopes the user may accept it for and the agent's ask about it, if any.
     "asked" lists the asks the user has not answered. Only a render framx made (`output`; None for any other file) can
     have accepted problems."""
-    items = feedback.exceptions()["exceptions"] if output else []
+    items = memory.exceptions()["exceptions"] if output else []
     findings, accepted, asked = [], [], []
     for issue, mine in zip(result["findings"], _pairs(items, result["findings"], output, result["version"])):
         hit = mine if mine and mine["state"] == "accepted" else next(
             (x for x in items if x["scope"] == "purpose" and x["state"] == "accepted" and x["kind"] == issue.get("kind")
-             and feedback.like(x["purpose"], purpose)), None)
+             and memory.like(x["purpose"], purpose)), None)
         if hit:
             accepted.append({**issue, "exception": hit["id"], "scope": hit["scope"], "decided": hit["decided"],
                              "like": hit["purpose"] if hit["scope"] == "purpose" else None})
@@ -224,11 +227,10 @@ def apply(result: dict, output: str | None, purpose: str | None) -> dict:
 
 def rendered(video) -> tuple[str, str, str | None, dict]:
     """(output, version, purpose, latest report) of a video framx rendered and checked, as the file is now."""
-    from .render import record_path  # render imports this module
     v = Path(video).expanduser().resolve()
     if not v.is_file():
         raise FileNotFoundError(f"{video}: no such file")
-    version, record = str(v.stat().st_mtime_ns), record_path(v)
+    version, record = str(v.stat().st_mtime_ns), storage.record_path(v)
     try:
         rec = json.loads(record.read_text())
     except (OSError, ValueError):
@@ -248,40 +250,38 @@ def _decide(output: str, version: str, key: list, purpose: str | None, state: st
     """Store the agent's ask (state "asked") or the user's decision ("accepted" or "declined") on the open finding
     `key` names in the latest check of one render; a decision answers the ask about it, if any. Exceptions for a
     render that is another version now, or was removed, are dropped; ones for a file that cannot be reached stay."""
-    from .render import record_path
     now = time.strftime("%Y-%m-%d %H:%M")
-    with feedback.locked():  # the report is read under the lock, so two asks or decisions never take one finding
-        same = [x for x in (latest(record_path(output), version) or {"findings": []})["findings"] if _key(x) == key]
+    with storage.locked():  # the report is read under the lock, so two asks or decisions never take one finding
+        same = [x for x in (latest(storage.record_path(output), version) or {"findings": []})["findings"] if _key(x) == key]
         if not same:
             raise LookupError("That problem is not open in the latest check of this render.")
         # findings that are the same in every way are asked about one at a time; a decision takes the first
         issue = next((x for x in same if not x.get("asked")), same[0]) if state == "asked" else same[0]
-        prof = feedback.exceptions()
-        prof["exceptions"] = [x for x in prof["exceptions"] if not feedback.stale(x)]
+        prof = memory.exceptions()
+        prof["exceptions"] = [x for x in prof["exceptions"] if not memory.stale(x)]
         mine = next((x for x in prof["exceptions"] if x["id"] == (issue.get("asked") or {}).get("id")), None)
         if state == "asked":
             if mine:
                 raise ValueError(f"the user declined to accept it [{mine['id']}]: fix it, or tell the user why you leave it"
                                  if mine["state"] == "declined" else
                                  f"you asked already [{mine['id']}]: it stays a problem until the user answers in the framx app")
-            item = feedback._add(prof, "exceptions", {
+            item = memory.add(prof, "exceptions", {
                 "scope": "clip", "kind": issue["kind"], "output": output, "version": version, "key": key,
                 "purpose": purpose, "asked": {"why": why, "time": now}, "state": "asked", "decided": None})
         elif not mine and state == "declined":
             raise ValueError("The agent has not asked to leave this problem, so there is nothing to decline.")
         else:
-            item = mine or feedback._add(prof, "exceptions", {
+            item = mine or memory.add(prof, "exceptions", {
                 "scope": scope, "kind": issue["kind"], "output": output, "version": version, "key": key,
                 "purpose": purpose, "asked": None, "state": state, "decided": None})
             item.update(scope=scope, purpose=purpose, state=state, decided={"by": "editor", "time": now})
-        feedback._write(feedback.data_dir() / "exceptions.json", prof)
+        storage.write_json(storage.data_dir() / "exceptions.json", prof)
     return item
 
 
 def ask(video, number: int, why: str) -> str:
     """The agent asks the user to accept problem `number` of its latest check_video report on a render, for `why`. It
     only asks: the problem stays until the user accepts it in the app."""
-    from .render import record_path
     why = " ".join(str(why or "").split())
     if not why:
         raise ValueError("why: say in a sentence or two why you leave the problem")
@@ -289,7 +289,7 @@ def ask(video, number: int, why: str) -> str:
         raise ValueError(f"why: at most 300 characters, not {len(why)}")
     output, version, purpose, report = rendered(video)
     try:
-        shown = json.loads(numbers_path(record_path(output)).read_text())
+        shown = json.loads(numbers_path(storage.record_path(output)).read_text())
     except (OSError, ValueError):
         shown = None
     if not shown or shown["version"] != version:
@@ -315,7 +315,6 @@ def ask(video, number: int, why: str) -> str:
 def decide(video, version, key: list, accept: bool, scope: str = "clip") -> dict:
     """The user's decision in the app on a finding of the latest check of a render, given by its key (kind, track,
     at, end, title, detail): accept it for `scope`, or decline the agent's ask. Returns the report as it now reads."""
-    from .render import record_path
     output, now, purpose, report = rendered(video)
     if str(version) != now:
         raise ValueError("The video changed since this check. Reopen the clip to review the new render.")
@@ -326,4 +325,4 @@ def decide(video, version, key: list, accept: bool, scope: str = "clip") -> dict
     if accept and (why_not := refusal(issue, scope, purpose)):
         raise ValueError(f"{issue['title']} {why_not}.")
     _decide(output, now, key, purpose, "accepted" if accept else "declined", scope=scope if accept else "clip")
-    return latest(record_path(output), now)
+    return latest(storage.record_path(output), now)

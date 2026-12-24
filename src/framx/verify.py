@@ -155,9 +155,11 @@ def _judge(rule, result):
         return "pass", f"Detected {track} changes stay within [{start:g}, {end:g}) s.", [c["id"] for c in hits]
     if rule.get("op") == "trim_head":
         alignment = result["alignment"][0]
+        edits = [c["id"] for c in changes if c["track"] == "timeline"]
+        if alignment["after_s"][0] > alignment["frame_s"]:
+            return "fail", "The revision opens with something else.", edits
         trim = alignment["before_s"][0]
         match = trim > 0 and abs(trim - rule["seconds"]) <= alignment["frame_s"] + 1e-9
-        edits = [c["id"] for c in changes if c["track"] == "timeline"]
         return ("pass" if match else "fail"), f"Observed head trim {trim:g} s.", edits
     track = rule["track"]
     if track in ("music", "narration"):

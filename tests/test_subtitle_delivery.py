@@ -3,7 +3,7 @@ from pathlib import Path
 import subprocess
 import threading
 
-from framx import export, headless, library_search, media, render, review, timeline
+from framx import captioning, export, headless, library_search, media, render, review, timeline
 from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
 
 
@@ -34,28 +34,28 @@ class SubtitleDelivery(IsolatedTestCase):
 
     def test_long_written_cues_adapt_to_portrait_without_overriding_authored_type(self):
         n = timeline.normalize({**self.plan, "size": "360x640"})
-        original = render.caption_look(n)["size"]
+        original = captioning.caption_look(n)["size"]
         n["subtitles"][0][2] = "A long caption that filled four rows of the portrait version before."
-        look = render.caption_look(n)
+        look = captioning.caption_look(n)
         self.assertLess(look["size"], original)
         self.assertEqual(look["rows"], 3)
         n["caption_style"] = {"size": 1}
-        self.assertAlmostEqual(render.caption_look(n)["size"], original)
+        self.assertAlmostEqual(captioning.caption_look(n)["size"], original)
         n.pop("caption_style")
         n["subtitles"][0][2] = "Line one\nLine two\nLine three\nLine four"
-        self.assertAlmostEqual(render.caption_look(n)["size"], original)
+        self.assertAlmostEqual(captioning.caption_look(n)["size"], original)
 
     def test_square_delivery_makes_room_for_both_written_lines(self):
         n = timeline.normalize({**self.plan, "size": "1080x1080"})
         n["video"] = [{"kind":"clip", "fit":"blur"}]
         n["subtitles"] = [[0, 1, "On the other hand, we know\nwhat happened next."]]
-        look = render.caption_look(n)
+        look = captioning.caption_look(n)
         self.assertEqual(look["rows"], 2)
         self.assertGreaterEqual(look["max_chars"], 26)
         self.assertGreater(look["bottom"], .9)
         n["caption_style"] = {"size": 1, "position": .8}
-        self.assertEqual(render.caption_look(n)["bottom"], .8)
-        self.assertAlmostEqual(render.caption_look(n)["size"], .08*1080)
+        self.assertEqual(captioning.caption_look(n)["bottom"], .8)
+        self.assertAlmostEqual(captioning.caption_look(n)["size"], .08*1080)
 
     def test_written_line_breaks_survive_highlights_delivery_and_revision(self):
         cue = {"start": 0, "end": 1, "text": "  First   line\r\n \nKey word \n 你好  "}
@@ -65,14 +65,14 @@ class SubtitleDelivery(IsolatedTestCase):
         reopened = headless.prepare_edit(self.out)["timeline"]
         n = timeline.normalize(reopened)
         self.assertEqual(n["subtitles"][0][2], "First line\nKey word\n你好")
-        self.assertEqual(render.caption_look(n)["rows"], 3)
-        dialogue = [s for s in render.script(n, []).splitlines() if s.startswith("Dialogue:")]
+        self.assertEqual(captioning.caption_look(n)["rows"], 3)
+        dialogue = [s for s in captioning.script(n, []).splitlines() if s.startswith("Dialogue:")]
         self.assertEqual(len(dialogue), 1)
         self.assertRegex(dialogue[0], r"First line\\N\{\\1c[^}]+\}Key\{[^}]+\} word\\N你好$")
         n["subtitles"][0][2] = "One line"
-        self.assertEqual(render.caption_look(n)["rows"], 1)
+        self.assertEqual(captioning.caption_look(n)["rows"], 1)
         n["captions"] = True
-        self.assertEqual(render.caption_look(n)["rows"], 2)
+        self.assertEqual(captioning.caption_look(n)["rows"], 2)
 
     def test_square_cjk_display_breaks_leave_the_editable_cue_and_srt_intact(self):
         from framx import edit
@@ -80,10 +80,10 @@ class SubtitleDelivery(IsolatedTestCase):
         line = "黄昏时分出发，沿路记得打开车灯。"
         square = {**self.plan, "size":"600x600", "subtitles":[{"text":line,"start":0,"end":1}]}
         n = timeline.normalize(square)
-        look = render.caption_look(n)
+        look = captioning.caption_look(n)
         self.assertEqual(look["rows"], 2)
-        self.assertIn(r"黄昏时分出发，\N沿路记得打开车灯。", render.script(n, []))
-        self.assertIn(line, render.script(timeline.normalize({**square, "size":"960x540"}), []))
+        self.assertIn(r"黄昏时分出发，\N沿路记得打开车灯。", captioning.script(n, []))
+        self.assertIn(line, captioning.script(timeline.normalize({**square, "size":"960x540"}), []))
         self.assertEqual(edit.written_lines("首次使用 MK2025 测试\n第二行", 14),
                          ["首次使用", "MK2025 测试", "第二行"])
         rows = edit.written_lines("请大家不要错过最后一班地铁。", 14, ["错过最后"])

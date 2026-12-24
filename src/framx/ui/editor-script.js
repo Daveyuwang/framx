@@ -1,6 +1,6 @@
 import { tx } from "./i18n.js";
 import { ACTIVE, h, icon, mins, secs, toast } from "./api.js";
-import { clipChanged, deriveTimeline, joinWords, said, spaced } from "./draft.js";
+import { clipChanged, deriveTimeline, hiddenIn, isSilent, joinWords, onlyShot, said, spaced } from "./draft.js";
 
 export function createScript(context, studio) {
   const {
@@ -22,7 +22,7 @@ export function createScript(context, studio) {
       ? document.activeElement.closest?.('[role="tab"]')?.dataset.tab
       : null;
     ui.nowWord = ui.nowRow = null;
-    studio.shell.keepScroll("script", () => {
+    studio.shell.keepPlace("script", () => {
       const hasWords = studio.shell.scriptHasWords();
       const scriptName = hasWords ? tx("ui.clipScript") : tx("ui.clips");
       el.script.setAttribute("aria-label", scriptName);
@@ -150,11 +150,12 @@ export function createScript(context, studio) {
   function addSentence(x) {
     const source = server.source;
     const words = source.words?.slice(Math.max(0, x.w0 - source.context), x.w1 + source.context + 1) || [];
+    const { media_id, picture, source_duration, source_fps } = server.clip.clips.find((c) => c.kind === "clip" && c.source_id === server.videoId);
     mutate((d) => {
       d.clips.push({
-        i: null, kind: "clip", source: source.path, source_id: server.videoId,
+        i: null, kind: "clip", source: source.path, source_id: server.videoId, media_id, picture, source_duration, source_fps,
         first: x.w0, last: x.w1, words, text: x.text, in: x.s, out: x.e,
-        d: x.e - x.s, speed: 1, transition: null, removed: false,
+        d: x.e - x.s, speed: 1, transition: null, ...hiddenIn(d, source.path), removed: false,
       });
     }, { redrawScript: false });
     studio.viewer.showPassage(draft().clips.length - 1);
@@ -236,12 +237,14 @@ export function createScript(context, studio) {
     ].filter(Boolean))];
     pane.append(h("datalist", { id: "story-beats-list" }, beatChoices.map((b) => h("option", { value: b }))));
     list.forEach((c, i) => {
+      const only = onlyShot(d, c);
       const tools = h("span", { class: "tools" },
         h("button", { class: "quiet icon", disabled: c.removed && c.t === undefined && server.clip.clips[c.i]?.t === undefined,
           title: tx("ui.playFromHere"), "aria-label": tx("ui.playFromHere"), onclick: () => playFromClip(i) }, icon("play")),
         h("button", { class: "quiet icon", disabled: i === 0, "data-move": "up", title: tx("script.moveUp"), "aria-label": tx("script.moveUp"), onclick: () => studio.clips.swap(i, i - 1, "up") }, icon("up")),
         h("button", { class: "quiet icon", disabled: i === list.length - 1, "data-move": "down", title: tx("script.moveDown"), "aria-label": tx("script.moveDown"), onclick: () => studio.clips.swap(i, i + 1, "down") }, icon("down")),
-        h("button", { class: "quiet", onclick: () => toggleRemoveClip(i) }, c.removed ? tx("ui.restore") : tx("ui.remove")));
+        h("button", { class: "quiet", disabled: only, title: only ? tx("clips.keepOne") : null, onclick: () => toggleRemoveClip(i) },
+          c.removed ? tx("ui.restore") : tx("ui.remove")));
       let body;
       if (!said(c)) body = studio.clips.mediaBody(c, i);
       else {
@@ -250,10 +253,12 @@ export function createScript(context, studio) {
         c.words.forEach((w, j) => {
           const inside = w.k >= c.first && w.k <= c.last;
           const fixed = d.fixes[`${c.source}|${w.k}`]?.text;
+          const silent = inside && !c.mute && isSilent(c, (w.s + w.e) / 2) ? tx("script.wordMuted", fixed ?? w.w) : null;
           const b = h("button", {
-            class: `w${inside ? " in" : ""}${fixed !== undefined || w.fixed ? " fixed" : ""}${w.unsure ? " unsure" : ""}`,
+            class: `w${inside ? " in" : ""}${fixed !== undefined || w.fixed ? " fixed" : ""}${w.unsure ? " unsure" : ""}${silent ? " silent" : ""}`,
             type: "button", disabled: c.removed,
-            title: w.unsure ? tx("script.theTranscriptWasUnsureOfThis") : null,
+            title: silent || (w.unsure ? tx("script.theTranscriptWasUnsureOfThis") : null),
+            "aria-label": silent,
             "data-word": w.k, "data-s": w.s, "data-e": w.e,
           }, fixed ?? w.w);
           b.onclick = (e) => studio.clips.openPop(e.currentTarget, i, w);

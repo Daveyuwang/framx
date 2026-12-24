@@ -1,5 +1,7 @@
 """Frame-exact sequence inputs, interchange, and range previews on the bundled FFmpeg."""
 import subprocess
+import urllib.error
+import urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
@@ -11,7 +13,7 @@ import numpy as np
 from PIL import Image
 
 from framx import export, media, render, sound, timeline
-from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
+from tests.helpers import IsolatedTestCase, SessionTestCase, make_index, make_music, make_video, sample_words
 
 
 def decoded(movie, fmt="yuv420p"):
@@ -393,3 +395,45 @@ print(count)
 """)
         count = subprocess.check_output(["swift", "-suppress-warnings", str(swift), mov], text=True)
         self.assertEqual(int(count), seq["count"])
+
+
+class TestSequencesInStudio(SessionTestCase):
+    sequence = TestSequences.sequence
+
+    def test_the_page_gets_a_movie_of_the_frames(self):
+        """A browser plays no numbered pictures. Transparent ones stay transparent, in a WebM or in the HEVC that Safari needs."""
+        solid = {"pattern": str(self.media_dir / "solid-%02d.png"), "count": 12, "fps": 12}
+        for k in range(12):
+            Image.new("RGB", (64, 48), (20 * k, 90, 200)).save(solid["pattern"] % k)
+        clear = self.sequence("png", 24, fps="24")
+        out = self.edit("Frames.mp4", timeline={"size": "128x96", "fps": 24, "captions": False, "video": [{"sequence": solid}], "overlays": [
+            {"sequence": clear, "start": 0, "end": 1, "box": [0, 0, .5, .5]}]}, check="media")[0]["output"]
+        page = self.page(out)
+        shot, layer = page["clips"][0], page["overlays"][0]
+        self.assertEqual([bool(shot.get("alpha")), layer["alpha"], shot["view"]["part"], layer["source_duration"]], [False, True, [0, 0, 1, 1], 1])
+
+        def played(row, kind, query=""):
+            request = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/source/{row['media_id']}{query}", headers={"X-Framx-Key": self.app.key})
+            with urllib.request.urlopen(request, timeout=20) as reply:
+                self.assertEqual(reply.headers["Content-Type"], kind)
+                (self.root / "played").write_bytes(reply.read())
+            decoder = ["-c:v", "libvpx-vp9"] if kind == "video/webm" else []  # the one that reads the transparency
+            self.assertEqual(media.probe(self.root / "played")["height"], 360)  # Chrome misreads the colours of a lower one
+            raw = subprocess.check_output([media.ffmpeg(), "-v", "error", *decoder, "-i", str(self.root / "played"), "-vf", "scale=64:48:flags=area",
+                                           "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+            return np.frombuffer(raw, np.uint8).reshape(-1, 48, 64, 4).astype(int)
+        frames = played(shot, "video/mp4")
+        self.assertEqual(len(frames), 12)
+        for k, frame in enumerate(frames):
+            self.assertLess(abs(frame[24, 32] - (20 * k, 90, 200, 255)).max(), 5, k)
+        for kind, query in ("video/webm", ""), ("video/mp4", "?hevc=1"):
+            frames = played(layer, kind, query)
+            self.assertEqual(len(frames), 24)
+            for k, frame in enumerate(frames):
+                self.assertLess(abs(frame[24, [8, 30], 3] - (0, 128)).max(), 5, (kind, k))
+                self.assertLess(abs(frame[24, 52] - (10 + 3 * k, 220, 30, 255)).max(), 6, (kind, k))
+        self.assertEqual([self.app.media_entry(pictures["pattern"] % 11)["alpha"] for pictures in (clear, solid)], [True, False])
+        Image.new("RGB", (64, 48), "red").save(solid["pattern"] % 5)
+        with self.assertRaises(urllib.error.HTTPError) as refused:  # the page keeps the saved movie then
+            played(shot, "video/mp4")
+        self.assertIn("changed", refused.exception.read().decode())

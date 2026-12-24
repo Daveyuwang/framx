@@ -37,8 +37,8 @@ def machine() -> list[dict]:
         out.append(check("ffmpeg", r.returncode == 0, (r.stdout.splitlines() or ["?"])[0][:60]))
     except Exception as e:  # noqa: BLE001  any failure here is the finding
         out.append(check("ffmpeg", False, str(e)[:200], "reinstall framx (its ffmpeg comes with imageio-ffmpeg)"))
-    from .edit import cache_dir
-    built = all((cache_dir() / "bin" / b).exists() for b in ("ocr", "tags"))
+    from .media import swift_binary
+    built = all(swift_binary(f"{b}.swift", b).exists() for b in ("ocr", "tags"))
     try:  # /usr/bin/swiftc is a shim that exists without developer tools: ask xcrun for a real compiler
         r = subprocess.run(["xcrun", "--find", "swiftc"], capture_output=True, text=True, timeout=60)
         swiftc = r.stdout.strip() if r.returncode == 0 else ""
@@ -51,8 +51,8 @@ def machine() -> list[dict]:
 
 
 def folders() -> list[dict]:
-    from .edit import cache_dir
-    from .feedback import data_dir
+    from .storage import cache_dir
+    from .storage import data_dir
     out = []
     for name, path in (("data", data_dir()), ("cache", cache_dir())):
         try:

@@ -5,6 +5,8 @@ import { tx } from "./i18n.js";
 
 // Chinese and Japanese are written without spaces between words.
 export const TIGHT = /[\u3000-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef]/;
+// A text as the movie draws it: without its emoji, as edit.EMOJI.
+export const drawn = (text) => text.replace(/(?:[\p{Emoji_Presentation}\u{1f000}-\u{1faff}][\ufe0f\u200d\u{e0020}-\u{e007f}]*)+ ?/gu, "");
 export const spaced = (a, b) => !(TIGHT.test(a.slice(-1)) || TIGHT.test(b.slice(0, 1)));
 
 export function joinWords(parts) {
@@ -19,27 +21,28 @@ export function said(c) {
   return c.first !== null && c.first !== undefined;
 }
 
+// What a shot is called: its title, else its file.
+export function nameOf(c) {
+  return c.kind === "title" ? c.title.join(" / ") : c.source?.split("/").pop() || c.color || tx("ui.clip");
+}
+
 export function hasSourceRange(c) {
   return c.kind === "clip" || c.kind === "sequence";
 }
 
+// The part of its file that a shot plays. Its first and its last word say where framx cuts beside them.
+export function sourceRange(c, orig = null) {
+  if (!said(c)) return [c.in ?? 0, c.out ?? 0];
+  const cut = (k) => c.words?.find((w) => w.k === k)?.cut;
+  const from = c.first === orig?.first ? orig.in : cut(c.first)?.[0] ?? c.in ?? 0;
+  const to = c.last === orig?.last ? orig.out : cut(c.last)?.[1] ?? c.out ?? from;
+  return [from, Math.max(from, to)];
+}
+
 export function clipDuration(c, orig = null) {
-  if (said(c)) {
-    const wFirst = c.words?.find((x) => x.k === c.first);
-    const wLast = c.words?.find((x) => x.k === c.last);
-    if (wFirst && wLast) {
-      const wPrev = c.words?.find((x) => x.k === c.first - 1);
-      const wNext = c.words?.find((x) => x.k === c.last + 1);
-      const sameFirst = orig && c.first === orig.first && orig.in !== undefined;
-      const sameLast = orig && c.last === orig.last && orig.out !== undefined;
-      const srcIn = sameFirst ? orig.in : Math.max(wPrev ? (wPrev.e + wFirst.s) / 2 : 0, wFirst.s - 0.15);
-      const srcOut = sameLast ? orig.out : Math.min(wNext ? (wLast.e + wNext.s) / 2 : Infinity, wLast.e + 0.15);
-      return Math.max(0.05, (srcOut - srcIn) / (c.speed || 1));
-    }
-    if (c.in !== undefined && c.out !== undefined) return Math.max(0.05, (c.out - c.in) / (c.speed || 1));
-  }
-  if (hasSourceRange(c)) return Math.max(0, ((c.out ?? 0) - (c.in ?? 0)) / (c.speed || 1)) || .05;
-  return Math.max(.001, c.newD ?? c.d ?? 2);
+  if (!hasSourceRange(c)) return Math.max(.001, c.newD ?? c.d ?? 2);
+  const [from, to] = sourceRange(c, orig);
+  return Math.max(0, (to - from) / (c.speed || 1)) || .05;
 }
 
 export function cloneDraft(d) {
@@ -162,6 +165,7 @@ export function createDraft(st) {
         ...c,
         transition: c.transition ? { ...c.transition } : null,
         ...(c.camera ? { camera: structuredClone(c.camera) } : {}),
+        ...(c.hide ? { hide: structuredClone(c.hide) } : {}),
         ...(c.alternative ? { alternative: structuredClone(c.alternative), take: c.take || "original" } : {}),
         removed: false,
       })),
@@ -172,7 +176,8 @@ export function createDraft(st) {
       ...(a.anchor ? { anchor: { ...a.anchor } } : {}),
       removed: false,
     })),
-    overlays: st.overlays.map((o) => ({ ...o, position: Array.isArray(o.position) ? [...o.position] : o.position, removed: false })),
+    overlays: st.overlays.map((o) => ({ ...o, position: Array.isArray(o.position) ? [...o.position] : o.position,
+      ...(o.hide ? { hide: structuredClone(o.hide) } : {}), removed: false })),
     subtitles: (st.subtitles || []).map((line, i) => ({ ...line, i })),
     card: card ? [...card.title] : [],
     cardI: card ? card.i : null,
@@ -181,6 +186,25 @@ export function createDraft(st) {
     note: "",
   };
 }
+
+export const aspect = (st, size) => {
+  const [w, h] = ((size === "source" ? st.source_size : size) || "").split("x");
+  return w / h;
+};
+export const reshapes = (st, size) => Math.abs(aspect(st, size) / aspect(st, st.settings.size) - 1) >= .02;
+
+// In another shape framx fills the frame as it would in chat until the user chooses: `fit` is null.
+export function setShape(st, set, size) {
+  if (!reshapes(st, size)) set.fit ??= st.settings.fit;
+  else if (!reshapes(st, set.size) && set.fit === st.settings.fit) set.fit = null;
+  set.size = size;
+}
+
+export const shownFit = (st, set) => set.fit ?? st.other_fit;
+
+// A crop to a much narrower shape follows its subject unless the user points at something.
+export const followsCrop = (st, set) => shownFit(st, set) === "crop" && (set.focus === "follow"
+  || !set.focus && reshapes(st, set.size) && aspect(st, set.size) < .8 * aspect(st, "source"));
 
 const HIGHLIGHT = "#FFD60A"; // framx's own highlight colour
 
@@ -271,9 +295,14 @@ export const EASE_LABELS = {
   ease_in_out: tx("ui.slowStartAndEnd"),
 };
 
-export function eased(p, ease = "ease_in_out") {
+// How far a move is at p, a share of its time. A piece of a longer move goes through only `part` of that one's time.
+export function eased(p, ease = "ease_in_out", part = null) {
   const x = Math.min(1, Math.max(0, p));
   if (ease === "linear") return x;
+  if (part) {
+    const [first, last] = part.map((q) => eased(q, ease));
+    return (eased(part[0] + (part[1] - part[0]) * x, ease) - first) / (last - first);
+  }
   if (ease === "ease_in") return x ** 3;
   if (ease === "ease_out") return 1 - (1 - x) ** 3;
   return x < 0.5 ? 4 * x ** 3 : 1 - ((2 - 2 * x) ** 3) / 2;
@@ -318,7 +347,7 @@ export function cameraSpeed(cam, picture, frame, clipDur, fps = 30) {
   let count = 0;
   for (let k = a + 1; k < b; k++) {
     const p = (k - a) / (b - 1 - a);
-    const e = eased(p, cam.ease || "ease_in_out");
+    const e = eased(p, cam.ease || "ease_in_out", cam.part);
     const win = first.map((f, i) => (1 - e) * f + e * last[i]);
     const xs = [0, 2].map((i) => (win[i] - prev[i]) / (win[2] - win[0]));
     const ys = [1, 3].map((i) => ((win[i] - prev[i]) / (win[3] - win[1])) * (h / w));
@@ -409,7 +438,7 @@ function normCamera(cam) {
   const pt = (p) => [round4(Number(p[0]) || 0), round4(Number(p[1]) || 0), round4(Number(p[2]) || 1)];
   const start = cam.start != null && cam.start !== "" ? round3(Number(cam.start)) : 0;
   const land = cam.land != null && cam.land !== "" ? round3(Number(cam.land)) : null;
-  return { from: pt(cam.from), to: pt(cam.to), start, land, ease: cam.ease || "ease_in_out" };
+  return { from: pt(cam.from), to: pt(cam.to), start, land, ease: cam.ease || "ease_in_out", ...(cam.part ? { part: cam.part } : {}) };
 }
 
 export function sameCamera(a, b) {
@@ -417,7 +446,7 @@ export function sameCamera(a, b) {
   const nb = normCamera(b);
   if (!na && !nb) return true;
   if (!na || !nb) return false;
-  return na.ease === nb.ease
+  return na.ease === nb.ease && String(na.part) === String(nb.part)
     && Math.abs(na.start - nb.start) < 1e-3
     && (na.land === null) === (nb.land === null)
     && (na.land === null || Math.abs(na.land - nb.land) < 1e-3)
@@ -432,6 +461,7 @@ function cameraPayload(cam) {
     from: nc.from,
     to: nc.to,
     ease: nc.ease,
+    ...(nc.part ? { part: nc.part } : {}),
     ...(nc.start > 0 ? { start: nc.start } : {}),
     ...(nc.land !== null ? { land: nc.land } : {}),
   };
@@ -468,14 +498,80 @@ export function titleChanged(c, orig) {
     || c.background !== orig?.background || JSON.stringify(c.motion) !== JSON.stringify(orig?.motion));
 }
 
+// The parts of a clip's file that play silent, in seconds of the file.
+export const isSilent = (row, t) => (row.mute_at || []).some(([from, to]) => t >= from && t <= to);
+export const silenceChanged = (c, orig) => JSON.stringify(c.mute_at || []) !== JSON.stringify(orig?.mute_at || []);
+
+// A word with up to .05 s around it, never past the middle of the pause beside it.
+export function wordSpan(words, w) {
+  const j = words.findIndex((x) => x.k === w.k), before = words[j - 1], after = words[j + 1];
+  return [Math.max(0, w.s - .05, before ? (before.e + w.s) / 2 : 0),
+    Math.min(w.e + .05, after ? (w.e + after.s) / 2 : Infinity)].map((t) => Math.round(t * 1000) / 1000);
+}
+
+export function setSilent(c, [from, to], on) {
+  const parts = on ? [...(c.mute_at || []), [from, to]].sort((a, b) => a[0] - b[0])
+    : (c.mute_at || []).flatMap(([a, b]) => (b <= from || a >= to ? [[a, b]]
+      : [[a, from], [to, b]].filter(([x, y]) => y - x > .06))); // less is the pause beside the word
+  const joined = [];
+  for (const [a, b] of parts) {
+    const last = joined.at(-1);
+    if (last && a - last[1] < .02) last[1] = Math.max(last[1], b);
+    else joined.push([a, b]);
+  }
+  if (joined.length) c.mute_at = joined;
+  else delete c.mute_at;
+}
+
+const NOTHING = { faces: false, areas: [] };
+export const LEAST_AREA = .02; // share of the picture on each side
+
+// What a shot or a picture hides: its faces, and areas as [x, y, width, height, first, last] in shares of the file's own
+// picture and seconds of the file. A new one hides faces when the whole edit does.
+export const hides = (st, row) => row.hide || (row.i == null && st.hide_faces ? { ...NOTHING, faces: true } : NOTHING);
+export const hidesAny = (st, row) => hides(st, row).faces || hides(st, row).areas.length > 0;
+export const hideChanged = (row, orig) => (orig ? JSON.stringify(row.hide || NOTHING) !== JSON.stringify(orig.hide || NOTHING) : Boolean(row.hide));
+
+// What another use of the same file hides, for a new part of it.
+export function hiddenIn(draft, path) {
+  const row = [...draft.clips, ...draft.overlays].find((x) => (x.source || x.path) === path && (x.hide?.faces || x.hide?.areas.length));
+  return row ? { hide: structuredClone(row.hide) } : {};
+}
+
+// An area pulled along, or by one of its corners, inside the picture.
+export function pulledArea([x, y, w, h], dx, dy, corner = "") {
+  const inside = (v, low, high) => Math.min(high, Math.max(low, v));
+  let [left, top, right, bottom] = [x, y, x + w, y + h];
+  if (!corner) {
+    [dx, dy] = [inside(dx, -left, 1 - right), inside(dy, -top, 1 - bottom)];
+    [left, top, right, bottom] = [left + dx, top + dy, right + dx, bottom + dy];
+  } else {
+    if (corner.includes("w")) left = inside(left + dx, 0, right - LEAST_AREA);
+    else right = inside(right + dx, left + LEAST_AREA, 1);
+    if (corner.includes("n")) top = inside(top + dy, 0, bottom - LEAST_AREA);
+    else bottom = inside(bottom + dy, top + LEAST_AREA, 1);
+  }
+  [left, top, right, bottom] = [left, top, right, bottom].map(round3);
+  return [left, top, round3(right - left), round3(bottom - top)];
+}
+
+const MOTION = ["stabilize", "smooth"];
+export const motionChanged = (c, orig) => MOTION.some((key) => !!c[key] !== !!orig?.[key]);
+
+// Slow footage repeats its pictures when it has too few for every frame. framx can draw the ones between.
+export const canSmooth = (st, c) => ((c.speed || 1) < 1 || !!c.smooth) && c.source_fps > 0 && c.source_fps * (c.speed || 1) < .95 * st.fps;
+
 export function clipChanged(st, c) {
   if (clipTimingChanged(st, c)) return true;
   const orig = st.clips[c.i];
   if (titleChanged(c, orig) || normClipStory(c) !== normClipStory(orig)) return true;
-  if (!!c.stabilize !== !!orig.stabilize) return true;
+  if (motionChanged(c, orig) || silenceChanged(c, orig) || hideChanged(c, orig)) return true;
   if (!sameCamera(c.camera, orig.camera)) return true;
   return (c.take || "original") !== (orig.take || "original");
 }
+
+// One part of a shot that moves and was cut in two. framx works out which part of the move it shows.
+export const isPart = (st, c) => c.since != null && Boolean(st.clips[c.i]?.zoom || st.clips[c.i]?.camera);
 
 export function subtitleChanged(st, line) {
   const original = st.subtitles?.[line.i];
@@ -489,15 +585,33 @@ export function subtitleProblem(line, total) {
   return "";
 }
 
+// The parts of a title's look that differ from the saved title. A box taken away is sent as "none".
+export function changedLook(orig, o) {
+  const text = v => String(v ?? "").toLowerCase();
+  return Object.fromEntries(["size", "color", "background", "bold"]
+    .filter(k => text(o[k]) !== text(orig?.[k])).map(k => [k, o[k] ?? "none"]));
+}
+
+// Where the user put a title or picture in a shape that the saved edit does not have. In other shapes it stays where it was.
+export const placedHere = (st, d, o) => (o.layout?.shape === d.set.size && reshapes(st, d.set.size) ? o.layout : null);
+
+// Put one somewhere. `shown` is the layer as the frame shows it, so what the user leaves alone stays as it looks.
+export function putLayer(st, d, index, values, shown) {
+  const row = d.overlays[index];
+  if (!reshapes(st, d.set.size)) { Object.assign(row, values); return; }
+  const { position, size, box, region } = shown;
+  row.layout = { shape: d.set.size, ...(row.kind === "text" ? { position, size } : { box, ...(region ? { region } : {}) }), ...values };
+}
+
 export function overlayChanged(st, o) {
   if (o.i === null || o.i === undefined) return true;
   const orig = st.overlays[o.i];
-  if (!orig || o.removed) return true;
+  if (!orig || o.removed || hideChanged(o, orig)) return true;
   if (o.kind !== "text") {
     return Math.abs(o.start - orig.start) > 1e-4 || Math.abs(o.end - orig.end) > 1e-4
       || o.in !== orig.in || JSON.stringify(o.box) !== JSON.stringify(orig.box) || (o.blend || "normal") !== (orig.blend || "normal");
   }
-  return (o.text || "").trim() !== (orig.text || "").trim() || o.size !== orig.size
+  return (o.text || "").trim() !== (orig.text || "").trim() || Object.keys(changedLook(orig, o)).length > 0
     || Math.abs(o.start - orig.start) > 1e-4
     || Math.abs(o.end - orig.end) > 1e-4
     || JSON.stringify(o.position) !== JSON.stringify(orig.position);
@@ -511,11 +625,37 @@ export function speechClipsUnchanged(st, draft) {
     && (c.take || "original") === (origClips[idx].take || "original"));
 }
 
+// Whether the sound of a shot can go over the cut before it (a J-cut) and after it (an L-cut), among the shots in their order.
+export function overhangs(rows, k) {
+  const sounds = (c) => c?.kind === "clip" && !c.mute, retimed = (c) => sounds(c) && ((c.speed || 1) !== 1 || c.reverse);
+  const own = (i) => sounds(rows[i]) && !retimed(rows[i]);
+  const after = (i) => own(i) && Boolean(rows[i + 1]) && !rows[i + 1].transition?.type && !retimed(rows[i + 1]);
+  const before = k > 0 && own(k) && !rows[k].transition?.type && !retimed(rows[k - 1]) && !(rows[k - 1].l_cut > 0 && after(k - 1));
+  return { j_cut: before, l_cut: after(k) };
+}
+
+// The rows of a draft that a save sends, in its order. A card without a word is left out.
+export const sentClips = (draft) => draft.clips.filter((c) => !c.removed && !c.title?.every((line) => !line.trim()));
+// Whether a shot is the only one left. framx makes no movie without one.
+export const onlyShot = (draft, shot) => !shot.removed && sentClips(draft).every((c) => c === shot);
+export const sentLayers = (draft) => draft.overlays.filter((o) => !o.removed && (o.kind !== "text" || o.text.trim()));
+
+function sentPlace(place) {
+  if (!place) return {};
+  const { shape: _, ...layout } = place;
+  return { layout };
+}
+
+// Whether a saved track still has no end of its own, so that it plays on when the movie gets longer.
+export const playsOn = (st, a) => Boolean(a.plays_on) && a.end === st.audio[a.i]?.end;
+
 export function buildSaveBody(st, draft) {
   const set = draft.set;
   const was = (i) => st.clips[i];
   const seenOrig = new Set();
-  const clips = draft.clips.filter((c) => !c.removed).map((c, pos) => {
+  const card = draft.card.map((x) => x.trim()).filter(Boolean);
+  const sent = sentClips(draft), rows = [...sent, ...(card.length ? [{ kind: "title" }] : [])];
+  const clips = sent.map((c, pos) => {
     const orig = c.i !== null && c.i !== undefined ? was(c.i) : null;
     const firstOfOrig = c.i === null || c.i === undefined || !seenOrig.has(c.i);
     if (c.i !== null && c.i !== undefined) seenOrig.add(c.i);
@@ -524,26 +664,31 @@ export function buildSaveBody(st, draft) {
     const clipStory = normClipStory(c);
     const origStory = normClipStory(orig);
     const camChanged = !sameCamera(c.camera, orig?.camera);
+    const can = overhangs(rows, pos); // another change to the cut can rule out what the user set there
+    const split = (key) => (c[key] != null && (can[key] || c[key] === orig?.[key]) ? { [key]: c[key] }
+      : orig?.[key] != null ? { [key]: null } : {});
     const o = {
       ...(orig ? { i: c.i } : c.kind === "title" ? {} : c.kind === "image" ? { image: c.source } : { source: c.source }),
       ...(titleChanged(c, orig) ? { title: c.title, ...(c.motion ? { motion: c.motion, background: c.background } : {}) } : {}),
       ...(!sameTransition(effTr, origTr) ? { transition: effTr } : {}),
       ...(hasSourceRange(c) && (c.speed || 1) !== ((orig && orig.speed) || 1) ? { speed: c.speed } : {}),
-      ...(c.j_cut != null ? { j_cut: c.j_cut } : orig?.j_cut != null ? { j_cut: null } : {}),
-      ...(c.l_cut != null ? { l_cut: c.l_cut } : orig?.l_cut != null ? { l_cut: null } : {}),
+      ...split("j_cut"),
+      ...split("l_cut"),
       ...(clipStory ? { story: clipStory } : origStory ? { story: null } : {}),
       ...(camChanged ? { camera: cameraPayload(c.camera) } : {}),
-      ...(!!c.stabilize !== !!orig?.stabilize ? { stabilize: !!c.stabilize } : {}),
+      ...Object.fromEntries(MOTION.filter((key) => !!c[key] !== !!orig?.[key]).map((key) => [key, !!c[key]])),
+      ...(silenceChanged(c, orig) ? { mute_at: c.mute_at || null } : {}),
+      ...(hideChanged(c, orig) ? { hide: c.hide || NOTHING } : {}),
       ...(firstOfOrig && c.take === "alternative" ? { take: "alternative" } : {}),
     };
-    if (said(c)) return orig && c.first === orig.first && c.last === orig.last ? o : { ...o, first: c.first, last: c.last };
+    const part = isPart(st, c) ? { ...o, since: c.since } : o;
+    if (said(c)) return orig && c.first === orig.first && c.last === orig.last ? o : { ...part, first: c.first, last: c.last };
     if (hasSourceRange(c)) {
-      return orig && Math.abs(orig.in - c.in) < 1e-4 && Math.abs(orig.out - c.out) < 1e-4 ? o : { ...o, in: c.in, out: c.out };
+      return orig && Math.abs(orig.in - c.in) < 1e-4 && Math.abs(orig.out - c.out) < 1e-4 ? o : { ...part, in: c.in, out: c.out };
     }
     if (!orig) return { ...o, ...(c.kind === "freeze" ? { at: c.at } : {}), duration: c.newD ?? c.d };
-    return c.newD === undefined || Math.abs(orig.d - c.newD) < 1e-4 ? o : { ...o, duration: c.newD };
+    return c.newD === undefined || Math.abs(orig.d - c.newD) < 1e-4 ? o : { ...part, duration: c.newD };
   });
-  const card = draft.card.map((x) => x.trim()).filter(Boolean);
   if (card.length) clips.push(draft.cardI === null ? { title: card } : { i: draft.cardI, title: card });
 
   const normStyle = (cs) => {
@@ -555,6 +700,7 @@ export function buildSaveBody(st, draft) {
 
   const draftStory = normOutline(draft.story);
   const origOutline = normOutline(st.story);
+  const lines = draft.subtitles.filter((line) => !line.removed);
   return {
     clips,
     ...(draftStory.length ? { story: draftStory } : origOutline.length ? { story: null } : {}),
@@ -581,27 +727,28 @@ export function buildSaveBody(st, draft) {
             : !orig.lost && a.start == null && a.end == null
               ? { start: 0, ...(a.in != null && Math.abs(a.in - origReqIn) > 1e-4 ? { in: a.in } : {}) }
               : {}),
-        } : trimmed ? { start: a.start, end: a.end, ...(a.in != null ? { in: a.in } : {}) } : {}),
+        } : trimmed ? { start: a.start, ...(playsOn(st, a) ? {} : { end: a.end }), ...(a.in != null ? { in: a.in } : {}) } : {}),
         ...(!orig && a.role ? { role: a.role } : {}),
       };
     }),
-    ...(draft.subtitles.length !== (st.subtitles?.length || 0) || draft.subtitles.some((line, i) =>
+    ...(lines.length !== (st.subtitles?.length || 0) || lines.some((line, i) =>
       line.i !== i || subtitleChanged(st, line)) ? {
-      subtitles: draft.subtitles.map(({ start, end, text }) => ({ start, end, text })),
+      subtitles: lines.map(({ start, end, text }) => ({ start, end, text })),
     } : {}),
-    overlays: draft.overlays.filter((o) => !o.removed && (o.kind !== "text" || o.text.trim())).map((o) => ({
+    overlays: sentLayers(draft).map((o) => ({
       ...(o.i === null || o.i === undefined ? {} : { i: o.i }),
-      ...(o.kind === "text" ? { text: o.text.trim(), start: o.start, end: o.end, position: o.position,
-        ...(o.size != null && o.size !== st.overlays[o.i]?.size ? { size: o.size } : {}) }
+      ...sentPlace(placedHere(st, draft, o)),
+      ...(o.kind === "text" ? { text: o.text.trim(), start: o.start, end: o.end, position: o.position, ...changedLook(st.overlays[o.i], o) }
         : { start: o.start, end: o.end,
           // a box left as it was stays the timeline's own, which may move between two boxes
           ...(o.i === null || o.i === undefined || JSON.stringify(o.box) !== JSON.stringify(st.overlays[o.i]?.box) ? { box: o.box } : {}),
           ...(o.kind === "media" && (o.blend || "normal") !== (st.overlays[o.i]?.blend || "normal") ? { blend: o.blend || "normal" } : {}),
           ...(o.in != null && o.in !== st.overlays[o.i]?.in ? { in: o.in } : {}),
+          ...(hideChanged(o, st.overlays[o.i]) ? { hide: o.hide || NOTHING } : {}),
           ...(o.i === null || o.i === undefined ? o.still === false ? { source: o.path, ...(o.fit ? { fit:o.fit } : {}) } : { image: o.path } : {}) }),
     })),
     settings: {
-      size: set.size,
+      size: set.size === "source" ? st.source_size : set.size, // as shown, also when another shot comes first now
       fit: set.fit,
       focus: set.focus,
       captions: !!set.captions,

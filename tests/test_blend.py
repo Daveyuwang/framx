@@ -4,6 +4,7 @@ import re
 import subprocess
 import threading
 import xml.etree.ElementTree as ET
+from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
@@ -116,6 +117,14 @@ class TestBlend(IsolatedTestCase):
         durations = [t["children"][-1]["source_range"]["duration"] for t in children[1:3]]
         self.assertEqual([d["value"] / d["rate"] for d in durations], [1, 1])
 
+    def test_a_layer_at_a_frame_time_rounded_to_milliseconds_keeps_that_frame(self):
+        for rate in ("24", "25", "30000/1001", "30", "60"):
+            fps = Fraction(rate)
+            for k in range(1, 200):
+                layer = {"start": round(float(k / fps), 3), "end": round(float((k + 9) / fps), 3)}
+                self.assertEqual(timeline.overlay_frames(layer, fps), (k, k + 9), layer)
+        self.assertEqual(timeline.overlay_frames({"start": 1.25, "end": 1.29}, Fraction(30)), (38, 39))  # else the next one
+
     def test_add_clips_per_channel_before_opacity_and_stops_at_the_handoff(self):
         self.tl["video"] = [{"color": "#d02210", "duration": 2}]
         Image.new("RGB", (64, 32), tuple(self.ink)).save(self.fore)
@@ -214,23 +223,44 @@ class TestBlend(IsolatedTestCase):
                     self.assertEqual(pts["up"][:len(expected)], expected)
                     self.assertLessEqual(len(pts["up"]), len(expected) + 5)  # bounded framesync lookahead
 
-    def test_primary_sequence_resizes_only_visible_colour(self):
-        seq = {"pattern": str(self.media_dir / "layer-%d.png"), "count": 1, "fps": 1}
+    def test_a_transparent_shot_shows_its_background_and_no_hidden_colour(self):
+        still, film = self.media_dir / "layer-0.png", self.media_dir / "layer.mov"
         self.pixels[:, :17, 3] = 0
-        for k, options in enumerate(({"fit": "crop"}, {"fit": "pad"}, {"fit": "blur"}, {"focus": [[0.2, 0.5], [0.8, 0.5]]})):
-            self.tl["video"] = [{"sequence": seq, "background": "#0000ff", **options}]
-            frames = []
-            for green in (False, True):
-                self.pixels[:, :17, :3] = [0, 255, 0] if green else self.ink
-                Image.fromarray(self.pixels).save(seq["pattern"] % 0)
-                frames.append(self.frames(f"seq-{k}-{green}",
-                                          [], (0, 10), fmt="yuv420p"))
-            np.testing.assert_array_equal(*frames)
-            if options.get("fit") == "crop":
-                rgb = self.frames("primary-swatches", [], (0, 10))[0, 16]
-                np.testing.assert_allclose(rgb[4], [0, 0, 255], atol=3)
-                np.testing.assert_allclose(rgb[50], (self.ink + [0, 0, 255]) / 2, atol=3)
-                np.testing.assert_allclose(rgb[108], self.ink, atol=3)
+        for kind, shot in {"sequence": {"sequence": {"pattern": str(self.media_dir / "layer-%d.png"), "count": 1, "fps": 1}},
+                           "still": {"image": str(still), "duration": 1}, "film": {"source": str(film)}}.items():
+            for name, options in {"crop": {"fit": "crop"}, "pad": {"fit": "pad"}, "blur": {"fit": "blur"},
+                                  "split": {"focus": [[0.2, 0.5], [0.8, 0.5]]},
+                                  "camera": {"camera": {"from": [0.5, 0.5, 1], "to": [0.6, 0.5, 1.2]}}}.items():
+                with self.subTest(kind=kind, name=name):
+                    self.tl["video"] = [{**shot, "background": "#0000ff", **options}]
+                    frames = []
+                    for green in (False, True):
+                        self.pixels[:, :17, :3] = [0, 255, 0] if green else self.ink
+                        Image.fromarray(self.pixels).save(still)
+                        if kind == "film":
+                            subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-loop", "1", "-r", "10", "-t", "1", "-i", str(still),
+                                            "-c:v", "png", str(film)], check=True)
+                        frames.append(self.frames(f"{kind}-{name}-{green}", [], (0, 10), fmt="yuv420p"))
+                    np.testing.assert_array_equal(*frames)
+                    if name == "crop":
+                        rgb = self.frames(f"{kind}-swatches", [], (0, 10))[0, 16]
+                        np.testing.assert_allclose(rgb[4], [0, 0, 255], atol=3)
+                        np.testing.assert_allclose(rgb[50], (self.ink + [0, 0, 255]) / 2, atol=3)
+                        np.testing.assert_allclose(rgb[108], self.ink, atol=3)
+
+    def test_a_transparent_picture_does_not_darken_the_others(self):
+        """ffmpeg takes the colours of a layer as already mixed with black when it guesses from the transparent picture."""
+        plate = {"image": str(self.media_dir / "plate.png")}
+        Image.new("RGB", (64, 64), (200, 150, 100)).save(plate["image"])
+        layers = [{**plate, "box": [0, 0, 0.2, 0.4], "start": 0, "end": 1},
+                  {**plate, "box": [0.8, 0, 0.2, 0.4], "start": 0, "end": 1, "blend": "screen"}]
+        shots = [{**plate, "duration": 1, "fit": "pad"}, {"color": "#000000", "duration": 1}]
+        seen = {}
+        for name, last in {"alone": shots[1], "beside": {"image": str(self.fore), "duration": 1, "fit": "blur"}}.items():
+            self.tl["video"] = [shots[0], last]
+            seen[name] = self.frames(name, layers)[:10]
+        np.testing.assert_allclose(seen["alone"][5, 32, 64], (200, 150, 100), atol=3)
+        np.testing.assert_allclose(seen["beside"].astype(int), seen["alone"], atol=1)
 
     def test_primary_sequence_applies_coverage_before_chroma_subsampling(self):
         seq = {"pattern": str(self.media_dir / "stripes-%d.png"), "count": 1, "fps": 1}

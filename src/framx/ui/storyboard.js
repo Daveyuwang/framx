@@ -1,11 +1,12 @@
 // Another view of the current draft. Segment timing and all edits belong to the editor.
 import { tx } from "./i18n.js";
 import { clock, h, icon, secs } from "./api.js";
+import { nameOf, onlyShot } from "./draft.js";
 
 function shotName(segment, row) {
   if (segment?.story) return segment.story;
   if (segment?.card) return segment.label;
-  return row?.story || segment?.label?.replace(/^\d+ /, "") || row?.label || row?.source?.split("/").pop() || tx("ui.clip");
+  return row?.story || segment?.label?.replace(/^\d+ /, "") || nameOf(row);
 }
 
 // Use a saved frame within the kept material after a trim or split, when possible.
@@ -65,7 +66,6 @@ export function createStoryboard({ onSelect, onPlay, onMove, onToggle, onAsk }) 
     const byRow = new Map(timeline.segs.map(s => [s.draftIndex, s]));
     const left = strip.scrollLeft;
     const last = draft.clips.length - 1;
-    const active = draft.clips.filter(c => !c.removed).length;
     resetDrag();
     selected = playing = null;
     cards = [];
@@ -81,7 +81,7 @@ export function createStoryboard({ onSelect, onPlay, onMove, onToggle, onAsk }) 
       const badge = removed ? tx("ui.removed") : seg.shotStatus === "needs_refresh" ? tx("storyboard.needsRefresh")
         : seg.shotStatus === "preview" ? tx("ui.preview") : seg.take === "alternative" ? tx("ui.alternative") : "";
       const select = () => onSelect(i, seg);
-      const movable = !end && !removed && last > 0;
+      const movable = !end && !removed && last > 0, removable = !end && !removed && !onlyShot(draft, row);
       const move = (j) => {
         if (!movable || j < 0 || j > last || j === i) return;
         onMove(i, j);
@@ -94,7 +94,9 @@ export function createStoryboard({ onSelect, onPlay, onMove, onToggle, onAsk }) 
         class: "shot-select", "aria-label": description, "aria-pressed": "false", title: description,
         draggable: String(movable), onclick: () => { select(); if (!end) focus(i); },
         onkeydown: (e) => {
-          if (!["ArrowLeft", "ArrowRight"].includes(e.key) || e.metaKey || e.ctrlKey || e.shiftKey) return;
+          if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+          if (["Delete", "Backspace"].includes(e.key) && !e.repeat && removable) { e.preventDefault(); toggle(); }
+          if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
           e.preventDefault();
           const j = (end ? last + 1 : i) + (e.key === "ArrowLeft" ? -1 : 1);
           if (e.altKey) move(j);
@@ -115,8 +117,8 @@ export function createStoryboard({ onSelect, onPlay, onMove, onToggle, onAsk }) 
         h("span", { class: "shot-index num" }, end ? tx("ui.end") : String(i + 1).padStart(2, "0")),
         badge ? h("span", { class: "shot-badge" }, badge) : null),
       h("span", { class: "shot-caption" }, h("span", {}, title), seg && h("span", { class: "num" }, secs(seg.d))));
-      const action = (name, symbol, fn, disabled = false, text = null, key = null) => h("button", {
-        class: "quiet small", "aria-label": name, title: key ? `${name} (${key})` : name,
+      const action = (name, symbol, fn, disabled = false, text = null, key = null, why = null) => h("button", {
+        class: "quiet small", "aria-label": name, title: why || (key ? `${name} (${key})` : name),
         "aria-keyshortcuts": key, onclick: fn, disabled,
       }, symbol && icon(symbol), text);
       const toggle = () => { onToggle(i); focus(i); status.textContent = removed ? tx("storyboard.restored", label) : tx("storyboard.removed", label); };
@@ -145,7 +147,7 @@ export function createStoryboard({ onSelect, onPlay, onMove, onToggle, onAsk }) 
         action(tx("storyboard.playFromShot", i + 1), "play", () => onPlay(i)),
         action(tx("storyboard.moveShotEarlier", i + 1), "left", () => move(i - 1), i === 0, null, "Alt+ArrowLeft"),
         action(tx("storyboard.moveShotLater", i + 1), "right", () => move(i + 1), i === last, null, "Alt+ArrowRight"),
-        action(tx("storyboard.removeShot", i + 1), "trash", toggle, active < 2),
+        action(tx("storyboard.removeShot", i + 1), "trash", toggle, !removable, null, "Delete", removable ? null : tx("clips.keepOne")),
         action(tx("storyboard.askAboutShot", i + 1), null, () => onAsk(i), false, tx("storyboard.ask")),
       ]));
       cards[i] = card;

@@ -1,6 +1,7 @@
 import { tx } from "./i18n.js";
 import { $, ACTIVE, AGENTS, clock, closePop, h, icon, mins, secs } from "./api.js";
-import { buildSaveBody, clipChanged, deriveTimeline, playbackTarget, said } from "./draft.js";
+import { buildSaveBody, clipChanged, deriveTimeline, nextFrame, playbackTarget, said } from "./draft.js";
+import { countsMinutes } from "./timeline-edit.js";
 import { renderTimeline, renderTimelineHead } from "./timeline.js";
 
 export function createViewer(context, studio) {
@@ -17,7 +18,6 @@ export function createViewer(context, studio) {
         video.onclick = togglePlay;
         studio.stage.mount(video.parentElement);
       }
-      drawTime();
       return;
     }
     const working = server.run && ACTIVE.includes(server.run.status);
@@ -91,6 +91,7 @@ export function createViewer(context, studio) {
     const { live } = studio.stage;
     const paused = studio.stage.paused(), t = studio.stage.time();
     studio.stage.render();
+    studio.blur.follow();
     nowTime.textContent = clock(t);
     totalTime.textContent = clock((live ? ui.timeline.total : video.duration) || server.clip.duration || 0);
     const label = paused ? tx("ui.play") : tx("ui.pause");
@@ -114,7 +115,10 @@ export function createViewer(context, studio) {
   }
 
   // ----- timeline & playback sync -----
-  function drawTimeline() {
+  let fillLines = null; // puts the lines of the captions on their track
+  function drawTimeline() { studio.shell.keepPlace("timeline", fillTimeline); }
+
+  function fillTimeline() {
     views.hidden = !server.clip || !draft()?.clips.length || shell.classList.contains("focus-view");
     tlBody.hidden = ui.shots && !views.hidden;
     board.root.hidden = !tlBody.hidden;
@@ -122,7 +126,7 @@ export function createViewer(context, studio) {
     if (tlBody.hidden) {
       studio.tracks.sync();
       tlBody.replaceChildren();
-      ui.timeline = deriveTimeline(server.clip, draft());
+      ui.timeline = studio.layout.apply(deriveTimeline(server.clip, draft()));
       studio.stage.sync();
       drawTime();
       board.draw(server.clip, draft(), ui.timeline, ui.selected);
@@ -172,12 +176,13 @@ export function createViewer(context, studio) {
         showSetting(`[data-audio="${a.draftAudioIndex}"]`);
       },
       onSelectOverlay: (o) => {
+        const t = nextFrame(o.start, server.clip.fps);
         if (shell.classList.contains("focus-view")) {
-          seekTimeline(o.start);
+          seekTimeline(t);
           return;
         }
-        if (studio.stage.live || !ui.timeline?.dirty) seek(o.start);
-        studio.stage.prime(o.start);
+        if (studio.stage.live || !ui.timeline?.dirty) seek(t);
+        studio.stage.prime(t);
         ui.selectedOverlay = o.draftOverlayIndex;
         ui.selectedAudio = null;
         drawTime();
@@ -186,7 +191,9 @@ export function createViewer(context, studio) {
       onSeek: seekTimeline, canScrub: () => studio.stage.live,
     });
     ui.span = out.span;
-    ui.timeline = out.derived;
+    ui.timeline = studio.layout.apply(out.derived);
+    fillLines = out.drawLines;
+    drawLines();
     studio.stage.sync();
     drawTime();
     ui.tlDrawn = out.tlDrawn;
@@ -195,6 +202,8 @@ export function createViewer(context, studio) {
     drawPlayhead();
     drawPassageTimes();
   }
+
+  function drawLines() { fillLines?.(ui.timeline); }
 
   function drawPassageTimes() {
     if (!ui.timeline) return;
@@ -210,7 +219,7 @@ export function createViewer(context, studio) {
     const edited = server.clip && ui.timeline?.dirty;
     unsaved.hidden = !edited;
     if (edited) {
-      unsaved.textContent = tx("viewer.unsavedChangesAbout", secs(ui.timeline.total));
+      unsaved.textContent = tx("viewer.unsavedChangesAbout", (countsMinutes(ui.span) ? clock : secs)(ui.timeline.total));
       unsaved.title = unsaved.textContent;
     }
     renderTimelineHead({
@@ -232,16 +241,19 @@ export function createViewer(context, studio) {
     if (!ph || !server.clip) return;
     ph.hidden = !studio.stage.live && ui.timeline && !ui.timeline.timingIntact;
     ph.style.left = (100 * studio.stage.time() / ui.span) + "%";
-    if (!studio.stage.paused() && studio.tracks.scale > 1) {
-      const port = el.timeline.querySelector(".tl-scroll");
-      const x = ph.offsetLeft;
-      if (port && (x < port.scrollLeft || x > port.scrollLeft + port.clientWidth - 10))
-        port.scrollLeft = Math.max(0,x - port.clientWidth*.15);
-    }
+    if (!studio.stage.paused()) showPlayhead(.15);
+  }
+  // Scroll a zoomed timeline to the playhead when it is out of view, with this share of the view before it.
+  function showPlayhead(before = .5) {
+    const ph = $("playhead"), port = el.timeline.querySelector(".tl-scroll");
+    if (!port || !ph || ph.hidden || studio.tracks.scale <= 1) return;
+    const x = ph.offsetLeft;
+    if (x < port.scrollLeft || x > port.scrollLeft + port.clientWidth - 10)
+      port.scrollLeft = Math.max(0,x - port.clientWidth*before);
   }
 
   function openDraftPreview(index = 0, fraction = 0, play = true) {
-    if (!studio.layers.validSubtitles()) return;
+    if (!studio.layers.validLayers()) return;
     studio.script.stopListening();
     studio.stage.pause();
     draftPreview.open(server.clip.id, { ...buildSaveBody(server.clip, draft()), version: server.clip.version }, index, fraction, play);
@@ -393,8 +405,8 @@ export function createViewer(context, studio) {
   }
 
   return {
-    drawPassageTimes, drawPlayhead, drawStage, drawTime, drawTimeline, editAtPlayhead, follow,
-    openDraftPreview, seekPassage, seekTimeline, selectPassage, showPassage, showSetting,
+    drawLines, drawPassageTimes, drawPlayhead, drawStage, drawTime, drawTimeline, editAtPlayhead, follow,
+    openDraftPreview, seekPassage, seekTimeline, selectPassage, showPassage, showPlayhead, showSetting,
     syncTrackSelection,
   };
 }

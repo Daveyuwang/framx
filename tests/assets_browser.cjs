@@ -99,6 +99,15 @@ async function run(browser,width,colorScheme,zh) {
     assert.ok(await angle.evaluate(n=>n.draggable));
     const save=ask("Save and render","保存并渲染");
     assert.ok(await save.isDisabled(),"import alone changed the movie");
+    if(!mobile && !zh && colorScheme==="light") {
+      // A file that the browser cannot play turns the live picture off only while the edit has it.
+      const file="**/api/source/"+await angle.getAttribute("data-media");
+      await page.route(file,route=>route.abort());
+      await ask("Insert Angle B.mp4").click();
+      await page.getByText("This source needs a rendered preview. Use Preview changes.").waitFor();
+      await page.unroute(file);
+      await ask("Undo").click();
+    }
     await act(ask("Overlay 徽标.png","叠加 徽标.png"));
     await page.locator(".clip.t").first().waitFor();
     await act(ask("Undo","撤销"));
@@ -111,7 +120,7 @@ async function run(browser,width,colorScheme,zh) {
     await act(ask("Audio Pulse.wav","音频 Pulse.wav"));
     await page.locator(".clip.m").waitFor();
     const lane=page.locator('[data-lane="V1"]');
-    const current=page.locator("video.draft-source:not([hidden])");
+    const current=page.locator(".draft-shot:not([hidden]) video.draft-source");
     await current.waitFor();
     const oldURL=await current.getAttribute("src");
     // Hold back the new decoder for one insertion. The old picture should remain visible.
@@ -135,7 +144,7 @@ async function run(browser,width,colorScheme,zh) {
       } finally { release(); }
     }
     await page.waitForFunction(old=>{
-      const v=document.querySelector("video.draft-source:not([hidden])");
+      const v=document.querySelector(".draft-shot:not([hidden]) video.draft-source");
       return v && v.getAttribute("src")!==old && v.readyState>=2 && !v.seeking;
     },oldURL);
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&

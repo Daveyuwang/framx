@@ -4,7 +4,7 @@ import os
 import shutil
 from unittest import mock
 
-from framx import feedback, media, proposals, render, review, revision, runs
+from framx import media, memory, proposals, render, review, revision, runs
 from tests.helpers import IsolatedTestCase, make_music, make_video
 
 
@@ -101,14 +101,14 @@ class TestRevisionWorkflow(IsolatedTestCase):
         p.run.set(status="done")
         self.assertEqual(p.comparison["reused"], "mix")
         p.accept()
-        self.assertNotIn(rule, feedback.confirmed_guidance(purpose))
-        feedback.remember("Tentative choice", purpose=purpose, confirmed=False)
-        item = feedback.remember(rule, purpose=purpose, confirmed=True, origin="note")
+        self.assertNotIn(rule, memory.confirmed_guidance(purpose))
+        memory.remember("Tentative choice", purpose=purpose, confirmed=False)
+        item = memory.remember(rule, purpose=purpose, confirmed=True, origin="note")
         prompt = runs.first_prompt(dict(video=str(self.src), output=str(self.movie), purpose=purpose,
                                         size=None, length=None, want="A film"))
         self.assertIn(rule, prompt)
         self.assertNotIn("Tentative choice", prompt)
-        self.assertNotIn(rule, feedback.confirmed_guidance("tutorials"))
-        self.assertNotIn(rule, feedback.confirmed_guidance(None))
-        feedback.forget(item["id"])
-        self.assertNotIn(rule, feedback.confirmed_guidance(purpose))
+        self.assertNotIn(rule, memory.confirmed_guidance("tutorials"))
+        self.assertNotIn(rule, memory.confirmed_guidance(None))
+        memory.forget(item["id"])
+        self.assertNotIn(rule, memory.confirmed_guidance(purpose))

@@ -50,12 +50,12 @@ async function workflow(browser,width,colorScheme,zh) {
   const save=button("Save and render","保存并渲染"),undo=button("Undo","撤销");
   const labels={"Title X":"标题 X","Title Y":"标题 Y","Title size":"标题大小","Picture X":"图片 X",
     "Picture Width":"图片 宽","Subtitle bottom":"字幕底部"};
-  const metric=name=>page.getByLabel(zh?labels[name]+"（百分比）":name+" percent",{exact:true});
+  const metric=name=>page.getByLabel(zh?labels[name]+"（百分比）":name+" percent",{exact:true}).first();
   const guide=page.getByLabel(zh?"安全区":"Safe area",{exact:true});
   const content=page.locator(".stage-plane");
   const st=page.locator(".clip.subtitle").first();
   const waitSource=()=>page.waitForFunction(()=> {
-    const v=document.querySelector(".screen.live video.draft-source:not([hidden])");
+    const v=document.querySelector(".screen.live .draft-shot:not([hidden]) video.draft-source");
     return v && !v.seeking && v.readyState>=2 && Math.abs(v.currentTime-2)<.04;
   });
   try {
@@ -99,7 +99,7 @@ async function workflow(browser,width,colorScheme,zh) {
       release();
     }
     await waitSource();
-    assert.deepEqual(log.slice(requests),[]);
+    assert.deepEqual(log.slice(requests).filter(name=>name !== "draft"),[]); // it only stores the change
     await act(undo);
     assert.ok(await save.isDisabled());
     await drag(page,title,w*.11,h*.19,mobile);
@@ -126,6 +126,20 @@ async function workflow(browser,width,colorScheme,zh) {
     await drag(page,title.locator('[data-corner=se]'),w*.035,h*.015,mobile);
     const size=Number(await metric("Title size").inputValue());
     assert.ok(size>9 && size<20,"resize "+size);
+    const look=page.locator('[data-overlay="0"]'), drawn=k=>title.locator(".layer-content").evaluate((n,k)=>getComputedStyle(n)[k],k);
+    const boxed=look.getByLabel(zh?"加底框":"On a box",{exact:true}), bold=look.getByLabel(zh?"加粗":"Bold",{exact:true});
+    await look.getByLabel(zh?"颜色":"Colour",{exact:true}).fill("#ffd60a");
+    assert.equal(await drawn("color"),"rgb(255, 219, 6)");  // as Chrome shows this colour in a movie on a Mac
+    assert.notEqual(await drawn("backgroundColor"),"rgba(0, 0, 0, 0)");
+    await boxed.uncheck();
+    assert.equal(await drawn("backgroundColor"),"rgba(0, 0, 0, 0)");
+    await bold.uncheck();
+    assert.equal(await drawn("fontWeight"),"400");
+    await act(undo);
+    assert.equal(await drawn("fontWeight"),"700","undo redraws the picture");
+    assert.ok(await bold.isChecked() && !await boxed.isChecked());
+    await bold.press("Space");
+    assert.equal(await bold.evaluate(n=>n===document.activeElement),true);
     await drag(page,logo,w*.32,h*.02,mobile);
     assert.equal(await place(1).inputValue(),"");
     const row=page.locator('[data-overlay="1"] .layer-times');
@@ -138,6 +152,18 @@ async function workflow(browser,width,colorScheme,zh) {
     await drag(page,line,0,-h*.07,mobile);
     const bottom=Number(await metric("Subtitle bottom").inputValue());
     assert.ok(bottom<70 && bottom>61,"subtitle bottom "+bottom);
+    // B-roll over the whole frame stays under the words, also while it is selected.
+    const roll=page.locator(".clip.t",{hasText:"mono.mp4"});
+    await act(roll);
+    await page.locator(".stage-layer[data-kind=picture].active video").waitFor();
+    await line.scrollIntoViewIfNeeded();
+    assert.ok(await line.evaluate(n=>{
+      const r=n.getBoundingClientRect();
+      return n.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    }),"B-roll covers the subtitles");
+    await capture("roll");
+    await act(st);
+    await waitSource();
     await text.fill("Turn it up.");
     await capture("compose");
     assert.ok(await content.evaluate(n=>n.getBoundingClientRect().top>=0),"typing hid the picture");
@@ -156,7 +182,7 @@ async function workflow(browser,width,colorScheme,zh) {
         Math.abs(music.currentTime-video.currentTime+.5)<.15;
     });
     await act(button("Pause","暂停"));
-    assert.deepEqual(log.slice(requests),[]);
+    assert.deepEqual([...new Set(log.slice(requests))],["draft"]); // the changes are stored, nothing is rendered
     const response=page.waitForResponse(r=>r.url().endsWith("/save"));
     await act(save);
     const res=await response;
@@ -166,12 +192,20 @@ async function workflow(browser,width,colorScheme,zh) {
     const disk=await request("edit");
     assert.deepEqual(disk.title.position,[x/100,.28].map(v=>+v.toFixed(3)));
     assert.ok(Math.abs(disk.title.size*100-size)<.01);
+    assert.deepEqual([disk.title.color,disk.title.background,disk.title.bold],["#FFD60A","none",false]);
     assert.ok(Math.abs(disk.logo.box[0]*100-left)<.01);
     assert.ok(Math.abs(disk.style.position*100-bottom)<.01);
     assert.equal(disk.subtitle.text,"Turn it up.");
     assert.equal(disk.title.text,"Light"); // Also the English name of the light theme.
     assert.ok(disk.camera.from[0]>.5);
     await save.waitFor();
+    const card=page.locator(".changes"), lines=await card.locator(".edit-lines li").allTextContents();
+    const has=(...parts)=>assert.ok(lines.some(line=>parts.every(part=>line.includes(part))),parts+" missing in "+lines.join("; "));
+    has(zh?"叠加 1":"Overlay 1",zh?"位置":"position");
+    has(zh?"叠加 2":"Overlay 2",zh?"位置":"position");
+    has(zh?"字幕 1":"Subtitles 1","Turn it up.");
+    await card.scrollIntoViewIfNeeded();
+    await capture("changes");
     await page.reload();
     await act(st);
     await title.waitFor();
@@ -179,6 +213,15 @@ async function workflow(browser,width,colorScheme,zh) {
     assert.equal(await text.inputValue(),"Turn it up.");
     assert.ok(await save.isDisabled());
     await capture("saved");
+    const versions=page.locator('[data-sec="versions"]'), now=versions.locator('[data-save="now"]');
+    await act(versions.locator("summary").first());
+    await act(now.locator(".saves summary"));
+    await now.getByText("#FFD60A",{exact:true}).waitFor();
+    const listed=await now.locator(".saves").innerText();
+    assert.match(listed,zh?/字幕 1 文字\s+One dial\.\s+Turn it up\./:/Subtitles 1 text\s+One dial\.\s+Turn it up\./);
+    assert.match(listed,zh?/镜头 1 运镜\s+无\s+固定画面, \d+%, 50%\s/:/Shot 1 camera move\s+None\s+Fixed frame, \d+%, 50%\s/);
+    assert.equal(await versions.locator('[data-save="v1"] .saves').count(),0);
+    await capture("versions");
     // Reuse the live player to annotate an exact location. Only the explicit handoff shares it.
     await act(button("Add frame note","添加画面批注"));
     const frame=button("Mark a point on the frame","标记画面中的位置");
@@ -193,9 +236,9 @@ async function workflow(browser,width,colorScheme,zh) {
       await page.locator(".composer textarea").fill("Keep the title {0}");
       await button("Protect parts of the edit","保护部分剪辑").click();
       await page.getByLabel("保留混音").check();
-      await page.getByLabel("允许裁剪首尾").check();
+      await page.getByLabel("允许剪短").check();
       await page.keyboard.press("Escape");
-      await page.getByText("保留混音（裁剪后）",{exact:true}).waitFor();
+      await page.getByText("保留混音，允许剪短",{exact:true}).waitFor();
       await button("Copy for agent","复制给智能体").click();
       const prompt=await page.evaluate(()=>window.copied);
       assert.match(prompt,/Keep the title \{0\}/);

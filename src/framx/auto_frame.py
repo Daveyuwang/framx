@@ -2,15 +2,18 @@
 import io
 import re
 import subprocess
-from functools import lru_cache
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache, partial
 from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
-from . import media
+from . import media, sequence
 
 
+PICTURES = ("source", "image", "sequence")
+WHOLE = 0, 0, 1, 1  # a picture as a part of itself: x, y, width and height in shares
 SLIDE_LABELS = {"chart", "diagram", "presentation", "spreadsheet"}
 
 
@@ -99,8 +102,8 @@ def _slide_edges(path, stamp, start, end):
     # Skip two scan lines at each edge when detecting analogue border noise.
     try:
         result = media.capture([media.ffmpeg(), "-nostdin", "-v", "error", "-xerror", "-ss", str(start),
-                                "-i", str(path), "-map", "0:v:0", "-an", "-vf",
-                                f"trim=duration={end-start:.6f},crop=iw:ih-4:0:2,bbox=min_val=30,metadata=print:file=-",
+                                *(media.SOFTWARE if media.av1_planes(path) else []), "-i", str(path), "-map", "0:v:0", "-an", "-vf",
+                                f"trim=duration={end-start:.6f}{media.square(media.probe(path))},crop=iw:ih-4:0:2,bbox=min_val=30,metadata=print:file=-",
                                 "-frames:v", "2401", "-f", "null", "-"], text=True, timeout=6)
     except (subprocess.TimeoutExpired, OSError):
         return None
@@ -114,7 +117,7 @@ def _slide_edges(path, stamp, start, end):
 def slide_window(clip, src):
     """Enlarge slides on phones without changing the diagram or moving any labels."""
     if (not src or clip["kind"] != "clip" or clip["out"] - clip["in"] > 40
-            or any(clip.get(key) for key in ("filters", "hdr", "link", "reverse"))):
+            or any(clip.get(key) for key in ("stabilize", "filters", "hdr", "link", "reverse"))):
         return None
     width, height = src["width"], src["height"]
     if width < 320 or height < 120 or width < height * 1.25:
@@ -229,7 +232,7 @@ def _slide_panels(path, stamp, start, end, window):
     cols, rows = 320, round(160*height/width)*2
     if rows < 96 or rows > 260 or end-start > 18:
         return []
-    box = f"trim=duration={end-start:.6f},crop={width}:{height}:{x}:{y}"
+    box = f"trim=duration={end-start:.6f}{media.square(media.probe(path))},crop={width}:{height}:{x}:{y}"
     cmd = [media.ffmpeg(), "-v", "error", "-nostdin", "-xerror", "-ss", str(start), "-i", str(path),
            "-map", "0:v:0", "-an", "-vf"]
     try:
@@ -279,86 +282,167 @@ def slide_panels(clip, window):
     return _slide_panels(path, (stat.st_ino, stat.st_size, stat.st_mtime_ns), clip["in"], clip["out"], tuple(window))
 
 
-def _face_center(rows, width, *, ceiling=.63):
-    """Find one fixed crop that leaves breathing room on both sides of the presenter."""
-    if len(rows) < 3:
-        return
-    centers, left, right = [], 0., 1.
-    for row in rows:
-        faces = row.get("faces", [])
-        if len(faces) != 1 or sum(box[4] >= .5 for box in row.get("people", [])) > 1:
-            return
-        x, y, w, h = faces[0]
-        if not (.11 <= h and y >= .015 and y + h < ceiling and 0 <= x < x+w <= 1):
-            return
-        # A corner close-up should not become an extreme close-up. Keep room for shoulders.
-        if not .06 * width <= w <= .58 * width:
-            return
-        centers.append(x + w/2)
-        left = max(left, x + w + .15*width)
-        right = min(right, x - .15*width)
-    if max(centers)-min(centers) > .25*width:
-        return
-    middle = min(1 - width/2, max(width/2, (min(centers) + max(centers))/2))
-    if middle + width/2 >= left and middle - width/2 <= right:
-        return round(middle, 6)
+def picture_size(c, cancel=None):
+    """The width and height of a normalized shot's or layer's picture, after its filters and region."""
+    seq = c.get("sequence")
+    path = sequence.frame_path(seq, 0) if seq else c.get("source") or c.get("image") or c["path"]
+    if c["filters"]:
+        return media.filtered_size(path, c["filters"], 0 if seq else c.get("in", c.get("at", 0)), cancel=cancel)
+    info = seq or media.probe(path, cancel=cancel)
+    return info["width"], info["height"]
 
 
-def _presenter_only(shots, start, end):
-    cursor = start
-    for shot in shots:
-        if shot["e"] <= cursor or shot["s"] >= end:
-            continue
-        tags = shot.get("tags") or {}
-        if (shot["s"] > cursor+.001 or tags.get("faces") != 1 or tags.get("people", 0) > 1
-                or tags.get("text") or tags.get("lower_third")
-                or (SLIDE_LABELS | {"document", "screenshot"}).intersection(tags.get("labels") or [])):
+def _fills(c, size, chosen, cancel):
+    """Whether a crop should fill a narrower frame with a normalized shot. A photo, a slide and a screen recording keep
+    their whole picture, and so does a product or a chart on a plain background without a `chosen` focus."""
+    from . import follow, footage
+    if c["kind"] != "clip" or c.get("caption_safe"):
+        return False
+    try:
+        (w, h), (width, height) = size, picture_size(c, cancel)
+        if not width or w * height > .98 * h * width:
             return False
-        cursor = shot["e"]
-    return cursor >= end-.001
+        follow.tool(cancel)
+        look = partial(follow.subjects, c["source"], c["in"], c["out"], cancel=cancel)
+        most = lambda looks, what: sum(bool(row.get(what)) for row in looks) > len(looks) / 2
+        looks = look(own=follow.own(c))
+        if most(looks, "screen") or c["filters"] and most(look(), "screen"):  # a part of a page can look like a photo
+            return False
+        bare = {**c, "zoom": None, "filters": None, "stabilize": None, "hdr": False}  # a ground stays plain under all of these
+        return bool(chosen) or most(looks, "faces") or not window(bare, media.probe(c["source"]), size, footage.kept(c) or WHOLE)
+    except (OSError, ValueError, RuntimeError):
+        return False  # without Apple's compiler the picture stays whole
 
 
-def frame_presenters(tl, size, skip=(), *, cancel=None):
-    """Commit an explicit focus in a new auto layout only. Reopening never reruns detection."""
-    from . import edit, follow
-    dimensions = re.fullmatch(r"([1-9]\d{1,4})x([1-9]\d{1,4})", str(size))
-    if (not dimensions or tl.get("focus") or tl.get("caption_file") or tl.get("filters")
-            or not (tl.get("captions") or tl.get("subtitles"))):
-        return
-    w, h = map(int, dimensions.groups())
-    if w > h:
-        return
-    ceiling = (tl.get("caption_style") or {}).get("position")
-    # Unknown or high custom captions need an explicit framing decision.
-    if ceiling is not None and (type(ceiling) not in (float, int) or ceiling < .7):
-        return
-    indexes = {}
-    for i, clip in enumerate(tl["video"]):
-        path = clip.get("source")
-        if (not path or str(i) in skip or clip.get("fit") not in (None, "auto") or "at" in clip
-                or any(clip.get(k) for k in ("region", "camera", "focus", "zoom", "caption_safe", "filters"))):
+def _shape(size):
+    shape = re.fullmatch(r"([1-9]\d{1,4})x([1-9]\d{1,4})", str(size))
+    return tuple(map(int, shape.groups())) if shape else None
+
+
+def reshapes(size, saved):
+    """Whether `size` gives a `saved` edit a frame of another shape."""
+    (w, h), (ow, oh) = _shape(size) or (0, 0), saved["timeline"]["size"]
+    return bool(w) and abs(w * oh - h * ow) >= .02 * w * oh
+
+
+def fill(tl, size, graphics=(), *, finished=False, cancel=None):
+    """Decide fit="auto" for a new layout: a crop fills a narrower frame, follows what each shot is about and widens over a
+    blurred surround where it would cut that (follow.plan). The shots that keep their whole picture stay on "auto", and
+    those under `graphics` (overlay, start, end) drawn across the picture go over blur. With `finished`, `tl` plays a file that
+    can have many shots, and text in them that a crop leaves whole (film.split). The choice is saved with the edit, so an older
+    one opens as it was."""
+    from . import film, follow, timeline
+    counts = film.split(tl, cancel) if finished else [0] * len(tl["video"])
+    try:
+        now = timeline.normalize({**tl, "fit": "crop"}) if _shape(size) else {"video": []}
+    except ValueError:
+        return  # the render names what is wrong
+    shots = now["video"]
+    for clip, (start, end) in zip(tl["video"], timeline.times(now) if graphics else ()):
+        if (any(map(clip.get, PICTURES)) and not clip.get("camera") and not timeline.split(clip)
+                and any(start < b and a < end for _, a, b in graphics)):
+            clip["fit"] = "blur"
+    lead = [k if (j := timeline.framed_with(tl, shots, k)) is None else j for k in range(len(shots))]  # a held frame goes along with its shot
+    open_ = [(clip, shots[j].get("crop_shot", shots[j]), bool(clip.get("focus") or tl.get("focus"))) for clip, j in zip(tl["video"], lead)
+             if any(map(clip.get, PICTURES)) and (tl["video"][j].get("fit") or "auto") == "auto" and not clip.get("camera")]
+    asked = {(id(c), chosen): c for _, c, chosen in open_}  # one answer for all parts of a shot
+    with ThreadPoolExecutor(3) as pool:
+        fills = dict(zip(asked, pool.map(lambda key: _fills(asked[key], _shape(size), key[1], cancel), asked)))
+    whole = [clip for clip, c, chosen in open_ if not fills[id(c), chosen]]
+    near = [(clip, c) for clip, c, chosen in open_ if fills[id(c), chosen] and not chosen and c["focus"] != "follow"]
+    for clip, c in near:  # by itself a crop to a frame almost as wide as the picture keeps the middle
+        clip["focus"] = c["focus"] = "follow"
+    moving = [(clip, c, count) for clip, c, count in zip(tl["video"], shots, counts) if count and follow.moves(c) and clip not in whole]
+    try:
+        if moving:
+            tl["crop_paths"] = [*(tl.get("crop_paths") or ()), *film.texts([row[1:] for row in moving], cancel)]
+    except (OSError, RuntimeError):  # nothing to read text with
+        whole += [clip for clip, *_ in moving]
+    if len(whole) < len(open_):
+        tl["fit"] = "crop"
+        for clip in tl["video"] if not tl.get("background") else ():
+            if timeline.picture_fit(clip.get("fit")) == "pad" and not clip.get("background"):
+                clip["background"] = "#000000"  # as its own bars are drawn
+        tl["background"] = tl.get("background") or "blur"
+        for clip in whole:
+            clip["fit"] = "auto"
+
+
+def fill_overlays(tl, given=(), *, cancel=None):
+    """Decide fit="auto" for the pictures over an edit, without those `given` by a saved one. A video that a steady crop can
+    fill its box with gets that crop, around its `focus` or its subject. The others stay on "auto", whole on a background of
+    their own."""
+    from . import follow, render, timeline
+    open_ = [k for k, o in enumerate(tl.get("overlays") or []) if o.get("fit") == "auto" and o not in given]
+    try:
+        now = timeline.normalize(tl) if open_ else None
+    except ValueError:
+        return  # the render names what is wrong
+    for k in open_:
+        raw, o = tl["overlays"][k], now["overlays"][k]
+        if o["kind"] != "media" or o["alpha"] or o["still"] or "sequence" in o or "move" in o:
             continue
-        try:
-            if path not in indexes:
-                indexes[path] = edit.Index(path)
-            index = indexes[path]
-            if not index.meta.get("speech"):
+        w, h = size = [2 * round(side * share / 2) for side, share in zip(now["size"], o["box"][2:])]
+        end = min(o["in"] + (o["end"] - o["start"]) * o.get("speed", 1), media.probe(o["path"])["duration"])
+        clip = {"source": o["path"], "in": o["in"], "out": end, **{key: raw[key] for key in ("filters", "region") if raw.get(key)}}
+        [c] = timeline.normalize({"size": f"{w}x{h}", "video": [clip]})["video"]
+        width, height = picture_size(c, cancel)
+        if abs(w * height - h * width) < .02 * w * height:
+            raw["fit"] = "cover"
+        elif _fills(c, size, raw.get("focus"), cancel):
+            if raw.get("focus"):
+                raw["fit"] = "cover"
                 continue
-            ratio = w * index.meta["height"] / (h * index.meta["width"])
-            start, end = clip.get("in", 0), clip.get("out", index.meta["duration"])
-            if (not .16 <= ratio < .84 or not 1 <= end-start <= 120
-                    or not _presenter_only(index.shots, start, end)):
-                continue
-            # Cap the number of samples for long takes. Multiple destinations share this cache.
-            every = max(.25, (end-start) / 40)
-            rows = follow.subjects(path, start, end, every=every, cancel=cancel)
-            if len(rows) < (end-start) / every - 1:
-                continue
-            center = _face_center(rows, ratio, ceiling=min(.63, (ceiling or .73) - .12))
-            if center is not None:
-                clip.update(fit="crop", focus=[center, .5])
-        except (OSError, ValueError, LookupError, RuntimeError, subprocess.SubprocessError):
-            media.check_cancel(cancel)  # missing index or unavailable Vision, retain the full composition
+            across = np.array([.5])
+            if follow.moves(c):
+                keys, native, share = render.follow_plan(c, size)
+                across = np.interp(np.linspace(0, c["out"] - c["in"], 9), *zip(*keys))
+                if share > native + .01 or np.ptp(across) > share / 2:
+                    continue  # only a wider crop, or one that moves, keeps the subject in
+            raw.update(fit="cover", focus=[round(float(np.median(across)), 4), .5])
+
+
+def carry_framing(tl, saved, size, cancel=None):
+    """Take the zoom and the focus point of each shot of a `saved` edit over to a frame of another shape. The part that a zoom
+    shows at its widest becomes the shot's picture, for a crop or bars to fit. Where the sides are cut for the first time, a
+    point that only placed the zoom, or the middle, says nothing about them, and the crop follows the subject instead.
+    Returns the shots that push in or out, each with the point it aims at and the size of its picture."""
+    from . import timeline
+    (nw, nh), (w, h) = _shape(size), saved["timeline"]["size"]
+    was = timeline.normalize({**tl, "size": f"{w}x{h}", "fit": saved["request"].get("fit") or "crop"})
+    pushes = []
+    for k, (clip, c) in enumerate(zip(tl["video"], was["video"])):
+        point, zoom = c["focus"], c["zoom"] or [1, 1]
+        if c["kind"] == "freeze" and (j := timeline.taken_from(was["video"], k)) is not None and was["video"][j]["focus"] == point:
+            zoom = [*zoom, *(was["video"][j]["zoom"] or zoom)]  # it is a moment of that shot's zoom
+        if (point == "follow" or timeline.split(c) or not any(map(clip.get, PICTURES))
+                or not (c["zoom"] or clip.get("focus"))):
+            continue
+        width, height = picture_size(c, cancel)
+        if c["fit"] != "crop" and abs(w * height - h * width) > .02 * w * height:
+            continue  # it had bars, and zoomed them too
+        steady, near = min(zoom) == max(zoom), min(zoom)
+        if near > 1:
+            left, top, across, down = clip.get("region") or (0, 0, 1, 1)
+            clip["region"] = [round(v, 6) for v in (left + across * point[0] * (1 - 1 / near), top + down * point[1] * (1 - 1 / near),
+                                                    across / near, down / near)]
+        if steady:
+            clip.pop("zoom", None)
+        else:
+            clip["zoom"] = [edge / near for edge in zoom[:2]]
+            pushes.append((clip, point, (width, height)))
+        sides = nw * height / (nh * width)  # the share of the picture's width that a crop to the new frame keeps
+        if sides < .98 < w * height / (h * width) and (steady and near > 1 or abs(point[0] - .5) < .05
+                                                       or not steady and not sides / 2 <= point[0] <= 1 - sides / 2):
+            clip.pop("focus", None)
+    return pushes
+
+
+def aim(clip, point, picture, size):
+    """Point a push in over bars at the same place in the picture."""
+    from . import render
+    x, y, across, down = render.placed_region(picture, _shape(size), None)
+    clip["focus"] = [round(x + point[0] * across, 4), round(y + point[1] * down, 4)]
 
 
 def _bounds(image):
@@ -375,20 +459,25 @@ def _bounds(image):
     visible = np.any(abs(image - wall) > 26, axis=2)
     cols = np.where(visible.sum(axis=0) >= 2)[0]
     if len(cols) == 0 or cols[0] < 4 or cols[-1] >= w - 4:
-        return 0., 1.
-    return cols[0] / w, (cols[-1] + 1) / w
+        return 0., 1., 0., 1.
+    rows = np.where(visible.sum(axis=1) >= 2)[0]
+    top, bottom = (rows[0], rows[-1] + 1) if len(rows) else (0, len(image))
+    return cols[0] / w, (cols[-1] + 1) / w, top / len(image), bottom / len(image)
 
 
 @lru_cache(maxsize=256)
-def _bounds_across(path, stamp, start, end, sideways):
+def _bounds_across(path, stamp, start, end, sideways, kept):
     # Keep geometry only. Include the ends and never pan in response to a noisy estimate.
     offset = min(.07, (end - start) / 4)
     times = np.linspace(start + offset, end - offset, min(9, max(3, round(end-start)+2)))
-    left, right = 1., 0.
+    left, right, top, bottom = 1., 0., 1., 0.
     extend, colours = True, []
-    for _, data in media.frames(path, times.tolist(), width=320):
+    for at in times.tolist():  # one at a time, as the first often decides
+        [(_, data)] = media.frames(path, [at], width=320)
         with Image.open(io.BytesIO(data)) as image:
             rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+        x, y, across, down = (round(share * side) for share, side in zip(kept, 2 * rgb.shape[1::-1]))
+        rgb = rgb[y:y + down, x:x + across]
         if sideways:
             rgb = rgb.transpose(1, 0, 2)
         # An isolated light or star on a plain canvas would smear into a line.
@@ -400,13 +489,13 @@ def _bounds_across(path, stamp, start, end, sideways):
         if spans is None:
             extend = False
         else:
-            left, right = min(left, spans[0]), max(right, spans[1])
+            left, right, top, bottom = min(left, spans[0]), max(right, spans[1]), min(top, spans[2]), max(bottom, spans[3])
         if uniform:
             colours.append(typical)
         if not extend and not uniform:
             return None
     if extend:
-        return float(left), float(right)
+        return float(left), float(right), float(top), float(bottom)
     if len(colours) == len(times) and np.ptp(colours, axis=0).max() <= 12:
         rgb = np.round(np.median(colours, axis=0)).astype(int)
         if rgb.max() > 16:
@@ -414,25 +503,40 @@ def _bounds_across(path, stamp, start, end, sideways):
     return None
 
 
-def window(clip, src, output):
-    """An even source window, a stable canvas colour, or None to keep the entire frame over blur."""
-    if not src or clip["kind"] != "clip" or any(clip.get(key) for key in ("filters", "camera", "zoom", "link", "hdr")):
+def window(clip, src, output, kept=WHOLE):
+    """An even source window, a stable canvas colour, or None to keep the entire frame over blur. `kept` is the part of the file's
+    picture that counts, without a film's black bars."""
+    if not src or clip["kind"] != "clip" or any(clip.get(key) for key in ("stabilize", "filters", "camera", "zoom", "link", "hdr")):
         return None
-    w, h = src["width"], src["height"]
+    w, h = src["width"] * kept[2], src["height"] * kept[3]
     ratio = output[0] / output[1]
     if w < 64 or h < 64 or abs(w / h / ratio - 1) < .02:
         return None
     sideways = w / h < ratio
     path = Path(clip["source"])
     stat = path.stat()
-    bounds = _bounds_across(path, (stat.st_mtime_ns, stat.st_size), clip["in"], clip["out"], sideways)
+    bounds = _bounds_across(path, (stat.st_mtime_ns, stat.st_size), clip["in"], clip["out"], sideways, kept)
     if not bounds or isinstance(bounds, str):
         return bounds
     if sideways:
         w, h, ratio = h, w, 1 / ratio
-    left, right = bounds
+    left, right, *_ = bounds
     # Leave space for movement outside the samples. Never remove more than 40% of a dimension.
     extent = min(w, max(w * .6, (right - left + .14) * w, h * ratio))
     width = min(w // 2 * 2, 2 * round(extent / 2))
     x = min((w - width) // 2 * 2, max(0, 2 * round(((left + right) * w - width) / 4)))
     return [0, x, h // 2 * 2, width] if sideways else [x, 0, width, h // 2 * 2]
+
+
+def look(c) -> dict:
+    """How a normalized shot with fit="auto" stands in its frame, without what its request says of that."""
+    own = "filters" if c.get("auto_window") or c.get("slide_window") else "background" if c["fit"] == "pad" and c.get("caption_safe") is not True else "fit"
+    return {key: c[key] for key in ("fit", own, "caption_safe", "auto_window", "auto_surround", "slide_window", "slide_panels") if c.get(key)}
+
+
+def product(clip, src, output):
+    """The part of its picture, as shares, that the product in a window takes up: (left, top, right, bottom)."""
+    path, sideways = Path(clip["source"]), src["width"] / src["height"] < output[0] / output[1]
+    stat = path.stat()
+    left, right, top, bottom = _bounds_across(path, (stat.st_mtime_ns, stat.st_size), clip["in"], clip["out"], sideways, WHOLE)
+    return (top, left, bottom, right) if sideways else (left, top, right, bottom)

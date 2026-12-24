@@ -157,7 +157,7 @@ For a review about sound and an ending, put `[{"track":"mix","at":3.25,"label":"
 
 The report includes up to three paired `highlights`. Each side lasts at most 2.5 seconds. The optional MP4 needs a new path. Failed or uncertain protections, edits without a common clock and one-sided changes keep the full review path and skip the highlight export. Use the full report for acceptance. The highlights can omit other changes.
 
-When re-rendering an MP4, framx can copy one unchanged stream from a matching full-quality render. It verifies the previous file digest and compares source identities and settings. Adopted files, draft encodes and old records without a digest need a fresh encode. Waveform graphics depend on the sound and disable picture reuse. A changed stream is encoded in full.
+When re-rendering an MP4, framx can copy one unchanged stream from a matching full-quality render. It verifies the previous file digest and compares source identities and settings. This also works for a movie from an earlier framx, as long as no file in it was touched after the export. Adopted files, draft encodes and old records without a digest need a fresh encode. Waveform graphics depend on the sound and disable picture reuse. A changed stream is encoded in full.
 
 For a title revision between 8 and 12 seconds that must leave the mix untouched and stay under 60 seconds, save this as `request.yaml`.
 
@@ -176,7 +176,7 @@ The same object works as inline `rules` for MCP `diff_video`. Rule IDs are optio
 | --- | --- |
 | `preserve` with `track: mix` | The rendered stereo mix within the reported tolerances. Independent music and narration checks return `unknown`. |
 | `preserve` with `track: picture` | The composite. A visible change fails. Unmatched decoded checksums without a localised change give `unknown`. |
-| `scope: retained` on a preservation rule | Exclude a detected head or tail cut from the comparison. The default `absolute` also protects placement. |
+| `scope: retained` on a preservation rule | Compare only what both movies still have, whatever was cut or added. The default `absolute` also protects placement. |
 | `require` with `op: change_within` | Detect at least one change on `picture` or `mix`. Every detected change on that track must fit in `window_s: [start, end]` on both clocks. Include the full frames or 20 ms audio blocks that may change. |
 | `require` with `op: move_region` | Measure a distinctive patch at one zero-based output `frame`. Supply the original `region` and the requested displacement `by` in frame fractions. |
 | `require` with `op: duration_under` or `op: trim_head` | Supply positive `seconds`. The duration limit is strict. A head trim needs a distinctive retained picture sequence and allows one frame of rounding. |
@@ -191,7 +191,7 @@ The result reports the expected and observed shifts in pixels in `rules[].measur
 
 framx uses [OpenCV template matching](https://docs.opencv.org/4.x/df/dfb/group__imgproc__object.html) on decoded grayscale frames. It needs at least 12 pixels per edge and a grayscale standard deviation of 6. A normalized correlation below 0.96 or an alternative peak within 0.05 outside the two-pixel neighbourhood gives `unknown`. Flat, repeated, rescaled or obscured features can be inconclusive. Check the images for colour and composition. Each rule measures only that frame. Use a separate rule for timing.
 
-Use one change window per track. Protect the other track separately. The window rule needs a common clock and gives `unknown` for a head or tail trim. A missing edit fails the rule. A passing result cannot tell you whether the wording is correct or whether a subtle change fell below the detector's thresholds.
+Use one change window per track. Protect the other track separately. The window rule needs a common clock and gives `unknown` when the length changed. A missing edit fails the rule. A passing result cannot tell you whether the wording is correct or whether a subtle change fell below the detector's thresholds.
 
 Start at `first_review` in JSON or the suggested time in the text report. A failed rule moves its evidence ahead of unrelated changes, even when that evidence falls on another MCP page. The object includes the playback side, both intervals, the number of changes in this excerpt and up to twelve IDs. A deletion plays on the original. Missing evidence or an uncertain clock can require both movies in full.
 
@@ -199,7 +199,9 @@ The JSON report separates observed `changes`, clock `alignment`, measurement `co
 
 Exit 0 means comparison completed without rules or all rules passed. Exit 1 means an operational error, 2 invalid arguments or rules, 3 a failed rule and 4 inconclusive verification. Failure takes precedence over uncertainty. Without rules the verdict is `not_requested`.
 
-Audio uses 20 ms blocks. With AAC on the same clock, a weak isolated difference needs a neighbouring change on the same channel or evidence of a clean gain adjustment. After a trim changes AAC frame boundaries, small differences need support over 200 ms. Large changes still count in a single block. Short, subtle changes can escape these checks. A consistent, distinctive delay of up to half a second can be reported separately. Brief codec differences can still produce extra findings. Small edits can escape the RGB grid. Timing changes in the middle of a clip, repeated scenes, independent stems and mixed frame rates can require a full watch. A protected mix cannot establish that a particular title changed. Inspect the title separately and run `framx check` for technical issues.
+Audio uses 20 ms blocks. With AAC on the same clock, a weak isolated difference needs a neighbouring change on the same channel or evidence of a clean gain adjustment. After a trim changes AAC frame boundaries, or when another encoder made one of the two files, small differences need support over 200 ms. Large changes still count in a single block. Short, subtle changes can escape these checks. A consistent, distinctive delay of up to half a second can be reported separately. Brief codec differences can still produce extra findings. A cut can change the loudness of a movie, and with it the level of the whole mix. This is one change of kind `level`, and the sound is compared beside it.
+
+For two current framx movies, the saved timelines say which shots stayed, moved or went. A cut in the middle is listed on its own, and each part that stayed is compared at its new place. For other files, framx recognises a cut at the start or the end. Timing changes in the middle, repeated scenes and mixed frame rates in those files can require a full watch. So can independent stems. Small edits can escape the RGB grid. A protected mix cannot establish that a particular title changed. Inspect the title separately and run `framx check` for technical issues.
 
 ## Choose a tool
 
@@ -254,7 +256,7 @@ The first column gives the MCP name. Prefix entries in the CLI column with `fram
 | `check_video` | `check` | Read captions from the picture, compare them with speech, and check cut edges, framing, sound, music timing, and frames or transparency lost in a change after the render. Measure stretches of one colour, exposure jumps at cuts, flicker, text contrast and text in AI-generated pictures. |
 | `ask_to_accept` | `ask-to-accept` | Ask the user to accept a problem that you leave as it is, by its number in your latest `check_video` report, with your reason in up to 300 characters. The report names the problems you can ask about. If the user accepted that problem, or the video was checked again since, it asks you to run `check_video` again. The problem stays until the user accepts it in the app. |
 | `adopt` | `adopt` | Register an in-place external change, such as a color grade, so checks and review use the existing timeline. |
-| `export` | `export` | Write FCPXML, OTIO and available captions. Use `--format jianying` or MCP `format="jianying"` for an experimental local draft. [Export details](README.md#export-to-another-editor) |
+| `export` | `export` | Write a project for Final Cut Pro, DaVinci Resolve and Premiere Pro, with available captions. Use `--format jianying` or MCP `format="jianying"` for an experimental local draft. [Export details](README.md#export-to-another-editor) |
 
 An adopted render must keep its dimensions and stay within 0.15 s of its original length. The next render rebuilds from the timeline, so encode lasting changes into that timeline.
 
@@ -266,10 +268,10 @@ Only the user accepts a problem, in the app's **Checks** tab. `check_video` list
 | --- | --- | --- |
 | `settings` | `settings` | Read local preferences or save a partial update for new runs. |
 | `app`, `review` | `app`, `review` | Open the application or a specific rendered clip. In a chat that supports MCP Apps, `review` also shows a [review card](README.md#review-from-a-chat). |
-| `feedback` | `feedback` | Read changes, proposal instructions and edit cost for one clip or recent reviews. |
+| `feedback` | `feedback` | Read every change, proposal instructions and edit cost for one clip or recent reviews, with any choice repeated in two videos. |
 | `learn_rules` | `learn-rules` | Inspect past reviews for one purpose. Save detected or agent-inferred editing rules with supporting review IDs. |
 | `profile` | `profile` | Read saved settings, rules, spellings, references and accepted problems for the clip’s purpose. |
-| `remember`, `forget` | `remember`, `forget`, `reference` | Keep or remove preferences. `forget` also removes a problem the user accepted, but not an ask to accept one or the user's answer to it. The CLI’s `reference` command pins a finished cut. |
+| `remember`, `forget` | `remember`, `forget`, `reference` | Keep or remove preferences. `forget` also removes a problem the user accepted, but not an ask to accept one or the user's answer to it. The CLI’s `reference` command pins a finished cut, with the rhythm of its cuts to music. |
 
 ```bash
 framx feedback clip.mp4
@@ -322,7 +324,7 @@ For MCP use `settings(agent="claude", choices=true)`. Set `model` to a preset or
 
 The CLI already prints JSON for `app --inspect`. Add `--json` to get structured errors too. Add `query` to search the library by a clip name, purpose, source name or phrase in the saved movie. The result gives matching file paths, sizes, dates and up to three short excerpts per movie in output seconds. `at` is the start time of the matching line. A visual match can also include a zero-based `frame` for the editor and `prepare_edit` marks. This can be later than `at` when the text fades in or starts between frames. Check `current` and the version before using those times. See [how to find an edit](agent-workflow.md#find-an-earlier-edit).
 
-Use `app(page="library", action="inspect")` for saved state without opening a browser. Pass the returned `next` as `offset` to continue. Omit `action` to open that page. Unsaved browser edits stay private.
+Use `app(page="library", action="inspect")` for saved state without opening a browser. Pass the returned `next` as `offset` to continue. Omit `action` to open that page. The result leaves out unsaved changes in the editor.
 
 | Page | Available sections |
 | --- | --- |
@@ -335,6 +337,6 @@ When the user asks, pass the inspected `version` and `item` (rule ID for `pause`
 
 ## Local files and help
 
-Indexes and render records live in `~/.cache/framx`. Set `FRAMX_CACHE` to move them. An index uses file path, size and modification time, so moving or editing the source requires a new index. A speech render writes its timed words to `clip.words.json` for `clip.mp4`. A dry run also writes word timings. Captions are available as an SRT beside the render when present.
+Indexes, render records and unsaved Studio changes live in `~/.cache/framx`. Set `FRAMX_CACHE` to move them. An index uses file path, size and modification time, so moving or editing the source requires a new index. A speech render writes its timed words to `clip.words.json` for `clip.mp4`. A dry run also writes word timings. Captions are available as an SRT beside the render when present.
 
 Run `framx --help` or `framx <command> --help` for arguments. `framx skill --list` lists bundled editing guides, `framx skill --ref captions` reads one, and `framx skill --install DIR` installs the skill for another client.

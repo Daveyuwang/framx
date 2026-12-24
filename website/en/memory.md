@@ -14,7 +14,7 @@ A rule inferred from one recording stays in **Suggestions**. It moves to **Saved
 
 Expand the review count beside a learned rule to see the source clips. In **Suggestions**, inspect a proposed rule before you keep it. Choose **Dismiss** to hide it. If the supporting evidence still applies, you can restore it under **Dismissed**.
 
-For a setting such as caption style, each source contributes its latest choice. A suggestion needs at least two matching sources and a strict majority among those that changed the setting.
+For a setting such as caption style, each source contributes its latest choice. A suggestion needs at least two matching sources and a strict majority among those that changed the setting. Once you keep a setting, such as captions, loudness or a closing fade, the first version of your next video starts with it.
 
 ## Pause or change a rule {#manage}
 
@@ -24,4 +24,4 @@ In **New clip**, enter the purpose and expand the saved rules to see the confirm
 
 ## Keep an example {#reference}
 
-In the editor, open **Settings → Use as reference** on a saved cut. Add a reason such as “Leave one beat after the question”. Find it again in **Memory → References**. **Activity** lists recent reviews and recurring issues.
+In the editor, open **Settings → Use as reference** on a saved cut. Add a reason such as “Leave one beat after the question”. If the film is cut to music, framx also keeps its tempo and the length of each shot in beats, and your agent can cut the next video in the same rhythm. Find it again in **Memory → References**. **Activity** lists recent reviews and recurring issues.

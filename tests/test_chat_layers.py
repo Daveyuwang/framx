@@ -5,14 +5,15 @@ import json
 import re
 import subprocess
 import sys
+from pathlib import Path
 from unittest import mock
 
 from mcp import Client
 import numpy as np
 from PIL import Image
 
-from framx import headless, media, render, review, server, smart_copy, timeline
-from tests.helpers import IsolatedTestCase, make_music, make_video
+from framx import captioning, cli, headless, media, render, review, server, timeline
+from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
 class TestChatLayers(IsolatedTestCase):
@@ -71,7 +72,7 @@ class TestChatLayers(IsolatedTestCase):
         self.assertTrue(title["same_audio_packets"])
         saved = review.record(labelled)
         self.assertEqual(saved["request"]["overlays"][0], args)
-        self.assertIn(r"\fad(0,200)", render.script(saved["timeline"], [], render.caption_look(saved["timeline"])))
+        self.assertIn(r"\fad(0,200)", captioning.script(saved["timeline"], [], captioning.caption_look(saved["timeline"])))
         copy = self.root / "copy.mp4"
         with mock.patch.object(render, "_encode", side_effect=AssertionError("a copy must not re-encode")):
             result = headless.edit_video(copy, video=labelled, sidecars="none", check="media")
@@ -98,7 +99,6 @@ class TestChatLayers(IsolatedTestCase):
 
     def test_replace_only_the_mix_then_caption_only_the_new_voice(self):
         from framx import sound
-        from tests.helpers import make_index, sample_words
         bed = make_music(self.root / "bed.wav")
         voice = make_video(self.media_dir / "guide.mp4", tone_hz=715)
         audio = {"source": str(voice), "role": "voice", "replace": True}
@@ -163,6 +163,10 @@ class TestChatLayers(IsolatedTestCase):
                 self.assertEqual(r["media"]["audio"], not change.get("mute"))
                 self.assertIn("Video packets", headless.summary(r))
                 self.assertEqual(review.record(output)["request"]["video"][0]["source"], self.clip)
+        # Many recordings leave the shape of their pixels open, and some use the full range of levels.
+        phone = self.media_dir / "phone.mp4"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-i", self.clip, "-vf", "format=yuvj420p,setsar=0", "-c:v", "libx264", str(phone)], check=True)
+        self.assertTrue(headless.edit_video(self.root / "phone.mp4", **{**args, "video": str(phone)}, loudness=-17)["same_video_packets"])
         for i, change in enumerate(({"trim": [.2, .2]}, {"add_text": {"text": "Hello"}}, {"size": "320x240"},
                                     {"region": [.1, .1, .8, .8]}, {"fps": "24"})):
             output = self.root / f"changed{i}.mp4"
@@ -203,14 +207,15 @@ class TestChatLayers(IsolatedTestCase):
         from framx import sound
         raw = self.root.resolve() / "raw.mp4"
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=9", "-f", "lavfi",
-                        "-i", "aevalsrc=0.3*sin(2*PI*(200+60*t)*t):s=48000:d=9", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "30",
+                        "-i", "aevalsrc=0.3*sin(2*PI*(200+60*t)*t):s=48000:d=9", "-vf", media.bt709(), "-c:v", "libx264", "-g", "30",
                         "-c:a", "aac", str(raw)], check=True)
         saved = self.root / "saved.mp4"
         headless.edit_video(saved, video=raw, cuts=[[0, 4], [5, 9]], add_text={"text": "Harbour", "end": 3}, sidecars="none", check="media")
 
         def pictures(path, a=0, b=None):
-            rows = smart_copy._decoded(path, None)[a:b]
-            return [row.rsplit(",", 1)[1] for row in rows]
+            rows = media.capture([media.ffmpeg(), "-v", "error", "-i", str(path), "-map", "0:v:0", "-f", "framemd5", "-"],
+                                 text=True, check=True).stdout.splitlines()
+            return [row.rsplit(",", 1)[1] for row in rows if not row.startswith("#")][a:b]
 
         for name, source in (("raw", raw), ("saved", saved)):
             out = self.root / f"{name} part.mp4"
@@ -253,11 +258,18 @@ class TestChatLayers(IsolatedTestCase):
         """Requests that were refused in recorded sessions although each had one reading."""
         plan = lambda **a: headless.edit_video(self.root / "plan.mp4", dry_run=True, **a)
         saved = lambda **a: headless.edit_video(self.out, sidecars="none", check="media", **a) and review.record(self.out)["request"]
-        shots = {"video": [{"source": self.clip, "in": 0, "out": 1, "volume": .5}, {"source": self.clip, "in": 1, "out": 2, "volume": 0}],
+        shots = {"video": [{"source": self.clip, "in": 0, "out": 1, "volume": .5}, {"source": self.clip, "in": 1, "out": 2, "volume": 0, "transition": .5}],
                  "size": "320x180"}
         request = saved(timeline=shots, fps=24)
         self.assertEqual((request["fps"], request["video"][0]["gain"], request["video"][1]["mute"]), (24, -6.02, True))
+        self.assertEqual(request["video"][1]["transition"], {"type": "fade", "duration": .5})
         self.assertNotIn("volume", request["video"][0])
+        # One change to the saved edit takes the same words. A new volume replaces the level that was saved.
+        version = headless.prepare_edit(self.out)["version"]
+        change = lambda replace: {x["path"]: x["after"] for x in plan(base=self.out, version=version, replace=replace)["edits"]}
+        self.assertEqual(change({"/video/1/transition": .4}), {"/video/1/transition/duration": .4})
+        self.assertEqual(change({"/video/0/volume": 2}), {"/video/0/gain": 6.02})
+        self.assertEqual(change({"/video/1/volume": .5}), {"/video/1/gain": -6.02, "/video/1/mute": False})
         with self.assertRaisesRegex(ValueError, "Give one"):
             plan(timeline={**shots, "fps": 30}, fps=24)
         self.assertTrue(plan(timeline={"video": [{"source": self.clip}]}, mute=True)["muted"])
@@ -285,16 +297,31 @@ class TestChatLayers(IsolatedTestCase):
     def test_corrections_in_mcp_and_cli(self):
         async def main():
             async with Client(server.mcp) as client:
-                for bad, hint in [({"fit": "covr"}, "Did you mean cover?"), ({"captons": True}, "Did you mean captions?"),
-                                  ({"overwrite": True}, "fresh output"), ({"caption_file": "/a.ass"}, "inside timeline"), ({"video": "undefined/foo"}, "absolute path for video")]:
+                for bad, hint in [({"fit": "covr"}, "Did you mean cover?"), ({"captons": True}, "Did you mean captions?"), ({"remove_fillers": True}, 'remove="fillers"'),
+                                  ({"overwrite": True}, "fresh output"), ({"caption_file": "/a.ass"}, "inside timeline"), ({"video": "undefined/foo"}, "absolute path for video"),
+                                  ({"output": str(self.root / "sound.wav"), "video": self.clip}, "file needs remove_silence, voice_clean")]:
                     r = await client.call_tool("edit_video", {"output": str(self.out), **bad})
                     self.assertTrue(r.is_error)
                     self.assertIn(hint, r.content[0].text)
+                for tool, more in (("frames", {"times": [1]}), ("review", {})):
+                    r = await client.call_tool(tool, {"video": str(self.root / "moved.mp4"), **more})
+                    self.assertIn("moved.mp4: no such file", r.content[0].text)
                 reply = await client.call_tool("edit_video", {"video": self.clip, "output": str(self.out),
                                                             "overlays": {"text": "Lunch"}, "pictures": False})
                 self.assertFalse(reply.is_error, reply.content[0])
+                # A field of the timeline can also stand beside it, and a search looks in the finished movie.
+                faded = str(self.root / "faded.mp4")
+                await client.call_tool("edit_video", {"timeline": {"video": [{"source": self.clip}]}, "fade_out": .5, "output": faded, "pictures": False})
+                self.assertEqual(review.record(faded)["request"]["fade_out"], .5)
+                make_index(Path(faded), sample_words())
+                for how in ({"mode": "transcript"}, {"query": "build"}):
+                    reply = await client.call_tool("prepare_edit", {"video": faded, "pictures": False, **how})
+                    self.assertEqual(reply.structured_content["mode"], "speech")
         asyncio.run(main())
         cmd = [sys.executable, "-m", "framx", "prepare-edit", "--video", str(self.out), "--json"]
         result = json.loads(subprocess.check_output(cmd))
         self.assertEqual(result["timeline"]["overlays"][0]["text"], "Lunch")
         self.assertNotEqual(subprocess.run([*cmd, str(self.out)], capture_output=True).returncode, 0)
+        for bad in "[[0, 1]", "cuts.json":
+            with self.assertRaisesRegex(ValueError, "--cuts needs JSON or a file. '.*' is neither a JSON file nor valid JSON. Expecting"):
+                cli._argument(bad, "cuts")

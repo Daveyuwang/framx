@@ -6,7 +6,7 @@ import sys
 import numpy as np
 from PIL import Image
 
-from framx import app, capcheck, export, headless, media, motion, render, server, visual
+from framx import app, export, headless, media, motion, picture_checks, render, server, visual
 from tests.helpers import IsolatedTestCase
 
 
@@ -89,7 +89,7 @@ class TestScreenRecording(IsolatedTestCase):
         np.testing.assert_allclose(track["cuts"], [3, 6], atol=1/track["rate"])
 
     def test_overlay_and_its_check_start_on_the_same_held_picture(self):
-        first = capcheck.first_picture({"path": self.src, "still": False, "in": 4.2})
+        first = picture_checks.first_picture({"path": self.src, "still": False, "in": 4.2})
         self.assertEqual(first.mean((0, 1)).argmax(), 1)
         for label, extra, length, expected in [
             ("once", {}, 3, [1]*54 + [2]*36),

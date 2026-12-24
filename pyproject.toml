@@ -16,14 +16,13 @@ classifiers = [
 ]
 dependencies = [
     "httpx>=0.28",
-    "imageio-ffmpeg>=0.6",
+    "imageio-ffmpeg>=0.8.2",  # FFmpeg 9.0. The filters of framx are written for it
     "mcp>=2.3,<3",
     "mlx-whisper>=0.4.3",
     "numpy>=1.26",
     "opencv-python>=4.8",
     "Pillow>=10.1",
     "pyyaml>=6",
-    "scenedetect>=0.7",
 ]
 
 [project.optional-dependencies]

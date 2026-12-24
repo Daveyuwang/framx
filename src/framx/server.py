@@ -7,9 +7,11 @@ import math
 import os
 import re
 import secrets
+import signal
 import subprocess
 import sys
 import threading
+import time
 import traceback
 from concurrent.futures import CancelledError
 from contextvars import ContextVar
@@ -28,13 +30,14 @@ from mcp_types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import Field, StrictBool, StrictFloat
 
 from . import __version__, contract, edit
-from . import feedback as fb
+from . import briefing, edit_log, memory, reference_cuts
 from . import interact
 from . import usage
 from .jobs import CURRENT_JOB, JobManager, current_cancel
 from .mcp_app import APP_ONLY_META, REVIEW_META, make_apps_extension, review_card_payload
 from .mcp_skills import FramxSkillsExtension
 from .mcp_tasks import FramxTasksExtension, disabled_tools
+from .media import IMAGES
 
 INSTRUCTIONS = """Times are in seconds. Always pass absolute paths. Use edit_video directly for known edits, prepare_edit for discovery.
 Start with profile (framx://profile) only for personal preferences. For external changes call adopt.
@@ -94,11 +97,13 @@ class FramxServer(MCPServer):
         if schema and isinstance(arguments, dict):
             unknown = sorted(set(arguments) - schema.get("properties", {}).keys())
             if unknown:
-                raise ToolError(contract.argument_error(name, unknown, schema["properties"]))
+                arguments = contract.inside_timeline(arguments, unknown)
+                if not arguments:
+                    raise ToolError(contract.argument_error(name, unknown, schema["properties"]))
             if name in ("prepare_edit", "edit_video", "deliver_versions", "render"):
                 try:
-                    for field in arguments.keys() & contract.EDIT_OPTIONS.keys():
-                        contract.valid_option(field, arguments[field])
+                    arguments = {**arguments, **{field: contract.valid_option(field, arguments[field])
+                                                 for field in arguments.keys() & contract.EDIT_OPTIONS.keys()}}
                 except ValueError as error:
                     raise ToolError(str(error)) from None
         return await super().call_tool(name, arguments, context)
@@ -159,7 +164,7 @@ Cuts = Annotated[list[list[float]], Field(description="[start, end] pairs in sec
     mime_type="text/plain",
 )
 def profile_resource() -> str:
-    return fb.profile_text(None)
+    return briefing.profile_text(None)
 
 
 def progress(ctx: Context | None):
@@ -215,6 +220,42 @@ def tool(**kw):
     return deco
 
 
+WORKING = set()  # what stops each piece of work in progress
+
+
+async def stoppable(work, *args, **kwargs):
+    """Run work(..., cancel=event) in a thread. When the host cancels the call, the event tells it to stop: without that
+    it would go on and publish its file."""
+    cancel = current_cancel() or threading.Event()
+
+    def run():
+        WORKING.add(cancel)
+        try:
+            return work(*args, cancel=cancel, **kwargs)
+        finally:
+            WORKING.discard(cancel)
+    try:
+        return await anyio.to_thread.run_sync(run, abandon_on_cancel=True)
+    except anyio.get_cancelled_exc_class():
+        cancel.set()
+        raise
+
+
+def stop_working(signum, frame):
+    """End the server as its host asks, but let the work in progress stop first and take its unfinished files away. The
+    main thread cannot wait for it, because the work reports its progress there."""
+    signal.signal(signum, signal.SIG_DFL)
+    for cancel in list(WORKING):
+        cancel.set()
+
+    def leave():
+        end = time.monotonic() + 5
+        while WORKING and time.monotonic() < end:
+            time.sleep(.05)
+        os.kill(os.getpid(), signum)
+    threading.Thread(target=leave, daemon=True).start()
+
+
 def _edit_result(fn, pictures, listen_from, **kwargs):
     from . import headless
     selected = []
@@ -245,7 +286,7 @@ async def prepare_edit(video: Video, ctx: Context, mode: contract.Mode = "auto",
                        query: str = "", purpose: str | None = None, offset: int = 0, limit: int = 24, words: bool = False,
                        pictures: bool = True, listen_from: float | Literal["match"] | None = None,
                        marks: dict | None = None) -> CallToolResult:
-    """Find moments to edit. Auto opens saved tracks, transcribes speech or shows shots on silent footage.
+    """Find moments to edit. Auto opens saved tracks, transcribes speech or shows shots where nobody speaks.
     Use words=true to cut inside a sentence. query finds passages or tagged shots. Shots skips transcription.
     Timeline returns fields and version. marks={"version":"…","frames":[{"frame":15,"point":[0.2,0.4]}]}
     identifies active layers at up to eight frames. Points are fractions from top left. Indices and offsets start at 0.
@@ -253,9 +294,9 @@ async def prepare_edit(video: Video, ctx: Context, mode: contract.Mode = "auto",
     from . import headless
     if not Path(video).is_absolute():
         raise ValueError("Use an absolute path for video.")
-    return await anyio.to_thread.run_sync(functools.partial(
+    return await stoppable(
         _edit_result, headless.prepare_edit, pictures, listen_from, video=video, mode=mode, query=query,
-        purpose=purpose, offset=offset, limit=limit, words=words, marks=marks, report=progress(ctx), cancel=current_cancel()))
+        purpose=purpose, offset=offset, limit=limit, words=words, marks=marks, report=progress(ctx))
 
 
 @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=False))
@@ -265,55 +306,61 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      region: Annotated[list[float] | Literal["active"] | None, Field(description='Source crop [x,y,w,h] in fractions, or "active" to remove black bars and retain a detected corner mark.')] = None,
                      quotes: Annotated[list[str] | dict[str, str] | None, Field(description='One inclusive speech range {"from":"opening words","through":"closing words"}. Omit either to keep that end of the movie. A list selects separate exact passages.')] = None,
                      selection: dict | None = None, max_pause: float | None = None,
-                     remove: list[list[float]] | dict | None = None,
+                     remove: Annotated[str | list[list[float] | str] | dict | None, Field(description='Seconds to drop, e.g. [[4,6.5]]. "fillers" drops every um and uh, and hears each cut to spare the words beside it.')] = None,
                      remove_silence: Annotated[StrictBool | dict | None, Field(description='No transcript. true or {"threshold_db":-38,"min_silence":0.6,"padding":0.12}.')] = None,
                      stabilize: Annotated[StrictBool | None, Field(description="Reduce handheld shake on moving clips.")] = None,
                      look: Annotated[dict | None, Field(description='{"brightness":0,"contrast":1,"saturation":1,"gamma":1,"lut":"/film.cube"}. Give only changes.')] = None,
+                     hide: Annotated[Literal["faces"] | list | None, Field(description='"faces" blurs every face, found on this Mac, also in later cuts and sizes. [{"box":[0.6,0.05,0.35,0.06],"start":3,"end":8}] blurs that area of the given video, in fractions and seconds. [] shows everything again.')] = None,
                      voice_clean: Annotated[StrictBool | None, Field(description="Clean speech, default -16 LUFS. Also accepts sound-only output WAV, M4A, MP3 or FLAC with video as input.")] = None,
                      max_duration: float | None = None, max_bytes: Annotated[int, Field(strict=True, gt=0)] | None = None,
                      speed: float | None = None, retime_to: float | None = None,
+                     smooth: Annotated[StrictBool | None, Field(description="Draw the pictures that slow motion lacks, so that it moves in every frame.")] = None,
                      direction: Annotated[contract.Direction | None, Field(description='On video, reverse cuts or play them forward then back once (pingpong). retime_to sets total seconds.')] = None,
-                     mute: Annotated[bool, Field(description="Silent video without an audio track. With audio, only that sound plays.")] = False,
+                     mute: Annotated[bool | list[str | list[float]], Field(description='true for a silent video without an audio track. With audio, only that sound plays. ["big shot",[12.3,12.8]] silences those words each time they are said, or those seconds of the given video. Picture and music play on.')] = False,
                      loudness: Annotated[StrictBool | StrictFloat | None, Field(description="false keeps the input level (default on a cut) or set -40 to -5 LUFS.")] = None,
                      fps: Annotated[float | str | None, Field(description='Output rate, e.g. 24, "30000/1001" or "source". A sped-up single recording can rise to 60 fps.')] = None,
                      timeline: Annotated[dict | None, Field(description='Complete timeline. {"size":"1280x720","video":[{"source":"/a.mov","in":2,"out":5},{"title":["Next"],"duration":2,"motion":{"style":"orbit"}}]}. Styles include marquee, ripple, stack and wave (sync="mix" with timeline.audio).')] = None,
                      panels: Annotated[dict | None, Field(description='Split screen instead of timeline. {"clips":[{"source":"/a.mov","in":0,"out":3},{"source":"/b.mov","in":2,"out":5}],"layout":"columns","sound":1}. Also rows or four in a grid. Use sound=null for silent. On video: {"order":[1,0]} swaps panels. add_text accepts panel (0-based).')] = None,
                      base: str | None = None, version: str | None = None,
+                     unsaved: Annotated[StrictBool, Field(description="Build on what the user changed in Studio and has not saved.")] = False,
                      flatten: Annotated[bool, Field(description="Discard editable tracks and re-encode the baked file. Leave false to preserve unchanged sound, shots and subtitles.")] = False,
-                     layout: Annotated[dict | None, Field(description='Per-shot framing for a new size. E.g. fit="auto" with {"video":{"0":{"focus":[0.7,0.5]}}} fills a detail shot and fits the rest. Indices start at 0.')] = None,
+                     layout: Annotated[dict | None, Field(description='Per-shot framing for a new size. E.g. fit="auto" with {"video":{"0":{"focus":[0.7,0.5]}}} places the crop of the first shot. Indices start at 0.')] = None,
                      music_bed: Annotated[contract.MusicBed | None, Field(description="For a music-only video, play its original music continuously across picture cuts. Keep the start or end of the song and fade the cut edge.")] = None,
                      add_text: Annotated[dict | list[dict] | None, Field(description='{"text":"Hi","position":"top-left","end":3} or list. start/end or last in seconds or shot (0-based or "last"). Corners, top, bottom, center, [x,y], size (fraction or px), color, background, bold, fade. On saved video, check copied_frames for verified unchanged pictures outside the title.')] = None,
-                     overlays: Annotated[dict | list[dict] | None, Field(description='Append layers. {"image":"/logo.png","box":[0.72,0.06,0.2,0.1],"fade":[0.4,0]}. For B-roll use source, in, start, end. Box fractions. Fade seconds in/out.')] = None,
+                     overlays: Annotated[dict | list[dict] | None, Field(description='Append layers. {"image":"/logo.png","box":[0.72,0.06,0.2,0.1],"fade":[0.4,0]}. B-roll takes source, in, start, end and fills the frame around its subject. Box fractions. Fade seconds in/out.')] = None,
                      audio: Annotated[dict | list[dict] | None, Field(description='Add sound. {"source":"/song.wav","role":"music","fade_out":1}. Roles music, voice, effect. Set replace=true inside one audio object to replace the mix.')] = None,
                      replace_text: Annotated[list[str] | None, Field(description='["Old", "New"] replaces one exact phrase in a saved title, motion label or written subtitle.')] = None,
-                     replace: dict | None = None, rules: dict | None = None, captions: bool | None = None,
-                     caption_style: Annotated[dict | None, Field(description='{"position":0.73,"size":0.9}. Bottom edge 0.1–1 (≤0.73 on phones). Size 0.5–2. preset: clean, bold-box, karaoke-highlight, word-pop, bilingual-stack. Use speech or words_file (.words.json).')] = None,
-                     subtitles: Annotated[list[dict] | None, Field(description='Written subtitles in output seconds, e.g. [{"start":0,"end":2,"text":"Hello"}]. For automatic speech captions use captions=true alone.')] = None,
+                     replace: Annotated[dict | None, Field(description='With base and version, sets or adds values by path, e.g. {"/video/0/out":4,"/fade_out":1}. null takes out an overlay, sound or subtitle.')] = None,
+                     rules: dict | None = None, captions: bool | None = None,
+                     caption_style: Annotated[dict | None, Field(description='{"preset":"bold-box","size":0.9}. Lines keep clear of text in the picture. position (bottom edge 0.1–1, ≤0.73 on phones) fixes them all. Size 0.5–2. preset: clean, bold-box, karaoke-highlight, word-pop, bilingual-stack. Word effects follow speech, subtitles or a words_file (.words.json).')] = None,
+                     subtitles: Annotated[list[dict] | str | None, Field(description='Written subtitles drawn on the picture, in output seconds, e.g. [{"start":0,"end":2,"text":"Hello"}]. Or an .srt, .vtt or .ass path timed to the given video. For automatic speech captions use captions=true alone.')] = None,
+                     subtitle_tracks: Annotated[list[dict] | None, Field(description='Tracks viewers switch on, e.g. [{"source":"/en.srt","language":"en"},{"source":"/ja.srt","language":"ja"}], timed to the given video. source="speech" writes what is said. They follow later cuts. The same language replaces a track, [] removes all.')] = None,
                      size: str | None = None, fit: contract.Fit | None = None,
                      codec: Annotated[contract.Codec | None, Field(description='h264, hevc or copy. copy keeps the original packets, for a sound-only edit or one range that starts on a keyframe.')] = None,
-                     purpose: str | None = None, dry_run: bool = False, preview_times: list[float] | None = None,
+                     purpose: Annotated[str | None, Field(description="Where a new clip goes, e.g. LinkedIn reel. It starts from the settings the user keeps for that.")] = None,
+                     dry_run: bool = False, preview_times: list[float] | None = None,
                      sidecars: contract.Sidecars = "srt",
                      check: contract.Check = "auto", pictures: bool = True,
                      listen_from: float | None = None) -> CallToolResult:
     """Make or revise an MP4 to a new path. video reopens saved layers. Pass video and output alone for an editable copy. cuts=[[1,4]] keeps seconds 1–4,
     remove drops them. Or use quotes, selection={"transcript":"ID","sentences":[3,6]} or base+version
-    with replace={"/video/0/out":4}. Use timeline for multiple sources. size WxH, 9:16, 16:9, 1:1 or 4:5.
+    with replace. Use timeline for multiple sources. size WxH, 9:16, 16:9, 1:1 or 4:5.
     max_bytes caps the file. sidecars=none for movie only. dry_run plans. preview_times picks 1–6 output
     times even in a plan. Auto checks media, sound and written cues. Full adds a slow editorial review. Inspect pictures."""
     from . import headless
     for field, path in (("output", output), ("video", video), ("base", base)):
         if path is not None and not Path(path).is_absolute():
             raise ValueError(f"Use an absolute path for {field}. Resolve the working directory first.")
-    return await anyio.to_thread.run_sync(functools.partial(
+    return await stoppable(
         _edit_result, headless.edit_video, pictures, listen_from, output=output, video=video, cuts=cuts, trim=trim, region=region, order=order, quotes=quotes,
         max_duration=max_duration, max_bytes=max_bytes, speed=speed, retime_to=retime_to, fps=fps,
         direction=direction, mute=mute, loudness=loudness, codec=codec, preview_times=preview_times,
         max_pause=max_pause, selection=selection, remove=remove, remove_silence=remove_silence, voice_clean=voice_clean,
-        add_text=add_text, music_bed=music_bed, caption_style=caption_style, stabilize=stabilize, look=look,
-        layout=layout, flatten=flatten, base=base, version=version, replace=replace, replace_text=replace_text,
+        add_text=add_text, music_bed=music_bed, caption_style=caption_style, stabilize=stabilize, look=look, hide=hide, smooth=smooth,
+        layout=layout, flatten=flatten, base=base, version=version, unsaved=unsaved, replace=replace, replace_text=replace_text,
         rules=rules, timeline=timeline, panels=panels, overlays=overlays, audio=audio,
-        captions=captions, subtitles=subtitles, size=size, fit=fit, purpose=purpose, dry_run=dry_run, check=check, sidecars=sidecars,
-        report=progress(ctx), cancel=current_cancel()))
+        captions=captions, subtitles=subtitles, subtitle_tracks=subtitle_tracks, size=size, fit=fit, purpose=purpose, dry_run=dry_run, check=check, sidecars=sidecars,
+        report=progress(ctx))
 
 
 @tool(annotations=ToolAnnotations(idempotentHint=True))
@@ -338,9 +385,7 @@ async def index_video(
     Reuses the index unless names, cloud or speech change a stage. Captions use the detected main language.
     Other dialogue stays in the transcript and needs separate subtitles."""
     from .index import build, summary
-    rep = progress(ctx)
-    meta = await anyio.to_thread.run_sync(functools.partial(build, video, names, cloud, rep, speech, other_languages, language,
-                                                            cancel=current_cancel(), wait=False))
+    meta = await stoppable(build, video, names, cloud, progress(ctx), speech, other_languages, language, wait=False)
     if meta.get("width"):  # the app's library lists the videos an agent indexed, as it lists the ones the user added
         from .app import add_video
         try:
@@ -454,10 +499,9 @@ async def _mcp_search(
     order of their scores carries meaning. The extra's first use downloads its model (about 1.5 GB), and a video
     indexed before it was installed reads its pictures on its first search (up to about half a minute for ten
     minutes of 1080p H.264, longer for AV1)."""
-    rep, cancel = progress(ctx), current_cancel()
     if not ranges and not hold:
-        return await anyio.to_thread.run_sync(lambda: search(video, query, top, context, rep, cancel))
-    found = await anyio.to_thread.run_sync(lambda: ranged(video, query, ranges, hold, rep, cancel))
+        return await stoppable(search, video, query, top, context, progress(ctx))
+    found = await stoppable(ranged, video, query, ranges, hold, progress(ctx))
     return [found.text()] + ([Image(data=found.sheet, format="jpeg")] if found.sheet else [])
 
 
@@ -487,7 +531,7 @@ def frames(
 
 MEDIA = {".mp4": "video", ".mov": "video", ".m4v": "video", ".mkv": "video", ".webm": "video", ".avi": "video",
          ".mp3": "sound", ".wav": "sound", ".m4a": "sound", ".aac": "sound", ".flac": "sound", ".ogg": "sound", ".aiff": "sound",
-         ".png": "picture", ".jpg": "picture", ".jpeg": "picture", ".webp": "picture", ".gif": "picture", ".heic": "picture"}
+         **dict.fromkeys(IMAGES, "picture")}
 
 
 @tool(annotations=READ)
@@ -509,14 +553,7 @@ async def self_review(video: str, goal: str, agent: Literal["codex", "claude"], 
     from .self_review import review_copy
     if not Path(video).is_absolute() or not Path(output).is_absolute():
         raise ValueError("Give absolute paths for the original and the new preview.")
-    cancel = current_cancel() or threading.Event()
-    try:
-        result = await anyio.to_thread.run_sync(
-            functools.partial(review_copy, video, goal, agent, output, cancel=cancel, original_brief=original_brief),
-            abandon_on_cancel=True)
-    except anyio.get_cancelled_exc_class():
-        cancel.set()
-        raise
+    result = await stoppable(review_copy, video, goal, agent, output, original_brief=original_brief)
     result["calls"] = len(result.pop("turns"))
     return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
 
@@ -546,7 +583,7 @@ def media(path: Annotated[str, Field(description="absolute path of a file, or of
     """What a file is (video, sound or picture: length, size, frame rate, whether it has sound, its codecs,
     whether it is indexed), or the media files in a folder, so you know what there is to edit with."""
     from . import records, sequence
-    from .media import group_media, inspect_sequence_pattern, is_sequence_pattern, probe
+    from .media import group_media, inspect_sequence_pattern, is_sequence_pattern, probe, size_text
     p = Path(path).expanduser()
     if not p.exists():
         if is_sequence_pattern(p):
@@ -600,7 +637,7 @@ def media(path: Annotated[str, Field(description="absolute path of a file, or of
             continue
         kind = MEDIA.get(f.suffix.lower()) or ("video" if i["width"] and i["duration"] else "picture" if i["width"] else "sound")
         bits = [kind] + ([f"{i['duration']:.2f} s"] if i["duration"] and kind != "picture" else []) \
-            + ([f"{i['width']}x{i['height']}"] if i["width"] else []) \
+            + ([size_text(i)] if i["width"] else []) \
             + ([f"{i['fps']:g} fps"] if i["fps"] and kind == "video" else []) \
             + (["with sound" if i["audio"] else "no sound"] if kind == "video" else []) + ([i["format"]] if i["format"] else [])
         if kind == "video":
@@ -660,7 +697,7 @@ def shots(
             m, unmeasured = None, f"\nnot measured: {e}"
         said = {x["i"]: motion.phrase(x, m["ranked"]) for x in m["shots"]} if m else {}
         listing = f"{Path(video).name}: {len(inside)} shots (number, start-end, length):\n" + "\n".join(
-            f"{s['i'] + 1}. {edit.fmt(s['s'])}-{edit.fmt(s['e'])} {s['e'] - s['s']:.1f} s"
+            f"{s['i'] + 1}. {edit.fmt(s['s'])}-{edit.fmt(s['e'])} {s['e'] - s['s']:.1f} s" + (" (~ dissolve or fade)" if s.get("approximate") else "")
             + (f" [{said[s['i']]}]" if said.get(s["i"]) else "")
             + (f": {edit.seen(s, 80)}" if s.get("tags") else "") for s in inside) + unmeasured
     out = [listing + (f"\nshowing the first 60 of {total_marks}: call again with start for the rest" if total_marks > 60 else "")]
@@ -750,7 +787,7 @@ def plan_cuts(
     that points back to something said before the clip, overlaps, unsure words, wrong length, far longer
     than the user keeps for this purpose)."""
     p = edit.plan(edit.Index(video), cuts, target, whole_sentences)
-    if not target and (why := fb.too_long(purpose, p["length"])):
+    if not target and (why := memory.too_long(purpose, p["length"])):
         p["problems"].append(why)
     return edit.plan_report(p)
 
@@ -760,7 +797,9 @@ TIMELINE = """any other edit, as one object:
  "loudness": -14, "fade_in": 0, "fade_out": 0, "filters": "ffmpeg video filters for the whole picture",
  "snap": "beats"|"bars", "caption_style": {"keywords": ["life calendar"]}}
 video plays in order; each clip is one of
-  {"source": file, "in": s, "out": s}       part of a video; also "speed" (0.1 to 100), "reverse", "gain" dB, "mute"
+  {"source": file, "in": s, "out": s}       part of a video; also "speed" (0.1 to 100), "reverse", "gain" dB, "mute",
+                                             "mute_at": [[s, s], ...] (silent parts, in source seconds, also on overlays and audio),
+                                             "smooth": true (draws the pictures that slow motion lacks, also on video overlays)
   {"source": file, "at": s, "duration": s}  one frame, held
   {"image": file, "duration": s}  {"color": "#101014", "duration": s}
   {"title":[lines],"duration":s} "background": "blur" (preceding frame) or colour. On a colour optionally add
@@ -777,10 +816,13 @@ zoom], "start": s, "land": s, "ease": "ease_in"|"ease_out"|"ease_in_out"|"linear
 clip's picture, in seconds of the clip; see references/timelines.md).
 Clips and media overlays take "filters" then "region" [x,y,w,h] to crop the
 input in fractions from top left before fitting.
+"hide": "faces" on the timeline, a clip or a media overlay blurs every face. A list on a clip or an overlay adds areas of its
+picture, ["faces", {"box": [x, y, w, h], "in": s, "out": s}], in fractions and source seconds. [] shows all of it.
 overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "top"|"center"|"bottom"|"top-left"|"top-right"|"bottom-left"|"bottom-right"|[x, y],
   "size": 0.06, "color": "#FFFFFF", "background": "#000000AA", "fade": 0.2} or {"image"|"source": file, "start": s,
-  "end": s, "box": [x, y, width, height], "fit": "contain"|"cover", "opacity": 1, "fade": 0.2, "mute": true,
+  "end": s, "box": [x, y, width, height], "fit": "contain"|"cover" ("focus": [x, y])|"auto", "opacity": 1, "fade": 0.2, "mute": true,
   "blend": "normal"|"multiply"|"screen"|"add", "filters": ffmpeg video filter chain applied before fitting}.
+  "fit": "auto" is for a cutaway over the whole frame: a crop around its subject, or all of it on its own background.
   Media blend modes use SDR RGB and respect source alpha, opacity and fades. VP8/VP9 WebM overlays keep their alpha.
   To move or resize a media overlay, give "box": {"from": [x, y, width, height], "to": [...], "ease": "linear"|
   "ease_out"|"ease_in_out", "during": [s, s]}: it is at "from" until "during" starts (output seconds, the
@@ -800,26 +842,28 @@ audio, in output seconds: {"source": file, "start": s, "in": s (where in the fil
   Each track's filters act after speed and looping, before gain, ducking and loudness.
   For indexed voice or the first music track with snap, use start, in and speed for timing. Simple EQ,
   volume, pan, fade and compression keep source timestamps. Apply other chains to a new file first.
-  You cannot hear a file, so set music by "under": it then sits that many dB under the voices (clip sound and
-  voice tracks), measured as loudness; 18 is a quiet bed, 10 is present. With "duck" it rises by that depth where
-  no voice plays. Music that gives no level sits 18 under, or what the user's profile keeps. "gain": dB sets a
-  level by hand instead, and is what applies when no voice plays at all.
+  You cannot hear a file, so set music by "under": it then sits that many dB under the voices (clip sound and voice
+  tracks, else a talk on screen), measured as loudness; 18 is a quiet bed, 10 is present. With "duck" it rises by
+  that depth where no voice plays. Music that gives no level sits 18 under, or what the user's profile keeps.
+  "gain": dB sets a level by hand instead, and is what applies when no voice plays at all.
   To keep a voice going under other pictures (a cutaway), mute or leave out its clip there and add the same
   file under audio with "role": "voice": it is captioned like a clip. Start it where the clip's out point plays
   (the clip's start plus (out - in) / speed), with "in" at the out point, so nothing is heard twice.
 "snap" aligns cuts with beats or bars of the first music track, moving the preceding clip end up to half a beat.
 Running time rounds to frames without drift. Sound is sample-accurate. "loudness" sets LUFS (null preserves
 levels).
-Captions use indexed clips and voice tracks. Two rows of outlined white type with a soft shadow, active word
-yellow (Chinese and Japanese use PingFang without highlight). For 9:16 allow room for player text and buttons.
+Captions use the speech in clips and voice tracks, else a talk on screen in a split screen or an overlay. Two rows
+of outlined white type with a soft shadow, active word yellow (Chinese and Japanese use PingFang without highlight).
+For 9:16 allow room for player text and buttons.
 "caption_style" accepts "preset" (clean, bold-box, karaoke-highlight, word-pop or bilingual-stack), "keywords"
 (short phrases to mark instead of active words), "highlight" (colour or false), "color", "background" (box),
 "font" (installed family such as Arial Black, Arial, Helvetica Neue, Avenir Next, Futura, Georgia, PingFang SC
-or Hiragino Sans GB), "size" (scale), "position" (bottom edge 0.1 to 1, at most 0.73 on a phone), "area"
-([left,right] width fractions). null restores defaults. Text at "bottom" avoids captions. Watch for overlaps.
+or Hiragino Sans GB), "size" (scale), "position" (bottom edge of every line, 0.1 to 1, at most 0.73 on a phone. Without it, lines keep
+clear of text in the footage), "area" ([left,right] width fractions). null restores defaults. Text at "bottom" avoids captions.
 Use fix_words for indexed speech or "caption_words" with a .words.json path for edited output-time words.
-Write translations and other "subtitles" as [{"start":s,"end":s,"text":"..."}] in output seconds.
-bilingual-stack places them under speech. For effects use "caption_file" with an .ass script, installed
+Write translations and other "subtitles" as [{"start":s,"end":s,"text":"..."}] in output seconds, or give an .srt path.
+"subtitle_tracks" [{"source":"/en.srt","language":"en"}] are switched on by the viewer and follow cuts. With "captions"
+off, karaoke-highlight and word-pop play on these lines. bilingual-stack places them under speech. For effects use "caption_file" with an .ass script, installed
 fonts and PlayResX and PlayResY matching the output. Use the style Caption on speech lines for check_video
 and correct them directly in the script. Automatic captions stay off unless explicitly enabled.
 A video clip or media overlay can take "sequence" with "pattern" (an absolute /path/frame-%04d.png or .webp),
@@ -880,23 +924,19 @@ async def render(
     graphics from. It replaces an existing file only if framx rendered it, or adopt kept your change to it."""
     from .render import render as simple, render_timeline, report
     rep = progress(ctx)
-    cancel = current_cancel()
     if timeline:
         from .timeline import check_edit_fields
         check_edit_fields(timeline)
         tl = {**timeline, **{k: v for k, v in (("captions", captions), ("size", size), ("fit", fit), ("focus", focus),
                                                 ("purpose", purpose), ("caption_style", caption_style),
                                                 ("caption_file", caption_file)) if v is not None}}
-        res = await anyio.to_thread.run_sync(
-            functools.partial(render_timeline, tl, output, draft, dry_run, report=rep, cancel=cancel, preview_frames=preview_frames))
-        return report(res)
+        return report(await stoppable(render_timeline, tl, output, draft, dry_run, report=rep, preview_frames=preview_frames))
     if not video or not cuts:
         raise ValueError("give video and cuts, or a timeline")
-    res = await anyio.to_thread.run_sync(
-        functools.partial(simple, edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds,
-                          length, purpose, audio=audio, draft=draft, dry_run=dry_run, caption_style=caption_style,
-                          caption_file=caption_file, report=rep, cancel=cancel, preview_frames=preview_frames))
-    return report(res)
+    return report(await stoppable(
+        simple, edit.Index(video), cuts, output, captions, size, fit, focus, end_card, card_seconds, length, purpose,
+        audio=audio, draft=draft, dry_run=dry_run, caption_style=caption_style, caption_file=caption_file, report=rep,
+        preview_frames=preview_frames))
 
 
 @tool(annotations=READ)
@@ -905,13 +945,13 @@ async def diff_video(before: str, after: str, ctx: Context, rules: dict | None =
     """Compare decoded picture and stereo mix. Inspect first_review. Optional rules={"version":1,
     "preserve":[{"track":"mix"}]} or require change_within, no_audio, trim_head, duration_under or
     move_region. Up to three focus cues {track,at,label}. Unverifiable changes return unknown."""
-    from . import revision
+    from . import revision, saved_comparison
     if not Path(before).is_absolute() or not Path(after).is_absolute():
         raise ValueError("pass two absolute paths")
     if not 1 <= limit <= 100 or offset < 0:
         raise ValueError("give a nonnegative offset and a limit between 1 and 100")
-    result = await anyio.to_thread.run_sync(functools.partial(
-        revision.compare, before, after, rules, report=progress(ctx), cancel=current_cancel(), focus=focus))
+    result = await stoppable(revision.compare, before, after, rules, report=progress(ctx), focus=focus,
+                             spans=saved_comparison.lined_up(before, after))
     total = len(result["changes"])
     result.update(total_changes=total, offset=offset, changes=result["changes"][offset:offset+limit])
     return CallToolResult(content=[TextContent(type="text", text=revision.summary(result))], structured_content=result)
@@ -926,8 +966,7 @@ async def check_video(
     """Read burned captions, compare speech, check cuts, sound and frames. Returns READY or NOT READY
     and numbered issues. Fix or explain each issue. Reading text can take a minute per video minute."""
     from .capcheck import check_text
-    rep = progress(ctx)
-    return await anyio.to_thread.run_sync(functools.partial(check_text, video, source, rep, cancel=current_cancel()))
+    return await stoppable(check_text, video, source, progress(ctx))
 
 
 @tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=False))
@@ -945,10 +984,10 @@ async def deliver_versions(video: str, directory: str, sizes: list[str], ctx: Co
     if not Path(video).is_absolute() or not Path(directory).is_absolute():
         raise ValueError("Give absolute paths for the saved movie and the new directory.")
     drafts = []
-    result = await anyio.to_thread.run_sync(functools.partial(
+    result = await stoppable(
         versions.deliver_versions, video, directory, sizes, version=version, fit=fit, dry_run=dry_run, check=check,
         max_bytes=max_bytes, layouts=layouts, sidecars=sidecars, preview_times=preview_times, preview=drafts.append if pictures else None,
-        report=progress(ctx), cancel=current_cancel()))
+        report=progress(ctx))
     content = [TextContent(type="text", text=versions.summary(result, mcp=True))]
     if drafts:
         content.append(Image(data=drafts[0], format="jpeg").to_image_content())
@@ -960,9 +999,9 @@ async def deliver_versions(video: str, directory: str, sizes: list[str], ctx: Co
 @tool()
 def export(video: Annotated[str, Field(description="absolute path of a video framx rendered")],
            format: Literal["project", "jianying"] = "project") -> str:
-    """Export a framx render for further editing. Writes FCPXML (Final Cut Pro, Resolve), OTIO
-    (Premiere Pro, Resolve) and SRT beside the video. Media links to originals. Tell the user about reported
-    differences such as text represented by markers. Use format=jianying for a separate experimental
+    """Export a framx render for further editing. Writes .fcpxml (Final Cut Pro),
+    .resolve.fcpxml (DaVinci Resolve), .otio (Premiere Pro) and SRT beside the video. Media links to originals. Tell the user
+    about reported differences such as text represented by markers. Use format=jianying for a separate experimental
     plain JSON draft with editable text and separate audio tracks. No desktop library changes."""
     from .export import export_text
     return export_text(video, format=format)
@@ -1039,7 +1078,7 @@ def app(model: str | None = None, page: str = "library", action: str = "open", o
 def _editor_url(output: str, eid: str | None = None) -> str:
     from . import app as app_mod, review as rev_mod
     from .runs import uid
-    rev_mod.record(output)
+    rev_mod.reopen(output)
     cid = uid(output)
     route = f"/clip/{cid}"
     if eid and APP is not None and APP.has_waiter(cid, eid):
@@ -1116,7 +1155,7 @@ async def review(
                         break
                 if action == "accept" and not modern:
                     await interact.notify_url_complete(ctx, eid)
-                return result(fb.feedback_text(out_resolved))
+                return result(briefing.feedback_text(out_resolved))
         except TimeoutError:
             return result(f"Timed out waiting for review of {Path(out_resolved).name}.")
         finally:
@@ -1166,12 +1205,12 @@ def framx_app_action(
     if action == "confirm":
         if not id:
             raise ValueError("id is required for confirm")
-        item = fb.confirm(id)
+        item = memory.confirm(id)
         return CallToolResult(content=[TextContent(type="text", text=f"Kept [{item['id']}] {item['text']}")])
     if action == "forget":
         if not id:
             raise ValueError("id is required for forget")
-        msg = fb.forget(id)
+        msg = memory.forget(id)
         return CallToolResult(content=[TextContent(type="text", text=msg)])
     payload = review_card_payload(video, eid=eid, scrub=scrub)
     if payload.get("clip"):
@@ -1189,16 +1228,16 @@ async def feedback(
                                                    "reviews across recent clips")] = None,
     purpose: Annotated[str | None, Field(description="when video is omitted, limit unseen reviews to this purpose")] = None,
 ) -> str:
-    """Read new reviews once. Includes cut, caption and setting changes, instructions, discarded proposals, notes, edit cost and saved preferences."""
+    """Read new reviews once. Includes every change to the edit, instructions, discarded proposals, notes, edit cost and saved preferences."""
     text, pending, ids = batch
     if pending and isinstance(response, AcceptedElicitation) and response.data is not None:
         rule = response.data.keep_and_cut.strip()
         seconds = response.data.target_seconds
         if rule or seconds is not None:
-            kept = fb.answer(pending["purpose"], pending["review"], rule, (), seconds)
-            summary = "; ".join(f"[{i['id']}] {fb.describe(i)}" for i in kept)
+            kept = memory.answer(pending["purpose"], pending["review"], rule, (), seconds)
+            summary = "; ".join(f"[{i['id']}] {memory.describe(i)}" for i in kept)
             text += f"\nUser answered directly: remembered {summary} (applies now)."
-    fb.mark_seen(ids)
+    briefing.mark_seen(ids)
     return text
 
 
@@ -1207,7 +1246,7 @@ def profile(
     purpose: Annotated[str | None, Field(description="who the video is for and where it goes, in a few words")] = None,
 ) -> str:
     """Before editing, read local render defaults, editorial rules, examples, recent revisions and spellings."""
-    return fb.profile_text(purpose)
+    return briefing.profile_text(purpose)
 
 
 @tool(annotations=ToolAnnotations(idempotentHint=True, openWorldHint=False))
@@ -1242,46 +1281,38 @@ def _remember_impl(
     if seconds is not None and not (purpose or "").strip():
         raise ValueError("give the purpose the length is for")
     if seconds is not None:
-        fb.parse_seconds(seconds)
+        memory.parse_seconds(seconds)
     if not rule.strip() and seconds is None and not settings and not reference:
         raise ValueError("give the rule as one short sentence, or seconds, settings, or reference")
     if settings:
-        if isinstance(settings.get("caption_style"), dict):
-            from .timeline import caption_style
-            caption_style(settings["caption_style"])  # its own error names the keys and fonts it takes
-        bad = [k for k in settings if k not in fb.CHECKS or not fb.CHECKS[k](settings[k])]
-        if bad:
-            raise ValueError(f"settings: {', '.join(bad)} not understood; give size (\"1080x1920\" or \"source\"), fit "
-                             "(crop, pad, blur), captions, card, duck (true or false), caption_style ({size, position, "
-                             "background, color, highlight, font}), music (dB under the voices), reframe (follow, still), "
-                             "music_fade (seconds), snap (beats or bars)")
-    sources = fb.edit_sources()
+        memory.check_settings(settings)
+    sources = edit_log.edit_sources()
     if review and review not in sources:
         raise LookupError(f"no review {review}: feedback names the reviews, such as e3")
     will_write_rule = bool(rule.strip()) and not reference
     if will_write_rule and replaces:
-        prof = fb.profile()
+        prof = memory.profile()
         old = [r for r in prof["rules"] if r["id"] in set(replaces)]
         missing = set(replaces) - {r["id"] for r in old}
         if missing:
             raise LookupError(f"no rule {', '.join(sorted(missing))}: profile lists the rule ids")
-        protected = [r["id"] for r in old if not confirmed and fb.stated(r)]
+        protected = [r["id"] for r in old if not confirmed and memory.stated(r)]
         if protected:
             raise ValueError(f"cannot replace user-confirmed rule {', '.join(protected)} without confirmed=true: ask the user first")
-    kept = fb.set_defaults(purpose, settings, review) if settings else []
+    kept = memory.set_defaults(purpose, settings, review) if settings else []
     if reference:
-        kept.append(fb.add_reference(reference, purpose=purpose, note=rule))
+        kept.append(reference_cuts.add_reference(reference, purpose=purpose, note=rule))
         rule = ""
     if not rule.strip() and seconds is None:
-        return "\n".join(f"remembered [{i['id']}] {fb.describe(i)}; applies now" for i in kept) or "nothing new to keep"
+        return "\n".join(f"remembered [{i['id']}] {memory.describe(i)}; applies now" for i in kept) or "nothing new to keep"
     if confirmed or seconds is not None:
-        items = fb.answer(purpose, review, rule, replaces or (), seconds) if confirmed or not rule.strip() else \
-            [fb.remember(rule, purpose, review, replaces or ()), *fb.answer(purpose, review, "", (), seconds)]
+        items = memory.answer(purpose, review, rule, replaces or (), seconds) if confirmed or not rule.strip() else \
+            [memory.remember(rule, purpose, review, replaces or ()), *memory.answer(purpose, review, "", (), seconds)]
     else:
-        items = [fb.remember(rule, purpose, review, replaces or ())]
+        items = [memory.remember(rule, purpose, review, replaces or ())]
     items = kept + items
-    return "\n".join(f"remembered [{i['id']}] {fb.describe(i)}; " + (
-        "applies now" if "field" in i or "example_kind" in i or fb.active(i, sources)
+    return "\n".join(f"remembered [{i['id']}] {memory.describe(i)}; " + (
+        "applies now" if "field" in i or "example_kind" in i or memory.active(i, sources)
         else "tentative until a review of another video supports it")
         for i in items)
 
@@ -1316,7 +1347,7 @@ async def _mcp_remember(
     settings: dict | None = None,
     reference: str | None = None,
 ) -> str:
-    """Remember a rule, approved reference path or defaults (size, captions, fit, music) for a purpose.
+    """Remember a rule, approved reference path or defaults (size, captions, titles, fit, sound, fades) for a purpose.
     Use confirmed=true only on explicit request. Cite review ID for tentative inferences. Use replaces
     for superseded rule IDs. Set seconds only for a length the user requested."""
     if isinstance(response, (DeclinedElicitation, CancelledElicitation)):
@@ -1332,7 +1363,7 @@ async def _mcp_remember(
 @tool()
 def forget(item: Annotated[str, Field(description="the id profile lists, such as r3")]) -> str:
     """Remove a preference, or a problem the user accepted, from the profile when the user asks."""
-    return fb.forget(item)
+    return memory.forget(item)
 
 
 @tool()
@@ -1451,6 +1482,7 @@ def serve(transport: Literal["stdio", "streamable-http"] = "stdio", host: str = 
     if review_tool and not interact.noninteractive():
         tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=True))(self_review)
     if transport == "stdio":
+        signal.signal(signal.SIGTERM, stop_working)
         mcp.run("stdio")
         return
     if host not in ("127.0.0.1", "localhost", "::1"):

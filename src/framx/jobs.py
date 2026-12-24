@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-import json
 import secrets
 import threading
 import time
@@ -17,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
-from .edit import cache_dir
+from .storage import cache_dir, write_json
 
 TaskStatus = Literal["working", "input_required", "completed", "failed", "cancelled"]
 TERMINAL: frozenset[str] = frozenset({"completed", "failed", "cancelled"})
@@ -86,13 +85,8 @@ class JobManager:
         if not self._persist:
             return
         try:
-            d = self._dir()
-            d.mkdir(parents=True, exist_ok=True)
-            path = d / f"{job.id}.json"
-            tmp = path.with_suffix(".tmp")
-            meta = {**job.to_task_dict(), "tool": job.tool, "progress": job.progress, "error": job.error}
-            tmp.write_text(json.dumps(meta))
-            tmp.replace(path)
+            write_json(self._dir() / f"{job.id}.json",
+                       {**job.to_task_dict(), "tool": job.tool, "progress": job.progress, "error": job.error})
         except OSError:
             pass
 

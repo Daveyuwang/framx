@@ -19,7 +19,7 @@ export function createAssistant(context, studio) {
       : null;
     const previous = oldHead?.querySelector('[aria-selected="true"], [aria-pressed="true"]')?.dataset.tab;
     const tabId = tab === "checks" ? "tab-checks" : (SIDE_TABS.find(([v]) => v === tab)?.[2] || "tab-assistant");
-    studio.shell.keepScroll("side", () => {
+    studio.shell.keepPlace("side", () => {
       const pane = h("div", {
         class: previous && tab !== previous ? "pane panel-enter" : "pane",
         id: "side-panel",
@@ -214,7 +214,7 @@ export function createAssistant(context, studio) {
       return h("label", { class: "inline" }, input, track === "mix" ? tx("assistant.keepTheAudioMix") : tx("assistant.keepThePicture"));
     });
     const retained = h("label", { class: "inline" }, h("input", { type: "checkbox", checked: ui.retained,
-      onchange: (e) => { ui.retained = e.target.checked; update(); } }), tx("assistant.allowTrimsAtEitherEnd"));
+      onchange: (e) => { ui.retained = e.target.checked; update(); } }), tx("assistant.allowCuts"));
     const protectButton = h("button", { class: "quiet small protect-button", title: tx("assistant.protectPartsOfTheEdit"),
       "aria-label": tx("assistant.protectPartsOfTheEdit") }, icon("lock"), h("span", {}, tx("assistant.protect")));
     const protections = studio.clips.actionPopover("protections", tx("assistant.protectPartsOfTheEdit"), protectButton,
@@ -272,7 +272,7 @@ export function createAssistant(context, studio) {
       if (clip) enableRequest();
       const names = [ui.mixLock && tx("assistant.audioMix"), ui.pictureLock && tx("assistant.picture")].filter(Boolean);
       retained.hidden = rulesLabel.hidden = !names.length;
-      rulesLabel.textContent = names.length ? tx("assistant.keep") + names.join(tx("assistant.and")) + (ui.retained ? tx("assistant.afterTrims") : "") : "";
+      rulesLabel.textContent = names.length ? tx("assistant.keep") + names.join(tx("assistant.and")) + (ui.retained ? tx("assistant.butAllowCuts") : "") : "";
       protectButton.classList.toggle("active", !!names.length);
       if (protections.matches(":popover-open")) studio.clips.placePop(protectButton, protections);
     }
@@ -298,6 +298,7 @@ export function createAssistant(context, studio) {
       const t = request();
       if (!t) { text.focus(); return; }
       if (server.clip) {
+        if (dirty() && !studio.layers.validLayers()) return;
         studio.stage.pause();
         studio.script.stopListening();
         const base = dirty() ? { draft: { ...buildSaveBody(server.clip, draft()), version: server.clip.version } }

@@ -1,10 +1,9 @@
 """Browse footage immediately. A shot boundary and a candidate picture are different evidence."""
-from pathlib import Path
 import re
 
 import numpy as np
 
-from . import edit, index, media
+from . import edit, media, shot_changes
 
 
 def shots(path, meta, cancel):
@@ -12,44 +11,7 @@ def shots(path, meta, cancel):
     try:
         return edit.Index(path).shots
     except LookupError:
-        rows = index.detect_shots(Path(path), meta["duration"], meta.get("hdr"), cancel)
-    if (not 5 <= meta["duration"] <= 480 or len(rows) >= 20 or meta.get("hdr")
-            or max(s["e"]-s["s"] for s in rows) < 5):
-        return rows
-    # A dissolve need not have a single frame that trips a hard cut. Look for
-    # large persistent changes in coarse colours compared with nearby motion.
-    raw = media.capture([media.ffmpeg(), "-v", "error", "-nostdin", "-i", str(path), "-map", "0:v:0",
-                         "-vf", "fps=5,scale=12:8:flags=area,format=rgb24", "-frames:v", "2401",
-                         "-f", "rawvideo", "-"], cancel=cancel)
-    if raw.returncode or len(raw.stdout) % (8*12*3):
-        return rows
-    frames = np.frombuffer(raw.stdout, np.uint8).reshape(-1, 8, 12, 3)
-    return transitions(rows, frames)
-
-
-def transitions(rows, frames):
-    """Add tentative browsing boundaries. Never feed these to the frame-exact hard-cut index."""
-    if len(frames) < 20:
-        return rows
-    x = frames[:, 1:-1].astype(np.float32)
-    dist = np.mean(np.abs(x[5:] - x[:-5]), axis=(1,2,3))
-    change = dist[5:-5] - .5 * (dist[:-10] + dist[10:])
-    edges = [s["s"] for s in rows] + [rows[-1]["e"]]
-    extra = set()
-    for i in np.argsort(-change, kind="stable"):
-        if change[i] < 16 or len(rows) + len(extra) >= 20:
-            break
-        if max(change[max(i-1,0)], change[min(i+1,len(change)-1)]) < 10:
-            continue  # an isolated flash produces two narrow spikes
-        t = (int(i)+8) / 5
-        if min(abs(t-p) for p in edges) >= 1.5:
-            extra.add(t)
-            edges.append(t)
-    if not extra:
-        return rows
-    edges.sort()
-    return [{"i":i, "s":a, "e":b, **({"approximate":True} if a in extra or b in extra else {})}
-            for i, (a,b) in enumerate(zip(edges, edges[1:]))]
+        return shot_changes.shots(path, meta, cancel)
 
 
 def moments(cuts, limit=20):

@@ -1,9 +1,20 @@
 import { tx } from "./i18n.js";
-import { api, clock, h, icon, plural, toast } from "./api.js";
-import { findingTargets } from "./draft.js";
+import { api, clock, facts, h, icon, plural, toast } from "./api.js";
+import { findingTargets, inFrame } from "./draft.js";
+import { clipsFor, editLines, preference } from "./edit-list.js";
+import { problem } from "./problems.js";
+
+// What each box after a save keeps.
+const KEEPS = {
+  defaults: preference,
+  glossary: (p) => tx("checks.spellThisWay", p.term),
+  rules: (p) => tx("checks.yourNote", p.text),
+  examples: (p) => (p.example_kind === "cut" ? tx("inspector.useAsReferenceCut")
+    : p.instruction ? tx("checks.thisRevisionAsAnExample", p.instruction) : tx("checks.whatYouChangedAsAnExample")),
+};
 
 export function createChecks(context, studio) {
-  const { clearPreview, dirty, draft, draftPreview, seek, server, session, shell, ui, video } = context;
+  const { clearPreview, dirty, draft, draftPreview, goTo, server, session, shell, ui, video } = context;
 
   function drawWindow(frame) {
     const set = draft().set;
@@ -35,7 +46,7 @@ export function createChecks(context, studio) {
     const props = (r.proposals || []).filter((p) => p.kind !== "ask");
     const ask = (r.proposals || []).find((p) => p.kind === "ask");
     const boxes = props.map((p) => h("input", { type: "checkbox", checked: p.default_checked !== false }));
-    const keepList = h("div", { class: "keep" }, props.map((p, i) => h("label", {}, boxes[i], h("span", {}, p.label))));
+    const keepList = h("div", { class: "keep" }, props.map((p, i) => h("label", {}, boxes[i], h("span", {}, KEEPS[p.kind](p)))));
     const keepBtn = h("button", {
       onclick: async () => {
         try {
@@ -54,25 +65,28 @@ export function createChecks(context, studio) {
     return h("div", { class: `changes panel card-pad${inline ? " inline-changes" : ""}`, style: inline ? undefined : { marginTop: "16px" } },
       h("h3", { tabindex: -1 }, tx("checks.whatChanged")),
       r.instruction && !c ? h("p", { class: "muted small" }, tx("checks.fromYourRequest", r.instruction)) : null,
-      (r.changes || []).length ? h("ul", {}, r.changes.map((t) => h("li", {}, t))) : h("p", { class: "muted" }, tx("checks.nothingChanged")),
-      c ? h("p", { class: "muted small num" }, tx("checks.editCostOfSpeech", c.total, plural(c.words, tx("checks.word")), plural(c.settings, tx("checks.setting")), plural(c.spellings, tx("checks.captionWord")), c.clips ? `, ${plural(c.clips, tx("checks.clipOrTextChange"))}` : "")) : null,
-      problems.length ? h("ul", { class: "report" }, problems.map((t) => h("li", { style: { color: "var(--red)" } }, t))) : null,
-      props.length ? [h("h3", {}, tx("checks.rememberForNextTime")), keepList, keepBtn] : null,
+      r.changes?.length || r.total_edits ? editLines(r) : h("p", { class: "muted" }, tx("checks.nothingChanged")),
+      c ? h("p", { class: "muted small num" }, tx("checks.editCostOfSpeech", c.total, plural(c.words, tx("checks.word")), plural(c.settings, tx("checks.setting")), plural(c.spellings, tx("checks.captionWord")), c.clips ? `, ${plural(c.clips, tx("checks.timelineChange"))}` : "")) : null,
+      problems.length ? h("ul", { class: "report" }, problems.map((x) => h("li", { style: { color: "var(--red)" } },
+        typeof x === "string" ? x : facts([problem(x).title, x.at != null && h("span", { class: "num" }, clock(x.at))])))) : null,
+      props.length ? [h("h3", {}, tx("checks.rememberForNextTime")),
+        h("p", { class: "hint facts" }, facts([tx("checks.appliesTo"), clipsFor(r.group ?? props.at(-1).purpose)])), keepList, keepBtn] : null,
       ask ? drawAsk(r, ask) : null,
-      r.answered ? h("p", { class: "small" }, tx("checks.keptFor", r.answered.group, [r.answered.text && `“${r.answered.text}”`, r.answered.seconds && tx("checks.aboutS", r.answered.seconds)].filter(Boolean).join(", "))) : null,
+      r.answered ? h("p", { class: "small" }, tx("checks.keptFor", clipsFor(r.answered.group), [r.answered.text && `“${r.answered.text}”`, r.answered.seconds && tx("checks.aboutS", r.answered.seconds)].filter(Boolean).join(", "))) : null,
       r.kept !== undefined || r.answered ? h("p", { class: "small" }, h("a", { href: "#/remembers" }, tx("checks.seeWhatFramxRemembers"))) : null);
   }
 
   function drawAsk(r, q) {
+    const about = clipsFor(q.group), question = q.content ? tx("checks.whatShouldTheyKeep", about) : tx("checks.howLongShouldTheyBe", about);
     let pickedId = null;
     const ready = () => { send.disabled = !(text?.value.trim() || +secInput?.value > 0); };
     const text = q.content ? h("textarea", {
       rows: 2, placeholder: tx("checks.forExampleKeepTheMainArgument"),
-      "aria-label": q.label, oninput: ready,
+      "aria-label": question, oninput: ready,
     }) : null;
     const secInput = q.length ? h("input", {
       type: "number", min: 1, step: 1, placeholder: q.kept ? String(Math.round(q.kept)) : "",
-      oninput: ready, "aria-label": tx("ui.lengthOfSeconds", q.group),
+      oninput: ready, "aria-label": tx("ui.lengthOfSeconds", about),
     }) : null;
     const send = h("button", {
       disabled: true,
@@ -96,7 +110,7 @@ export function createChecks(context, studio) {
       }, g.text))) : null;
     const length = secInput ? h("label", { class: "check num" }, q.content ? tx("checks.lengthAbout") : tx("checks.about"), secInput, tx("checks.seconds")) : null;
     ready();
-    return h("div", { class: "ask" }, h("h3", {}, q.label),
+    return h("div", { class: "ask" }, h("h3", {}, question),
       h("p", { class: "hint" }, q.content
         ? tx("checks.oneAnswerInYourWordsTeaches")
         : tx("checks.framxLearnsTheLengthFromThe")),
@@ -143,7 +157,11 @@ export function createChecks(context, studio) {
     }
   }
 
+  let opened = null;
   function loadPreview(clip) {
+    // Another version of the same clip opens where the last one stood.
+    const at = clip.id === opened ? Math.min(inFrame(studio.stage.time(), clip.fps), clip.duration) : 0;
+    opened = clip.id;
     ui.noteDialog?.close();
     studio.script.stopListening();
     draftPreview.reset();
@@ -158,8 +176,9 @@ export function createChecks(context, studio) {
     ui.selected = !studio.shell.hasScriptPane() && clip.clips.length ? 0 : null;
     ui.selectedAudio = null;
     ui.selectedOverlay = null;
-    video.poster = `/api/clips/${clip.id}/thumb?t=0&v=${clip.version}`;
+    video.poster = `/api/clips/${clip.id}/thumb?t=${at}&v=${clip.version}`;
     video.src = `/api/clips/${clip.id}/video?v=${clip.version}`;
+    if (at) video.currentTime = at;
   }
 
   function issueControls(issue) {
@@ -167,12 +186,12 @@ export function createChecks(context, studio) {
     const at = Math.min(issue.at, server.clip.duration);
     const start = Math.max(0, at - 1.5);
     const end = Math.min(server.clip.duration, start + 8, (issue.end ?? at) + 1.5);
-    const range = tx("ui.range", clock(start), clock(end));
+    const range = tx("ui.range", clock(start), clock(end)), { title } = problem(issue);
     const button = h("button", { class: "small", onclick: () => {
       if (session.preview?.issue === issue && !video.paused) { clearPreview(); video.pause(); }
       else playPreview(session.preview?.issue !== issue);
     } });
-    const replayLabel = tx("checks.replayFrom", clock(start), issue.title);
+    const replayLabel = tx("checks.replayFrom", clock(start), title);
     const replay = h("button", { class: "small", title: replayLabel, "aria-label": replayLabel, onclick: () => {
       button.focus();
       playPreview(true);
@@ -182,7 +201,7 @@ export function createChecks(context, studio) {
       const selected = session.preview?.issue === issue;
       const paused = selected && video.paused;
       const action = paused ? tx("checks.resumePreview") : selected ? tx("checks.stopPreview") : tx("checks.preview", range);
-      button.title = `${action}: ${issue.title}`;
+      button.title = `${action}: ${title}`;
       button.setAttribute("aria-label", button.title);
       button.replaceChildren(icon(selected && !paused ? "stop" : "play"));
       if (paused) button.append(tx("ui.resume"));
@@ -190,7 +209,7 @@ export function createChecks(context, studio) {
     }
     async function playPreview(fromStart) {
       if (fromStart) {
-        seek(start);
+        goTo(start);
         session.preview = { issue, end, updateControls };
         updateControls();
       }
@@ -209,7 +228,14 @@ export function createChecks(context, studio) {
     if (session.preview?.issue === issue) session.preview.updateControls = updateControls;
     updateControls();
     return h("div", { class: "issue-controls" },
-      h("button", { class: "small num", "aria-label": tx("checks.goTo", clock(at), issue.title), onclick: () => seek(at) }, clock(at)), button, replay);
+      h("button", { class: "small num", "aria-label": tx("checks.goTo", clock(at), title), onclick: () => goTo(at) }, clock(at)), button, replay);
+  }
+
+  // The user reads what to do, then the agent's own text with the measurements and paths behind it.
+  function explained(issue) {
+    const { title, help } = problem(issue), detail = h("span", { lang: "en" }, issue.detail);
+    return [h("summary", {}, title), help ? h("p", { class: "small" }, help) : null,
+      h("p", { class: "muted small" }, help ? [tx("checks.forYourAgent"), detail] : detail)];
   }
 
   function drawChecks(pane) {
@@ -228,7 +254,9 @@ export function createChecks(context, studio) {
       const n = check.findings.length, accepted = check.accepted || [];
       form.append(h("h2", { class: "status-line" }, h("span", { class: `dot ${n ? "warn" : "ok"}` }),
         n ? tx("ui.toReview", plural(n, tx("ui.issue"))) : accepted.length ? tx("checks.checksPassedAccepted", plural(accepted.length, tx("checks.problem"))) : tx("ui.checksPassed")));
-      if (check.notice) form.append(h("p", { class: "notice" }, check.notice));
+      // A report from an earlier framx has the notice only in the agent's words.
+      if (check.notice) form.append(h("p", { class: "notice" }, check.unheard == null ? check.notice
+        : check.unheard ? tx("checks.captionsNotSettled", plural(check.unheard, tx("checks.captionLine"))) : tx("checks.noSpeechToCheck")));
       const ordered = [...check.findings].sort((a, b) => (a.at ?? Infinity) - (b.at ?? Infinity));
       for (const issue of ordered) {
         const key = JSON.stringify([issue.detail, issue.at, issue.end]);
@@ -238,7 +266,7 @@ export function createChecks(context, studio) {
             : index === -1 ? tx("checks.showEndCard") : tx("ui.showClip", index + 1);
           return h("button", { class: "small", onclick: () => {
             video.pause();
-            if (Number.isFinite(t)) seek(t);
+            if (Number.isFinite(t)) goTo(t);
             if (audioIndex !== undefined) studio.viewer.showSetting(`[data-audio="${audioIndex}"]`);
             else if (overlayIndex !== undefined) studio.viewer.showSetting(`[data-overlay="${overlayIndex}"]`);
             else studio.viewer.showPassage(index);
@@ -249,7 +277,7 @@ export function createChecks(context, studio) {
           if (d.isConnected) {
             if (d.open) ui.openFindings.add(key); else ui.openFindings.delete(key);
           }
-        } }, h("summary", {}, issue.title), h("p", { class: "muted small" }, issue.detail),
+        } }, explained(issue),
           links.length ? h("div", { class: "finding-clips" }, links) : null,
           !issue.asked && issue.scopes?.length ? h("div", { class: "finding-clips" },
             h("span", { class: "small muted" }, tx("checks.orLeaveItAsItIs")), acceptButtons(issue, check)) : null);
@@ -266,14 +294,14 @@ export function createChecks(context, studio) {
       for (const issue of accepted) {
         const how = issue.scope === "purpose" ? tx("checks.forClipsLike", issue.like) : tx("checks.forThisClip");
         form.append(h("div", { class: "check-issue" },
-          h("details", {}, h("summary", {}, issue.title), h("p", { class: "muted small" }, issue.detail)), issueControls(issue)),
+          h("details", {}, explained(issue)), issueControls(issue)),
         h("div", { class: "finding-clips" },
           h("span", { class: "small muted" }, tx("checks.acceptedOnTheCheckListsIt", how, issue.decided.time)),
           h("button", { class: "small", onclick: () => forgetAccepted(issue) }, tx("ui.forget"))));
       }
       form.append(h("details", {}, h("summary", {}, tx("checks.measurements")),
-        h("ul", { class: "report muted" }, check.measurements.map((line) => h("li", {}, line))),
-        check.note ? h("p", { class: "small muted" }, check.note) : null));
+        h("ul", { class: "report muted", lang: "en" }, check.measurements.map((line) => h("li", {}, line))),
+        check.note ? h("p", { class: "small muted", lang: "en" }, check.note) : null));
     } else {
       form.append(h("h2", {}, tx("checks.thisRenderHasnTBeenChecked")));
     }

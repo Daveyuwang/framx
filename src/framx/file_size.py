@@ -34,7 +34,7 @@ def fit(movie, limit, picture, mux, duration, tmp, report, cancel, *, reference=
     measured = reference or movie
     actual = measured.stat().st_size
     limit["original_bytes"] = actual
-    maximum = limit["max_bytes"]
+    maximum = limit["max_bytes"] - limit.get("subtitle_bytes", 0)
     if actual <= maximum:
         if reference:
             raise ValueError("The reference movie changed during compression. Reopen the edit.")
@@ -44,7 +44,7 @@ def fit(movie, limit, picture, mux, duration, tmp, report, cancel, *, reference=
     overhead = actual - _picture_bytes(measured, tmp, cancel)
     available = maximum - overhead
     if available < 1000 * duration / 8:
-        raise ValueError(f"The {maximum:,} byte limit leaves too little room for video. "
+        raise ValueError(f"The {limit['max_bytes']:,} byte limit leaves too little room for video. "
                          f"Audio and container data alone use about {overhead:,} bytes. "
                          "Allow more space or choose a shorter cut. No oversized file was saved.")
     # Reserve room for the codec's rate error. A short or complex shot can overshoot
@@ -71,5 +71,5 @@ def fit(movie, limit, picture, mux, duration, tmp, report, cancel, *, reference=
         if kbps == 1:
             break
         kbps = max(1, int(kbps * .94 * available / (size - overhead)))
-    raise ValueError(f"The encoded file needs {size:,} bytes, above the {maximum:,} byte limit. "
+    raise ValueError(f"The encoded file needs {size:,} bytes, above the {limit['max_bytes']:,} byte limit. "
                      "Allow more space, choose a smaller frame size or shorten the cut. No oversized file was saved.")

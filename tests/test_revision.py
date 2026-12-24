@@ -1,5 +1,6 @@
 """Compare independently encoded deliveries. No index, agent, cloud model or render record."""
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -9,7 +10,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from framx import media, revision
+from framx import media, revision, sound, verify
 from tests.helpers import IsolatedTestCase
 
 
@@ -52,6 +53,10 @@ class TestRevision(IsolatedTestCase):
         self.assertIn("on the original", revision.summary(dict(r, changes=[], total_changes=1, offset=1)))
         self.assertEqual(len(r["changes"]), 1)
         self.assertEqual(revision.compare(before, before, rules)["verification"], "fail")
+        # A new opening in its place is no trim.
+        r["alignment"][0]["after_s"] = [2, 5]
+        verify.evaluate(verify.parse(rules), r)
+        self.assertEqual([rule["state"] for rule in r["rules"]], ["pass", "fail"])
 
     def test_repeated_still_and_different_rates_need_review(self):
         base = self.movie("still", "color")
@@ -64,6 +69,23 @@ class TestRevision(IsolatedTestCase):
         self.assertFalse(result["alignment"])
         self.assertEqual(result["candidate"]["fps"], "30000/1001")
 
+    def test_a_header_from_another_thread_can_run_into_the_log(self):
+        source = self.movie("silent", "color", audio_filter=None)
+        capture, info = media.capture, revision.inspect(source)
+        original = revision._decode(dict(info), self.root / "expected", None)
+        for name, found, written, reads in (("clock", rb"\[showinfo@detail @ [^]]+\] config in", rb"  Stream #1:0: Video: rawvideo, 30 fps, config in", 1),
+                                            ("row", rb" duration:", rb" encoder : Lavf\n duration:", 2)):
+            def mixed(args, **kwargs):
+                result = capture(args, **kwargs)
+                if "-y" not in args:
+                    result.stderr = re.sub(found, written, result.stderr, count=1)
+                return result
+
+            with self.subTest(name), patch.object(media, "capture", side_effect=mixed) as read:
+                again = revision._decode(dict(info), self.root / name, None)
+                self.assertEqual(read.call_count, reads)
+                np.testing.assert_array_equal(original.times, again.times)
+
     def test_interleaved_audio_header_requires_an_independent_complete_picture_clock(self):
         source = self.movie("still", "color")
         capture = media.capture
@@ -73,7 +95,7 @@ class TestRevision(IsolatedTestCase):
         def interleaved(args, **kwargs):
             result = capture(args, **kwargs)
             if "0:a:0" in args or also_break_second_read:
-                result.stderr = result.stderr.replace(b"] n:", b"] encoder : n:", 1)
+                result.stderr = result.stderr.replace(b" duration:", b" encoder : Lavf\n duration:", 1)
             return result
 
         also_break_second_read = False
@@ -152,16 +174,23 @@ class TestRevision(IsolatedTestCase):
         y[249:251, 1::2, 1] -= .047
 
         def ranges(aac):
-            def decoded(track):
-                return revision.Decoded(np.array([0, 6]), np.empty(1), [], track.reshape(-1, 2), np.empty(1))
-
-            changes = []
-            revision._mix(decoded(x), decoded(y), 0, 0, 1, changes, None, aac=aac)
-            return [c["after_s"] for c in changes]
+            before, after = x.reshape(-1, 2), y.reshape(-1, 2)
+            return [c["after_s"] for c in revision._mix(before, after, 0, 0, len(before), None, aac=aac)]
 
         real = [[.36, .38], [.8, .82], [4.98, 5.02]]
         self.assertEqual(ranges(False), [[.02, .04], *real])
         self.assertEqual(ranges(True), real)
+
+    def test_a_new_level_with_held_peaks_is_one_change(self):
+        t = np.arange(6 * revision.RATE) / revision.RATE
+        loud = (t % 1.5) < .3
+        x = np.tile((np.where(loud, .8, .2) * np.sin(2 * np.pi * 440 * t))[:, None], 2).astype("<f4")
+        y = x * np.where(loud, 1, .7)[:, None].astype("<f4")
+        y[4*revision.RATE:5*revision.RATE] *= 0  # one second went missing
+        y[round(5.3*revision.RATE):round(5.5*revision.RATE)] /= .7  # and a quiet word kept its old level
+        self.assertAlmostEqual(revision._level(x, y, [(0, 0, len(x), (False, False))]), -3.1, delta=.05)
+        rows = revision._mix(x, y, 0, 0, len(x), None, level=-3.1)
+        self.assertEqual([(row["kind"], row["after_s"], row["gain_db"]) for row in rows], [("mute", [4, 5], None), ("replace", [5.3, 5.5], 0)])
 
     def test_trimmed_aac_detects_lag_and_gain_without_reporting_codec_noise(self):
         def encode(name, start, gain):
@@ -186,6 +215,28 @@ class TestRevision(IsolatedTestCase):
         first, removed = revision.review_queue(slip)
         self.assertEqual(first["ids"], [mix["id"]])
         self.assertEqual(removed["before_s"], [0, 4])
+
+    def test_the_same_sound_from_another_encoder_is_no_change(self):
+        if not sound._apples_encoder():
+            self.skipTest("Apple's encoder does not start here")
+        rng, t = np.random.default_rng(4), np.arange(12 * revision.RATE) / revision.RATE
+        hits = np.exp(-(t % .5) * 40) * rng.normal(0, .3, len(t)) + .01 * np.sin(2 * np.pi * 90 * t)
+        x = hits.astype("<f4").repeat(2).reshape(-1, 2)
+
+        def movie(name, codec, samples):
+            out = self.root / f"{name}.mp4"
+            subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=192x108:rate=10:duration=12",
+                            "-f", "f32le", "-ar", "48000", "-ac", "2", "-i", "-", "-c:v", "libx264", *codec, str(out)],
+                           input=samples.tobytes(), check=True)
+            return out
+
+        before = movie("before", ["-c:a", "aac", "-b:a", "160k"], x)
+        self.assertEqual(revision.compare(before, movie("same", sound.aac(len(x)), x))["changes"], [])
+        y = x.copy()
+        y[6 * revision.RATE:7 * revision.RATE] *= .5
+        change, = revision.compare(before, movie("softer", sound.aac(len(x)), y))["changes"]
+        self.assertAlmostEqual(change["gain_db"], -6, delta=.5)
+        np.testing.assert_allclose(change["after_s"], [6, 7], atol=.05)
 
     def test_sustained_violation_precedes_a_brief_transient_and_ordinary_edits(self):
         items = [dict(id=rid, before_s=times, after_s=times) for rid, times in

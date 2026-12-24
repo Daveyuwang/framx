@@ -1,11 +1,11 @@
 import { tx } from "./i18n.js";
-import { ACTIVE, api, h, icon, plural, toast, topbar } from "./api.js";
+import { ACTIVE, api, h, icon, plural, toast, topbar, when } from "./api.js";
 import { SIDE_TABS } from "./editor-utils.js";
 
 export function createShell(context, studio) {
   const {
-    addNote, askNote, board, dirty, discardDraft, draft, editSaved, el, firstReview, mtabs, previewDraft,
-    proposal, savedChip, server, session, shell, stageNote, stepHistory, ui, video,
+    addNote, askNote, board, dirty, discardDraft, draft, editSaved, el, firstReview, keeper, mtabs, previewDraft,
+    proposal, server, session, shell, stageNote, stepHistory, ui, video,
   } = context;
 
   // ----- drawing -----
@@ -22,7 +22,8 @@ export function createShell(context, studio) {
     if (!scriptVisible && server.clip && ui.selected == null && draft()?.clips.length) ui.selected = 0;
   }
 
-  function drawAll() { syncLayout(); drawTop(); studio.viewer.drawStage(); studio.viewer.drawTimeline(); studio.assistant.drawSide(); studio.script.drawScript(); drawTabs(); studio.viewer.follow(); }
+  // The timeline goes first. The note above the picture and the panels look up shots of the draft in it.
+  function drawAll() { syncLayout(); studio.viewer.drawStage(); studio.viewer.drawTimeline(); drawTop(); studio.assistant.drawSide(); studio.script.drawScript(); drawTabs(); studio.viewer.follow(); }
 
   function scriptHasWords() {
     return !server.clip || server.clip.clips.some((c) => c.words.length);
@@ -159,9 +160,22 @@ export function createShell(context, studio) {
     return "";
   }
 
+  // An agent went on from the version the user was changing. Its picture does not have those changes.
+  function carryNote() {
+    if (ui.newer) return [tx("shell.thereIsANewVersion"), [tx("shell.openItWithMyChanges"), () => studio.project.openNewest(true)]];
+    const leftOut = ({ lost, on }) => tx("shell.someChangesDoNotFit", lost.join(", "), on);
+    if (ui.leftOut) return [leftOut(ui.leftOut), [tx("ui.close"), () => { ui.leftOut = null; updateStageNote(); }]];
+    const offer = keeper.offer();
+    if (!offer || dirty()) return [""];
+    return [offer.fits || !offer.lost.length ? tx("shell.yourUnsavedChangesAreNotIn", offer.on, when(offer.time)) : leftOut(offer),
+      ...(offer.fits ? [[tx("shell.addToThisVersion"), studio.project.addWaiting]] : []),
+      [tx("shell.leaveThemThere"), () => { keeper.leave(); updateStageNote(); }]];
+  }
+
+  let shownNote = "";
   function updateStageNote() {
     if (!server.clip) {
-      stageNote.textContent = "";
+      stageNote.textContent = shownNote = "";
       stageNote.hidden = true;
       return;
     }
@@ -171,6 +185,8 @@ export function createShell(context, studio) {
       ? tx("shell.changedOutsideFramxAfterRenderingAsk")
       : server.clip.replaced ? tx("shell.changedOutsideFramxToAnotherLength")
       : outside ? tx("shell.changedOutsideFramxAfterRenderingSave", outside) : "";
+    let actions = [];
+    if (!note) [note, ...actions] = carryNote();
     const d = draft();
     if (!note && d) {
       // Priority 2: active clip under the playhead (or selected clip while paused).
@@ -203,7 +219,10 @@ export function createShell(context, studio) {
         else if (previews.length > 1) note = tx("shell.linkedShotsUsePreviewRenders", previews.length);
       }
     }
-    if (stageNote.textContent !== note) stageNote.textContent = note;
+    if (shownNote !== note) {
+      stageNote.replaceChildren(h("span", {}, note), ...actions.map(([label, onclick]) => h("button", { class: "small", type: "button", onclick }, label)));
+      shownNote = note;
+    }
     stageNote.hidden = !note;
   }
 
@@ -212,6 +231,7 @@ export function createShell(context, studio) {
     ui.noteDialog?.sync();
     firstReview.refresh();
     const isDirtyNow = dirty();
+    keeper.note();
     const askText = !server.clip ? tx("shell.yourReplyContinuesThisConversation")
       : isDirtyNow ? tx("shell.theAgentWillUseYourUnsaved")
       : "";
@@ -219,7 +239,7 @@ export function createShell(context, studio) {
     askNote.hidden = !askText;
     ui.syncComposer?.();
     board.root.inert = !!ui.busy;
-    previewDraft.hidden = savedChip.hidden = !loaded || !isDirtyNow;
+    previewDraft.hidden = !loaded || !isDirtyNow;
     editSaved.hidden = !loaded || isDirtyNow;
     addNote.hidden = !server.clip?.frames || !server.clip.fps || isDirtyNow || server.clip.changed ||
       server.clip.replaced || !!server.clip.outside?.length;
@@ -233,8 +253,8 @@ export function createShell(context, studio) {
     const primary = waiting && !isDirtyNow && !ui.busy
       ? h("button", { class: "primary", onclick: finishReview }, tx("shell.doneReviewing"))
       : h("button", { class: "primary", "aria-label": ui.busy || tx("shell.saveAndRender"),
-        title: waiting && !ui.busy ? tx("shell.rendersTheClipAndTellsYour") : null,
-        disabled: !isDirtyNow || !!ui.busy, onclick: () => studio.project.saveEdit() },
+        title: ui.busy ? null : waiting ? tx("shell.rendersTheClipAndTellsYour") : tx("shell.saveAndRenderCmdS"),
+        "aria-keyshortcuts": "Meta+S", disabled: !isDirtyNow || !!ui.busy, onclick: () => studio.project.saveEdit() },
       ui.busy ? [h("span", { class: "spin" }), h("span", { class: "save-detail" }, ui.busy)]
         : h("span", {}, tx("shell.save"), h("span", { class: "save-detail" }, tx("shell.andRender"))));
     topbar({
@@ -283,16 +303,24 @@ export function createShell(context, studio) {
     } catch (err) { if (shell.isConnected) toast(err.message, true); }
   }
 
-  function keepScroll(pane, fill) {
-    const old = el[pane].querySelector(".pane");
-    const top = old ? old.scrollTop : 0;
+  // Drawing a pane again keeps where it is scrolled to. For someone on the keyboard, what takes the place of the control
+  // in use gets the focus. After a click it stays free, and Space plays the video.
+  function keepPlace(pane, fill) {
+    const root = el[pane], top = root.querySelector(".pane")?.scrollTop || 0, was = root.querySelector(":focus-visible");
+    const name = (x) => x.dataset.editTrack || x.dataset.field || x.getAttribute("aria-label") || (x.closest("label") || x).textContent;
+    const alike = () => [...root.querySelectorAll(was.localName)].filter((x) => name(x) === name(was));
+    const place = was ? alike().indexOf(was) : -1;
     fill();
-    const now = el[pane].querySelector(".pane");
+    const now = root.querySelector(".pane");
     if (now) now.scrollTop = top;
+    if (!was || was.isConnected) return;
+    const next = alike()[place] || alike().at(-1);
+    next?.focus({ preventScroll: true });
+    if (next && was.selectionStart != null) next.setSelectionRange(was.selectionStart, was.selectionEnd);
   }
 
   return {
-    buildSideHead, drawAll, drawSideTabs, drawTabs, drawTop, hasScriptPane, keepScroll, scriptHasWords,
+    buildSideHead, drawAll, drawSideTabs, drawTabs, drawTop, hasScriptPane, keepPlace, scriptHasWords,
     tabs, toggleReference, updateStageNote,
   };
 }

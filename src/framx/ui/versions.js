@@ -8,7 +8,7 @@ const RATIOS = ["9:16", "4:5", "1:1", "16:9"];
 export function createVersionExport() {
   const node = h("div", { class: "version-export" });
   let clip, pending, message, job, timer, epoch = 0, blocked = "";
-  let selected = new Set(), fit = "blur", layouts = {}, dialog, limit = "";
+  let selected = new Set(), fit = "auto", layouts = {}, dialog, limit = "";
 
   function dispose() {
     epoch++;
@@ -49,7 +49,7 @@ export function createVersionExport() {
     const cancel = node.querySelector(".cancel-versions") === document.activeElement;
     const active = !!pending || working;
     const old = job?.version && job.version !== clip.version;
-    const last = !old && !active && job?.result;
+    const last = old || active ? null : job?.result;
     const heading = h("h3", {}, tx("versions.videoVersions"));
     const note = h("p", { class: "hint" }, blocked || tx("versions.rebuildFromTheOriginalShotsCheck"));
     const warning = message || (job?.status === "failed" ? job.message :
@@ -102,11 +102,11 @@ export function createVersionExport() {
         },
       }, h("span", { class: "ratio-glyph", "data-ratio": ratio, "aria-hidden": "true" }), ratio)));
     const mode = h("select", { "aria-label": tx("versions.versionFraming"), disabled: !!blocked, onchange: e => {fit = e.target.value;} },
-      [["auto", tx("versions.autoExtendSimpleBackgrounds")], ["blur", tx("versions.fitOverABlurredBackground")], ["pad", tx("ui.fitWithPadding")], ["crop", tx("versions.cropToFill")]]
+      [["auto", tx("versions.autoKeepsPeople")], ["blur", tx("versions.fitOverABlurredBackground")], ["pad", tx("ui.fitWithPadding")], ["crop", tx("versions.cropToFill")]]
         .map(([key, label]) => h("option", { value: key, selected: fit === key }, label)));
     const children = [heading, note, shapes, mode, limitRow, custom, h("div",{class:"version-actions"}, check, start)];
     if (error) children.push(error);
-    if (last?.versions.length) {
+    if (last?.versions?.length) {
       if (last.status === "partial") {
         const rest = last.pending.map(s => RATIO[s] || s).join(", ");
         children.push(h("p", { class:"hint", role:"status" }, tx("versions.stillToExport") + rest));
@@ -146,7 +146,7 @@ export function createVersionExport() {
       job = message = null;
       selected = new Set();
       limit = "";
-      fit = "blur";
+      fit = "auto";
       sync();
     }
     if (changed) draw();

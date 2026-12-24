@@ -9,8 +9,9 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import media, render, review, review_agent, review_frames, revision, timeline
+from . import media, render, review, review_agent, review_frames, revision, storage, timeline
 from .edit import width
+from .records import fmt_clock
 
 BUDGET = 90  # combined model seconds, no retries
 PREVIEW_BUDGET = 30
@@ -297,7 +298,7 @@ def run(proposal, n, *, feedback_only=False):
                 return finish("No clear shot or title to isolate. Your edit is unchanged.")
     proposal.prepare_base()
     if proposal.saved:
-        from .capcheck import changed_since
+        from .picture_checks import changed_since
         rec = proposal._before_record
         if (changed_since(n, rec.get("rendered_at", 0)) or rec.get("movie_hash") != render._movie_hash(proposal.before)
                 or (rec["timeline"]["frames"], rec["timeline"]["fps"]) != (n["frames"], n["fps"])):
@@ -314,7 +315,7 @@ def run(proposal, n, *, feedback_only=False):
         answer = ask(question, FEEDBACK, [proposal.before], frames)
         _cited(answer, frames, FEEDBACK)
         at = float(answer["frame"] / timeline.rate(n))
-        return finish(f"{at:.2f} s · {answer['reason'].strip()}", "feedback")
+        return finish(f"{answer['reason'].strip()} ({fmt_clock(at)})", "feedback")
     if proposal.original_brief:
         step("Previewing the change locally")
         takes = review_preview.previews(n, proposal.timeline, proposal.before, offers, intent, job.cancel_event)
@@ -423,13 +424,14 @@ def _publish(p, out):
         try:
             for source, target in [*files, (movie, out)]:
                 media.check_cancel(p.run.cancel_event)
-                os.link(source, target)
-                written.append((source, target))
+                storage.link(source, target)
+                written.append((target, target.stat()))
         except BaseException:
-            for source, target in reversed(written):
-                if target.exists() and source.samefile(target):
+            for target, stat in reversed(written):
+                if target.exists() and os.path.samestat(target.stat(), stat):
                     target.unlink()
             raise
+    render.remember_movie(record, rec)
 
 
 def review_copy(video, goal, agent, output, *, cancel=None, original_brief=False):

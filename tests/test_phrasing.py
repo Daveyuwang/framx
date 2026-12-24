@@ -11,7 +11,7 @@ import wave
 
 import numpy as np
 
-from framx import edit, headless, index, media, passages, render, timeline
+from framx import captioning, edit, headless, index, media, passages, spoken_words, timeline
 from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
 
 
@@ -141,9 +141,9 @@ class TestPhrasing(IsolatedTestCase):
         words[-1].update(e=2.64, off=2.64, cut_after=2.68)
         make_index(video, words)
         n = timeline.normalize({"video": [{"source":str(video), "in":1.4, "out":2.7}], "fps":24, "captions":True})
-        speech = render.speech_of(n)
-        cues, _ = render._caption_cues(n, speech)
-        data = render.words_of(self.root/"v.mp4", n, render.played_words(n, speech), cues)
+        speech = spoken_words.speech_of(n)
+        cues, _ = captioning.caption_cues(n, speech)
+        data = captioning.words_of(self.root/"v.mp4", n, spoken_words.played_words(n, speech), cues)
         self.assertEqual(n["frames"], 31)
         self.assertEqual(data["cues"][-1]["e"], 1.291)
         self.assertLessEqual(cues[-1][1], n["duration"])

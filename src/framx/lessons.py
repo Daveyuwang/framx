@@ -12,7 +12,7 @@ import re
 import time
 from pathlib import Path
 
-from . import feedback
+from . import memory, storage
 
 KINDS = (  # (kind, how it reads, what a problem's text says)
     ("caption_words", "wrong caption words", r"wrong caption words|could not settle"),
@@ -33,7 +33,8 @@ KINDS = (  # (kind, how it reads, what a problem's text says)
 READS = {k: r for k, r, _ in KINDS} | {  # kinds only a finding carries, which no regex reads from its text
     "caption_listen": "caption words nobody has listened to again", "changed_after": "a render changed without adopt",
     "flash": "a few frames of another shot at a cut", "caption_under_buttons": "captions under a phone app's buttons",
-    "covers_captions": "a waveform or text over the captions",
+    "covers_captions": "captions and other text or a waveform over each other",
+    "face_shows": "a face that should be hidden",
     "cue_lost": "a pinned sound cue whose moment was cut out",
     "shot_preview": "preview-stage shot frames in a delivery",
     "shot_stale": "shot frames that changed on disk after the render",
@@ -57,8 +58,8 @@ def log(video, problems: list, purpose: str | None, accepted: list = ()):
     the ones the user accepted."""
     kinds = sorted({kind(p) for p in problems})
     old = sorted({k if k in OLD else AS_OLD.get(k, "other") for k in kinds})
-    with feedback.locked():
-        with (feedback.data_dir() / "checks.jsonl").open("a") as f:
+    with storage.locked():
+        with (storage.data_dir() / "checks.jsonl").open("a") as f:
             f.write(json.dumps({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "video": str(Path(video).expanduser().resolve()),
                                 "purpose": purpose, "kinds": old, "found": kinds, "n": len(problems),
                                 "accepted": sorted({kind(p) for p in accepted})}) + "\n")
@@ -70,8 +71,8 @@ def found(row: dict) -> list[str]:
 
 
 def checks() -> list[dict]:
-    path = feedback.data_dir() / "checks.jsonl"
-    with feedback.locked():
+    path = storage.data_dir() / "checks.jsonl"
+    with storage.locked():
         if not path.exists():
             return []
         out = []
@@ -92,11 +93,10 @@ def _now(row: dict, accepted: list[dict]) -> tuple[set, set]:
     may have accepted a problem in the app since, or forgotten one."""
     left, done = set(found(row)), set(row.get("accepted", []))
     if done or any(x["kind"] in left and (x["output"] == row["video"] if x["scope"] == "clip"
-                                          else feedback.like(x["purpose"], row.get("purpose"))) for x in accepted):
+                                          else memory.like(x["purpose"], row.get("purpose"))) for x in accepted):
         from .checks import latest
-        from .render import record_path
         try:
-            report = latest(record_path(row["video"]), str(Path(row["video"]).stat().st_mtime_ns))
+            report = latest(storage.record_path(row["video"]), str(Path(row["video"]).stat().st_mtime_ns))
         except OSError:
             report = None
         if report:  # None when the file changed since its last check
@@ -114,7 +114,7 @@ def summary(exclude=None) -> dict:
             continue
         first.setdefault(c["video"], set()).update(found(c), c.get("accepted", []))
         last[c["video"]] = c
-    out, waived = {}, feedback.accepted()
+    out, waived = {}, memory.accepted()
     for video, seen in first.items():
         left, accepted = _now(last[video], waived)
         for k in seen:

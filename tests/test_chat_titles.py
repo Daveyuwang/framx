@@ -5,12 +5,13 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import unittest
 
 import numpy as np
 from mcp import Client
 
-from framx import headless, media, render, review, review_frames, server, timeline, versions
-from tests.helpers import IsolatedTestCase, make_video
+from framx import captioning, headless, media, render, review, review_frames, server, timeline, versions
+from tests.helpers import NO_PINGFANG, PINGFANG, IsolatedTestCase, make_video
 
 
 def lit_pixels(path, t, size):
@@ -29,7 +30,7 @@ class TestChatTitles(IsolatedTestCase):
     def test_transparent_label_keeps_contrast_on_a_bright_picture(self):
         def script(bg):
             overlay = {"text":"Open", "position":"top", "size":36, "background":bg}
-            return render.script(timeline.normalize({**self.black, "overlays":[overlay]}), [])
+            return captioning.script(timeline.normalize({**self.black, "overlays":[overlay]}), [])
         plain = script(None)
         self.assertEqual(script("#00000000"), plain)
         self.assertEqual(script("#DDEEFF00"), plain)
@@ -40,6 +41,54 @@ class TestChatTitles(IsolatedTestCase):
         self.assertEqual(values["outlinecolour"], "&H00000000")
         self.assertGreater(float(values["shadow"]), 0)
         self.assertTrue(1 <= float(values["outline"]) < 2)
+
+    @unittest.skipUnless(PINGFANG, NO_PINGFANG)
+    def test_a_long_chinese_title_takes_rows_that_fit_the_frame(self):
+        text = "海边散步改到周日早上七点在南门集合出发"
+        headless.edit_video(self.out, check="media", timeline={
+            "size": "360x640", "video": [{"color": "#000000", "duration": 1}, {"title": [text, text + "，下雨就改期到下周日"], "duration": 1}],
+            "overlays": [{"text": text, "position": "top", "size": .08, "start": 0, "end": 1}]})
+        for at, rows in ((.5, 2), (1.6, 4)):
+            ys, xs = lit_pixels(self.out, at, (360, 640))
+            self.assertGreater(xs.min(), .06 * 360)
+            self.assertLess(xs.max(), .94 * 360)
+            lines = np.flatnonzero(np.diff(np.unique(ys)) > 3)
+            self.assertEqual(len(lines) + 1, rows)
+        [title] = review.state(str(self.out))["overlays"]
+        self.assertEqual((title["text"], title["rows"].replace("\n", "")), (text, text))  # the text stays as it was written
+        self.assertEqual(title["rows"].count("\n"), 1)
+
+    def test_a_text_without_spaces_stays_in_the_picture(self):
+        texts = "https://example.com/a/long/address/index.html", "วันนี้อากาศดีมากเราจึงไปเดินเล่นที่สวนกัน"
+        lines = [{"text": t, "start": k, "end": k + 1} for k, t in enumerate(texts)]
+        headless.edit_video(self.out, check="media", timeline={
+            "size": "360x640", "video": [{"color": "#000000", "duration": 2}, *({"title": [t, t], "duration": 1} for t in texts)],
+            "subtitles": lines, "overlays": [{**line, "position": "top"} for line in lines]})
+        for at in (.5, 1.5, 2.6, 3.6):
+            ys, xs = lit_pixels(self.out, at, (360, 640))
+            self.assertGreater(xs.min(), .02 * 360)
+            self.assertLess(xs.max(), .98 * 360)
+            self.assertGreater(np.ptp(xs), .4 * 360)
+
+    def test_a_text_is_drawn_as_it_was_written(self):
+        def drawn(text):
+            out = self.root / f"{len(list(self.root.glob('*.mp4')))}.mp4"
+            result = headless.edit_video(out, timeline={**self.black, "overlays": [{"text": text, "position": "center"}]}, check="media")
+            return lit_pixels(out, 1, (640, 360)), result["notes"]
+        (braces, _), (round_, _) = drawn("{name}"), drawn("(name)")
+        self.assertFalse(np.array_equal(braces, round_))
+        self.assertGreater(np.ptp(braces[1]), .9 * np.ptp(round_[1]))
+        (path, _), (word, _) = drawn("C:\\new"), drawn("Cnew")
+        self.assertLess(np.ptp(path[0]), 1.3 * np.ptp(word[0]))  # on one row
+        self.assertGreater(np.ptp(path[1]), 1.1 * np.ptp(word[1]))
+        # Hebrew reads from the right, so its full stop is on the left
+        (ys, xs), _ = drawn("שלום עולם.")
+        self.assertLess(np.ptp(ys[xs < xs.min() + 3]), .3 * np.ptp(ys))
+        # an emoji has no outline to draw: it is left out and named
+        (emoji, notes), (plain, none) = drawn("🎬 Take 1 🔥"), drawn("Take 1")
+        self.assertTrue(np.array_equal(emoji, plain))
+        self.assertTrue(any("🎬 🔥" in x for x in notes), notes)
+        self.assertFalse(any("Emoji" in x for x in none))
 
     def test_new_unstyled_corner_labels_get_readable_defaults_on_a_busy_frame(self):
         old = {"text": "Archive", "position": "top-right"}
@@ -102,7 +151,7 @@ class TestChatTitles(IsolatedTestCase):
         for rate in (Fraction(24), Fraction(25), Fraction(60), Fraction(24000,1001), Fraction(30000,1001), Fraction(60000,1001)):
             for k in (1, 2, 7, 15, 50, 219, 312, 1001, 41512):
                 start, stop = (round(float(i / rate), 3) for i in (k, k+1))
-                self.assertEqual(render.text_frames(start, stop, rate), (k, k+1), (rate, k))
+                self.assertEqual(captioning.text_frames(start, stop, rate), (k, k+1), (rate, k))
 
         rate = Fraction(30000,1001)
         title = {"text": "Chapter", "start": float(5 / rate), "end": float(11 / rate), "position": "top-left"}
@@ -145,18 +194,17 @@ class TestChatTitles(IsolatedTestCase):
             return [row for row in media.capture(args, check=True).stdout.splitlines() if not row.startswith(b"#")]
 
         first = decoded(self.out)
-        for end, retained in [(1, [30, 90]), (.7, None)]:
+        for end in (1, .7):
             revised = self.root / f"Studio {end}.mp4"
             result = headless.edit_video(revised, video=self.out, add_text={"text":"Spring", "end":end},
                                          sidecars="srt", check="media")
-            self.assertEqual(result.get("copied_frames"), retained)
+            self.assertEqual(result["copied_frames"], [30, 90])
             self.assertTrue(result["same_audio_packets"])
             self.assertTrue(result["same_srt"])
             second = decoded(revised)
             self.assertNotEqual(first[5], second[5])
             self.assertEqual(len(second), 90)
-            if retained:
-                self.assertEqual(first[30:], second[30:])
+            self.assertEqual(first[30:], second[30:])
 
     def test_all_corners_render_inside_the_frame_and_the_measured_bounds(self):
         text = [{"text":"Welcome", "position": corner, "size": 24, "background":"black"}
@@ -165,8 +213,8 @@ class TestChatTitles(IsolatedTestCase):
         n = review.record(self.out)["timeline"]
         ys, xs = lit_pixels(self.out, .5, (640, 360))
         for o in n["overlays"]:
-            x, _ = render.text_anchor(o)
-            y = render.text_y(o, n, None)
+            x, _ = captioning.text_anchor(o)
+            y = captioning.text_y(o, n, None)
             left, top, right, bottom = review_frames.title_bounds(n, o, None)
             keep = ((xs < 320) == (x < .5)) & ((ys < 180) == (y < .5))
             self.assertGreater(keep.sum(), 50)
@@ -174,7 +222,7 @@ class TestChatTitles(IsolatedTestCase):
             self.assertTrue((ys[keep] >= round(360*y) + top).all() and (ys[keep] < round(360*y) + bottom).all())
             self.assertEqual(render._blocks_captions(o), y > .5)
             if y > .5:
-                self.assertLess(render.text_y(o, n, [.75, .9]), .75)
+                self.assertLess(captioning.text_y(o, n, [.75, .9]), .75)
 
     def test_mcp_append_change_and_protect(self):
         source = make_video(self.media_dir / "Workshop.mp4")
@@ -233,7 +281,7 @@ class TestChatTitles(IsolatedTestCase):
              "motion":{"style":"marquee","label":"STUDIO LIVE","accent":"#EDB144"}}]}
         first = headless.edit_video(self.out, timeline=card, sidecars="none")
         old = self.out.read_bytes()
-        self.assertFalse(first["editable"]["can_recut"])
+        self.assertTrue(first["editable"]["can_recut"])
         self.assertEqual(first["editable"]["text_fields"], 3)
         self.assertIn("--replace-text", headless.summary(first))
         revised = self.root / "New card.mp4"
@@ -279,6 +327,15 @@ class TestChatTitles(IsolatedTestCase):
         with self.assertRaisesRegex(ValueError, "changed or moved"):
             headless.edit_video(nxt, video=self.out, replace_text=["on", "up"])
         self.assertFalse(nxt.exists())
+
+    def test_replace_text_reads_on_over_a_line_break(self):
+        src = make_video(self.media_dir / "Trip.mp4")
+        headless.edit_video(self.out, video=src, sidecars="none",
+                            add_text=[{"text": "A long title\nin the corner", "end": 1}, {"text": "当河水漫过\n老城区的石桥", "start": 1}])
+        for change, text in ((["title in", "story at"], "A long story\nat the corner"), (["long title", "tall story"], "A tall story\nin the corner"),
+                             (["A long title in the corner", "Short name"], "Short name"), (["漫过老城区", "离开老城区"], "当河水离开\n老城区的石桥")):
+            dry = headless.edit_video(self.root / "Next.mp4", video=self.out, replace_text=change, dry_run=True)
+            self.assertIn(text, [title["text"] for title in dry["titles"]])
 
     def test_new_chat_knowing_just_the_filename_can_revise_without_baking_in_a_title(self):
         original = make_video(self.media_dir / "Morning.mp4")
@@ -340,6 +397,8 @@ class TestChatTitles(IsolatedTestCase):
                     "pictures":False, "check":"media"})
                 self.assertFalse(changed.is_error, changed.content[0])
                 self.assertEqual(changed.structured_content["text_change"]["path"], "/subtitles/0/text")
+                self.assertIn('1 timeline change from the base.\n/subtitles/0 text "Here we go" → "Here we are"\n',
+                              changed.content[0].text)
                 self.assertTrue(changed.structured_content["same_audio_packets"])
                 self.assertFalse(changed.structured_content["same_srt"])
                 self.assertIn("Here we are", revised.with_suffix(".srt").read_text())

@@ -6,10 +6,13 @@ import asyncio
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
+import time
 import unittest
+from concurrent.futures import CancelledError
 from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
@@ -23,8 +26,8 @@ from mcp.shared.exceptions import MCPError
 
 from tests.helpers import IsolatedTestCase, make_music
 from framx import app as app_mod
-from framx import feedback as fb
-from framx import checks, index, lessons, render, runs, server, skill
+from framx import briefing, edit_log, memory, storage
+from framx import capcheck, checks, headless, index, lessons, render, revision, runs, server, skill, versions
 from framx.jobs import JobManager
 
 
@@ -125,7 +128,7 @@ class TestMCPProtocol(IsolatedTestCase):
                     self.assertEqual(meta["digest"], f"sha256:{hashlib.sha256(raw).hexdigest()}")
 
                 # framx://profile reflects newly stored preferences
-                fb.answer("LinkedIn", None, "Open on a concrete claim", (), None)
+                memory.answer("LinkedIn", None, "Open on a concrete claim", (), None)
                 prof = await client.read_resource("framx://profile")
                 self.assertIn("Open on a concrete claim", prof.contents[0].text)
 
@@ -167,7 +170,7 @@ class TestMCPProtocol(IsolatedTestCase):
 
     def test_agent_controls_use_saved_state_without_opening_a_browser(self):
         output = _make_clip(self.root)
-        rule = fb.remember("Hold the reaction", "YouTube", confirmed=True)
+        rule = memory.remember("Hold the reaction", "YouTube", confirmed=True)
         run = runs.new_run("claude", None, "Opening", None, None, None, str(output))
         run.set(status="done")
         async def exercise():
@@ -214,7 +217,7 @@ class TestMCPProtocol(IsolatedTestCase):
                 args = dict(action="pause", page="memory/saved", item=row["id"], version=row["version"])
                 self.assertTrue((await call("app", **args))["saved"])
                 self.assertTrue((await client.call_tool("app", args)).is_error)
-                self.assertTrue(fb.profile()["rules"][0]["paused"])
+                self.assertTrue(memory.profile()["rules"][0]["paused"])
                 self.assertIsNone(server.the_app().server)
         asyncio.run(exercise())
         cli_result = subprocess.check_output([sys.executable, "-m", "framx", "settings", "--agent", "claude"], text=True)
@@ -494,11 +497,66 @@ class TestMCPProtocol(IsolatedTestCase):
             transcribe.assert_called_once()
 
     @mock.patch.dict(os.environ, {"FRAMX_MCP_FULL": "1"})
+    def test_a_call_that_the_host_cancels_stops_its_work(self):
+        clip, new = str(_make_clip(self.root)), str(self.root / "new.mp4")
+        card = {"video": [{"title": ["Hi"], "duration": 1}]}
+        calls = [("edit_video", headless, "edit_video", {"video": clip, "output": new}),
+                 ("prepare_edit", headless, "prepare_edit", {"video": clip}),
+                 ("render", render, "render_timeline", {"timeline": card, "output": new}),
+                 ("deliver_versions", versions, "deliver_versions", {"video": clip, "directory": str(self.root), "sizes": ["1x1"]}),
+                 ("index_video", index, "build", {"video": clip}),
+                 ("check_video", capcheck, "check_text", {"video": clip}),
+                 ("diff_video", revision, "compare", {"before": clip, "after": clip}),
+                 ("search", server, "search", {"video": clip, "query": "boat"}),
+                 ("search", server, "ranged", {"video": clip, "query": "boat", "ranges": 1})]
+
+        async def run():
+            async with Client(server.mcp) as client:
+                for name, module, work, args in calls:
+                    started, ended, told = threading.Event(), threading.Event(), []
+
+                    def busy(*args, cancel=None, **kwargs):
+                        started.set()
+                        told.append(cancel is not None and cancel.wait(5))
+                        ended.set()
+                        raise CancelledError
+                    with self.subTest(work), mock.patch.object(module, work, busy):
+                        call = asyncio.create_task(client.call_tool(name, args))
+                        self.assertTrue(await asyncio.to_thread(started.wait, 10))
+                        call.cancel()
+                        self.assertTrue(await asyncio.to_thread(ended.wait, 10))
+                        self.assertEqual(told, [True])
+        asyncio.run(run())
+
+    def test_a_program_told_to_end_takes_its_unfinished_files_away(self):
+        """A host may end its server, and an agent's shell a command that takes too long. Both leave stdin open."""
+        long = {"size": "1920x1080", "video": [{"color": "#202430", "duration": 600}]}
+        call = {"name": "edit_video", "arguments": {"output": str(self.root / "server.mp4"), "timeline": long, "check": "media"}}
+        hello = {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}
+        lines = "".join(json.dumps({"jsonrpc": "2.0", **message}) + "\n" for message in (
+            {"id": 1, "method": "initialize", "params": hello}, {"method": "notifications/initialized"},
+            {"id": 2, "method": "tools/call", "params": call}))
+        for code, args, sent in ((-signal.SIGTERM, ["mcp"], lines),
+                                 (143, ["edit-video", str(self.root / "command.mp4"), "--timeline", json.dumps(long)], "")):
+            with self.subTest(args[0]), subprocess.Popen(
+                    [sys.executable, "-m", "framx", *args], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL, text=True) as proc:
+                proc.stdin.write(sent)
+                proc.stdin.flush()
+                deadline = time.monotonic() + 30
+                while not (began := list(self.root.glob(".framx-*/*.mp4"))) and time.monotonic() < deadline:
+                    time.sleep(.05)
+                self.assertTrue(began)
+                proc.terminate()
+                self.assertEqual(proc.wait(10), code)
+                self.assertEqual([p.name for p in self.root.iterdir() if p.is_file() or p.name.startswith(".framx")], [])
+
+    @mock.patch.dict(os.environ, {"FRAMX_MCP_FULL": "1"})
     def test_learn_rules_discovery_preview_save_and_reuse(self):
         for i in range(2):
-            fb.log(dict(output=f"/tmp/clip{i}.mp4", source=f"/tmp/input{i}.mov", purpose="LinkedIn",
-                        before={"cuts": [[0, 35]]}, ops=[dict(op="drop", s=0, text="Hello")]))
-        fb.mark_seen(["e1", "e2"])
+            edit_log.log(dict(output=f"/tmp/clip{i}.mp4", source=f"/tmp/input{i}.mov", purpose="LinkedIn",
+                              before={"cuts": [[0, 35]]}, ops=[dict(op="drop", s=0, text="Hello")]))
+        briefing.mark_seen(["e1", "e2"])
 
         async def run():
             async with Client(server.mcp) as client:
@@ -508,7 +566,7 @@ class TestMCPProtocol(IsolatedTestCase):
                 args = {"purpose": "LinkedIn"}
                 result = await client.call_tool("learn_rules", args)
                 self.assertEqual(result.structured_content["rules"][0]["reviews"], ["e1", "e2"])
-                self.assertFalse(fb.profile()["rules"])
+                self.assertFalse(memory.profile()["rules"])
                 result = await client.call_tool("learn_rules", {**args, "save": True})
                 self.assertTrue(result.structured_content["saved"])
                 self.assertFalse((await client.call_tool("learn_rules", {**args, "save": True})).structured_content["saved"])
@@ -517,13 +575,13 @@ class TestMCPProtocol(IsolatedTestCase):
                 result = await client.call_tool("learn_rules", {**semantic, "reviews": ["e1", "e2"]})
                 self.assertEqual(result.structured_content["rules"][0]["status"], "active")
                 self.assertIn(semantic["rule"], (await client.call_tool("profile", args)).content[0].text)
-                self.assertNotIn(semantic["rule"], fb.confirmed_guidance("LinkedIn"))
+                self.assertNotIn(semantic["rule"], memory.confirmed_guidance("LinkedIn"))
         asyncio.run(run())
 
     def test_proposal_server_restricts_catalog_and_dispatch(self):
         clip = _make_clip(self.root)
         movie = clip.read_bytes()
-        rule = fb.remember("Keep the intro", "YouTube", confirmed=True)
+        rule = memory.remember("Keep the intro", "YouTube", confirmed=True)
         cmd = runs.command("opencode", "opencode", "proposal", None, self.root, proposal=True)
         self.assertIn("--standalone", cmd)
         entry = json.loads((self.root / "opencode.json").read_text())["mcp"]["servers"]["framx"]
@@ -602,7 +660,7 @@ class TestMCPProtocol(IsolatedTestCase):
         asyncio.run(run())
 
     def test_form_elicitation_for_remember_and_feedback_and_noninteractive_guard(self):
-        kept = fb.answer("LinkedIn", None, "Keep captions off", (), None)[0]
+        kept = memory.answer("LinkedIn", None, "Keep captions off", (), None)[0]
         rid = kept["id"]
 
         async def run():
@@ -620,7 +678,7 @@ class TestMCPProtocol(IsolatedTestCase):
                 r = await client.call_tool("remember", {"rule": "Always show captions", "purpose": "LinkedIn", "replaces": [rid]})
                 self.assertFalse(r.is_error)
                 self.assertIn("kept existing user-confirmed rule unchanged", r.content[0].text)
-                self.assertEqual([x["text"] for x in fb.profile()["rules"]], ["Keep captions off"])
+                self.assertEqual([x["text"] for x in memory.profile()["rules"]], ["Keep captions off"])
 
             # 3. With FRAMX_NONINTERACTIVE=1 -> never calls elicitation_callback even if client supports it
             called = []
@@ -644,26 +702,26 @@ class TestMCPProtocol(IsolatedTestCase):
                 r = await client.call_tool("remember", {"rule": "Always show captions", "purpose": "LinkedIn", "replaces": [rid]})
                 self.assertFalse(r.is_error)
                 self.assertIn("Use bold captions", r.content[0].text)
-                self.assertEqual([x["text"] for x in fb.profile()["rules"]], ["Use bold captions"])
+                self.assertEqual([x["text"] for x in memory.profile()["rules"]], ["Use bold captions"])
 
             for action in ("decline", "cancel"):
                 async def refuse(_ctx, params):
                     return types.ElicitResult(action=action)
                 async with Client(server.mcp, mode="auto", elicitation_callback=refuse) as client:
-                    r = await client.call_tool("remember", {"rule": "New rule", "replaces": [fb.profile()["rules"][0]["id"]]})
+                    r = await client.call_tool("remember", {"rule": "New rule", "replaces": [memory.profile()["rules"][0]["id"]]})
                     self.assertFalse(r.is_error, r.content)
                     self.assertIn("kept existing", r.content[0].text)
-                    self.assertEqual([x["text"] for x in fb.profile()["rules"]], ["Use bold captions"])
+                    self.assertEqual([x["text"] for x in memory.profile()["rules"]], ["Use bold captions"])
 
             for mode in ("legacy", "auto"):
                 purpose = f"TikTok {mode}"
-                entry = fb.log({"output": str(self.root / f"{mode}.mp4"), "source": "talk", "purpose": purpose,
-                                "before": {}, "after": {}, "ops": [{"op": "drop", "text": "intro", "s": 0, "e": 1}],
-                                "proposals": [], "note": "use the punchline"})
+                entry = edit_log.log({"output": str(self.root / f"{mode}.mp4"), "source": "talk", "purpose": purpose,
+                                      "before": {}, "after": {}, "ops": [{"op": "drop", "text": "intro", "s": 0, "e": 1}],
+                                      "proposals": [], "note": "use the punchline"})
 
                 async def accept_taste(_ctx, params):
                     self.assertIn(entry["id"], params.message)
-                    self.assertNotIn(entry["id"], fb._read("seen.json", []))
+                    self.assertNotIn(entry["id"], storage.read_json(storage.data_dir() / "seen.json", []))
                     return types.ElicitResult(action="accept", content={"keep_and_cut": f"Keep the {mode} punchline"})
 
                 async with Client(server.mcp, mode=mode, elicitation_callback=accept_taste) as client:
@@ -671,8 +729,8 @@ class TestMCPProtocol(IsolatedTestCase):
                     self.assertFalse(r.is_error, r.content)
                     self.assertIn("use the punchline", r.content[0].text)
                     self.assertIn("User answered directly", r.content[0].text)
-                    self.assertIn(entry["id"], fb._read("seen.json", []))
-                    saved = [rule for rule in fb.profile()["rules"] if rule["text"] == f"Keep the {mode} punchline"]
+                    self.assertIn(entry["id"], storage.read_json(storage.data_dir() / "seen.json", []))
+                    saved = [rule for rule in memory.profile()["rules"] if rule["text"] == f"Keep the {mode} punchline"]
                     self.assertEqual(len(saved), 1)
                     self.assertIn(entry["id"], saved[0]["support"])
                     self.assertIn("no new review", (await client.call_tool("feedback", {})).content[0].text)
@@ -682,9 +740,9 @@ class TestMCPProtocol(IsolatedTestCase):
     def test_feedback_decline_cancel_and_headless_deliver_the_review(self):
         async def run():
             for action in ("decline", "cancel", "headless"):
-                entry = fb.log({"output": str(self.root / f"{action}.mp4"), "source": "talk", "purpose": "LinkedIn",
-                                "before": {}, "after": {}, "ops": [{"op": "drop", "text": "intro", "s": 0, "e": 1}],
-                                "proposals": [], "note": "Start at the punchline"})
+                entry = edit_log.log({"output": str(self.root / f"{action}.mp4"), "source": "talk", "purpose": "LinkedIn",
+                                      "before": {}, "after": {}, "ops": [{"op": "drop", "text": "intro", "s": 0, "e": 1}],
+                                      "proposals": [], "note": "Start at the punchline"})
                 prompts = []
 
                 async def answer(_ctx, params):
@@ -697,8 +755,8 @@ class TestMCPProtocol(IsolatedTestCase):
                         self.assertFalse(result.is_error, result.content)
                         self.assertIn("Start at the punchline", result.content[0].text)
                         self.assertEqual(len(prompts), 0 if action == "headless" else 1)
-                        self.assertIn(entry["id"], fb._read("seen.json", []))
-                        self.assertFalse(fb.profile()["rules"])
+                        self.assertIn(entry["id"], storage.read_json(storage.data_dir() / "seen.json", []))
+                        self.assertFalse(memory.profile()["rules"])
         asyncio.run(run())
 
     def test_url_elicitation_review_done_hook_and_app_reuse(self):
@@ -777,7 +835,7 @@ class TestMCPProtocol(IsolatedTestCase):
 
     def test_mcp_app_review_card_and_actions(self):
         clip = _make_clip(self.root, "card.mp4", purpose="YouTube")
-        tentative = fb.remember("Keep opening punchy", "YouTube", None, ())
+        tentative = memory.remember("Keep opening punchy", "YouTube", None, ())
 
         async def run():
             async with Client(server.mcp, mode="auto", extensions=[_UiClientExt()]) as client:
@@ -789,7 +847,11 @@ class TestMCPProtocol(IsolatedTestCase):
 
                 html_res = await client.read_resource("ui://framx/review-card.html")
                 self.assertEqual(html_res.contents[0].mime_type, "text/html;profile=mcp-app")
-                self.assertIn("ui/initialize", html_res.contents[0].text)
+                page = html_res.contents[0].text
+                self.assertIn("ui/initialize", page)
+                self.assertNotIn("__FRAMX", page)
+                for said in ("Open in editor", "在编辑器中打开", "剪辑点切断了"):  # one page for both languages
+                    self.assertIn(said, page)
 
                 with mock.patch("framx.app.open_page", return_value=False):
                     r = await client.call_tool("review", {"video": str(clip)})
@@ -801,10 +863,17 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertTrue(sc["poster"].startswith("data:image/jpeg;base64,"))
                 self.assertEqual(sc["segments"], [{"t": 0.0, "d": 1.0, "kind": "color"}])
                 self.assertNotIn("frames", sc)  # the frames to scrub through never ride in the model-facing result
+                self.assertIsNone(sc["language"])  # the chat's own
+                app_mod.update_settings({"language": "zh"})
 
                 sel = await client.call_tool("framx_app_action", {"action": "select", "video": str(clip)})
                 self.assertEqual(sel.structured_content["clip"]["name"], "card.mp4")
+                self.assertEqual(sel.structured_content["language"], "zh")
                 self.assertNotIn("frames", sel.structured_content)
+                found = [{"kind": "flash", "title": "One-frame flash", "at": 14 - k} for k in range(14)]
+                with mock.patch("framx.checks.latest", return_value={"findings": found}):
+                    check = (await client.call_tool("framx_app_action", {"action": "select", "video": str(clip)})).structured_content["check"]
+                self.assertEqual((check["total"], [f["at"] for f in check["findings"]]), (14, list(range(1, 11))))
                 for ok in (True, False):
                     def signal(url):
                         from urllib.parse import parse_qs, urlsplit

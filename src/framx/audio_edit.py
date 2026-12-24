@@ -7,10 +7,10 @@ import tempfile
 
 import numpy as np
 
-from . import delivery, edit, media, sound, timeline
+from . import delivery, edit, media, sound, storage, timeline
 
-FORMATS = {".wav": ["pcm_s24le"], ".flac": ["flac"], ".m4a": ["aac", "-b:a", "192k"],
-           ".mp3": ["libmp3lame", "-b:a", "192k"]}
+FORMATS = {".wav": lambda samples: ["-c:a", "pcm_s24le"], ".flac": lambda samples: ["-c:a", "flac"],
+           ".m4a": lambda samples: sound.aac(samples, "192k"), ".mp3": lambda samples: ["-c:a", "libmp3lame", "-b:a", "192k"]}
 
 
 def silence_settings(value):
@@ -23,14 +23,17 @@ def silence_settings(value):
                                        ("padding", .12, 0, 10))}
 
 
-def trim(path, info, settings, *, audio_only=False, cancel=None):
-    """Scan every channel in a single streaming pass. Never add opposite channels to assess silence."""
+def trim(path, info, settings, *, audio_only=False, without=(), cancel=None):
+    """Scan every channel in a single streaming pass. Never add opposite channels to assess silence. The ranges in
+    `without` count as silent, so that a filler goes together with the pauses beside it."""
     if not info["audio"] or not info["duration"]:
         raise ValueError("Silence removal needs a recording with an audio stream and a duration.")
     duration, padding = info["duration"], settings["padding"]
     db, minimum = settings["threshold_db"], settings["min_silence"]
+    # The filter switches on whole blocks of samples, so start one block early.
+    muted = f"volume=0:enable='{media.added([f'between(t,{a - .03:.3f},{b})' for a, b in without])}'," if without else ""
     command = [media.ffmpeg(), "-nostdin", "-nostats", "-xerror", "-hide_banner", "-i", str(path),
-               "-map", "0:a:0", "-af", f"silencedetect=noise={db:g}dB:duration={minimum:g}",
+               "-map", "0:a:0", "-af", f"{muted}silencedetect=noise={db:g}dB:duration={minimum:g}",
                "-map_metadata", "-1", "-f", "null", "-"]
     result = media.capture(command, cancel=cancel, text=True)
     if result.returncode:
@@ -93,7 +96,7 @@ def deliver(path, output, info, version, gaps, settings, clean, target, dry_run,
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         staged = Path(tmp)/("mix" + output.suffix.lower())
         command = [media.ffmpeg(), "-nostdin", "-v", "error", "-f", "f32le", "-ar", str(sound.RATE), "-ac", "2",
-                   "-i", "-", "-c:a", *FORMATS[staged.suffix], str(staged)]
+                   "-i", "-", *FORMATS[staged.suffix](len(x)), str(staged)]
         write = media.capture(command, input=memoryview(x.ravel()).cast("B"), cancel=cancel)
         if write.returncode:
             raise ValueError("Cannot encode the audio. " + write.stderr.decode(errors="replace")[-300:])
@@ -108,6 +111,6 @@ def deliver(path, output, info, version, gaps, settings, clean, target, dry_run,
         stats.update(loudness=loud, peak=peak)
         delivery.version(path, version)
         media.check_cancel(cancel)
-        os.link(staged, output)
+        storage.link(staged, output)
     result.update(status="ready", media=meta, duration=round(length, 6), version=delivery.version(output), audio=stats)
     return result

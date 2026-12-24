@@ -66,7 +66,7 @@ class TestLibrarySearch(IsolatedTestCase):
         self.assertAlmostEqual(result["marks"]["frames"][0]["time"], 145 / 30)
         record = {"timeline": {"fps": "30000/1001", "video": [], "frames": 180},
                   "cues": [[4.82, 5.6, "No meeting without a decision."]]}
-        self.assertEqual(library_search.moments(record, "no meeting")[0]["frame"], 145)
+        self.assertEqual(library_search.moments(record, "no meeting")[0]["frame"], 146)  # a caption can start a frame later
         record["cues"] = [[5.99, 5.995, "Too late"]]
         self.assertNotIn("frame", library_search.moments(record, "too late")[0])
 

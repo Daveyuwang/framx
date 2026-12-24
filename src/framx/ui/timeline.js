@@ -1,30 +1,45 @@
 // Multi-track timeline renderer: draws either live agent picks/plans or the derived draft state.
 import { tx } from "./i18n.js";
-import { caption, clock, h, mins, secs } from "./api.js";
-import { deriveTimeline, lead, said } from "./draft.js";
-import { tickSpacing } from "./timeline-edit.js";
+import { caption, clock, h, mins, plural, secs } from "./api.js";
+import { deriveTimeline, hasSourceRange, lead, said } from "./draft.js";
+import { speechCues } from "./stage-geometry.js";
+import { countsMinutes, tickSpacing } from "./timeline-edit.js";
 
 const TRACK_H = 40;
 const SLIM_H = 26;
 const TRACK_GAP = 6;
 
-function wave(env, from, to) {
-  const a = Math.max(0, Math.floor(from * 20));
-  const b = Math.min(env.length, Math.ceil(to * 20));
-  const n = Math.max(2, b - a);
-  let top = "";
-  let bottom = "";
-  for (let i = 0; i < n; i++) {
-    const v = Math.max(1, Math.pow((env[a + i] || 0) / 255, 0.6) * 46);
-    top += `${i ? "L" : "M"}${i} ${(50 - v).toFixed(1)}`;
-    bottom = tx("timeline.l", i, (50 + v).toFixed(1)) + bottom;
+// The part of its file a shot plays, and how.
+function playedPart(row) {
+  if (row.kind === "freeze") return [tx("timeline.heldAt", clock(row.at))];
+  if (!hasSourceRange(row)) return [];
+  return [tx("timeline.partOfFile", clock(row.in), clock(row.out)), row.speed !== 1 && `${row.speed}x`,
+    row.reverse && tx("timeline.reversed")].filter(Boolean);
+}
+
+// The upper and lower edge of a saved waveform, a point for each 1/20 s. Every change draws parts of it again.
+const outlines = new WeakMap();
+function outline(env) {
+  if (!outlines.has(env)) {
+    const levels = env.map((v) => Math.max(1, (v / 255) ** .6 * 46));
+    outlines.set(env, [-1, 1].map((side) => levels.map((v, i) => `${i + .5} ${(50 + side * v).toFixed(1)}`)));
   }
+  return outlines.get(env);
+}
+
+// The part of a saved waveform that a block of the draft still plays, in its place there.
+function wave(env, saved, at, length) {
+  if (!saved || !env?.length) return null;
+  const { from, to, start, end } = saved;
+  const [top, bottom] = outline(env).map((edge) => edge.slice(Math.max(0, Math.floor(from * 20) - 1), Math.ceil(to * 20) + 1));
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", `0 0 ${n - 1} 100`);
+  svg.setAttribute("viewBox", `${from * 20} 0 ${(to - from) * 20} 100`);
   svg.setAttribute("preserveAspectRatio", "none");
   svg.setAttribute("class", "wave");
   svg.setAttribute("aria-hidden", "true");
-  svg.innerHTML = `<path d="${top}${bottom}Z"/>`;
+  svg.style.left = `${100 * (start - at) / length}%`;
+  svg.style.width = `${100 * (end - start) / length}%`;
+  svg.innerHTML = `<path d="M${[...top, ...bottom.reverse()].join("L")}Z"/>`;
   return svg;
 }
 
@@ -58,7 +73,7 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
   let segs = [];
   let total = 0;
   let allRough = false;
-  let derived = null;
+  let derived = null, drawLines = null;
 
   if (clip && draft) {
     derived = deriveTimeline(clip, draft);
@@ -98,9 +113,9 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
     let visibleText = s.label;
     if (!s.card && s.story) visibleText = `${s.num} ${s.story}`;
     else if (!s.card && row && !said(row)) {
-      visibleText = s.d * pxPerSec < 84 ? String(s.num) : s.label.replace(/ \[[\d.-]+\](?: at [\d.]+x)?/, "");
+      visibleText = s.d * pxPerSec < 84 ? String(s.num) : s.label;
     }
-    const descParts = [s.label];
+    const descParts = [s.label, ...(row && !said(row) ? playedPart(row) : [])];
     if (!s.card && s.story) descParts.push(s.story);
     if (s.hasAlternative) descParts.push(s.take === "alternative" ? tx("timeline.showingAlternative") : tx("timeline.hasAlternative"));
     const shotNote = shotStatusNote(s.shotStatus, s.shotReasons);
@@ -159,11 +174,11 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
         }, label));
       }
     }
-    if (derived.cues.length) {
+    const lines = (timeline) => draft.set.captions ? speechCues(clip, draft, timeline) : timeline.cues; // as the picture shows them
+    if (lines(derived).length) {
       const C = lane("CC", tx("ui.captions"), true, tx("timeline.captionsTrackCc"));
-      for (const [s, e, text] of derived.cues) {
-        C.el.append(h("span", { class: "clip c", title: text, style: box(s, e - s) }, caption(text, (e - s) * pxPerSec - 12)));
-      }
+      drawLines = (timeline) => C.el.replaceChildren(...lines(timeline).map(([s, e, text]) =>
+        h("span", { class: "clip c", title: text, style: box(s, e - s) }, caption(text, (e - s) * pxPerSec - 12))));
     }
     if (derived.subtitles.length) {
       const S = lane("ST", tx("ui.subtitles"), false, tx("timeline.subtitlesTrackSt"));
@@ -195,7 +210,6 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
           if (sp.j_cut > 0) parts.push(tx("ui.jCut", secs(sp.j_cut)));
           if (sp.l_cut > 0) parts.push(tx("ui.lCut", secs(sp.l_cut)));
           const desc = parts.join(", ");
-          const showWave = derived.timingIntact && !sp.rough && clip.wave.length > 0;
           A.el.append(h("button", {
             type: "button",
             class: `clip a${sp.rough ? " rough" : ""}${hasJ ? " overhang-j" : ""}${hasL ? " overhang-l" : ""}`,
@@ -205,12 +219,13 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
             style: box(sp.start, dur),
             onclick: (e) => { e.stopPropagation(); onSelectAudioClip?.(sp); },
           },
-          showWave ? wave(clip.wave, sp.start, sp.end) : null,
+          wave(clip.wave, sp.saved, sp.start, dur),
           hasJ ? h("span", { class: "cut-tick cut-j", "aria-hidden": "true", style: { left: `${((sp.cutStart - sp.start) / dur) * 100}%` } }) : null,
           hasL ? h("span", { class: "cut-tick cut-l", "aria-hidden": "true", style: { left: `${((sp.cutEnd - sp.start) / dur) * 100}%` } }) : null));
         }
       } else if (derived.timingIntact) {
-        A.el.append(h("span", { class: "clip a", style: box(0, clip.duration) }, wave(clip.wave, 0, clip.duration)));
+        A.el.append(h("span", { class: "clip a", style: box(0, clip.duration) },
+          wave(clip.wave, { from: 0, to: clip.duration, start: 0, end: clip.duration }, 0, clip.duration)));
       }
     }
     let musics = 0;
@@ -254,7 +269,7 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
         style: box(a.start, dur),
         onclick: (e) => { e.stopPropagation(); onSelectAudio?.(a); },
       },
-      !a.rough && a.wave ? wave(a.wave, a.start, a.end) : null,
+      wave(clip.audio[a.i]?.wave, a.saved, a.start, dur),
       ...(!a.rough && a.parts?.length > 1 ? a.parts.map(([t, p]) => h("span", { class: "part", style: { left: at(t) } }, p)) : []),
       dur * pxPerSec >= 36 ? h("span", { class: "name" }, a.name) : null));
 
@@ -296,15 +311,13 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
   const tracks = h("div", { class: "tracks" }, rows, over);
   const step = tickSpacing(pxPerSec);
   const rulerEl = h("div", { class: "ruler", "data-step": step });
-  for (let t = 0; t < span; t += step) rulerEl.append(h("span", { style: { left: pct(t) } }, tx("timeline.s", t)));
+  const cursor = h("span", { class: "seek-marker", hidden: true, "aria-hidden": "true" });
   if (clip) {
-    const cursor = h("span", { class: "seek-marker", hidden: true, "aria-hidden": "true" });
-    rulerEl.append(cursor);
     const position = e => {
       const r = V.el.getBoundingClientRect();
       const t = Math.max(0, Math.min(total, ((e.clientX - r.left) / r.width) * span));
       cursor.style.left = pct(t);
-      cursor.textContent = secs(t);
+      cursor.textContent = countsMinutes(span) ? clock(t) : secs(t);
       cursor.hidden = false;
       return t;
     };
@@ -331,23 +344,39 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
     onSeek(Math.max(0, Math.min(total, ((e.clientX - r.left) / r.width) * span)));
   };
 
-  const scroller = h("div", { class: "tl-scroll" }, h("div", { class: "tl-inner", style: { minWidth: `${width + 68}px` } }, rulerEl, tracks));
+  const scroller = h("div", { class: "tl-scroll", tabindex: -1 }, h("div", { class: "tl-inner", style: { minWidth: `${width + 68}px` } }, rulerEl, tracks));
   const previous = container.querySelector(".tl-scroll");
   const oldScroll = [previous?.scrollLeft || 0, previous?.scrollTop || 0];
   container.replaceChildren(scroller);
   scroller.scrollTo(...oldScroll);
+  // Zoomed in, a long cut has thousands of labels. Draw those in view and a screen to each side.
+  let labelled = [0, 0];
+  const drawLabels = () => {
+    const from = scroller.scrollLeft / pxPerSec, room = scroller.clientWidth / pxPerSec;
+    if (from >= labelled[0] && Math.min(span, from + room) <= labelled[1]) return;
+    labelled = [Math.max(0, from - room), Math.min(span, from + 2 * room)];
+    const labels = [];
+    for (let k = Math.ceil(labelled[0] / step); k * step < labelled[1]; k++) {
+      const t = k * step;
+      labels.push(h("span", { class: t ? null : "zero", style: { left: pct(t) } },
+        !countsMinutes(span) ? tx("timeline.s", t) : t % 1 ? clock(t) : mins(t)));
+    }
+    rulerEl.replaceChildren(...labels, cursor);
+  };
+  scroller.addEventListener("scroll", drawLabels, { passive: true });
+  drawLabels();
   if (growing.length) {
     void scroller.offsetWidth;
     for (const [v, style] of growing) Object.assign(v.style, style);
   }
-  return { span, tlDrawn: clip ? 0 : segs.length, derived };
+  return { span, tlDrawn: clip ? 0 : segs.length, derived, drawLines };
 }
 
 // What the bar above the tracks says beside the transport: clip count, target, and live-edit progress.
 export function renderTimelineHead({ head, showCount, clip, live, plan, shownPicks, stage, target }) {
   const parts = [];
   if (clip) {
-    if (showCount) parts.push(h("b", { class: "num" }, `${clip.clips.length} ${clip.clips.length === 1 ? "clip" : "clips"}`));
+    if (showCount) parts.push(h("b", { class: "num" }, plural(clip.clips.length, tx("timeline.clipCount"))));
     if (target) parts.push(h("span", { class: "num" }, tx("timeline.target", secs(target))));
   } else {
     const planned = live === "plan" && plan

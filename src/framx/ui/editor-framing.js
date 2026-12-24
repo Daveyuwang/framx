@@ -1,5 +1,6 @@
 import { tx } from "./i18n.js";
 import { h, icon, secs } from "./api.js";
+import { problem } from "./problems.js";
 import {
   cameraEnlargement, cameraSpeed, cameraWindow, clipDuration, deriveTimeline, EASE_LABELS, eased,
   fieldHistory, hasSourceRange, sameCamera,
@@ -9,15 +10,15 @@ import { clamp, FAST_MOVE, isPictureClip, parseSize, round2, round3, SOFT_ENLARG
 export function createFraming(context, studio) {
   const { draft, draftField, drawDraft, el, mutate, numberValue, server, session, ui } = context;
 
-  function framingTarget() {
+  function framingTarget(fits = isPictureClip) {
     const d = draft();
     if (!d || !server.clip) return null;
-    if (ui.selected != null && isPictureClip(d.clips[ui.selected])) return { c: d.clips[ui.selected], idx: ui.selected };
+    if (ui.selected != null && fits(d.clips[ui.selected])) return { c: d.clips[ui.selected], idx: ui.selected };
     const { r } = studio.layers.atPlayhead();
-    if (r >= 0 && isPictureClip(d.clips[r])) return { c: d.clips[r], idx: r };
-    const camIdx = d.clips.findIndex((c) => isPictureClip(c) && c.camera);
+    if (r >= 0 && fits(d.clips[r])) return { c: d.clips[r], idx: r };
+    const camIdx = d.clips.findIndex((c) => fits(c) && c.camera);
     if (camIdx >= 0) return { c: d.clips[camIdx], idx: camIdx };
-    const firstIdx = d.clips.findIndex(isPictureClip);
+    const firstIdx = d.clips.findIndex((c) => fits(c));
     return firstIdx >= 0 ? { c: d.clips[firstIdx], idx: firstIdx } : null;
   }
 
@@ -26,9 +27,10 @@ export function createFraming(context, studio) {
     return parseSize(raw) || [1920, 1080];
   }
 
-  function clipFrameImage(c, at) {
+  // `place` names the section that shows it, since a picture can only be in one.
+  function clipFrameImage(c, at, place = "") {
     const st = server.clip;
-    const key = `${server.clipId}|${st.version}|${c.i}|${at.toFixed(2)}`;
+    const key = `${place}|${server.clipId}|${st.version}|${c.i}|${at.toFixed(2)}`;
     if (!ui.clipFrames.has(key)) {
       if (ui.clipFrames.size >= 12) {
         const oldest = ui.clipFrames.keys().next().value;
@@ -300,7 +302,10 @@ export function createFraming(context, studio) {
       "aria-label": tx("framing.moveEase"),
       onchange: (e) => {
         mutate((n) => {
-          if (n.clips[idx]?.camera) n.clips[idx].camera.ease = e.target.value;
+          if (n.clips[idx]?.camera) {
+            n.clips[idx].camera.ease = e.target.value;
+            delete n.clips[idx].camera.part; // of the ease it had
+          }
         }, { redrawScript: true, redrawSide: true });
         el.side.querySelector('[data-sec="framing"] .cam-controls select')?.focus({ preventScroll: true });
       },
@@ -418,7 +423,7 @@ export function createFraming(context, studio) {
         const a2x = ex - head * Math.cos(ang + 0.5);
         const a2y = ey - head * Math.sin(ang + 0.5);
         const dots = [1, 2, 3, 4, 5].map((step) => {
-          const eVal = eased(step / 6, cam.ease || "ease_in_out");
+          const eVal = eased(step / 6, cam.ease || "ease_in_out", cam.part);
           const dx = sx + (ex - sx) * eVal;
           const dy = sy + (ey - sy) * eVal;
           return `<circle cx="${dx.toFixed(1)}" cy="${dy.toFixed(1)}" r="${(r + 1.5).toFixed(1)}" fill="var(--stage)"/>`
@@ -463,13 +468,8 @@ export function createFraming(context, studio) {
       if (cutFindings.length) {
         if (sameCamera(cam, st.clips[liveClip.i]?.camera)) {
           for (const f of cutFindings) {
-            const m = `${f.title} ${f.detail}`.match(/\b(left|right|top|bottom)\b/i);
-            const side = m ? m[1].toLowerCase() : null;
-            const prep = side === "top" || side === "bottom" ? "at" : "on";
-            const msg = side
-              ? tx("framing.subjectCutOffTheEdgeMove", prep, side, side)
-              : tx("framing.adjustFramingOrZoomOut", f.title);
-            warnNodes.push(h("p", { class: "notice warn cam-warn" }, msg));
+            const { title, help } = problem(f);
+            warnNodes.push(h("p", { class: "notice warn cam-warn" }, h("span", {}, h("b", {}, title), " ", help)));
           }
         } else {
           warnNodes.push(h("p", { class: "hint" }, tx("framing.framingChangedSinceTheLastCheck")));
@@ -489,5 +489,5 @@ export function createFraming(context, studio) {
     return [seg, frameEl, numsRow, h("div", { class: "cam-controls" }, swapBtn, easeSel), timingRow, timingWarn, warnsBox, actionsRow];
   }
 
-  return { framingForm, framingTarget, outputDimensions };
+  return { clipFrameImage, framingForm, framingTarget, outputDimensions };
 }

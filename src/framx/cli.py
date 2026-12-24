@@ -1,6 +1,7 @@
 """The framx command line: the MCP tools as commands, plus `framx mcp` to serve them."""
 import argparse
 import json
+import signal
 import sys
 import threading
 from pathlib import Path
@@ -23,19 +24,39 @@ def _is_file(arg: str) -> bool:
 
 def cut_list(arg: str):
     """Read a JSON argument or the path of a JSON file."""
-    if _is_file(arg):
-        return json.loads(Path(arg).read_text())
-    return json.loads(arg)
+    try:
+        return json.loads(Path(arg).read_text() if _is_file(arg) else arg)
+    except json.JSONDecodeError as err:
+        raise ValueError(f"{arg[:80]!r} is neither a JSON file nor valid JSON. {err}") from None
 
 
 def _argument(raw, name):
     """An empty path, null or bad JSON must never silently turn a partial edit into a full render."""
     if raw is None:
         return None
-    data = cut_list(raw)
+    try:
+        data = cut_list(raw)
+    except ValueError as e:
+        raise ValueError(f"--{name} needs JSON or a file. {e}") from None
     if data is None:
         raise ValueError(f"--{name} needs JSON or a file, got null.")
     return data
+
+
+def _hide(a):
+    """What to blur: every face, areas of the video or both. [] shows everything again."""
+    if a.hide_areas is None:
+        return {True: "faces", False: [], None: None}[a.hide_faces]
+    areas = _argument(a.hide_areas, "hide-areas")
+    if a.hide_faces is False or not isinstance(areas, list) or not all(isinstance(row, (dict, list)) for row in areas):
+        raise ValueError("Give --hide-areas a list of areas, and leave out --no-hide-faces.")
+    return ["faces"] * bool(a.hide_faces) + areas
+
+
+def _subtitles(raw):
+    """Lines as JSON, or a subtitle file by its path."""
+    path = Path(raw or "").expanduser()
+    return str(path.resolve()) if path.suffix.lower() in (".srt", ".vtt", ".ass", ".ssa") else _argument(raw, "subtitles")
 
 
 def _option(field):
@@ -101,7 +122,7 @@ def _edit_commands(sub):
     spoken.add_argument("--quote-range", nargs=2, metavar=("FIRST", "LAST"),
                         help="keep from the opening through the closing words. Use an empty string for either movie edge")
     edit_group.add_argument("--selection", metavar="JSON", help='{"transcript":"ID","sentences":[5,6,3]}')
-    edit_group.add_argument("--remove", metavar="JSON", help="ranges or transcript ID with words or sentences")
+    edit_group.add_argument("--remove", metavar="JSON", help="ranges, a transcript ID with words or sentences, or fillers for every um and uh")
     edit_group.add_argument("--order", metavar="JSON", help="reorder all saved shots, e.g. [2,0,1]")
     edit_group.add_argument("--max-pause", metavar="SEC", type=float, help="cap pauses between words")
     edit_group.add_argument("--trim-silence", "--remove-silence", action="store_true", help=argparse.SUPPRESS)
@@ -114,10 +135,14 @@ def _edit_commands(sub):
     edit_group.add_argument("--fps", help='output frame rate, e.g. 24, 30000/1001, or source to keep the input rate')
     timing.add_argument("--speed", metavar="N", type=float, help="playback rate, 0.1 to 100")
     timing.add_argument("--retime-to", metavar="SEC", type=float, help="fit total duration to nearest frame")
+    edit_group.add_argument("--smooth", action=argparse.BooleanOptionalAction, help="draw the pictures that slow motion lacks, so that it moves in every frame")
     edit_group.add_argument("--direction", **_option("direction"), help="play selected shots backwards or forward then back once")
-    edit_group.add_argument("--mute", action="store_true", help="video without an audio track, or only the sound given with --audio")
+    silent = edit_group.add_mutually_exclusive_group()
+    silent.add_argument("--mute", action="store_true", help="video without an audio track, or only the sound given with --audio")
+    silent.add_argument("--mute-parts", metavar="JSON", help='silence words each time they are said, or seconds, e.g. \'["big shot",[12.3,12.8]]\'')
     edit_group.add_argument("--music-bed", **_option("music_bed"), help="continuous source music under cuts")
     edit_group.add_argument("--flatten", action="store_true", help="discard tracks on purpose. Omit for compression or resizing")
+    edit_group.add_argument("--unsaved", action="store_true", help="start from what the user changed in Studio and has not saved")
 
     project = make.add_argument_group("Build or revise a timeline")
     project.add_argument("--timeline", metavar="JSON", help="complete timeline")
@@ -135,17 +160,20 @@ def _edit_commands(sub):
     colour = picture.add_mutually_exclusive_group()
     colour.add_argument("--lut", metavar="FILE.cube", help=argparse.SUPPRESS)
     colour.add_argument("--look", metavar="JSON", help=argparse.SUPPRESS)
+    picture.add_argument("--hide-faces", action=argparse.BooleanOptionalAction, help="blur every face, also in later cuts and sizes")
+    picture.add_argument("--hide-areas", metavar="JSON", help='blur areas of the video, e.g. \'[{"box":[0.6,0.05,0.35,0.06],"start":3,"end":8}]\'')
     picture.add_argument("--region", metavar="JSON", help="crop [left,top,width,height] in fractions or active for black bars")
     picture.add_argument("--size", metavar="SIZE", help="WxH, source, 9:16, 16:9, 4:5 or 1:1")
-    picture.add_argument("--fit", **_option("fit"), help="auto extends plain edges or softens the background")
+    picture.add_argument("--fit", **_option("fit"), help="how the picture fills a new shape. auto frames each shot on its own")
     picture.add_argument("--layout", metavar="JSON", help='per shot, e.g. {"video":{"0":{"focus":[0.7,0.5]}}}')
     picture.add_argument("--add-text", metavar="JSON", help='{"text":"Go","position":"top-left","end":3}, '
                          '{"text":"Fin","shot":"last"} or a list')
     picture.add_argument("--overlays", metavar="JSON", help="append image, text or video layers in output seconds")
     picture.add_argument("--audio", metavar="JSON", help="add music, voice or effects, or set replace=true in a single layer to replace the mix")
     picture.add_argument("--captions", action=argparse.BooleanOptionalAction, help="speech captions, on for quotes and selections")
-    picture.add_argument("--caption-style", metavar="JSON", help='preset, words_file, bottom edge and scale, e.g. {"preset":"word-pop","position":0.73}')
-    picture.add_argument("--subtitles", metavar="JSON", help="list of {start,end,text} in output seconds")
+    picture.add_argument("--caption-style", metavar="JSON", help='preset, words_file, scale and one bottom edge for all lines, e.g. {"preset":"word-pop","size":1.2}')
+    picture.add_argument("--subtitles", metavar="FILE|JSON", help="an .srt, .vtt or .ass file timed to the given video, or a list of {start,end,text} in output seconds")
+    picture.add_argument("--subtitle-tracks", metavar="JSON", help='tracks viewers switch on, e.g. \'[{"source":"/en.srt","language":"en"}]\'. "speech" as source writes what is said, [] removes them')
 
     output = make.add_argument_group("Delivery")
     output.add_argument("--codec", **_option("codec"), help="H.264, HEVC or copy the original picture, whole or one range cut at keyframes")
@@ -207,15 +235,17 @@ def _edit_command(a):
         result = headless.edit_video(a.output, video=a.video, cuts=_argument(a.cuts, "cuts"), trim=a.trim,
                                      region="active" if a.region == "active" else _argument(a.region, "region"),
                                      order=_argument(a.order, "order"), quotes=quotes, selection=_argument(a.selection, "selection"),
-                                     remove=_argument(a.remove, "remove"), music_bed=a.music_bed, layout=_argument(a.layout, "layout"),
+                                     remove="fillers" if a.remove == "fillers" else _argument(a.remove, "remove"), music_bed=a.music_bed, layout=_argument(a.layout, "layout"),
                                      overlays=_argument(a.overlays, "overlays"), audio=_argument(a.audio, "audio"),
                                      remove_silence=settings if a.trim_silence else None, voice_clean=a.voice_clean,
-                                     max_pause=a.max_pause, captions=a.captions, subtitles=_argument(a.subtitles, "subtitles"),
+                                     max_pause=a.max_pause, captions=a.captions, subtitles=_subtitles(a.subtitles),
+                                     subtitle_tracks=_argument(a.subtitle_tracks, "subtitle-tracks"),
                                      caption_style=_argument(a.caption_style, "caption-style"),
-                                     sidecars=a.sidecars, size=a.size, flatten=a.flatten,
+                                     sidecars=a.sidecars, size=a.size, flatten=a.flatten, unsaved=a.unsaved,
                                      max_duration=a.max_duration, max_bytes=a.max_bytes, speed=a.speed, retime_to=a.retime_to, fps=a.fps,
-                                     direction=a.direction, mute=a.mute, loudness=a.loudness, codec=a.codec,
+                                     direction=a.direction, mute=a.mute or _argument(a.mute_parts, "mute-parts") or False, loudness=a.loudness, codec=a.codec,
                                      stabilize=a.stabilize, look={"lut": a.lut} if a.lut is not None else _argument(a.look, "look"),
+                                     hide=_hide(a), smooth=a.smooth,
                                      preview_times=a.preview_times, preview=selected.append,
                                      fit=a.fit, purpose=a.purpose, check=a.check, dry_run=a.dry_run, report=report,
                                      timeline=_argument(a.timeline, "timeline"), base=a.base, version=a.version,
@@ -508,6 +538,7 @@ def main():
     if argv and contract.command(argv[0]) in sub.choices:
         argv[0] = contract.command(argv[0])
     a = p.parse_args(argv)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so ffmpeg stops too and unfinished files go
 
     try:
         if a.cmd == "tools":
@@ -603,9 +634,9 @@ def main():
             if a.region and isinstance(a.grid, str):
                 print(f"region [{', '.join(f'{v:g}' for v in a.region)}]: {zone_place(a.grid, a.region)}")
         elif a.cmd == "plan":
-            from . import feedback
+            from . import memory
             p = edit.plan(edit.Index(a.video), cut_list(a.cuts), a.target, not a.word)
-            if not a.target and (why := feedback.too_long(a.purpose, p["length"])):
+            if not a.target and (why := memory.too_long(a.purpose, p["length"])):
                 p["problems"].append(why)
             print(edit.plan_report(p))
         elif a.cmd == "render":
@@ -633,13 +664,14 @@ def main():
                   f"{info['duration_s']:g} s, {info['width']}x{info['height']}, {info['fps']} fps, {info['format']}\n"
                   f"Render record {info['record']}. Comparison covers {info['scope']}.")
         elif a.cmd == "diff":
-            from . import revision, verify
+            from . import revision, saved_comparison, verify
             try:
                 rules = verify.load(a.rules) if a.rules is not None else None
                 focus = json.loads(a.focus.read_text()) if a.focus else None
                 if a.focus and not isinstance(focus, list):
                     p.error("--focus needs a JSON list")
-                result = revision.compare(a.before, a.after, rules, report=progress, focus=focus)
+                result = revision.compare(a.before, a.after, rules, report=progress, focus=focus,
+                                          spans=saved_comparison.lined_up(a.before, a.after))
                 if a.ab and result["highlights"]:
                     result["ab"] = revision.export_ab(result, a.ab)
                 elif a.ab:
@@ -785,9 +817,9 @@ def main():
                 print(json.dumps({"log": where, "calls": len(rows), "tools": usage.summary(rows)}, indent=1) if a.json
                       else usage.summary_text(rows, where))
         elif a.cmd in ("feedback", "learn-rules", "profile", "reference", "remember", "forget", "lessons"):
-            from . import feedback
+            from . import briefing, memory, reference_cuts
             if a.cmd == "feedback":
-                print(feedback.feedback_text(a.video, a.purpose))
+                print(briefing.feedback_text(a.video, a.purpose))
             elif a.cmd == "learn-rules":
                 from .learning import learn_rules
                 print(json.dumps(learn_rules(a.purpose, a.rule, a.reviews, a.save), ensure_ascii=False))
@@ -795,15 +827,15 @@ def main():
                 from . import lessons
                 print(lessons.report())
             elif a.cmd == "profile":
-                print(feedback.profile_text(a.purpose))
+                print(briefing.profile_text(a.purpose))
             elif a.cmd == "reference":
-                item = feedback.add_reference(a.video, a.purpose, a.note, report=progress)
-                print(f"remembered [{item['id']}] {feedback.describe(item)}")
+                item = reference_cuts.add_reference(a.video, a.purpose, a.note, report=progress)
+                print(f"remembered [{item['id']}] {memory.describe(item)}")
             elif a.cmd == "remember":
-                item = feedback.remember(a.rule, a.purpose, None, a.replaces, confirmed=True)
-                print(f"remembered [{item['id']}] {feedback.describe(item)}")
+                item = memory.remember(a.rule, a.purpose, None, a.replaces, confirmed=True)
+                print(f"remembered [{item['id']}] {memory.describe(item)}")
             else:
-                print(feedback.forget(a.item))
+                print(memory.forget(a.item))
         else:
             from .server import serve
             transport = "streamable-http" if a.http else a.transport

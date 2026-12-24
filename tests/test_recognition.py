@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from framx import capcheck, headless, recognition, review
+from framx import headless, ocr, recognition, review
 from tests.helpers import IsolatedTestCase, make_video
 
 
@@ -22,39 +22,39 @@ class TestReadings(IsolatedTestCase):
         """Count Vision inputs, leaving extraction, the cache and sample positions real."""
         fake = self.root / "vision"
         fake.write_text("version one")
-        counts = []
+        read = []
 
         def capture(args, **options):
             if args[0] != str(fake):
                 return real(args, **options)
             paths = options["input"].splitlines()
-            counts.append(len(paths))
+            read.extend(paths)
             rows = [json.dumps({"file": p, "lines": [{"text":"OK", "conf":1, "box":[.2,.6,.3,.1]}]}) for p in paths]
             return subprocess.CompletedProcess(args, 0, stdout="\n".join(rows), stderr="")
 
-        real = capcheck.capture
+        real = ocr.capture
         first = recognition.Readings(self.movie, self.old)
-        with patch.object(capcheck, "ocr_tool", return_value=str(fake)), patch.object(capcheck, "capture", capture):
-            frames = capcheck.ocr_lines(self.movie, readings=first)
+        with patch.object(ocr, "ocr_tool", return_value=str(fake)), patch.object(ocr, "capture", capture):
+            frames = ocr.ocr_lines(self.movie, readings=first)
             first.save()
             self.assertEqual(len(frames), 10)
-            self.assertGreater(counts[0], 0)
-            self.assertLessEqual(counts[0], 10)
+            first_read = len(read)
+            self.assertGreater(first_read, 0)
+            self.assertLessEqual(first_read, 10)
             new = self.root / "Same content.mp4"
             new.write_bytes(self.movie.read_bytes())
             second = recognition.Readings(new, {"revision":{"base":{"output":str(self.movie)}}})
-            self.assertEqual(capcheck.ocr_lines(new, readings=second), frames)
-            self.assertEqual(len(counts), 1)
-            capcheck.ocr_lines(new, lang="zh", readings=second)
-            self.assertEqual(len(counts), 2)
+            self.assertEqual(ocr.ocr_lines(new, readings=second), frames)
+            self.assertEqual(len(read), first_read)
+            ocr.ocr_lines(new, lang="zh", readings=second)
+            self.assertEqual(len(read), 2 * first_read)
             fake.write_text("new program")
-            capcheck.ocr_lines(new, readings=second)
-            self.assertEqual(len(counts), 3)
+            ocr.ocr_lines(new, readings=second)
+            self.assertEqual(len(read), 3 * first_read)
             changed = headless.edit_video(self.root / "Changed.mp4", video=self.source,
                                           add_text={"text":"New", "position":"bottom", "last":.4})
-            capcheck.ocr_lines(Path(changed["output"]), readings=second)
-            self.assertGreater(counts[-1], 0)
-            self.assertEqual(len(counts), 4)
+            ocr.ocr_lines(Path(changed["output"]), readings=second)
+            self.assertGreater(len(read), 3 * first_read)
 
     def test_only_matching_pcm_language_model_and_configuration_can_share_words(self):
         audio = np.zeros(2400, np.float32)
@@ -64,7 +64,7 @@ class TestReadings(IsolatedTestCase):
             self.assertIsNotNone(key)
             self.assertEqual(key, recognition.speech_key(audio.copy(), "zh"))
             self.assertNotEqual(key, recognition.speech_key(audio, "en"))
-            with patch.object(capcheck.index, "ASR_BITS", 4):
+            with patch.object(recognition.index, "ASR_BITS", 4):
                 self.assertNotEqual(key, recognition.speech_key(audio, "zh"))
             model.return_value = "/models/v2/config.json"
             self.assertNotEqual(key, recognition.speech_key(audio, "zh"))
@@ -92,6 +92,6 @@ class TestReadings(IsolatedTestCase):
             binary.write_text("#!/bin/sh\n" + line + "\n")
             binary.chmod(0o755)
             readings = recognition.Readings(self.movie, self.old)
-            with patch.object(capcheck, "ocr_tool", return_value=str(binary)), self.assertRaises(RuntimeError):
-                capcheck.ocr_lines(self.movie, readings=readings, rate=1)
+            with patch.object(ocr, "ocr_tool", return_value=str(binary)), self.assertRaises(RuntimeError):
+                ocr.ocr_lines(self.movie, readings=readings, rate=1)
             self.assertEqual(readings.current, {})

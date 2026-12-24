@@ -652,13 +652,13 @@ def amounts(text: str) -> list[float]:
 def totals_on_screen(video: Path, totals, every: float = 0.5) -> dict:
     """Whether the picture shows each total to 2%, as Apple Vision reads a frame every half second. Where OCR finds
     neither, look at the frames by eye."""
-    from framx import capcheck
+    from framx import ocr
     from framx.media import ffmpeg
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([ffmpeg(), "-v", "error", "-i", str(video), "-vf", f"fps={1 / every:g}", f"{tmp}/f%05d.png"],
                        check=True)
         frames = sorted(Path(tmp).glob("f*.png"))
-        r = subprocess.run([capcheck.ocr_tool()], input="\n".join(map(str, frames)), capture_output=True, text=True,
+        r = subprocess.run([ocr.ocr_tool()], input="\n".join(map(str, frames)), capture_output=True, text=True,
                            env={**os.environ, "FRAMX_OCR_LANGUAGES": "en-US"}, check=True)
     seen = [(round(i * every, 2), v) for i, line in enumerate(r.stdout.splitlines())
             for x in json.loads(line)["lines"] for v in amounts(x.get("text", ""))]

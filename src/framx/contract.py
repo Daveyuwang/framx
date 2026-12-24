@@ -17,7 +17,8 @@ CORE = frozenset({"prepare_edit", "edit_video", "deliver_versions", "diff_video"
 CHAT = CORE - {"export", "remember"}
 OPTIONAL = frozenset({"generate", "video_prompts", "self_review"})
 # Accepted by name, but not in the definitions every agent session loads. Agents edit as well or better without them.
-UNLISTED = {"edit_video": frozenset({"remove_silence", "stabilize", "look", "voice_clean"})}
+# A reply names `unsaved` when the user has changes to build on.
+UNLISTED = {"edit_video": frozenset({"remove_silence", "stabilize", "look", "voice_clean", "unsaved"})}
 COMMANDS = {"index_video": "index", "check_video": "check", "plan_cuts": "plan", "diff_video": "diff"}
 
 
@@ -39,16 +40,27 @@ def argument_error(name, unknown, fields):
         "duration": "Set retime_to for a new playing time or cuts for an excerpt.",
         "text": 'Add a label with add_text={"text":"Title","end":2}.',
         "path": "Use video for the source and output for the new file.",
-    }.get(key) if name == "edit_video" else None
+        "fillers": 'Drop each um and uh with remove="fillers".',
+    }.get("fillers" if "filler" in key else key) if name == "edit_video" else None
     if not advice and "timeline" in fields:
         from .timeline import EDIT_FIELDS
         if key in EDIT_FIELDS:
-            advice = f"Put {key} inside timeline."
+            advice = f"Put {key} inside timeline" + (f', or set it on a saved movie with replace={{"/{key}": ...}} and version.' if "replace" in fields else ".")
     hint = advice or suggestion(key, fields) or f"See framx tools {name}."
     return f"{name} has no argument {', '.join(unknown)}. {hint} No work started."
 
 
+def inside_timeline(arguments, unknown):
+    """The arguments with those that belong to the timeline moved into it, or None when that does not settle all of them."""
+    from .timeline import EDIT_FIELDS
+    plan = arguments.get("timeline")
+    if isinstance(plan, dict) and set(unknown) <= EDIT_FIELDS - plan.keys():
+        return {**{k: v for k, v in arguments.items() if k not in unknown}, "timeline": {**plan, **{k: arguments[k] for k in unknown}}}
+
+
 def valid_option(field, value):
+    if (field, value) == ("mode", "transcript"):
+        return "speech"
     choices = get_args(EDIT_OPTIONS[field])
     if value is not None and value not in choices:
         hint = suggestion(value, choices)

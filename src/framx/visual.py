@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .edit import cache_dir
+from .storage import cache_dir, write_json
 from .media import capture, check_cancel, ffmpeg, held_frame, sampled_pictures, sdr
 
 MODEL = "google/siglip2-base-patch16-256"
@@ -357,7 +357,7 @@ def ensure(src, info: dict, folder: Path, shots: list[dict], cancel=None, report
         return None
     if (got := _load(folder)) is not None:
         return got
-    from .index import _write, lock
+    from .index import lock
     with lock(folder / "visual.lock", lambda: report(0.0, "waiting for the reading of the shots' pictures for search"), cancel):
         if (got := _load(folder)) is None:
             started, marks, kept = time.time(), keyframes(shots), []
@@ -374,7 +374,7 @@ def ensure(src, info: dict, folder: Path, shots: list[dict], cancel=None, report
             with open(tmp, "wb") as f:  # a file object: np.save would add .npy to a name
                 np.save(f, vectors)
             tmp.replace(folder / "visual.npy")
-            _write(folder / "visual.json", record)  # last: it vouches for visual.npy
+            write_json(folder / "visual.json", record, compact=True)  # last: it vouches for visual.npy
             got = (vectors, record)
     return got
 

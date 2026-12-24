@@ -7,14 +7,14 @@ import re
 
 import numpy as np
 
-CONTROLS = {"brightness", "contrast", "saturation", "gamma"}
+CONTROLS = {"brightness": (0, -1, 1), "contrast": (1, -1000, 1000), "saturation": (1, 0, 3), "gamma": (1, .1, 10)}  # as it is, least, most
 
 
 def look(value, what):
     from .timeline import num
     if not isinstance(value, dict):
         raise ValueError(f"{what}: look needs brightness, contrast, saturation, gamma or lut.")
-    unknown = set(value) - CONTROLS - {"lut"}
+    unknown = set(value) - set(CONTROLS) - {"lut"}
     if unknown:
         raise ValueError(f"{what}: look takes brightness, contrast, saturation, gamma and lut. "
                          f"Remove {', '.join(sorted(unknown))}.")
@@ -61,10 +61,21 @@ def _inspect(path, device, inode, size, mtime, ctime):
     return {"kind":f"lut{dim}d", "sha256":hashlib.sha256(data).hexdigest()}
 
 
+def _tones(look):
+    """Brightness, contrast and gamma as a curve for the light of a video, and saturation for its two colour planes. FFmpeg's eq
+    has the same curve, but it cuts off fractions: a picture without colour came out slightly green, and others darker."""
+    b, c, s, g = (min(max(look.get(name, usual), least), most) for name, (usual, least, most) in CONTROLS.items())
+    light = colour = "val"
+    if (b, c, g) != (0, 1, 1):  # 255 and 128 count in 8 bits, whatever the picture has
+        light = f"255*floor(maxval/235)*pow(max(0,{c:g}*(val/255/floor(maxval/235)-0.5)+0.5+{b:g}),1/{g:g})+0.5"
+    if s != 1:
+        colour = f"{s:g}*(val-128*floor(maxval/240))+128*floor(maxval/240)+0.5"
+    return "" if light == colour else f"lutyuv=y='{light}':u='{colour}':v='{colour}'"
+
+
 def filters(clip, tmp):
     settings = clip.get("look") or {}
-    eq = ":".join(f"{k}={v:g}" for k, v in settings.items() if k in CONTROLS)
-    chain = ["eq=" + eq] if eq else []
+    chain = [tones] if (tones := _tones(settings)) else []
     if file := settings.get("lut"):
         lut = clip["lut"]
         # Paths can contain quotes, commas, brackets or filter syntax. No supplied

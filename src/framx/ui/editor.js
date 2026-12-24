@@ -1,14 +1,15 @@
 // The editor owns the session and its lifetime. Each controller owns one area of the workspace.
 import { tx } from "./i18n.js";
-import { $, ACTIVE, api, closePop, h, icon, toast } from "./api.js";
+import { $, ACTIVE, api, closePop, h, icon, toast, when } from "./api.js";
 import { createDraftPreview } from "./draft-preview.js";
 import {
-  cloneDraft, createDraft, createHistory, fieldHistory, isDirty, pushHistory, redoHistory, undoHistory,
+  cloneDraft, createDraft, createHistory, fieldHistory, inFrame, isDirty, pushHistory, redoHistory, undoHistory,
 } from "./draft.js";
 import { createAssets } from "./editor-assets.js";
 import { createAssistant } from "./editor-assistant.js";
 import { createChecks } from "./editor-checks.js";
 import { createClips } from "./editor-clips.js";
+import { createBlur } from "./editor-blur.js";
 import { createFraming } from "./editor-framing.js";
 import { createInspector } from "./editor-inspector.js";
 import { createLayers } from "./editor-layers.js";
@@ -18,6 +19,8 @@ import { createShell } from "./editor-shell.js";
 import { createStage } from "./editor-stage.js";
 import { createTimelineTools } from "./editor-timeline.js";
 import { createViewer } from "./editor-viewer.js";
+import { createKeeper } from "./kept-draft.js";
+import { createLayout } from "./live-layout.js";
 import { createProposal, firstCutReview } from "./proposal.js";
 import { createStoryboard } from "./storyboard.js";
 import { createVersionExport } from "./versions.js";
@@ -33,17 +36,22 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     reviewing: false, // an agent waits for this review to end
   };
   const session = { hist: null, listening: null, preview: null };
+  let peers; // the other tabs that have this clip open
+  const tellTabs = (data) => peers?.postMessage(data);
   const ui = {
     scriptTab: null, sideTab: "assistant", prevSideTab: "assistant", pane: null, selected: null, selectedAudio: null, selectedOverlay: null, selectedSubtitle: null,
     query: "", busy: null, checking: null, checkError: null, shown: null, revealTimer: null, flash: null,
     es: null, span: 10, tlDrawn: 0, nowWord: null, nowRow: null,
     frameImg: null, frameKey: null, clipFrames: new Map(), camBox: "from",
     openFindings: new Set(), changesFirst: false, request: "", requestAgent: null,
-    shots: false, askShot: null, syncComposer: null, notes: [], noteDialog: null,
+    shots: false, askShot: null, syncComposer: null, notes: [], noteDialog: null, newer: false, leftOut: null,
   };
 
   const draft = () => session.hist?.present ?? null;
   const dirty = () => isDirty(server.clip, draft());
+  const keeper = createKeeper({ server, session },
+    (err) => toast(err instanceof TypeError ? tx("editor.framxStoppedYourLatestChange") : err.message, true),
+    (time) => toast(tx("editor.unsavedChangesCouldNotBeRestored", when(time)), true));
 
   const el = {
     script: h("section", { class: "script", "aria-label": tx("ui.clips") }),
@@ -63,7 +71,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   const proposal = createProposal(shell, (result, firstCut) => {
     const st = result.state;
     server.clip = st;
-    session.hist = createHistory(createDraft(st));
+    tellTabs({ saved: true });
+    studio.project.openDraft();
     if (!firstCut) { ui.request = ""; ui.askShot = null; ui.notes = []; }
     server.changes = result.cost ? result : null;
     ui.sideTab = "clip";
@@ -169,7 +178,13 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     studio.script.stopListening();
     clearPreview();
     if (studio.stage.seek(t)) return;
-    video.currentTime = Math.max(0, Math.min(t, video.duration || server.clip.duration));
+    video.currentTime = Math.max(0, Math.min(inFrame(t, server.clip.fps), video.duration || server.clip.duration));
+  }
+  // For keys and Checks: the timeline comes along.
+  function goTo(t) {
+    seek(t);
+    studio.viewer.drawPlayhead();
+    studio.viewer.showPlayhead();
   }
   function jumpCut(forward) {
     if (!server.clip) return;
@@ -178,7 +193,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const rows = studio.stage.live ? ui.timeline.segs : server.clip.clips;
     const cuts = rows.map(c => c.t).filter(Number.isFinite);
     const end = studio.stage.live ? ui.timeline.total : server.clip.duration;
-    seek(forward ? cuts.find(c => c > t + .01) ?? end : cuts.reverse().find(c => c < t - .01) ?? 0);
+    goTo(forward ? cuts.find(c => c > t + .01) ?? end : cuts.reverse().find(c => c < t - .01) ?? 0);
   }
   function toggleViewer() {
     const focus = shell.classList.toggle("focus-view");
@@ -216,11 +231,11 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   video.addEventListener("ended", () => { if (video.ended) clearPreview(); });
   video.addEventListener("timeupdate", tick);
   video.addEventListener("seeked", tick);
-  video.addEventListener("loadedmetadata", tick);
-  video.addEventListener("loadeddata", () => {
-    // Swap the 480px poster for the decoded first frame, even before the first Play.
-    // A time selected in the review card or in Checks takes precedence.
-    if (video.paused && !video.seeking && video.currentTime === 0 && video.readyState >= 2) video.currentTime = 0;
+  video.addEventListener("loadedmetadata", () => {
+    tick();
+    // Swap the 480px poster for the first frame, which Safari decodes only when asked to. A time selected in the review card or in
+    // Checks takes precedence.
+    if (video.paused && !video.seeking && video.currentTime === 0) video.currentTime = 0;
   });
 
   // Mutate draft through one funnel so Undo/Redo, topbar buttons, and the live timeline stay in sync.
@@ -325,6 +340,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     ui.selectedAudio = null;
     ui.selectedOverlay = null;
     studio.shell.drawAll();
+    if (ui.newer) studio.project.openNewest(false);
     toast(tx("editor.discardedUnsavedChanges"));
   }
 
@@ -335,9 +351,15 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const tag = activeEl?.tagName;
     const inTextField = tag === "TEXTAREA" || (tag === "INPUT" && !["checkbox", "radio", "range", "button", "submit"].includes(activeEl.type));
     const inField = ["INPUT", "TEXTAREA", "SELECT"].includes(tag);
-    if (session.listening && (e.key === "Escape" || (e.key === " " && !inField && tag !== "BUTTON"))) {
+    const presses = ["BUTTON", "SUMMARY"].includes(tag); // Space presses a button and opens a section
+    if (session.listening && (e.key === "Escape" || (e.key === " " && !inField && !presses))) {
       e.preventDefault();
       studio.script.stopListening();
+      return;
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && !e.shiftKey && !e.altKey && server.clip) {
+      e.preventDefault(); // the browser would save the page
+      if (!e.repeat) studio.project.saveEdit();
       return;
     }
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z" && !inTextField && server.clip) {
@@ -378,13 +400,13 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       jumpCut(e.key === "]");
       return;
     }
-    if (e.key === " " && tag !== "BUTTON") {
+    if (e.key === " " && !presses) {
       e.preventDefault();
       togglePlay();
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       if (tag === "BUTTON" && !e.target.closest(".transport, .tracks")) return;
       e.preventDefault();
-      seek(studio.stage.time() + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 / (server.clip.fps || 30) : 1));
+      goTo(studio.stage.time() + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 / (server.clip.fps || 30) : 1));
     }
   };
   let lastWidth = 0;
@@ -395,9 +417,11 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     studio.viewer.drawTime();
   });
   timelineSize.observe(tlBody);
-  const onLeave = (e) => { if (dirty()) e.preventDefault(); };
+  const onLeave = (e) => { if (!keeper.safe(true)) e.preventDefault(); };
+  const onHide = () => { if (document.hidden) keeper.flush(true); };
+  const findNewest = () => { if (server.clip && !ui.busy) studio.project.findNewest().catch(() => {}); };
+  video.addEventListener("error", findNewest); // the player cannot read on in a movie that was replaced
 
-  let peers;
   function teardown() {
     studio.assets.dispose();
     studio.stage.dispose();
@@ -413,7 +437,9 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     clearTimeout(ui.revealTimer);
     if (ui.es) { ui.es.close(); ui.es = null; }
     removeEventListener("keydown", onKey);
+    removeEventListener("focus", findNewest);
     removeEventListener("beforeunload", onLeave);
+    document.removeEventListener("visibilitychange", onHide);
     cancelAnimationFrame(raf);
     raf = 0;
     for (const v of [video, source, sentenceAudio]) { v.pause(); v.removeAttribute("src"); v.load(); }
@@ -422,10 +448,10 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   // One instance per open project. Only event handlers cross between controllers.
   const context = {
     addNote, askNote, board, calm, clearPreview, dirty, discardDraft, draft, draftField, draftPreview,
-    drawDraft, editSaved, el, firstReview, focusBtn, isCurrent, kind, mtabs, mutate, nowTime, numberValue,
+    drawDraft, editSaved, el, firstReview, focusBtn, goTo, isCurrent, keeper, kind, mtabs, mutate, nowTime, numberValue,
     playBtn, previewDraft, proposal, savedChip, seek, sentenceAudio, server, session, shell, source,
     sourceLine, sourceMonitor, sourceTime, stageNote, stepHistory, tlBody, tlInfo, togglePlay, toggleViewer,
-    totalTime, transport, ui, unsaved, versionExport, video, views,
+    tellTabs, totalTime, transport, ui, unsaved, versionExport, video, views,
   };
   studio.project = createProject(context, studio);
   studio.shell = createShell(context, studio);
@@ -438,7 +464,9 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   studio.assistant = createAssistant(context, studio);
   studio.inspector = createInspector(context, studio);
   studio.framing = createFraming(context, studio);
+  studio.blur = createBlur(context, studio);
   studio.layers = createLayers(context, studio);
+  studio.layout = createLayout(context, studio);
   studio.checks = createChecks(context, studio);
 
   // Initial load
@@ -482,7 +510,9 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     throw err;
   }
   addEventListener("keydown", onKey);
+  addEventListener("focus", findNewest);
   addEventListener("beforeunload", onLeave);
+  document.addEventListener("visibilitychange", onHide);
   if (!server.clip && server.videoId) studio.project.loadTranscript();
   studio.shell.drawAll();
   if (panel === "export" && server.clip) studio.viewer.showSetting('[data-sec="export"] > summary');
@@ -506,7 +536,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       const started = performance.now();
       peers.onmessage = ({ data }) => {
         if (!isCurrent() || !shell.isConnected || server.clipId !== id) return;
-        if (data.request) {
+        if (data.saved) findNewest();
+        else if (data.request) {
           // A different review can have its own waiting agent. Never redirect its Done action.
           const matches = data.eid === window.__framxEid && data.version === server.clip.version;
           if (matches) window.focus();
@@ -515,8 +546,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
             focused: document.hasFocus() && matches });
         } else if (ticket && data.reply === ticket && performance.now() - started < 1500) {
           // Browsers may decline focus. Leave the fresh editor usable in that case.
-          if (data.focused && document.hidden && !dirty() && !proposal.dialog.open && history.length === 1) window.close();
-          else if (data.unsaved) toast(tx("editor.anotherTabHasUnsavedChangesThis"), true);
+          if (data.focused && document.hidden && keeper.safe(true) && !proposal.dialog.open && history.length === 1) window.close();
+          else if (data.unsaved) toast(tx("editor.anotherTabHasThisClipOpen"), true);
         }
       };
       if (ticket) peers.postMessage({ request: ticket, eid: window.__framxEid, version: server.clip.version, start });
@@ -526,6 +557,6 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   // The app asks this before an in-app link or Back leaves the editor.
   teardown.canLeave = () => ui.busy || proposal.accepting()
     ? confirm(tx("editor.framxIsStillWorkingOnThis"))
-    : !dirty() || confirm(tx("editor.youHaveUnsavedChangesLeaveThis"));
+    : keeper.safe() || confirm(tx("editor.framxCouldNotStoreYourLatest"));
   return teardown;
 }

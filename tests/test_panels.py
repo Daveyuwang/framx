@@ -4,13 +4,15 @@ import io
 import json
 import subprocess
 import sys
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 from mcp import Client
 from PIL import Image
 
-from framx import delivery, headless, media, render, review, server, timeline
-from tests.helpers import IsolatedTestCase, make_video
+from framx import captioning, delivery, headless, media, review, server, timeline
+from tests.helpers import IsolatedTestCase, SessionTestCase, make_index, make_video, sample_words
 
 
 class Panels(IsolatedTestCase):
@@ -55,7 +57,7 @@ class Panels(IsolatedTestCase):
         self.assertEqual([a["in"], b["in"], a["box"][0], b["box"][0]], [.2, .85, .5, 0])
         self.assertEqual([x["panel"],y["panel"]], [1,0])
         self.assertEqual([x["background"], y["background"]], ["#101620B8"] * 2)
-        self.assertEqual([render.text_anchor(x)[0], render.text_anchor(y)[0]], [.53,.03])
+        self.assertEqual([captioning.text_anchor(x)[0], captioning.text_anchor(y)[0]], [.53,.03])
         self.assertEqual(third["timeline"]["audio"][0]["source"], str(self.right.resolve()))
         self.assertEqual(delivery._audio_hash(self.base, None), delivery._audio_hash(dest, None))
 
@@ -71,10 +73,23 @@ class Panels(IsolatedTestCase):
         last = headless.edit_video(stacked, video=dest, panels={"layout":"rows"}, size="640x720", sidecars="none")
         self.assertTrue(last["same_audio_packets"])
         n = review.record(stacked)["timeline"]
-        self.assertAlmostEqual(render.text_y(n["overlays"][2], n, None), .56)
-        self.assertAlmostEqual(render._text_pixels(n["overlays"][2], n), render._text_pixels(x, third["timeline"]))
+        self.assertAlmostEqual(captioning.text_y(n["overlays"][2], n, None), .56)
+        self.assertAlmostEqual(captioning.text_pixels(n["overlays"][2], n), captioning.text_pixels(x, third["timeline"]))
         self.assertEqual(n["overlays"][0]["box"], [0,.5,1,.5])
         self.assertEqual(n["overlays"][1]["box"], [0,0,1,.5])
+
+    def test_a_split_screen_that_was_cut_can_still_change_places(self):
+        label = {"panel": 1, "text": "CLOUD", "position": "top-left", "size": .09}
+        headless.edit_video(self.base, panels=self.spec, add_text=[label], size="640x180", fps=30, sidecars="none")
+        cut, swapped = self.root / "Cut.mp4", self.root / "Swapped.mp4"
+        told = headless.edit_video(cut, video=self.base, remove=[[.8, 1.3]], sidecars="none")
+        self.assertEqual(told["editable"]["panels"], {"layout": "columns", "slots": [0, 2]})
+        headless.edit_video(swapped, video=cut, panels={"order": [1, 0]}, sidecars="none")
+        *layers, text = review.record(swapped)["request"]["overlays"]
+        first, second = str(self.left.resolve()), str(self.right.resolve())
+        self.assertEqual([(o["source"], o["in"], o["start"], o["box"][0]) for o in layers],
+                         [(first, .2, 0, .5), (first, 1.5, .8, .5), (second, .85, 0, 0), (second, 2.15, .8, 0)])
+        self.assertEqual((text["panel"], text["end"]), (0, 1.5))
 
     def test_panel_label_backing_is_saved_once_and_respects_explicit_styling(self):
         request = {"overlays": [{"panel": 0, "text": "Old"}]}
@@ -94,7 +109,7 @@ class Panels(IsolatedTestCase):
         saved = timeline.saved_text(req, first)
         second = timeline.normalize(saved)
         for n in (first, second):
-            self.assertAlmostEqual(render._text_pixels(n["overlays"][-1], n), 30)
+            self.assertAlmostEqual(captioning.text_pixels(n["overlays"][-1], n), 30)
         self.assertAlmostEqual(saved["overlays"][-1]["size"], 30/360)
 
     def test_detached_camera_track_is_not_assumed_to_be_music(self):
@@ -121,3 +136,105 @@ class Panels(IsolatedTestCase):
         with self.assertRaisesRegex(ValueError, "size"):
             headless.edit_video(self.base, panels=self.spec, size=[1280,360], dry_run=True)
         self.assertFalse(self.base.exists())
+
+
+class TalkOnScreen(SessionTestCase):
+    """Someone talks in one part of the picture, beside their slides."""
+
+    def setUp(self):
+        super().setUp()
+        self.talk = make_video(self.root / "talk.mp4")
+        make_index(self.talk, sample_words())
+        self.slides = make_video(self.root / "slides.mp4", silent=True)
+        self.room = make_video(self.root / "room.mp4")
+        make_index(self.room, [{"w": "Cheers!", "s": .4, "e": .9}])
+
+    def captions(self, name):
+        return [text for *_, text in review.record(self.root / name)["cues"]]
+
+    def test_a_split_screen_gets_captions_from_the_agent_and_in_studio(self):
+        clips = [{"source": str(x), "in": 0, "out": 2.9} for x in (self.slides, self.talk)]
+        panels = {"clips": clips, "sound": 1, "layout": "rows"}
+        self.edit("split.mp4", panels=panels)
+        self.edit("later.mp4", video=str(self.root / "split.mp4"), captions=True)
+        self.edit("once.mp4", panels=panels, captions=True)
+        self.edit("swapped.mp4", video=str(self.root / "split.mp4"), panels={"order": [1, 0]}, captions=True)
+        for name in ("later.mp4", "once.mp4", "swapped.mp4"):
+            self.assertEqual(self.captions(name), ["Hello world.", "Build fast."], name)
+        page = self.page(self.root / "split.mp4")
+        self.assertEqual([page["cues"], page["track_speech"][0]["kind"], [w["w"] for w in page["track_speech"][0]["words"]]],
+                         [[], "audio", ["Hello", "world.", "Build", "fast."]])
+        self.studio(self.root / "split.mp4", settings={"captions": True, "size": page["size"]})
+        self.assertEqual(self.captions("split.mp4"), ["Hello world.", "Build fast."])
+
+    def test_a_speaker_in_the_corner_is_captioned_and_a_cutaway_under_narration_is_not(self):
+        corner = {"source": str(self.talk), "box": [.6, .6, .35, .35], "mute": False}
+        self.edit("corner.mp4", timeline={"video": [{"source": str(self.slides), "in": 0, "out": 3, "mute": True}],
+                                          "overlays": [corner], "captions": True})
+        self.assertEqual(self.captions("corner.mp4"), ["Hello world.", "Build fast."])
+        cutaway = {"source": str(self.room), "in": 0, "start": .5, "end": 2.5, "box": [0, 0, 1, 1]}
+        self.edit("cutaway.mp4", timeline={"video": [{"source": str(self.talk), "in": 0, "out": 3}], "captions": True,
+                                           "overlays": [cutaway], "audio": [{"source": str(self.room), "start": .5, "end": 2.5}]})
+        self.assertEqual(review.record(self.root / "cutaway.mp4")["timeline"]["audio"][0]["role"], "effect")
+        self.assertEqual(self.captions("cutaway.mp4"), ["Hello world.", "Build fast."])
+
+    def test_captions_sit_between_the_pictures_of_a_tall_split_screen(self):
+        clips = [{"source": str(x), "in": 0, "out": 2.9} for x in (self.slides, self.talk)]
+        self.edit("tall.mp4", panels={"clips": clips, "sound": 1, "layout": "rows"}, size="540x960")
+        ready = self.page(self.root / "tall.mp4")["caption_look"]["bottom"]  # where the live picture will put them
+        self.edit("captioned.mp4", video=str(self.root / "tall.mp4"), captions=True)
+        record = review.record(self.root / "captioned.mp4")
+        self.assertEqual(record["caption_box"][1], ready)
+        data = subprocess.check_output([media.ffmpeg(), "-loglevel", "error", "-ss", "1", "-i", str(self.root / "captioned.mp4"),
+                                        "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+        rgb = np.frombuffer(data, np.uint8).reshape(960, 540, 3).astype(int)
+        rows = np.where(((rgb[..., 0] > 200) & (rgb[..., 2] < 90)).any(axis=1))[0]  # the spoken word, in yellow
+        self.assertTrue(392 < rows.min() and rows.max() < 568, rows)  # each picture is 304 high in its half of 480
+
+        def bottom(**changes):
+            tl = timeline.normalize({**record["request"], **changes})
+            return captioning.caption_look(tl)["bottom"]
+        upper, lower = record["request"]["overlays"]
+        title = {"text": "Why it matters", "size": .05, "end": 2.9}
+        self.assertEqual(bottom(caption_style={"position": .6}), .6)
+        self.assertEqual(bottom(overlays=[upper, lower, {**title, "position": [.5, .5]}]), .73)  # the strip is taken
+        above = bottom(overlays=[upper, lower, {**title, "position": [.5, .57]}])
+        self.assertTrue(.408 + .118 <= above < ready, above)
+        self.assertEqual(bottom(overlays=[{**upper, "box": [0, 0, .5, 1]}, {**lower, "box": [.5, 0, .5, 1]}]), .73)
+        self.assertEqual(bottom(overlays=[{**upper, "box": [0, 0, 1, .7], "fit": "cover"},
+                                          {**lower, "box": [0, .7, 1, .3], "fit": "cover"}]), .73)  # clear of an app's buttons
+        self.assertEqual(bottom(size="960x540"), .88)
+        self.assertEqual(bottom(overlays=[{**o, "fit": "cover"} for o in (upper, lower)]), ready)  # on their seam
+
+    def test_music_sits_under_a_talk_on_screen_and_not_under_a_cutaway(self):
+        song = [{"source": str(make_video(self.root / "song.mp4", tone_hz=700)), "role": "music"}]
+        clips = [{"source": str(x), "in": 0, "out": 2.9} for x in (self.slides, self.talk)]
+        slides = {"source": str(self.slides), "in": 0, "out": 2.9, "mute": True}
+        corner = {"source": str(self.talk), "box": [.6, .6, .35, .35], "mute": False}
+        self.edit("split.mp4", panels={"clips": clips, "sound": 1})
+        self.edit("music.mp4", video=str(self.root / "split.mp4"), audio=song, voice_clean=True)
+        self.edit("corner.mp4", timeline={"video": [slides], "overlays": [corner], "audio": song})
+        self.edit("clip.mp4", timeline={"video": [{**slides, "source": str(self.talk), "mute": False}], "audio": song})
+        self.edit("cutaway.mp4", timeline={"video": [slides], "overlays": [{**corner, "start": 1, "end": 2}], "audio": song})
+
+        def level(name):
+            sound = review.record(self.root / name)["sound"]
+            return sound["voices"] and round(sound["tracks"][-1]["level"] - sound["voices"], 1)
+        usual = level("clip.mp4")
+        self.assertLess(usual, 0)
+        self.assertEqual([level("corner.mp4"), level("cutaway.mp4")], [usual, None])
+        self.assertEqual(review.record(self.root / "cutaway.mp4")["sound"]["tracks"][-1]["level"], 0)
+        cleaned = review.record(self.root / "music.mp4")
+        self.assertEqual([cleaned["timeline"]["audio"][-1]["under"], cleaned["timeline"]["voice_clean"]], [18, True])
+        self.assertTrue(self.page(self.root / "music.mp4")["talk_on_screen"])
+        waveform = {"waveform": "voices", "box": [.1, .4, .8, .2]}
+        timeline.normalize({**cleaned["request"], "overlays": [*cleaned["request"]["overlays"], waveform]})
+
+    def test_a_talk_is_heard_before_its_captions_are_drawn(self):
+        talk = {"source": str(self.talk)}
+        plan = {"video": [{"color": "#101010", "duration": 3}], "overlays": [{**talk, "box": [0, .5, 1, .5]}]}
+        with patch.object(headless, "_indexed", return_value=SimpleNamespace(words=[])) as heard:
+            for sound, count in (({}, 1), ({"role": "music"}, 0), ({"role": "voice"}, 1)):
+                heard.reset_mock()
+                headless._index_dialogue({**plan, "audio": [{**talk, **sound}]}, lambda *_: None, None)
+                self.assertEqual(heard.call_count, count, sound)

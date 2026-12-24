@@ -25,9 +25,10 @@ from pathlib import Path
 
 import numpy as np
 
-from . import __version__, cloud, feedback, phrasing
-from .edit import VERSION, cache_dir, index_dir, join
-from .media import SR, capture, check_cancel, compile_swift, ffmpeg, held_frame, load_audio, probe, sdr
+from . import __version__, cloud, memory, phrasing, shot_changes
+from .edit import VERSION, current, index_dir, join
+from .storage import cache_dir, read_json, write_json
+from .media import JPEG, SR, capture, check_cancel, compile_swift, ffmpeg, held_frame, load_audio, probe, sdr, size_text
 
 ASR_MODEL = "mlx-community/whisper-large-v3-turbo"
 HOP = 0.01    # energy envelope hop, seconds
@@ -48,6 +49,9 @@ PROMPTS = {"zh": "以下是普通话的句子。"}  # without it Whisper writes 
 FULL_WIDTH = str.maketrans({",": "，", "?": "？", "!": "！", ":": "：", ";": "；"})
 CONTEXT = 1.0    # seconds of audio sent on each side of a disagreement
 MAX_CLIP = 10.0  # longest clip sent; a longer disagreement is a hallucination in one decode
+GUESSED = 0.5    # how sure Whisper is at most of the first word that it writes for music or noise
+# Makers of subtitles, whom it names there in other languages.
+CREDITS = ("dimatorzok", "amara.org", "点点栏目", "字幕志愿者", "sous-titrage st'", "untertitelung des zdf")
 NON_SPEECH = re.compile(r"^[\[(]?(laughter|applause|music|cheering)[\])]?[.,!]?$", re.I)
 DISCOURSE = {"uh", "um", "ah", "er", "mm", "hmm", "you", "know", "like", "i", "mean", "so", "and", "yeah", "right",
              "kind", "of", "sort", "well", "just", "really", "actually", "basically", "oh", "okay"}
@@ -125,6 +129,7 @@ def reuse_encoding():
     enc = whisper.AudioEncoder
     if not getattr(enc, "_framx_reuse", False):
         plain, last = enc.__call__, {}
+        enc._framx_last = last
 
         def call(self, x):
             k = last.get(id(self))
@@ -135,6 +140,19 @@ def reuse_encoding():
             last[id(self)] = (x, out)
             return out
         enc.__call__, enc._framx_reuse = call, True
+
+
+def release_model():
+    """Give the speech model's memory back. A long-lived app or MCP server otherwise keeps the weights and every buffer
+    MLX cached (up to 2.9 GB measured); loading the quantized weights again takes about 0.2 s."""
+    import sys
+    mt, whisper = sys.modules.get("mlx_whisper.transcribe"), sys.modules.get("mlx_whisper.whisper")
+    if mt is None:
+        return
+    import mlx.core as mx
+    mt.ModelHolder.model = mt.ModelHolder.model_path = None
+    getattr(whisper.AudioEncoder, "_framx_last", {}).clear()
+    mx.clear_cache()
 
 
 def dictionary() -> set[str]:
@@ -171,12 +189,24 @@ def chunk_bounds(db: np.ndarray, total: float, offset: float = 0.0) -> list[floa
     return bounds + [total]
 
 
+def _sound(word) -> bool:
+    """Whether this names a sound, in brackets or by a guess. In "a round of applause" someone says the word."""
+    return bool(NON_SPEECH.match(word["w"])) and (word["w"][0] in "[(" or word.get("p", 1) < GUESSED)
+
+
+def guessed(segment) -> bool:
+    """Whether this is what Whisper writes for music or noise: "Thank you." or "you", unsure of the first word, or a credit."""
+    words = segment.get("words") or []
+    unsure = len(words) < 3 and (not words or words[0]["probability"] < GUESSED)
+    return unsure or any(name in segment["text"].lower() for name in CREDITS)
+
+
 def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, report, lang: str = "en", cancel=None) -> list[dict]:
     """Whisper on each chunk, in the video's language. Saved after every chunk, so an interrupted build resumes
     where it stopped. Untimed words get times spread evenly over their segment."""
     import mlx_whisper
     check_cancel(cancel)
-    state = _read(path)
+    state = read_json(path)
     if not state or state["bounds"] != bounds or state.get("lang", "en") != lang:
         state = {"bounds": bounds, "chunks": [], "lang": lang}
     n = len(bounds) - 1
@@ -187,8 +217,10 @@ def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, repo
         a, b = bounds[i], bounds[i + 1]
         r = mlx_whisper.transcribe(audio[int(a * SR):int(b * SR)], path_or_hf_repo=model, language=lang,
                                    word_timestamps=timed, initial_prompt=PROMPTS.get(lang), **DECODE)
-        words = []
-        for seg in r["segments"]:
+        words, segments = [], r["segments"]
+        if timed and all(map(guessed, segments)):  # nobody speaks here
+            segments = []
+        for seg in segments:
             if timed:
                 first = True
                 for w in seg.get("words", []):
@@ -211,7 +243,7 @@ def decode(audio: np.ndarray, bounds: list[float], path: Path, timed: bool, repo
                 e = a + seg["start"] + (seg["end"] - seg["start"]) * (k + 1) / len(ws)
                 words.append({"w": w, "s": round(s, 3), "e": round(e, 3)})
         state["chunks"].append(words)
-        _write(path, state)
+        write_json(path, state, compact=True)
     return [w for c in state["chunks"] for w in c]
 
 
@@ -335,10 +367,11 @@ def sound_edge(db: np.ndarray, t: float, limit: float, quiet: float) -> float:
 
 # what Whisper says over music, applause or silence in other languages (subtitle credits, "to be continued")
 HALLUCINATED = ("продолжение следует", "субтитр", "sous-titr", "applaudissements", "untertitel", "字幕", "ご視聴",
-                "amara.org", "subtítulos", "legendas", "napisy", "bedankt voor het kijken", "grazie per la visione")
+                *CREDITS, "subtítulos", "legendas", "napisy", "bedankt voor het kijken", "grazie per la visione")
 
 
-def other_languages(audio: np.ndarray, words: list[dict], path: Path, scan, report, main: str = "en", cancel=None) -> tuple[list[dict], dict]:
+def other_languages(audio: np.ndarray, db: np.ndarray, words: list[dict], path: Path, scan, report, main: str = "en",
+                    cancel=None) -> tuple[list[dict], dict]:
     """Speech in languages other than the video's main one, found in the stretches between its words: the main
     pass leaves dialogue in another language out. A sample of the longer stretches is checked first, and all
     of them only when the sample hears another language (or scan=True). Returns the found words, tagged
@@ -346,10 +379,12 @@ def other_languages(audio: np.ndarray, words: list[dict], path: Path, scan, repo
     import mlx_whisper
     dur = len(audio) / SR
     edges = [0.0] + [x for w in words for x in (w["s"], w["e"])] + [dur]
-    gaps = [[round(a, 2), round(b, 2)] for a, b in zip(edges[::2], edges[1::2]) if b - a >= 1.0]
+    silent = np.percentile(db, 90) - 30  # dB: no one speaks in a stretch that stays under this
+    gaps = [[round(a, 2), round(b, 2)] for a, b in zip(edges[::2], edges[1::2])
+            if b - a >= 1.0 and np.percentile(db[int(a / HOP):int(b / HOP)], 90) > silent]
     if scan is False or not gaps:
         return [], {}
-    state = _read(path)
+    state = read_json(path)
     if not state or state.get("gaps") != gaps:
         state = {"gaps": gaps, "done": {}}
     long = sorted((g for g in gaps if g[1] - g[0] >= 1.5), key=lambda g: g[0])
@@ -361,7 +396,11 @@ def other_languages(audio: np.ndarray, words: list[dict], path: Path, scan, repo
         if key not in state["done"]:
             a, b = g
             ws, lang = [], None
-            cur = a
+            if b - a <= CHUNK:  # telling the language is much faster than writing the words, and only another one's are kept
+                clip = audio[int(a * SR):int(b * SR)]
+                heard = language_probs(np.pad(clip, (0, max(0, 30 * SR - len(clip)))))
+                lang = max(heard, key=heard.get)
+            cur = b if lang == main else a
             while cur < b - 0.05:
                 check_cancel(cancel)
                 nxt = min(b, cur + CHUNK)
@@ -391,7 +430,7 @@ def other_languages(audio: np.ndarray, words: list[dict], path: Path, scan, repo
                     lang = chunk_lang
                 cur = nxt
             state["done"][key] = {"lang": lang, "words": ws}
-            _write(path, state)
+            write_json(path, state, compact=True)
         return state["done"][key]
 
     def foreign(h):  # three words or more, heard with some confidence, and not one of Whisper's stock phrases
@@ -453,7 +492,7 @@ def tag_shots(src: Path, shots: list[dict], hdr: str | None = None, cancel=None)
     with tempfile.TemporaryDirectory() as tmp:
         def grab(k: int):
             args, hold = held_frame(src, times[k])
-            capture([ffmpeg(), "-v", "error", *args, "-frames:v", "1", "-vf", f"{hold},scale=640:-2{sdr(hdr)}",
+            capture([ffmpeg(), "-v", "error", *args, "-frames:v", "1", "-vf", f"{hold},scale=640:-2{sdr(hdr)},{JPEG}",
                      "-q:v", "3", f"{tmp}/{k:05d}.jpg"], cancel=cancel)
         with ThreadPoolExecutor(4) as ex:
             list(ex.map(grab, range(len(times))))
@@ -474,14 +513,14 @@ def tag_shots(src: Path, shots: list[dict], hdr: str | None = None, cancel=None)
 def shots_with_tags(src: Path, info: dict, path: Path, cancel=None) -> list[dict]:
     """The shots, found once and each tagged once; both kept in shots.json."""
     check_cancel(cancel)
-    shots = _cached(path, lambda: detect_shots(src, info["duration"], info.get("hdr"), cancel) if info["width"] else [])
+    shots = _cached(path, lambda: shot_changes.shots(src, info, cancel) if info["width"] else [])
     if shots and any("tags" not in s for s in shots):
         try:
             tags = tag_shots(src, shots, info.get("hdr"), cancel)
         except (RuntimeError, subprocess.CalledProcessError, json.JSONDecodeError):
             return shots  # without Swift or Vision the shots stay untagged
         shots = [{**s, "tags": t} for s, t in zip(shots, tags)]
-        _write(path, shots)
+        write_json(path, shots, compact=True)
     return shots
 
 
@@ -559,8 +598,8 @@ def measure_noted(src: Path, info: dict, out: Path, shots: list[dict], cancel=No
         m = motion.ensure(src, info, out, shots, cancel)
     if m:
         with lock(out / "build.lock", cancel=cancel):
-            if meta := _read(out / "meta.json"):
-                _write(out / "meta.json", {**meta, "motion_seconds": m["seconds"]})
+            if meta := read_json(out / "meta.json"):
+                write_json(out / "meta.json", {**meta, "motion_seconds": m["seconds"]}, compact=True)
 
 
 def shots_measured(src: Path, info: dict, out: Path, cancel=None) -> tuple[list[dict], threading.Thread]:
@@ -568,57 +607,6 @@ def shots_measured(src: Path, info: dict, out: Path, cancel=None) -> tuple[list[
     after it returns; readers wait for it on motion.lock."""
     shots = shots_with_tags(src, info, out / "shots.json", cancel)
     return shots, background("measuring the shots", src, lambda: measure_noted(src, info, out, shots, cancel))
-
-
-def grayscale(path: Path, duration: float, hdr: str | None = None, cancel=None) -> bool:
-    """Black-and-white picture: the mean colour saturation of eight frames across the video under 4%."""
-    sats = []
-    for k in range(8):
-        args, hold = held_frame(path, duration * (k + 0.5) / 8)
-        r = capture([ffmpeg(), "-v", "error", *args, "-frames:v", "1",
-                     "-vf", f"{hold},scale=64:-2{sdr(hdr)},format=rgb24", "-f", "rawvideo", "-"], cancel=cancel)
-        px = np.frombuffer(r.stdout, np.uint8).reshape(-1, 3).astype(float)
-        if len(px):
-            hi, lo = px.max(axis=1), px.min(axis=1)
-            sats.append(float(np.mean((hi - lo) / np.maximum(hi, 1))))
-    return bool(sats) and float(np.mean(sats)) < 0.04
-
-
-def detect_shots(path: Path, duration: float, hdr: str | None = None, cancel=None) -> list[dict]:
-    """Shots by the change in content between frames. In black and white, hue and saturation do not change
-    at a cut, so only brightness is compared: with the default weights a 102-minute black-and-white film
-    showed 4 shots, with brightness alone 65 in ten minutes of it."""
-    from scenedetect import ContentDetector, detect
-    weights = ContentDetector.Components(delta_hue=0, delta_sat=0, delta_lum=1, delta_edges=0) \
-        if grayscale(path, duration, hdr, cancel) else ContentDetector.DEFAULT_COMPONENT_WEIGHTS
-    detector = ContentDetector(threshold=27, weights=weights)
-    if cancel is None:
-        scenes = detect(str(path), detector)
-    else:
-        from scenedetect import SceneManager, open_video
-        manager = SceneManager()
-        manager.add_detector(detector)
-        stream = open_video(str(path))
-        # SceneManager.stop() also releases the decoder thread on a steady shot.
-        done = threading.Event()
-        def monitor():
-            while not done.wait(0.1):
-                if cancel.is_set():
-                    manager.stop()
-        watcher = threading.Thread(target=monitor, daemon=True)
-        watcher.start()
-        try:
-            manager.detect_scenes(video=stream)
-            check_cancel(cancel)
-            scenes = manager.get_scene_list()
-        finally:
-            done.set()
-            watcher.join()
-    if not scenes:
-        return [{"i": 0, "s": 0.0, "e": round(duration, 3)}]
-    # SceneDetect estimates the duration of the last frame on variable-rate footage.
-    return [{"i": i, "s": round(a.seconds, 3), "e": min(duration, round(b.seconds, 3))}
-            for i, (a, b) in enumerate(scenes) if a.seconds < duration]
 
 
 # --- the cloud vote ---
@@ -910,16 +898,6 @@ def correct_phrases(words: list[dict], phrases: list[str]) -> tuple[list[dict], 
 
 # --- the build ---
 
-def _read(path: Path):
-    return json.loads(path.read_text()) if path.exists() else None
-
-
-def _write(path: Path, obj):
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
-    tmp.replace(path)
-
-
 def asr_lock() -> Path:
     """The lock every Whisper run on this Mac takes, whatever FRAMX_CACHE each process has (a benchmark gives each run its
     own): the model takes much of the GPU's memory, and several at once can run the Mac out of it. Per user, in /tmp, as macOS's
@@ -949,6 +927,16 @@ def lock(path: Path, on_wait=lambda: None, cancel=None):
         yield
 
 
+@contextmanager
+def asr(on_wait=lambda: None, cancel=None):
+    """Hold the Mac's one Whisper slot, and free the model when done."""
+    with lock(asr_lock(), on_wait, cancel):
+        try:
+            yield
+        finally:
+            release_model()
+
+
 def _phrases(words, sentences, db):
     count = phrasing.refine(words, sentences, db, HOP)
     if count:
@@ -960,27 +948,27 @@ def cached_phrases(src, report, cancel):
     """Upgrade old transcripts once from local audio. Keep word keys, review fixes and cloud results."""
     out = index_dir(src)
     with lock(out / "build.lock", lambda: report(0, "waiting for another build of this video"), cancel):
-        meta = _read(out / "meta.json")
+        meta = read_json(out / "meta.json")
         if not meta or meta.get("version") != VERSION or "pause_breaks" in meta:
             return
-        sentences = _read(out / "sentences.json")
+        sentences = read_json(out / "sentences.json")
         if not phrasing.needed(meta, sentences):
             return
         report(.1, "Finding pauses in long passages on this Mac")
-        words = _read(out / "words.json")
+        words = read_json(out / "words.json")
         db = energy_db(load_audio(src, cancel))
         sentences, stats = _phrases(words, sentences, db)
         check_cancel(cancel)
         if index_dir(src) != out:
             raise ValueError("The recording changed while checking pauses. Reopen it and try again.")
         if stats["pause_breaks"]:
-            _write(out / "words.json", words)
-            _write(out / "sentences.json", sentences)
-        _write(out / "meta.json", {**meta, **stats})
+            write_json(out / "words.json", words, compact=True)
+            write_json(out / "sentences.json", sentences, compact=True)
+        write_json(out / "meta.json", {**meta, **stats}, compact=True)
 
 
-def _reusable(old: dict | None, names, use_cloud, other_langs, speech: bool, language: str | None) -> bool:
-    return bool(old and old.get("version") == VERSION and names is None and use_cloud is None and other_langs is None
+def _reusable(src, old: dict | None, names, use_cloud, other_langs, speech: bool, language: str | None) -> bool:
+    return bool(current(old, src) and names is None and use_cloud is None and other_langs is None
                 and old.get("speech", True) == speech and language in (None, old.get("language"))
                 and ("language_detected" in old or not speech) and ("tagged" in old or not old.get("width"))
                 and ("other_languages" in old or not speech))
@@ -1005,23 +993,23 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
     if not src.is_file():
         raise FileNotFoundError(f"{video}: no such file")
     out = index_dir(src)
-    glossary = feedback.glossary()  # spellings the user kept in review; used here only, never sent as hints
-    old = _read(out / "meta.json")
+    glossary = memory.glossary()  # spellings the user kept in review; used here only, never sent as hints
+    old = read_json(out / "meta.json")
     want_speech = (old.get("speech", True) if old else True) if speech is None else speech
     if (want_speech and old and "pause_breaks" not in old
-            and _reusable(old, names, use_cloud, other_langs, want_speech, language)):
+            and _reusable(src, old, names, use_cloud, other_langs, want_speech, language)):
         cached_phrases(src, report, cancel)
-        old = _read(out / "meta.json")
-    if _reusable(old, names, use_cloud, other_langs, want_speech, language) and old.get("glossary", []) == glossary:
+        old = read_json(out / "meta.json")
+    if _reusable(src, old, names, use_cloud, other_langs, want_speech, language) and old.get("glossary", []) == glossary:
         return _measured(src, out, {**old, "reused": True}, report, cancel)
     cfg = cloud.config()
     if use_cloud and cfg is None:
         raise ValueError("a cloud check needs FRAMX_CLOUD_BASE_URL, FRAMX_CLOUD_API_KEY and FRAMX_CLOUD_MODEL")
     started = time.time()
     with lock(out / "build.lock", lambda: report(0.0, "waiting for another build of this video"), cancel):
-        old = _read(out / "meta.json")
+        old = read_json(out / "meta.json")
         want_speech = (old.get("speech", True) if old else True) if speech is None else speech
-        if _reusable(old, names, use_cloud, other_langs, want_speech, language):
+        if _reusable(src, old, names, use_cloud, other_langs, want_speech, language):
             if old.get("glossary", []) == glossary:
                 return _measured(src, out, {**old, "reused": True}, report, cancel)
             return _measured(src, out, respell(out, old, glossary, cancel), report, cancel)
@@ -1030,11 +1018,12 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
         eff_names = list(dict.fromkeys(n.strip() for n in eff_names if n.strip()))
         info = probe(src, cancel=cancel)
         version_file = out / "version"
-        if (version_file.read_text() if version_file.exists() else "") != str(VERSION):
-            for f in out.glob("*.json"):
+        form = str(VERSION) + f" sound from {info['starts']['a']}" * (info["starts"]["a"] >= .04)  # see edit.current
+        if (version_file.read_text() if version_file.exists() else "") != form:
+            for f in out.glob("[!.]*.json"):
                 if f.name != "fixes.json":
                     f.unlink()
-            version_file.write_text(str(VERSION))
+            version_file.write_text(form)
         with ThreadPoolExecutor(1) as pool:  # shots are found on the CPU and tagged by Vision while Whisper runs on the GPU
             shots_job = pool.submit(shots_measured, src, info, out, cancel)
             a_end = 0.6 if use_cloud_eff else 0.95
@@ -1048,7 +1037,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
                     db = energy_db(audio)
                     duration = len(audio) / SR
                     # One Whisper at a time on this machine.
-                    with lock(asr_lock(), lambda: report(0.01, "waiting for another video's transcription"), cancel):
+                    with asr(lambda: report(0.01, "waiting for another video's transcription"), cancel):
                         if language is None:
                             if old and old.get("speech", True) and "language_detected" in old and old.get("language"):
                                 language, detected = old["language"], bool(old["language_detected"])
@@ -1060,14 +1049,14 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
                             use_cloud_eff, a_end = False, 0.95
                         a = decode(audio, chunk_bounds(db, duration), out / "pass_a.json", True, stage(0.02, a_end, "transcribing"),
                                    language, cancel)
-                        words = [w for w in a if not NON_SPEECH.match(w["w"])]
+                        words = [w for w in a if not _sound(w)]
                         check_cancel(cancel)
-                        other, languages = other_languages(audio, words, out / "other_languages.json", other_langs,
+                        other, languages = other_languages(audio, db, words, out / "other_languages.json", other_langs,
                                                            stage(a_end, a_end + 0.03, "listening"), language, cancel)
                         if use_cloud_eff:
                             b = decode(audio, chunk_bounds(db, duration, CHUNK / 2), out / "pass_b.json", False,
                                        stage(a_end, 0.9, "second transcription"), language, cancel)
-                            b = [w for w in b if not NON_SPEECH.match(w["w"])]
+                            b = [w for w in b if not _sound(w)]
                     if use_cloud_eff:
                         report(0.9, f"checking disagreements with {cfg['model']}")
                         listen = _listener(cfg, audio, ", ".join(eff_names), out / "listens.json", cancel)
@@ -1086,7 +1075,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
             if other:
                 words = sorted(words + other, key=lambda w: w["s"])
             if words and want_speech and (language or "en") == "en" and vocab and len(audio) >= 400:
-                with lock(asr_lock(), lambda: report(0.95, "waiting for another video's transcription"), cancel):
+                with asr(lambda: report(0.95, "waiting for another video's transcription"), cancel):
                     for k, v in foreign_sentences(words, audio, language or "en", vocab, cancel).items():
                         languages[k] = round(languages.get(k, 0.0) + v, 1)
             dur = info["duration"] or duration
@@ -1108,7 +1097,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
                 "build_seconds": round(time.time() - started, 1)}
         check_cancel(cancel)
         for name, obj in (("words", words), ("sentences", sentences), ("meta", meta)):
-            _write(out / f"{name}.json", obj)
+            write_json(out / f"{name}.json", obj, compact=True)
     # Outside build.lock, which the measurement takes to note its time in meta.json. The shots' pictures are read after
     # Whisper, not beside it on the GPU.
     if wait:
@@ -1129,7 +1118,7 @@ def respell(out: Path, meta: dict, glossary: list[str], cancel=None) -> dict:
     """Apply a changed glossary to a built index without transcribing again. Spellings that would merge
     two words into one name ("Lama Index" -> LlamaIndex) need index_video with names; a forgotten
     spelling stays in indexes it was applied to until they are built again."""
-    words, vocab = _read(out / "words.json"), dictionary()
+    words, vocab = read_json(out / "words.json"), dictionary()
     spell = meta["names"] + [g for g in glossary if g not in meta["names"]]
     fixes, more = [], []
     if meta.get("language") not in TIGHT:
@@ -1140,14 +1129,14 @@ def respell(out: Path, meta: dict, glossary: list[str], cancel=None) -> dict:
     meta["n_sentences"] = len(sentences)
     check_cancel(cancel)
     for name, obj in (("words", words), ("sentences", sentences), ("meta", meta)):
-        _write(out / f"{name}.json", obj)
+        write_json(out / f"{name}.json", obj, compact=True)
     return {**meta, "respelled": fixes + more}
 
 
 def _measured(src: Path, out: Path, meta: dict, report, cancel) -> dict:
     """A built index's meta, once its shots are measured and, with the optional extra visual, their pictures read
     for search (an index from before either gains them here)."""
-    shots = _read(out / "shots.json") or []
+    shots = read_json(out / "shots.json") or []
     measure_shots(src, meta, out, shots, report, cancel)
     embed_shots(src, meta, out, shots, report, cancel)
     return meta
@@ -1155,14 +1144,14 @@ def _measured(src: Path, out: Path, meta: dict, report, cancel) -> dict:
 
 def _cached(path: Path, fn):
     if not path.exists():
-        _write(path, fn())
-    return _read(path)
+        write_json(path, fn(), compact=True)
+    return read_json(path)
 
 
 def _listener(cfg: dict, audio: np.ndarray, names: str, path: Path, cancel=None):
     """listen(clips) -> the cloud's transcript of each (t0, t1) clip, or the error; replies are kept on
     disk, so a rebuild sends nothing twice."""
-    cache = _read(path) or {}
+    cache = read_json(path) or {}
 
     def listen(clips):
         keys = [f"{cfg['model']}|{t0:.2f}-{t1:.2f}|{names}" for t0, t1 in clips]
@@ -1177,13 +1166,13 @@ def _listener(cfg: dict, audio: np.ndarray, names: str, path: Path, cancel=None)
         with ThreadPoolExecutor(4) as ex:
             got = dict(zip((k for k, _ in todo), ex.map(one, (c for _, c in todo))))
         cache.update({k: v for k, v in got.items() if isinstance(v, str)})
-        _write(path, cache)
+        write_json(path, cache, compact=True)
         return [cache.get(k, got.get(k)) for k in keys]
     return listen
 
 
 def summary(meta: dict) -> str:
-    size = f", {meta['width']}x{meta['height']}" if meta.get("width") else ""
+    size = f", {size_text(meta)}" if meta.get("width") else ""
     size += f" at {meta['fps']:g} fps" if meta.get("fps") else ""
     lines = [f"{Path(meta['source']).name}: {meta['duration']:.1f} s{size}",
              (f"speech: {meta['speech_seconds']:.0f} s in {meta['n_sentences']} sentences, {meta['n_words']} words; "

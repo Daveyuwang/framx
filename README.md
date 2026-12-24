@@ -19,7 +19,7 @@ The caption preview is silent. [Watch the title change with the same mix](https:
 
 ## Quickstart
 
-On an Apple silicon Mac with [uv](https://docs.astral.sh/uv/), Python 3.12+ and Xcode Command Line Tools, open an empty folder. These commands use the published release. To try 0.9.3 before release, [install the candidate](https://github.com/Daveyuwang/framx/blob/main/docs/setup.md#try-the-current-checkout) in the first step.
+On an Apple silicon Mac with [uv](https://docs.astral.sh/uv/), Python 3.12+ and Xcode Command Line Tools, open an empty folder.
 
 ```bash
 uv tool install framx

@@ -105,6 +105,9 @@ export function h(tag, props, ...kids) {
   return n;
 }
 
+// Short facts in a row, set apart by the .facts gap. The plain space keeps them apart when copied or read aloud.
+export const facts = (items) => items.filter(Boolean).flatMap((item, i) => [i ? " " : "", h("span", {}, item)]);
+
 const ruler = document.createElement("canvas").getContext("2d");
 export function caption(text, room) {
   ruler.font = '500 10px "Inter", sans-serif';
@@ -123,8 +126,13 @@ export function icon(name, label) {
   return s;
 }
 
+// A browser only says "Failed to fetch" or "Load failed" when framx does not answer.
+export const request = (url, options) => fetch(url, options).catch((err) => {
+  throw err instanceof TypeError ? new Error(tx("api.framxStopped")) : err;
+});
+
 export async function api(path, body, signal) {
-  const r = await fetch(`/api/${path}`, body === undefined ? {} : {
+  const r = await request(`/api/${path}`, body === undefined ? {} : {
     method: "POST", signal,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -148,24 +156,32 @@ export function toast(text, error = false) {
   toastTimer = setTimeout(() => t.classList.remove("show"), error ? 7000 : 3500);
 }
 
-export function clock(t) {
-  const tenths = Math.round(t * 10);
-  return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`;
-}
 export const mins = (t) =>
   (t >= 3600 ? `${Math.floor(t / 3600)}:${String(Math.floor(t / 60) % 60).padStart(2, "0")}` : `${Math.floor(t / 60)}`)
   + `:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+const fine = (digits) => (t) => {
+  const n = Math.round(t * 10 ** digits);
+  return `${mins(n / 10 ** digits)}.${String(n % 10 ** digits).padStart(digits, "0")}`;
+};
+export const clock = fine(1);
+export const stamp = fine(3);
 export const secs = (t) => tx("ui.secondsValue", (+t).toFixed(1));
+export function languageName(tag) {
+  if (tag === "und") return tx("ui.subtitles");
+  try { return new Intl.DisplayNames([document.documentElement.lang], { type: "language" }).of(tag); } catch { return tag; }
+}
 export const plural = (n, word) => `${n} ${word}${n === 1 || language === "zh" ? "" : "s"}`;
 export const shape = (size) => RATIO[size] || size || "source";
 
+// Dates go with the page's language, in the user's own variety of it.
+const locale = () => navigator.languages.find(x => x.startsWith(language)) || language;
 export function when(ts) {
   const d = new Date(ts * 1000);
   const now = new Date();
-  const hm = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const hm = d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
   if (d.toDateString() === now.toDateString()) return tx("api.today", hm);
   if (new Date(now - 864e5).toDateString() === d.toDateString()) return tx("api.yesterday", hm);
-  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+  return d.toLocaleDateString(locale(), { month: "short", day: "numeric" });
 }
 
 export const go = (hash) => { location.hash = hash; };

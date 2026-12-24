@@ -1,17 +1,16 @@
 """Publish a new, editable movie only after its picture and audio streams can be decoded."""
-import errno
 import json
 import os
 from pathlib import Path
 import re
 import shlex
-import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 from .sample_files import save_sample as save_sample
-from . import capcheck, checks, feedback, file_size, media, render, revision, saved_comparison, timeline
+from . import (capcheck, captioning, checks, crop_checks, file_size, hand_edits, media, partial, render, revision, saved_comparison,
+               sound_checks, storage, subtitle_tracks, timeline, timeline_diff)
 
 
 def chat_link(path):
@@ -48,7 +47,7 @@ def review_times(n, spans, titles):
     times = samples(spans, n["duration"], True)
     extra = []
     for title in titles[:3]:
-        a, b = render.text_frames(title["start"], title["end"], timeline.rate(n))
+        a, b = captioning.text_frames(title["start"], title["end"], timeline.rate(n))
         extra.extend([a-1, a, (a+b)//2, b-1, b])
     for layer in n["overlays"]:
         if layer["kind"] == "media" and not layer["still"]:
@@ -76,11 +75,8 @@ def editable(n, request, title_points=()):
     from .panels import detect
 
     state = {"video_slots": len(n["video"]), "text_fields": sum(1 for _ in timeline.text_fields(request)),
-             "can_recut": recut.can_recut(n, request), "title_edit_points": list(title_points)}
-    if request.get("audio") and recut.can_recut(n, request, trim_track=True):
-        state["can_trim_track"] = True
-        if n["audio"][0]["role"] == "music" and len(n["video"]) > 1:
-            state["can_order_over_music"] = True
+             "can_recut": recut.can_recut(n, request), "can_order": recut.can_order(n, request),
+             "title_edit_points": list(title_points)}
     if view := detect(request):
         state["panels"] = view
     return state
@@ -95,7 +91,8 @@ def movie_path(output):
 def destination(output):
     out = movie_path(output)
     if out.suffix.lower() not in (".mp4", ".mov", ".m4v"):
-        raise ValueError("Give a new .mp4, .mov or .m4v output path.")
+        raise ValueError("Give a new .mp4, .mov or .m4v output path. A .wav, .flac, .m4a or .mp3 file needs remove_silence, "
+                         'voice_clean or remove="fillers".')
     for path in (out, out.with_suffix(".words.json"), out.with_suffix(".srt")):
         if path.exists() or path.is_symlink():
             raise ValueError(f"{path} already exists. Choose a new output name for this edit.")
@@ -107,8 +104,9 @@ def _verified_media(movie, n, cancel, comparison=None):
     if problem := render.unlike(info, n, movie.name):
         raise RuntimeError(problem)
     if comparison is not None:
-        # compare already decoded this exact candidate with -xerror, checked timestamps,
-        # counted the frames and read stereo samples. Never decode a third time for a count.
+        # compare already read this exact candidate with -xerror, checked timestamps, counted the
+        # frames and read stereo samples. It decoded every frame that is not a copy of an earlier
+        # export's. Never decode a third time for a count.
         data = comparison["candidate"]
         if (Path(data["path"]) != movie.resolve() or data["frames"] != n["frames"]
                 or bool(data.get("samples")) != info["audio"]):
@@ -128,33 +126,18 @@ def _decode(movie, n, cancel, info):
     return {**info, "frames": int(counts[-1]), "bytes": movie.stat().st_size}
 
 
-def _new_file(source, target):
-    try:
-        os.link(source, target)  # one filesystem, exclusive and atomic
-    except OSError as exc:
-        if exc.errno not in (errno.ENOTSUP, errno.EPERM, errno.ENOSYS):
-            raise
-        # Some removable drives cannot hardlink. Never replace a file another process created.
-        with source.open("rb") as src, target.open("xb") as dst:
-            try:
-                shutil.copyfileobj(src, dst)
-            except BaseException:
-                target.unlink(missing_ok=True)
-                raise
-
-
 def check_sidecars(value):
     if value not in ("all", "srt", "none"):
         raise ValueError("sidecars must be all, srt or none.")
     return value
 
 
-def _publish(movie, out, record, result, previous, diff, sidecars):
+def _publish(movie, out, record, result, previous, diff, edits, sidecars):
     words = movie.with_suffix(".words.json")
     files = []
     if sidecars == "all":
         data = json.loads(words.read_text())
-        feedback._write(words, {**data, "output": str(out)})
+        storage.write_json(words, {**data, "output": str(out)})
         files.append(words)
     subtitles = bool(result["srt"] and sidecars != "none")
     if subtitles:
@@ -165,11 +148,12 @@ def _publish(movie, out, record, result, previous, diff, sidecars):
     try:
         for src in files:
             target = out.parent / src.name
-            _new_file(src, target)
+            storage.link(src, target)
             created.append((target, target.stat()))
         saved.update(output=str(out), mtime=out.stat().st_mtime_ns)
         if previous:
-            saved["revision"] = saved_comparison.save(previous, saved, movie, diff)
+            saved["revision"] = saved_comparison.save(previous, saved, movie, diff, edits)
+            saved["first_version"] = previous[1].get("first_version") or str(previous[0])
         render.save_record(render.record_path(out), saved)
     except BaseException:
         for target, stat in reversed(created):
@@ -182,7 +166,7 @@ def _publish(movie, out, record, result, previous, diff, sidecars):
 
 
 def _command(*args):
-    prefix = [f"{name}={shlex.quote(path)}" for name, path in feedback.library_overrides().items()]
+    prefix = [f"{name}={shlex.quote(path)}" for name, path in storage.library_overrides().items()]
     return " ".join([*prefix, shlex.join(["framx", *map(str, args)])])
 
 
@@ -225,9 +209,11 @@ def continuity_text(row):
         text.append("SRT matches the base byte for byte.")
     if row.get("same_video_packets"):
         text.append("Video packets and frame times match the original (SHA-256).")
+    elif row.get("reused") in ("picture", "streams"):
+        text.append("Picture copied without re-encoding.")
     if copied := row.get("copied_frames"):
         intervals = ", ".join(f"{a} through {b-1}" for a, b in row.get("copied_ranges", [copied]))
-        text.append(f"Original picture copied for frames {intervals}. Decoded frame checksums match.")
+        text.append(f"Original picture copied for frames {intervals}. Checksums match.")
     return " ".join(text)
 
 
@@ -243,9 +229,13 @@ def _full_check(out, version, report, cancel):
 
 def render_edit(request, out, *, previous=None, rules=None, check="media", dry_run=False, max_duration=None, max_bytes=None,
                 guard=lambda: None, sidecars="all", source_mix=None, excerpt=None, require_subtitles=False, on_plan=None,
-                report=lambda frac, msg: None, cancel=None, by="agent", load_reference=None):
+                report=lambda frac, msg: None, cancel=None, by="agent", load_reference=None, written=False, applied=None):
+    """Render, verify and publish one edit. `written` marks a request the agent wrote out instead of reopening, and
+    `applied` are the settings in it that come from the user's profile."""
+    applied = applied or {}
     out = destination(out)
     check_sidecars(sidecars)
+    request = subtitle_tracks.imported(request)
     limit = {"max_bytes": file_size.validate(max_bytes)} if max_bytes is not None else None
     if not dry_run:
         out.parent.mkdir(exist_ok=True, parents=True)
@@ -255,7 +245,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         movie = Path(folder) / out.name
         record = Path(folder) / "render.json"
         r = render.render_timeline(request, movie, dry_run=dry_run, private_record=record, reuse_from=previous, by=by, source_mix=source_mix,
-                                   use_defaults=previous is None and by == "agent", max_duration=max_duration, file_limit=limit,
+                                   use_defaults=False, max_duration=max_duration, file_limit=limit,
                                    require_subtitles=require_subtitles, on_plan=on_plan, excerpt=excerpt,
                                    report=lambda f, s: report(0.65*f, s), cancel=cancel)
         n = r["timeline"]
@@ -267,7 +257,13 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
                   "size": [r["width"], r["height"]], "fps": n["fps"], "captions": r["captions"],
                   "speech_captions": r["speech_captions"],
                   "cuts": [[c["in"], c["out"]] for c in n["video"] if c["kind"] == "clip"],
-                  "applied": r["applied"], "notes": r["notes"] + r["clipped"] + r["widened"] + r["camera"] + r.get("story", [])}
+                  "applied": applied, "notes": r["notes"] + r["clipped"] + r["widened"] + r["camera"] + r.get("story", [])}
+        edits = timeline_diff.changes(previous[1], {"request": request, "timeline": n}) if previous else []
+        if previous:
+            result.update(timeline_diff.listed(edits))
+        lost = hand_edits.lost(request, n) if written else None
+        if lost:
+            result["hand_edits"] = lost
         inserts = [{"path": f"/overlays/{i}", "source": o["path"], "in": o["in"],
                     "mute": o["mute"], "start": o["start"], "end": o["end"],
                     "frames": list(timeline.overlay_frames(o, timeline.rate(n)))}
@@ -275,11 +271,18 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
                    if o["kind"] == "media" and not o["still"] and o.get("path")]
         if inserts:
             result["inserts"] = inserts
+        if tracks := n.get("subtitle_tracks"):
+            result["subtitle_tracks"] = subtitle_tracks.summary(tracks)
+            known = previous and previous[1]["timeline"].get("subtitle_tracks") or []
+            for asked, track in zip(filter(None, request["subtitle_tracks"]), tracks):
+                every, left = len(asked.get("lines") or []), len(track["lines"])
+                if left < every and not any(t["language"] == track["language"] and len(t["lines"]) == left for t in known):
+                    result["notes"].append(f"{every - left} of {every} {track['language']} subtitle lines are outside this cut.")
         titles = [{"path": f"/overlays/{i}", **{k: o[k] for k in ("text", "position", "start", "end")}}
                   for i, o in enumerate(n["overlays"]) if o["kind"] == "text"]
         if titles:
             for title in titles:
-                a, b = render.text_frames(title["start"], title["end"], timeline.rate(n))
+                a, b = captioning.text_frames(title["start"], title["end"], timeline.rate(n))
                 title["frames"] = [a, min(b, n["frames"])]
             result["titles"] = titles
         safe = [i for i, c in enumerate(n["video"]) if c.get("caption_safe")]
@@ -299,9 +302,10 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
                 result["notes"].append("Re-encoded the picture to fit the byte limit. Inspect fine detail, motion and text.")
         elif not dry_run and r["reused"] == "movie":
             result["notes"].append("Saved a byte-identical MP4 with its own editable timeline.")
-        if request.get("captions") is True and not r["speech_captions"]:
-            raise ValueError("No captions were found for the selected speech. Check the transcript and range, or "
-                             "index unmuted timeline sources with speech before rendering.")
+        if request.get("captions") is True and "captions" not in applied and not r["speech_captions"]:
+            raise ValueError("No captions were found for the selected speech. They follow clips that play their own sound, "
+                             'audio tracks with "role": "voice" and pictures that talk on screen. Check the transcript, the '
+                             "range and the role.")
         if dry_run:
             layouts = [{"slot": i, "style": c["motion"]["style"], "rows": c["motion_rows"]}
                        for i, c in enumerate(n["video"]) if c.get("motion_rows")]
@@ -312,10 +316,13 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
             guard()
             return result
         report(0.66, "Decoding the exported picture and audio")
-        diff = None
+        diff, same = None, ([], None)
         if previous:
+            kept = timeline_diff.aligned(previous[1]["timeline"], n)
+            if not load_reference:
+                same = partial.unchanged(previous[0], movie, n, kept, cancel)
             diff = revision.compare(previous[0], movie, rules, lambda f, s: report(0.7+0.1*f, s), cancel,
-                                    load_reference=load_reference)
+                                    load_reference=load_reference, spans=kept, same=same)
         result.update(media=_verified_media(movie, n, cancel, diff), reused=r["reused"],
                       frame_times=review_times(n, spans, titles))
         # Some MCP clients show only text. Keep enough timing evidence there to
@@ -330,7 +337,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
             if r.get(key):
                 result[key] = r[key]
         if r.get("sound"):
-            result["audio"] = {k: r["sound"][k] for k in ("loudness", "peak", "change", "target") if k in r["sound"]}
+            result["audio"] = {k: r["sound"][k] for k in ("loudness", "peak", "change", "limited", "target") if k in r["sound"]}
         if limit and result["media"]["bytes"] > max_bytes:
             raise ValueError(f"Movie exceeds the {max_bytes:,} byte limit. No movie was published.")
         if max_duration is not None and result["media"]["duration"] > max_duration + 1e-9:
@@ -347,38 +354,45 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         media.check_cancel(cancel)
         guard()
         destination(out)
-        result.update(_publish(movie, out, record, r, previous, diff, sidecars))
+        result.update(_publish(movie, out, record, r, previous, diff, edits, sidecars))
     result.update(status="decoded", check={"scope": "media", "notice": "Streams decoded. Speech and composition unchecked."})
+    issues = []
+    if check != "full" and r["reused"] not in ("picture", "movie"):
+        try:
+            issues += capcheck.faces_left(out, n, r.get("copied_ranges") or (), cancel)
+        except (OSError, ValueError, RuntimeError) as exc:
+            media.check_cancel(cancel)
+            result["check"]["notice"] += f" framx could not look for faces that still show. {exc}"
     if check in ("source", "subtitles"):
         report(.8, "Checking the encoded sound" if check == "source" else "Checking each written subtitle on the encoded picture")
-        issues = list(r.get("timeline_findings") or [])
+        issues += r.get("timeline_findings") or []
         try:
-            light = (capcheck.source_match(out, n, cancel) if check == "source" else
-                     capcheck.verify_written(out, result["version"], cancel)) or capcheck.sound_check(out, n, cancel)
+            light = (sound_checks.source_match(out, n, cancel) if check == "source" else
+                     capcheck.verify_written(out, result["version"], cancel, same[0])) or sound_checks.sound_check(out, n, cancel)
             if light:
                 result["check"] = light
                 issues += light.get("findings", [])
-            issues += capcheck.camera_problems(n, cancel)
+            issues += crop_checks.camera_problems(n, cancel)
         except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
             media.check_cancel(cancel)
             result["check"]["notice"] += f" The rest of the default check could not finish. {exc}"
-        if issues:
-            result["check"]["findings"] = issues
-            result["status"] = "needs_review"
-            # Entering between bars is still worth reporting, even when the
-            # exact requested cut is verified against the song.
-            if all(item["kind"] == "music_off_bar" for item in issues):
-                result["check"]["notice"] += " Music starts or stops between bars. Keep exact timing when requested and flag the cut."
+    if issues:
+        result["check"]["findings"] = issues
+        result["status"] = "needs_review"
+        # Entering between bars is still worth reporting, even when the
+        # exact requested cut is verified against the song.
+        if all(item["kind"] == "music_off_bar" for item in issues):
+            result["check"]["notice"] += " Music starts or stops between bars. Keep exact timing when requested and flag the cut."
     if result["check"]["scope"] != "source" and result["media"]["audio"] and not result.get("same_audio_packets"):
         try:
-            if runs := capcheck.clip_evidence(out, n, cancel):
+            if runs := sound_checks.clip_evidence(out, n, cancel):
                 result["clip_audio"] = runs
         except (OSError, LookupError, ValueError, RuntimeError, subprocess.SubprocessError):
             media.check_cancel(cancel)
     if check == "full":
         checked = _full_check(out, result["version"], lambda f, s: report(0.8+0.2*f, s), cancel)
         result.update(check=checked, status="needs_review" if checked.get("error") or checked.get("findings") else "ready")
-    if result.get("comparison", {}).get("verification") in ("unknown", "fail") or r["clipped"]:
+    if result.get("comparison", {}).get("verification") in ("unknown", "fail") or r["clipped"] or lost:
         result["status"] = "needs_review"
     version(out, result["version"])
     report(1, "Finished")

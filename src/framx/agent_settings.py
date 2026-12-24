@@ -5,7 +5,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from . import feedback
+from . import storage
 
 NAMES = {"claude": "Claude Code", "codex": "Codex", "dsh": "DeepSeek Harness", "opencode": "OpenCode"}
 APPEARANCES = ("system", "light", "dark")
@@ -23,7 +23,7 @@ MODEL_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_./:+@\[\]-]{0,159}")
 
 
 def settings_path() -> Path:
-    return feedback.data_dir() / "app.json"
+    return storage.data_dir() / "app.json"
 
 
 def settings() -> dict:
@@ -88,7 +88,7 @@ def default_model(agent: str) -> tuple[str | None, str]:
                         break
     except (OSError, ValueError, AttributeError):
         got = None
-    return (got, f"your {NAMES[agent]} setting") if isinstance(got, str) and got else (None, f"{NAMES[agent]}'s default")
+    return (got, "agent setting") if isinstance(got, str) and got else (None, "agent default")
 
 
 def resolve(prefs: dict, agent: str, session=None, *, choices=False) -> dict:
@@ -96,7 +96,7 @@ def resolve(prefs: dict, agent: str, session=None, *, choices=False) -> dict:
     if agent not in NAMES:
         raise ValueError("Choose claude, codex, dsh or opencode.")
     saved = prefs["agents"].get(agent, {})
-    inherited, source = (session, "the opening session") if session else default_model(agent)
+    inherited, source = (session, "opening session") if session else default_model(agent)
     model = saved.get("model") or inherited
     effort = saved.get("effort", default_effort(agent))
     catalog = codex_models() if agent == "codex" else {}
@@ -155,7 +155,7 @@ def update_settings(body: dict, sessions=None) -> dict:
     """Merge a partial patch under the cross-process lock. Validate the entire change before writing."""
     if not isinstance(body, dict) or body.keys() - {"appearance", "language", "agent", "access", "clips", "agents"}:
         raise ValueError("Unknown framx setting.")
-    with feedback.locked():
+    with storage.locked():
         s = settings()
         for key, values in (("appearance", APPEARANCES), ("language", LANGUAGES),
                             ("agent", tuple(NAMES)), ("access", ("own", "full"))):
@@ -173,5 +173,5 @@ def update_settings(body: dict, sessions=None) -> dict:
                 raise ValueError("Supply changes by agent.")
             for name, patch in body["agents"].items():
                 _change(s, name, patch, (sessions or {}).get(name))
-        feedback._write(settings_path(), s)
+        storage.write_json(settings_path(), s)
     return s

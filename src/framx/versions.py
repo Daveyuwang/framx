@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from . import delivery, framing, headless, media, render, revision, sound, timeline
+from . import auto_frame, delivery, film, framing, headless, media, origin, render, review, revision, sound, subtitle_tracks, timeline
 
 PROTECT_MIX = {"version": 1, "preserve": [{"track": "mix"}]}
 
@@ -17,7 +17,7 @@ def _sizes(sizes):
         raise ValueError("Choose one to six output sizes for a comparison sheet.")
     chosen = []
     for raw in sizes:
-        size = headless.SIZES.get(raw, raw) if isinstance(raw, str) else ""
+        size = headless.exact_size(raw) if isinstance(raw, str) else ""
         if not re.fullmatch(r"[1-9]\d{1,4}x[1-9]\d{1,4}", size):
             raise ValueError("Use 9:16, 4:5, 1:1, 16:9 or a size such as 720x1280.")
         if any(int(x) % 2 or int(x) < 16 for x in size.split("x")):
@@ -35,7 +35,7 @@ def _layouts(layouts, sizes):
         raise ValueError("layouts needs a map keyed by requested size.")
     result = {}
     for name, layout in layouts.items():
-        key = headless.SIZES.get(name, name)
+        key = headless.exact_size(name)
         if key not in sizes or key in result or not isinstance(layout, dict):
             raise ValueError(f"Give one layout per requested size. Check {name}.")
         result[key] = layout
@@ -44,7 +44,8 @@ def _layouts(layouts, sizes):
 
 def _row(result):
     row = {k: result[k] for k in ("output", "size", "frames", "duration", "captions", "speech_captions", "status", "notes",
-                                   "version", "srt", "reused", "open", "file_limit", "same_audio_packets", "audio_sha256", "same_srt") if k in result}
+                                   "version", "srt", "subtitle_tracks", "reused", "open", "file_limit", "same_audio_packets", "audio_sha256",
+                                   "same_srt") if k in result}
     if "media" in result:
         row["bytes"] = result["media"]["bytes"]
     if "comparison" in result:
@@ -102,6 +103,8 @@ def _master(src, version, layouts, cancel):
         raise ValueError("Give a video with a picture and a duration.")
     request = {"video": [{"source": str(src), "in": 0, "out": info["duration"]}],
                "captions": False, "loudness": False}
+    if info.get("subtitle_tracks"):
+        request = subtitle_tracks.added(request, subtitle_tracks.inside(src, cancel), timeline.normalize(request))
     rec = {"request": request, "timeline": timeline.normalize(request), "mtime": int(version),
            "rendered_at": src.stat().st_mtime, "movie_hash": render._movie_hash(src)}
     return rec, "movie"
@@ -147,8 +150,14 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
 
         preview = save_sheet
     if mode == "movie":
-        result["notes"].append("Reframing the supplied movie as one clip. Baked-in titles and captions stay "
-                               "inside the picture. Check their size and the mix comparison.")
+        result["notes"] += ["framx has no edit of this movie, so its titles and captions stay in the picture. Check their size and "
+                            "the mix comparison.", *origin.notes([src], cancel=cancel)]
+        if fit in film.NOTES and any(auto_frame.reshapes(size, rec) for size in sizes):
+            result["notes"].append(film.NOTES[fit])
+    elif waiting := review.unsaved(rec):
+        result["notes"].append(f"The user has unsaved changes to {Path(rec['output']).name} in Studio, last edited {waiting['edited']}. "
+                               "These files leave them out. To include them, make a movie with edit_video and unsaved=true, "
+                               "then deliver that one.")
     if max_bytes is not None:
         result["max_bytes"] = max_bytes
     if any(c.get("camera") for c in rec["request"]["video"]):
@@ -158,7 +167,7 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
     for i, size in enumerate(sizes):
         media.check_cancel(cancel)
         out = root / f"{src.stem[:64]} {size}.mp4"
-        request = framing.adapt(rec["request"], size, fit, layouts.get(size), source_size=rec["timeline"]["size"], cancel=cancel)
+        request = framing.in_size(rec, size, fit, layouts.get(size), cancel)
         renderings.append((out, request))
         report(.05 * i / len(sizes), f"Checking layout at {size}")
         plan = delivery.render_edit(request, out, previous=(src, rec), dry_run=True, max_bytes=max_bytes, cancel=cancel, by=by)
@@ -166,6 +175,8 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
             raise ValueError(f"Reframing to {size} would change the timing. Inspect the original sources.")
         if dry_run:
             result["versions"].append(_row(plan))
+    if mode == "timeline" and any(len(request["video"]) > len(rec["request"]["video"]) for _, request in renderings):
+        result["notes"].append(film.NOTES[fit])
     guard()
     if dry_run:
         if preview_times is not None:

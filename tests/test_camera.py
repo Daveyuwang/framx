@@ -17,8 +17,8 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from framx import capcheck, feedback, media, render, review, self_review, sound, timeline
-from framx.export import camera_place, export, picture_transform
+from framx import crop_checks, media, memory, render, review, self_review, sound, timeline, timeline_checks
+from framx.export import export
 from tests.helpers import IsolatedTestCase, make_music
 
 SIGMA, STEP = 6.0, 80  # soft dots on a grid in the marker picture, in its pixels
@@ -38,17 +38,19 @@ def markers(path: Path, size=(1280, 720), alpha=False) -> np.ndarray:
     return np.array([(x, y) for y in ys for x in xs])
 
 
-def off_by(frame: np.ndarray, dots: np.ndarray, window, picture) -> tuple[float, int]:
+def off_by(frame: np.ndarray, dots: np.ndarray, window, picture, inside=None) -> tuple[float, int]:
     """How far, in output pixels, the dots in a decoded grey frame sit from where `window` (left, top, right, bottom,
-    as shares of the picture) puts them, at most, and how many dots were measured."""
+    as shares of the picture) puts them, at most, and how many dots were measured, all of them `inside` a part of the
+    frame, in pixels, when one is given."""
     (pw, ph), (H, W) = picture, frame.shape
+    x0, y0, x1, y1 = inside or (0, 0, W, H)
     left, top, right, bottom = window
     sx, sy = W / ((right - left) * pw), H / ((bottom - top) * ph)  # output pixels per picture pixel
     r = max(3, math.ceil(3 * SIGMA * max(sx, sy)))
     worst, seen = 0.0, 0
     for x, y in dots:
         X, Y = (x - left * pw) * sx, (y - top * ph) * sy
-        if not (r + 1 < X < W - r - 1 and r + 1 < Y < H - r - 1):
+        if not (x0 + r + 1 < X < x1 - r - 1 and y0 + r + 1 < Y < y1 - r - 1):
             continue
         i, j = int(Y), int(X)
         patch = frame[i - r:i + r + 1, j - r:j + r + 1].astype(float)
@@ -107,11 +109,12 @@ class TestCamera(CameraMedia):
             ("not an object", {**image, "camera": [0.5, 0.5, 1]}, 'video clip 1: camera: give {"from": [x, y, zoom], "to"'),
             ("no to", {**image, "camera": {"from": [0.5, 0.5, 1]}}, "video clip 1: camera: give"),
             ("an unknown key", {**image, "camera": {**MOVE, "during": [0, 1]}},
-             "camera takes from, to, start, land, ease, not during"),
+             "camera takes from, to, start, land, ease, part, not during"),
             ("two numbers", {**image, "camera": {**MOVE, "from": [0.5, 0.5]}}, "camera from: give [x, y, zoom]"),
             ("a zoom past 4", {**image, "camera": {**MOVE, "to": [0.5, 0.5, 5]}}, "and a zoom from 1"),
             ("a centre off the picture", {**image, "camera": {**MOVE, "to": [1.5, 0.5, 1]}}, "camera to: give [x, y, zoom]"),
             ("an unknown ease", {**image, "camera": {**MOVE, "ease": "bounce"}}, 'camera ease: give "linear", "ease_in"'),
+            ("a part that ends first", {**image, "camera": {**MOVE, "part": [0.6, 0.4]}}, "camera part: give where the piece starts and ends"),
             ("a land in source seconds", {**image, "camera": {**MOVE, "land": 3}},
              "camera land 3 s is after the clip ends at 2.00 s: start and land count seconds from the clip's first frame"),
             ("a start after the end", {**image, "camera": {**MOVE, "start": 2, "land": None}}, "camera start 2 s is not inside"),
@@ -186,7 +189,7 @@ class TestCamera(CameraMedia):
         crop = "fps=5,crop=1120:720:80:0"  # fewer frames and a smaller picture from the clip's own filters
         tl = {"size": "320x180", "fps": 15, "video": [
             {"source": self.video, "in": 0, "out": 2, "speed": 2, "filters": crop,
-             "camera": {"from": [0.3, 0.6, 1.2], "to": [0.65, 0.4, 2.0], "start": 0.2, "land": 0.8}},
+             "camera": {"from": [0.3, 0.6, 1.2], "to": [0.65, 0.4, 2.0], "start": 0.2, "land": 0.8, "part": [0.2, 0.7]}},
             {"source": self.video, "at": 0.5, "duration": 1, "camera": {"from": [0.5, 0.5, 1], "to": [0.2, 0.3, 1.8], "ease": "ease_out"}},
             {"image": self.picture, "duration": 1, "camera": {"from": [0.8, 0.2, 1.5], "to": [0.4, 0.7, 1.1], "start": 0.3, "ease": "ease_in"}},
             {"sequence": self.sequence, "camera": {"from": [0.25, 0.25, 2], "to": [0.75, 0.75, 2], "ease": "linear"}}]}
@@ -203,6 +206,28 @@ class TestCamera(CameraMedia):
         # a preview that starts inside a camera clip moves the window as the whole render does
         np.testing.assert_array_equal(self.frames(tl, (33, 50)), frames[33:50])
 
+    def test_the_colours_of_a_photo_stay_in_place(self):
+        """A photo has one colour for four pixels, and is moved so. The odd sizes are those where colour and light could part."""
+        x, y = np.meshgrid(np.arange(1501), np.arange(1127))
+        waves = np.stack([np.sin(x / 18), np.sin(y / 18), np.cos((x - y) / 24)], -1)
+        photo = Image.fromarray((128 + 90 * waves).astype(np.uint8))
+        photo.save(self.root / "waves.jpg", quality=95)
+        for i, (size, to) in enumerate((((640, 360), [0.6, 0.55, 1.3]), ((360, 640), [0.6, 0.5, 1.2]), ((640, 360), [0.5, 0.5, 3]))):
+            with self.subTest(size=size, to=to):
+                tl = {"size": f"{size[0]}x{size[1]}", "fps": 15, "video": [
+                    {"image": str(self.root / "waves.jpg"), "duration": 1, "camera": {"from": [0.45, 0.45, 1.1], "to": to, "ease": "linear"}}]}
+                render.render_timeline(tl, self.root / f"{i}.mov", preview_frames=[0, 15])
+                raw = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(self.root / f"{i}.mov"), "-an",
+                                               "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"])
+                colours = np.frombuffer(raw, np.uint8).reshape(15, -1)[:, size[0] * size[1]:].reshape(15, 2, size[1] // 2, size[0] // 2)
+                c = timeline.normalize(tl)["video"][0]
+                for k in (0, 7, 14):
+                    window = np.multiply(timeline.camera_at(c, k), [1501, 1127, 1501, 1127])
+                    r, g, b = np.moveaxis(np.asarray(photo.resize((size[0] // 2, size[1] // 2), Image.Resampling.BICUBIC, box=tuple(window)), float), -1, 0)
+                    light = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    wanted = 128 + 224 / 255 * np.stack([(b - light) / 1.8556, (r - light) / 1.5748])
+                    self.assertLess(np.abs(colours[k] - wanted).mean(), 1.3)
+
     def test_a_tall_frame_shows_its_clamped_window(self):
         tl = {"size": "180x320", "fps": 15, "video": [
             {"image": self.picture, "duration": 1, "camera": {"from": [0.05, 0.5, 1], "to": [0.7, 0.45, 1.6], "ease": "linear"}}]}
@@ -216,14 +241,14 @@ class TestCamera(CameraMedia):
         self.assertEqual([(c["fit"], c["focus"]) for c in n["video"]], [("crop", [0.5, 0.5]), ("blur", [0.2, 0.2])])
         n = timeline.normalize({"size": "180x320", "video": [camera, plain]})  # a wide picture in a tall frame
         self.assertEqual([c["focus"] for c in n["video"]], [[0.5, 0.5], "follow"])
-        feedback.set_defaults("camera test", {"reframe": "follow"})
-        tl, applied = render._defaults({"purpose": "camera test", "size": "180x320", "video": [camera, plain]}, True)
+        memory.set_defaults("camera test", {"reframe": "follow"})
+        tl, applied = render.with_defaults({"purpose": "camera test", "size": "180x320", "video": [camera, plain]}, memory.defaults("camera test"))
         self.assertEqual((tl["focus"], applied.get("reframe")), ("follow", "follow"))
         self.assertEqual([c["focus"] for c in timeline.normalize(tl)["video"]], [[0.5, 0.5], "follow"])
-        tl, applied = render._defaults({"purpose": "camera test", "size": "180x320", "video": [camera]}, True)
+        tl, applied = render.with_defaults({"purpose": "camera test", "size": "180x320", "video": [camera]}, memory.defaults("camera test"))
         self.assertNotIn("reframe", applied)
-        self.assertEqual(render.taste(n)["reframe"], "follow")  # what the user's next video takes: the plain clip's
-        self.assertIsNone(render.taste(timeline.normalize({"size": "180x320", "video": [camera]}))["reframe"])
+        self.assertEqual(timeline_checks.taste(n)["reframe"], "follow")  # what the user's next video takes: the plain clip's
+        self.assertIsNone(timeline_checks.taste(timeline.normalize({"size": "180x320", "video": [camera]}))["reframe"])
 
     def test_a_format_change_in_the_app_keeps_the_camera(self):
         clips = [{"source": self.video, "in": 0, "out": 1, "camera": MOVE | {"land": None}}, {"image": self.picture, "duration": 1}]
@@ -288,7 +313,7 @@ class TestCameraReports(CameraMedia):
             ("a small face in a crowd", {"faces": [[0.19, 0.35, 0.03, 0.03]]}, None),
         ]:
             with self.subTest(name):
-                self.assertEqual(capcheck.window_side(row, box), side)
+                self.assertEqual(crop_checks.window_side(row, box), side)
 
     def test_a_dry_run_says_where_each_camera_looks_and_what_to_mind(self):
         small = self.root / "small.png"
@@ -349,7 +374,7 @@ class TestCameraReports(CameraMedia):
             render.render_timeline(tl, out)
         rec = json.loads(render.record_path(out).read_text())
         with mock.patch("framx.follow.subjects", return_value=[row]) as subjects:
-            found = capcheck.framing(out, rec)
+            found = crop_checks.framing(out, rec)
         looks = [(Path(c.args[0]).name, round(c.args[1], 3)) for c in subjects.call_args_list]
         # the video where the camera starts, where its move starts and lands, and its last frame; the sequence, whose
         # camera holds one window, at its first and last frame, as the render shows them
@@ -365,39 +390,27 @@ class TestCameraReports(CameraMedia):
                       found[1]["detail"])
         self.assertTrue(all(re.search(r"cut by the frame's", f["detail"]) for f in found))  # as lessons reads subject_cut
 
-    def test_an_exported_project_keys_the_camera_on_every_frame_of_its_move(self):
+    def test_an_exported_project_keeps_the_camera(self):
         out = self.root / "camera.mp4"
         tl = {"size": "320x180", "fps": 15, "video": [
             {"source": self.video, "in": 0, "out": 2, "camera": MOVE},
             {"image": self.picture, "duration": 1, "transition": {"type": "fade", "duration": 0.4},
              "camera": {"from": [0.7, 0.5, 1.5], "to": [0.7, 0.5, 1.5]}}]}
         with mock.patch("framx.follow.subjects", return_value=[{}]):
-            n = render.render_timeline(tl, out)["timeline"]
+            render.render_timeline(tl, out)
         r = export(out)
-        root = ET.parse(r["fcpxml"]).getroot()
-        src = {"width": 1280, "height": 720}
-        place = lambda c, k: camera_place(c, k, src, (320, 180))
-        fmt = lambda p: (f"{p[1]:.4f} {p[2]:.4f}", f"{p[0]:.4f} {p[0]:.4f}")
+        root = ET.parse(r["fcpxml"]).getroot()  # tests/test_placement.py compares the places with the movie's frames
         moving, held = root.find(".//spine/asset-clip"), root.find(".//spine/clip")
         for el in (moving, held):  # in the order the DTD asks for
             self.assertEqual([c.tag for c in el][:2], ["adjust-conform", "adjust-transform"])
-        c = n["video"][0]
-        transform = moving.find("adjust-transform")
-        self.assertEqual((transform.get("position"), transform.get("scale")), fmt(place(c, 0)))
-        for name, i in (("position", 0), ("scale", 1)):  # a key on each of the move's frames 6 to 23, in the clip's time
-            keys = transform.findall(f"param[@name='{name}']/keyframeAnimation/keyframe")
-            self.assertEqual([seconds(k.get("time")) for k in keys], [Fraction(k, 15) for k in range(6, 24)])
-            self.assertEqual([k.get("value") for k in keys], [fmt(place(c, k))[i] for k in range(6, 24)])
+        for name in ("position", "scale"):  # keys from the first of the move's frames to the last, 6 to 23, in the clip's time
+            keys = moving.findall(f"adjust-transform/param[@name='{name}']/keyframeAnimation/keyframe")
+            times = [seconds(k.get("time")) * 15 for k in keys]
+            self.assertEqual((times[0], times[-1], times), (6, 23, sorted(times)))
             self.assertEqual({k.get("curve") for k in keys}, {"linear"})
-        transform = held.find("adjust-transform")  # from the middle of the fade on, as the editor places the clip
-        self.assertEqual((transform.get("position"), transform.get("scale")), fmt(place(n["video"][1], 3)))
-        self.assertIsNone(transform.find("param"))
-        # a held window is the crop picture_transform gives a clip filled to the frame around the same point
-        window = timeline.camera_window((640, 360), (360, 640), [0.2, 0.5, 1])
-        still = {"camera": {"frames": [0, 2], "windows": [window, window], "ease": "linear"}}
-        scale, x, y = camera_place(still, 0, {"width": 640, "height": 360}, (360, 640))
-        crop = picture_transform({"fit": "crop", "focus": [0.2, 0.5]}, {"width": 640, "height": 360}, (360, 640), None)
-        self.assertEqual((f"{scale:.6f} {scale:.6f}", f"{x:.4f} {y:.4f}"), (crop["scale"], crop["position"]))
+            self.assertEqual(keys[0].get("value"), moving.find("adjust-transform").get(name))
+        self.assertEqual(dict(held.find("adjust-transform").attrib), {"position": "-44.4444 0.0000", "scale": "1.500000 1.500000"})
+        self.assertIsNone(held.find("adjust-transform/param"))
 
         v1 = json.loads(Path(r["otio"]).read_text())["tracks"]["children"][0]["children"]
         cams = [x["metadata"]["framx"]["camera"] for x in v1 if x["OTIO_SCHEMA"] == "Clip.1"]
@@ -406,8 +419,7 @@ class TestCameraReports(CameraMedia):
         np.testing.assert_allclose(cams[0]["windows"], [[0, 1 / 6, 5 / 6, 5 / 6], [0.4, 0.15, 0.5, 0.5]])
         self.assertEqual(cams[1]["from"], [0.7, 0.5, 1.5])
         notes = "\n".join(r["notes"])
-        self.assertIn("The camera is position and scale in the .fcpxml (clips 1 and 2), keyed on every frame of a move; "
-                      "the .otio holds it only in the clip's framx metadata.", notes)
+        self.assertIn("The picture moves in clips 1 and 2. Both .fcpxml files have that as keys for its position and scale, the .otio does not.", notes)
         self.assertNotIn("Push-ins", notes)
 
     def test_the_app_shows_keeps_trims_splits_and_holds_the_camera(self):
@@ -431,11 +443,13 @@ class TestCameraReports(CameraMedia):
         # a trim keeps the move and its timing inside the new length
         self.assertEqual(edited({"i": 0, "in": 0, "out": 1.2}, {"i": 1})["video"][0]["camera"], {**MOVE, "land": 1.2})
         self.assertEqual(edited({"i": 0, "in": 1.7, "out": 2}, {"i": 1})["video"][0]["camera"], {**MOVE, "start": 0.167, "land": 0.3})
+        added = edited({"i": 0}, {"image": self.picture, "duration": 1, "camera": MOVE})["video"][1]  # as in a photo that is new
+        self.assertEqual(added["camera"], {**MOVE, "land": 1})
         # split at 1 s with 0.5 s of the frame there held between the parts: each part shows the windows the clip showed
         # at its frames, and the hold the window at 1 s, in the same cropped picture
         tl2 = edited({"i": 0, "in": 0, "out": 1}, {"source": self.video, "at": 1, "duration": 0.5}, {"i": 0, "in": 1, "out": 2}, {"i": 1})
         first, hold, second = tl2["video"][:3]
-        self.assertEqual((first["camera"]["ease"], second["camera"]["ease"]), ("ease_in", "ease_out"))
+        self.assertEqual((first["camera"]["part"][0], second["camera"]["part"][1]), (0, 1))
         self.assertEqual((hold["filters"], hold["camera"]["from"]), (crop, hold["camera"]["to"]))
         parts = timeline.normalize(tl2)["video"]
         for part, offset in ((parts[0], 0), (parts[2], 15)):
@@ -446,16 +460,16 @@ class TestCameraReports(CameraMedia):
         # a part before the move holds its start window, and the part after takes all of it
         parts = timeline.normalize({**tl, "video": edited({"i": 0, "in": 0, "out": 0.4}, {"i": 0, "in": 0.4, "out": 2})["video"]})["video"]
         self.assertEqual(parts[0]["camera"]["windows"][0], parts[0]["camera"]["windows"][1])
-        self.assertEqual((parts[1]["camera"]["ease"], parts[1]["camera"]["frames"]), ("ease_in_out", [0, 18]))
+        self.assertEqual((parts[1]["camera"].get("part"), parts[1]["camera"]["frames"]), (None, [0, 18]))
         for part, offset in ((parts[0], 0), (parts[1], 6)):
             for k in range(part["frames"]):
                 np.testing.assert_allclose(timeline.camera_at(part, k), timeline.camera_at(c, k + offset), atol=1e-5)
-        # a split elsewhere in an ease takes the nearest of the four, with the windows where the parts meet exact
+        # a split elsewhere keeps the pace of the move, and so does a cut through one of its parts
         parts = timeline.normalize({**tl, "video": edited({"i": 0, "in": 0, "out": 0.8}, {"i": 0, "in": 0.8, "out": 2})["video"]})["video"]
-        self.assertEqual(parts[0]["camera"]["ease"], "ease_in")
-        np.testing.assert_allclose(timeline.camera_at(parts[0], 11), timeline.camera_at(c, 11), atol=1e-5)
-        np.testing.assert_allclose(timeline.camera_at(parts[1], 0), timeline.camera_at(c, 12), atol=1e-5)
-        np.testing.assert_allclose(timeline.camera_at(parts[1], 11), timeline.camera_at(c, 23), atol=1e-5)
+        again = {"source": self.video, "in": 1, "out": 1.4, "filters": crop, "camera": timeline.camera_piece(parts[1], 0.2, 0.4, 1, 15, (320, 180))}
+        for part, offset in ((parts[0], 0), (parts[1], 12), (self.normalized(again), 15)):
+            for k in range(part["frames"]):
+                np.testing.assert_allclose(timeline.camera_at(part, k), timeline.camera_at(c, k + offset), atol=1e-5)
         # a save renders the edit and keeps the camera in the request the next save starts from
         with mock.patch("framx.follow.subjects", return_value=[{}]):
             review.save(str(out), {"settings": st["settings"], "clips": [{"i": 0, "in": 0, "out": 1.5}, {"i": 1}]}, threading.Lock())
@@ -500,6 +514,7 @@ class TestCameraReports(CameraMedia):
         self.assertEqual(st2["clips"][0]["camera"]["ease"], "linear")
         self.assertEqual(st2["clips"][0]["camera"]["to"], [0.5, 0.5, 1.25])
         self.assertEqual(st2["clips"][1]["camera"]["to"], [0.5, 0.5, 1.15])
+        self.assertEqual([c["camera"]["land"] for c in st2["clips"]], [1.4, None])  # the second lands as its shot ends, however long that gets
         self.assertNotIn("zoom", st2["clips"][1])
         self.assertNotIn("own_fit", st2["clips"][1])
         self.assertNotIn("own_focus", st2["clips"][1])

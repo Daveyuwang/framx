@@ -41,7 +41,7 @@ for k in ("FRAMX_CLOUD_BASE_URL", "FRAMX_CLOUD_API_KEY", "FRAMX_CLOUD_MODEL"):
 
 import numpy as np  # noqa: E402
 
-from framx import capcheck, edit, index, lessons, render, review, voice  # noqa: E402
+from framx import capcheck, captioning, edit, index, lessons, ocr, render, review, storage, voice
 from framx.media import ffmpeg, probe  # noqa: E402
 
 SCRIPTS = {
@@ -227,7 +227,7 @@ def srt_cues(path: Path) -> list:
 def truth_errors(srt: Path, lines: list, cuts: list) -> int:
     """Caption words that differ from the script over the cut spans: real caption errors in a 'clean' clip."""
     said = [ln["text"] for ln in lines if any(min(e, ln["e"]) - max(s, ln["s"]) > 0.5 * (ln["e"] - ln["s"]) for s, e in cuts)]
-    a, b = capcheck.tokens(" ".join(c[2] for c in srt_cues(srt))), capcheck.tokens(" ".join(said))
+    a, b = ocr.tokens(" ".join(c[2] for c in srt_cues(srt))), ocr.tokens(" ".join(said))
     return sum(max(i2 - i1, j2 - j1) for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes() if op != "equal")
 
 
@@ -362,7 +362,7 @@ def make_pictures(src: Path) -> dict:
     if not p["strobe"].exists():  # three frames on, three off
         lavfi("color=c=white:s=240x240:r=30:d=8,geq=lum='if(lt(mod(N,6),3),235,16)':cb=128:cr=128", p["strobe"])
     if not p["ai"].exists():
-        font = f"{render.FONTS}/Arial Bold.ttf"
+        font = f"{captioning.FONTS}/Arial Bold.ttf"
         lavfi(f"testsrc2=s=1280x720:r=30:d=5,drawtext=fontfile='{font}':text='OPEN 24 HUORS':fontsize=96:fontcolor=white:"
               "box=1:boxcolor=0x202020@0.85:boxborderw=24:x=(w-tw)/2:y=h*0.3", p["ai"])
         (src / "generated.mp4.made.json").write_text(json.dumps({"how": "generate", "ai_generated": True, "model": "a video model"}))
@@ -479,7 +479,7 @@ def held_out(folders: list[Path]) -> list:
                         render.record_path(dest).write_text(json.dumps({**json.loads(rec.read_text()), "output": str(dest)}))
                         for kind in ("index", "music", "follow"):
                             for item in (cache / kind).glob("*") if (cache / kind).is_dir() else []:
-                                target = edit.cache_dir() / kind / item.name
+                                target = storage.cache_dir() / kind / item.name
                                 if not target.exists():
                                     target.parent.mkdir(parents=True, exist_ok=True)
                                     (shutil.copytree if item.is_dir() else shutil.copy2)(item, target)
@@ -525,7 +525,7 @@ def main():
     index.build(footage, speech=False)
     pictures = make_pictures(src)
     took = []  # seconds the picture checks took in each check
-    checks = capcheck.picture_checks
+    checks = capcheck.picture_problems
 
     def timed(*args, **kw):
         t0 = time.time()
@@ -533,7 +533,7 @@ def main():
             return checks(*args, **kw)
         finally:
             took.append(time.time() - t0)
-    capcheck.picture_checks = timed
+    capcheck.picture_problems = timed
     rows = []
     every = [(*c, None) for c in cases(talks, song, footage)] + picture_cases(footage, pictures) + held_out(A.held_out)
     kept = {r["case"]: r for r in json.loads((OUT / "results.json").read_text())} \

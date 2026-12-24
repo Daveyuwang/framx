@@ -8,6 +8,9 @@ from pathlib import Path
 
 from PIL import Image
 
+from .media import bt709, capture, ffmpeg
+from .storage import cache_dir, made
+
 
 def frame_path(seq, index):
     return Path(seq["pattern"] % (seq["start_number"] + index))
@@ -101,6 +104,33 @@ def inputs(seq, start=0, count=None, speed=1):
     duration = frames / rate
     return ["-f", "image2", "-pattern_type", "sequence", "-framerate", str(rate), "-start_number",
             str(seq["start_number"] + start), "-start_number_range", "1", "-t", f"{float(duration):.9f}", "-i", seq["pattern"]]
+
+
+# The movies that a browser plays: filters, encoder and file type. Safari shows transparency only in HEVC, which wants its colours
+# premultiplied.
+MOVIES = {
+    "opaque": (bt709(), ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "14"], ".mp4"),
+    "clear": (bt709("yuva420p"), ["-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1", "-auto-alt-ref", "0",
+                                  "-crf", "18", "-b:v", "0"], ".webm"),
+    "hevc": ("format=gbrap,premultiply=inplace=1:planes=7," + bt709("ayuv"),
+             ["-c:v", "hevc_videotoolbox", "-allow_sw", "1", "-q:v", "80", "-alpha_quality", "1", "-tag:v", "hvc1"], ".mp4"),
+}
+
+
+def movie(seq, cancel=None, *, hevc=False) -> Path:
+    """A small movie of all frames for a browser, which plays no numbered pictures. A transparent one can be asked for in HEVC."""
+    check_current(seq)
+    filters, coding, suffix = MOVIES["opaque" if not seq.get("alpha", True) else "hevc" if hevc else "clear"]
+    w, h = seq["width"], seq["height"]
+    share = min(1920 / max(w, h), max(1, 360 / h))  # Chrome on a Mac misreads the colours of a lower H.264 movie
+    scale = "scale=" + ":".join(str(2 * math.ceil(side * share / 2)) for side in (w, h))
+
+    def encode(to):
+        r = capture([ffmpeg(), "-v", "error", "-nostdin", *inputs(seq), "-vf", f"{scale},{filters}", *coding, "-g", "12", str(to)], cancel=cancel)
+        if r.returncode:
+            raise RuntimeError(f"framx could not play the frames {seq['pattern']}. {r.stderr.decode(errors='replace')[-300:]}")
+    name = hashlib.sha1(f"{seq['identity']} {seq['fps']}".encode()).hexdigest()[:16] + suffix
+    return made(cache_dir() / "sequences" / name, encode, 2e9)
 
 
 def check_current(seq):

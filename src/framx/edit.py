@@ -4,25 +4,18 @@ Times are seconds in the source video. A cut list is a list of [start, end] pair
 the rendered video plays them back to back.
 """
 import fcntl
+import functools
 import hashlib
 import json
 import math
-import os
 import re
 import subprocess
-import threading
 import unicodedata
+from itertools import pairwise
 from pathlib import Path
 
-_INITIAL_CACHE = Path(os.environ.get("FRAMX_CACHE") or Path.home() / ".cache" / "framx")
-CACHE = _INITIAL_CACHE
+from .storage import cache_dir, write_json
 
-
-def cache_dir() -> Path:
-    """Where indexes, renders, thumbnails and helpers live (reads FRAMX_CACHE unless CACHE was overridden)."""
-    if CACHE != _INITIAL_CACHE:
-        return Path(CACHE)
-    return Path(os.environ.get("FRAMX_CACHE") or Path.home() / ".cache" / "framx")
 VERSION = 3  # of the index format; an index made by another version is built again
 STOP =set("a an and are as at be but by for from has have i if in is it its of on or so that the this to was we "
            "were what when with you your".split())
@@ -30,6 +23,11 @@ STOP =set("a an and are as at be but by for from has have i if in is it its of o
 
 HAN = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"  # Chinese characters and Japanese kana
 TIGHT = re.compile(f"[{HAN}\u3000-\u303f\uff00-\uffef]")  # written without spaces, with full-width punctuation
+# Emoji have pictures but no outlines, which is what titles and captions are drawn from. A heart or a sun has both.
+EMOJI = re.compile("(?:[\u231a\u231b\u23e9-\u23ec\u23f0\u23f3\u25fd\u25fe\u2614\u2615\u2648-\u2653\u267f\u2693\u26a1\u26aa\u26ab\u26bd\u26be\u26c4"
+                   "\u26c5\u26ce\u26d4\u26ea\u26f2\u26f3\u26f5\u26fa\u26fd\u2705\u270a\u270b\u2728\u274c\u274e\u2753-\u2755\u2757\u2795-\u2797"
+                   "\u27b0\u27bf\u2b1b\u2b1c\u2b50\u2b55\U0001f000-\U0001faff][\ufe0f\u200d\U000e0020-\U000e007f]*)+ ?")
+UNSPACED = re.compile("[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff]")  # Thai, Lao, Burmese and Khmer: a space parts phrases there
 
 
 def join(parts) -> str:
@@ -57,6 +55,20 @@ def index_dir(video) -> Path:
     return cache_dir() / "index" / f"{re.sub(r'[^A-Za-z0-9._-]+', '-', p.stem)[:40]}-{key}"
 
 
+def current(meta: dict | None, video) -> bool:
+    """Whether an index can be used as it is. framx 0.9.3 and earlier, which wrote no "starts", took sound that starts after the
+    picture as starting with it. Whether a file has such sound is looked up once."""
+    if not meta or meta.get("version") != VERSION:
+        return False
+    known = index_dir(video) / "on_time"
+    if "starts" not in meta and not known.exists():
+        from .media import probe
+        if probe(video)["starts"]["a"] >= .04:
+            return False
+        known.touch()
+    return True
+
+
 def _word_keys(words: list[dict]) -> list[str]:
     """Stable key per word: start time to 0.01 s, with #n suffix only when two words share that timestamp."""
     seen, keys = {}, []
@@ -80,7 +92,7 @@ class Index:
             raise LookupError(f"{video} is not indexed yet: index it first (index_video, or framx index)")
         load = lambda name: json.loads((self.dir / f"{name}.json").read_text())
         self.meta = load("meta")
-        if self.meta.get("version") != VERSION:
+        if not current(self.meta, p):
             raise LookupError(f"{video} was indexed by another version of framx: index it again (index_video, or framx index)")
         self.words, self.sentences, self.shots = load("words"), load("sentences"), load("shots")
         # Older indexes can put the last frame beyond the file on a variable-rate recording.
@@ -88,6 +100,9 @@ class Index:
             self.shots = [dict(sh, e=min(sh["e"], duration)) for sh in self.shots if sh["s"] < duration]
         self.source = self.meta["source"]
         self._keys = _word_keys(self.words)
+        if (self.dir / "fillers.json").exists():
+            from . import fillers
+            fillers.tighten(self.words, fillers.kept(self.dir) or [])
         fixes = self.fixes()
         if fixes:
             at = {key: k for k, key in enumerate(self._keys)}
@@ -120,18 +135,21 @@ class Index:
             fixes = self.fixes()
             was = fixes.get(key, {}).get("was", prev)
             fixes[key] = {"w": text, "was": was}
-            tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-            try:
-                tmp.write_text(json.dumps(fixes, indent=1))
-                tmp.replace(path)
-            finally:
-                tmp.unlink(missing_ok=True)
+            write_json(path, fixes)
         self.words[k] = dict(w, w=text, src="user")
         for s in self.sentences:
             if s["w0"] <= k <= s["w1"]:
                 s["text"] = join(x["w"] for x in self.words[s["w0"]:s["w1"] + 1] if x["w"])
                 break
         return {"k": k, "t": w["s"], "was": prev, "w": text}
+
+
+def index_of(path: str):
+    """The index of a source, or None when it has none: captions and word checks then skip it."""
+    try:
+        return Index(path)
+    except (OSError, LookupError):
+        return None
 
 
 def secs(t) -> float:
@@ -340,11 +358,12 @@ def snap(idx: Index, start: float, end: float, sentences=True) -> dict | None:
     return {"s": s, "e": e}
 
 
-def span(words: list[dict], first: int, last: int) -> list[float]:
-    """The cut that plays words first to last: 0.15 s of air outside their sound, never past the quiet
+def span(words: list[dict], first: int, last: int, air: float = 0.15) -> list[float]:
+    """The cut that plays words first to last: `air` seconds outside their sound, never past the quiet
     point between two words."""
-    before = words[first - 1]["cut_after"] if first > 0 else 0.0
-    return [round(max(before, words[first]["on"] - 0.15), 2), round(min(words[last]["cut_after"], words[last]["off"] + 0.15), 2)]
+    before = words[first].get("clear_from", words[first - 1]["cut_after"] if first > 0 else 0.0)  # an um is over by then
+    after = words[last].get("clear_to", words[last]["cut_after"])
+    return [round(max(before, words[first]["on"] - air), 2), round(min(after, words[last]["off"] + air), 2)]
 
 
 def validate_ranges(ranges: list, duration: float):
@@ -358,15 +377,21 @@ def validate_ranges(ranges: list, duration: float):
                              f"Use a start and end between 0 and {duration:g} seconds.")
 
 
-def without_ranges(removed, duration):
-    """Union overlapping source intervals and retain their complement, in source order."""
-    validate_ranges(removed, duration)
+def union(ranges, gap=0.0):
+    """These [start, end] pairs in order, joined where they overlap or lie no more than `gap` apart."""
     spans = []
-    for start, end in sorted(removed):
-        if spans and start <= spans[-1][1]:
+    for start, end in sorted(ranges):
+        if spans and start <= spans[-1][1] + gap:
             spans[-1][1] = max(spans[-1][1], end)
         else:
             spans.append([start, end])
+    return spans
+
+
+def without_ranges(removed, duration):
+    """Union overlapping source intervals and retain their complement, in source order."""
+    validate_ranges(removed, duration)
+    spans = union(removed)
     cuts = []
     first = 0
     for start, end in spans:
@@ -426,8 +451,8 @@ def clips(w: dict, t: float) -> bool:
     return w["on"] + 0.02 < t < w["off"] - 0.02
 
 
-def clipped_edges(idx: Index, s: float, e: float) -> list[tuple[float, str, str]]:
-    """The edges of one cut that fall inside a word's sound, which would clip the word."""
+def clipped_edges(idx: Index, s: float, e: float) -> list[tuple[float, dict, str]]:
+    """The edges of one cut that fall inside a word's sound by its estimated times, which would clip the word."""
     if e <= s:
         return []
     k = edges(idx.words, s, e)
@@ -438,7 +463,7 @@ def clipped_edges(idx: Index, s: float, e: float) -> list[tuple[float, str, str]
         if w:
             detail = (f"the edge at {fmt(t)} cuts into {w['w']!r} by the estimated word times "
                       f"({fmt(w['on'])} to {fmt(w['off'])}). Listen to the join before moving it.")
-            out.append((t, w["w"], detail))
+            out.append((t, w, detail))
     return out
 
 
@@ -608,58 +633,51 @@ def cues_of(phrase: list, max_chars: int, glued: list | None = None, rows: int =
     return left + right
 
 
-def lines_of(phrase: list, max_chars: int, glued: list | None = None) -> list[list]:
-    """A phrase as caption lines of even length, one row each (cues_of with one row)."""
-    return [cue[0] for cue in cues_of(phrase, max_chars, glued, rows=1)]
-
-
 def written_lines(text: str, limit: int, keywords=()) -> list[str]:
-    """Preserve written line breaks. Add display breaks to long Chinese and Japanese lines.
+    """The rows of a written text: its own lines, with a long one in Chinese, Japanese, Thai, Lao, Burmese or Khmer broken between words
+    into rows of even width. libass takes a sentence without spaces for one word. As in speech captions, wide characters count twice."""
+    return [row for line in text.splitlines() for row in _rows(line, limit, tuple(keywords or ()))]
 
-    libass can treat a whole unspaced sentence as one word. Prefer a nearby
-    punctuation break while keeping numbers, Latin words and highlights intact.
-    As with speech captions, count wide characters twice.
-    """
-    lines = []
-    for line in text.splitlines():
-        total = width(line)
-        if total <= limit or not TIGHT.search(line):
-            lines.append(line)
-            continue
-        protected = set()
-        for key in keywords:
-            if key and width(key) <= limit:
-                for m in re.finditer(re.escape(key), line, re.I):
-                    protected.update(range(m.start()+1, m.end()))
-        start = 0
-        while total > limit:
-            target = total / math.ceil(total / limit)
-            options = []
-            used = 0
-            for i in range(start+1, len(line)):
-                a, b = line[i-1], line[i]
-                used += width(a)
-                if used > limit and options:
-                    break
-                if i in protected or (not TIGHT.match(a) and not TIGHT.match(b) and not a.isspace()):
-                    continue
-                if (unicodedata.category(b) in {"Pe", "Pf", "Po"} or unicodedata.category(a) in {"Ps", "Pi"}
-                        or b.isspace() or unicodedata.combining(b)):
-                    continue
-                cost = abs(target-used)
-                if a in "，。；：、！？,.:;!?":
-                    cost -= 4
-                if total-used > (math.ceil(total/limit)-1)*limit:
-                    cost += limit
-                options.append((cost, i, used))
-            if not options:
-                break
-            _, end, used = min(options)
-            lines.append(line[start:end].rstrip())
-            start = end
-            total -= used
-        lines.append(line[start:])
-    return lines
+
+@functools.lru_cache(maxsize=4096)
+def _rows(line: str, limit: int, keywords: tuple) -> tuple[str, ...]:
+    total = width(line)
+    if total <= limit or not (TIGHT.search(line) or UNSPACED.search(line)):
+        return (line,)
+    found = [m.span() for m in re.finditer(rf"{TIGHT.pattern}|(?:(?!{TIGHT.pattern})\S)+", line)]
+    if UNSPACED.search(line):
+        edges = [k for k in sorted(word_bounds([line])[0] or ()) if k < len(line) and UNSPACED.match(line[k])]
+        found = [part for a, b in found for part in pairwise([a, *(k for k in edges if a < k < b), b])]
+    words, count = [(0, 0, line[a:b]) for a, b in found], len(found)
+    bounds = word_bounds([join(w for *_, w in words)])[0]
+    inside = keyed([w for *_, w in words], [key for key in keywords if width(key) <= limit], bounds)[1]
+    closes = lambda c: unicodedata.category(c) in ("Pe", "Pf", "Po") and c not in "#@&*"
+    costs = glue(words, bounds)
+    for k in range(1, count):
+        before, after, gap = line[found[k - 1][1] - 1], line[found[k][0]], found[k - 1][1] < found[k][0]
+        if k in inside or not gap and (closes(after) or unicodedata.category(before) in ("Ps", "Pi")):
+            costs[k] = INSIDE
+        elif before in ",;:.!?，；：、。！？" or gap and all(TIGHT.match(c) or UNSPACED.match(c) for c in before + after):  # it parts phrases
+            costs[k] = -max(8, .25 * total)  # as in break_cost
+        elif gap:
+            costs[k] = 0
+    # The width up to each word, and to its end. A closing mark may stand in the margin.
+    until = [width(line[:a]) for a, _ in found]
+    ends = [width(line[:b]) - 2 * bool(TIGHT.match(line[b - 1]) and closes(line[b - 1])) for _, b in found]
+
+    def part(rows):
+        """The cheapest way to part the words into so many rows, as (cost, the first word of each row)."""
+        best = {0: (0, ())}
+        for row in range(rows):
+            last = [count] if row == rows - 1 else range(row + 1, count)
+            best = {j: min((cost + costs[i] + abs(wide - total / rows) + INSIDE * max(0, wide - limit), (*first, i))
+                           for i, (cost, first) in best.items() if i < j for wide in [ends[j - 1] - until[i]]) for j in last}
+        return best[count]
+    fewest = min(count, max(1, math.ceil((total - 2) / limit)))
+    # One row more costs less than a break inside a word.
+    options = [(cost + rows * INSIDE / 2, first) for rows in range(fewest, min(fewest + 2, count) + 1) for cost, first in [part(rows)]]
+    first = min(options)[1]
+    return tuple(line[found[i][0]:found[j - 1][1]] for i, j in zip(first, (*first[1:], count)))
 
 
 def keyed(texts: list[str], keywords, bounds: set[int] | None = None) -> tuple[set[int], set[int]]:
@@ -697,14 +715,11 @@ def word_bounds(texts: list[str]) -> list[set[int] | None]:
     when the helper cannot be built (no Swift compiler), so lines break as before."""
     if not texts:
         return []
-    from .media import compile_swift
-    import subprocess
+    from .media import ask, compile_swift
     try:
         tool = compile_swift("words.swift", "words", "breaking Chinese and Japanese captions between words")
-        out = subprocess.run([tool], input="".join(t.replace("\n", " ") + "\n" for t in texts), capture_output=True,
-                             text=True, check=True).stdout.splitlines()
-        return [set(json.loads(line)["bounds"]) for line in out] if len(out) == len(texts) else [None] * len(texts)
-    except (RuntimeError, OSError, subprocess.CalledProcessError, ValueError):
+        return [set(json.loads(line)["bounds"]) for line in ask([tool], [t.replace("\n", " ") or " " for t in texts])]
+    except (RuntimeError, OSError, ValueError):
         return [None] * len(texts)
 
 
@@ -717,6 +732,8 @@ LEANS = {"ja": {"は", "が", "を", "に", "で", "と", "の", "も", "へ", "
          "zh": {"的", "地", "得", "了", "着", "过", "们", "吗", "呢", "吧", "啊", "呀", "嘛", "上", "下", "里", "中", "前",
                 "后", "时", "出", "起", "住", "完", "上来", "上去", "下来", "下去", "进来", "进去", "出来", "出去", "回来",
                 "回去", "过来", "过去", "起来", "开来"}}
+# Chinese words of one character that belong to what follows: 最|右边, 和|鸡蛋, 再|出发
+LEADS = "并给把被最很更太不没也都就才再还又只已和与或但而从对用跟比每这那越第"
 # What a line break costs inside a word, before a word that leans on the one before, and between two words of one
 # character, where the tokenizer is least sure (a compound it does not know, 怪|谈, or a number and its measure, 一|个)
 INSIDE, LEAN, LONE = 1000, 300, 6
@@ -726,7 +743,8 @@ def glue(phrase: list, bounds: set[int] | None) -> list[int]:
     """What a line break before each token of a phrase costs: INSIDE where the token continues the word before it
     (both sides written without spaces and no word boundary between them) or the break would start a line with a
     closing mark (》，) or end one with an opening mark (《), LEAN where it starts a word that leans
-    on the one before (LEANS), LONE where it and the word before are one character each, else 0."""
+    on the one before (LEANS) or parts a number from what it counts, 12 after a word that belongs to what follows (LEADS),
+    LONE where it and the word before are one character each, else 0."""
     if not bounds:
         return [0] * len(phrase)
     starts, text = [], ""
@@ -746,10 +764,13 @@ def glue(phrase: list, bounds: set[int] | None) -> list[int]:
             out.append(INSIDE)
         elif tight and text[at:next((m for m in marks if m > at), len(text))] in leans:
             out.append(LEAN)
-        elif tight and not kana and at - 1 in bounds and text[at - 1] in "并给把被":
-            out.append(12)  # a one-character connective or coverb usually starts the next group
+        elif k and at == starts[k - 1] + len(phrase[k - 1][2]) and (text[at - 1].isdigit() and TIGHT.match(w[0])
+                                                                    or text[at - 1] in "第月" and w[0].isdigit()):
+            out.append(LEAN)  # 12|月, 第|3
+        elif tight and not kana and at - 1 in bounds and text[at - 1] in LEADS:
+            out.append(12)
         elif (tight and at - 1 in bounds and (at + 1 in bounds or at + 1 == len(text))
-              and re.fullmatch(f"[{HAN}]+", text[at - 1:at + 1])):
+              and re.fullmatch(f"[{HAN}]+", text[at - 1:at + 1]) and text[at - 1] not in leans):
             out.append(LONE)
         else:
             out.append(0)
@@ -776,15 +797,16 @@ def placed(segments: list) -> list[tuple[int, float, float, dict]]:
     return out
 
 
-def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tuple[float, float, list]]:
+def caption_rows(segments: list, max_chars=42, rows=1, keywords=(), written=False) -> list[tuple[float, float, list]]:
     """Caption cues in output time, each as (start, end, rows): a row is its words as (start, end, text, key) in
     output time, key when the word is one of `keywords`. A segment is (words, start, end, at, speed), as placed()
     takes; words in another language are left out. Cues break at sentence ends and pauses over 0.6 s; what lies
     between is split into captions of up to `rows` even rows of at most max_chars (cues_of). A cue stays up through
     a short pause until the next cue of its segment, so a slow speaker's lines do not blink off between phrases,
-    and it never runs past its segment."""
+    and it never runs past its segment. A `written` segment is a line of the user's (caption_presets.time_lines): it
+    keeps its times, its punctuation and, where they fit, its own rows, and is split only when it does not fit."""
     phrases, by = [], {}  # (words, end of their segment in output time, segment number)
-    pauses, ends = set(), set()
+    pauses, ends, breaks_at = set(), set(), set()
     for k, ws, we, w in placed(segments):
         if not w.get("lang"):
             by.setdefault(k, []).append((ws, we, w["w"]))
@@ -792,6 +814,8 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tupl
                 pauses.add((k, ws))
             if w.get("pause_after"):
                 ends.add((k, ws))
+            if w.get("new_row"):
+                breaks_at.add((k, ws))
     for k, (_, s, e, at, speed) in enumerate(segments):
         stop, cur = at + (e - s) / speed, []
         close = lambda: phrases.append((cur, stop, k))
@@ -800,7 +824,7 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tupl
                 close()
                 cur = []
             cur.append((ws, we, text))
-            if re.search(r"[.?!。？！][\"')\]」”]*$", text):
+            if not written and re.search(r"[.?!。？！][\"')\]」”]*$", text):
                 close()
                 cur = []
         if cur:
@@ -812,6 +836,14 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tupl
         marks, inside = keyed([w[2] for w in cur], keywords, bounds.get(n))
         glued = [g + (INSIDE if j in inside else 0) for j, g in enumerate(glue(cur, bounds.get(n)))]
         marked = [(*w, i in marks) for i, w in enumerate(cur)]
+        if written:
+            own = [i for i in range(1, len(cur)) if (k, cur[i][0]) in breaks_at]
+            split = [marked[a:b] for a, b in zip([0, *own], [*own, len(cur)])]
+            if len(split) > rows or any(width(join(w[2] for w in row)) > max_chars for row in split):
+                split = rows_of(marked, max_chars, glued, rows)
+            if split:
+                cues.append((split, stop, k))
+                continue
         breaks = [i for i in range(1, len(cur)) if (k, cur[i][0]) in pauses and bounds.get(n) and glued[i] < INSIDE]
         # Match the transcript's phrase boundaries unless one would split a word or keyword.
         cuts = [i for i in range(1, len(cur)) if (k, cur[i-1][0]) in ends and glued[i] < INSIDE]
@@ -826,15 +858,15 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=()) -> list[tupl
         if n + 1 < len(cues):
             nxt = cues[n + 1][0][0][0][0]
             if cues[n + 1][2] == k and nxt - said <= HOLD:
-                end = max(end, nxt - 0.01)
-            end = min(end, nxt - 0.01)
+                end = max(end, nxt)
+            end = min(end, nxt)  # they meet: a gap of a few milliseconds can leave one frame without a caption
         end = min(end, stop)
         if end <= start:
             end = min(stop, start + 0.01)
         s_r, e_r = round(start, 3), round(end, 3)
         if e_r <= s_r:
             continue
-        out.append((s_r, e_r, [trim(row) for row in cue]))
+        out.append((s_r, e_r, cue if written else [trim(row) for row in cue]))
     return out
 
 

@@ -1,16 +1,18 @@
 """Real-media tests for timeline normalization, rendering, audio mixing, and edit planning."""
-import glob
 import json
+import re
 import subprocess
 import sys
 import threading
 import unittest
 from concurrent.futures import CancelledError
+from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
-from framx import edit, media, render, sound, timeline
-from tests.helpers import IsolatedTestCase, ass, make_index, make_music, make_video, rework, sample_words
+from framx import captioning, edit, media, render, sound, spoken_words, timeline, timeline_checks
+from tests.helpers import NO_PINGFANG, PINGFANG, IsolatedTestCase, ass, make_index, make_music, make_video, rework, sample_words
 
 
 class TestCorePipeline(IsolatedTestCase):
@@ -31,6 +33,34 @@ class TestCorePipeline(IsolatedTestCase):
                 media.capture(sleeper, input=payload, cancel=done, timeout=5)
         finally:
             timer.cancel()
+
+    def test_a_helper_stays_open_for_the_next_series(self):
+        script = """import os, sys, time
+for line in sys.stdin:
+    if line == "\\n":
+        k = 0
+        continue
+    k += 1
+    if line == "stop\\n":
+        sys.exit("no picture")
+    time.sleep(30 if line == "wait\\n" else 0)
+    print(os.getpid(), k, flush=True)
+"""
+        helper = [sys.executable, "-c", script]
+        rows = [row.split() for row in media.ask(helper, ["a", "b"]) + media.ask(helper, ["c"])]
+        self.assertEqual([k for _, k in rows], ["1", "2", "1"])
+        self.assertEqual(len({pid for pid, _ in rows}), 1)
+        with self.assertRaisesRegex(RuntimeError, "helper stopped with exit code 1: no picture"):
+            media.ask(helper, ["stop"])
+        done = threading.Event()
+        threading.Timer(.1, done.set).start()
+        with self.assertRaises(CancelledError):
+            media.ask(helper, ["wait"], done)
+        with mock.patch.object(media._Helper, "STAY", .05):
+            self.assertNotIn(media.ask(helper, ["d"])[0].split()[0], {pid for pid, _ in rows})  # after an error, a new one
+            [last] = [open_ for open_ in media._Helper.idle if open_.args == helper]
+            last.timer.join(5)
+        self.assertIsNotNone(last.process.returncode)
 
     def test_search_takes_a_folder_on_the_command_line(self):
         for name in ("a.mp4", "b.mp4"):
@@ -69,20 +99,23 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertTrue(tracks[1]["beats"])
         self.assertEqual(tracks[2]["beats"], [])
 
-    def test_hdr_overlay_covers_box_that_scales_to_an_odd_width(self):
+    def test_hdr_overlay_covers_its_whole_box(self):
+        """Also where it scales to an odd width, and where the box is high enough for FFmpeg to convert the picture in parts."""
         src = self.media_dir / "hlg.mp4"
         subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", "color=red:s=160x90:r=8:d=1",
                         "-c:v", "libx265", "-pix_fmt", "yuv420p10le", "-x265-params",
                         "log-level=error:colorprim=bt2020:transfer=arib-std-b67:colormatrix=bt2020nc", str(src)], check=True)
         self.assertTrue(media.probe(src)["hdr"])
-        out = self.root / "covered.mp4"
-        render.render_timeline({"size": "160x120", "fps": 8, "video": [{"color": "#0000ff", "duration": 1}],
-                                "overlays": [{"source": str(src), "fit": "cover", "box": [0.1, 0.1, 0.8, 0.7]}]}, out)
-        frame = frame_rgb(out, 4, 160, 120)
-        # The 128x84 box begins at (16, 12) and ends just before (144, 96).
-        np.testing.assert_allclose(frame[[8, 100, 50, 50], [80, 80, 12, 148]], [[0, 0, 255]] * 4, atol=12)
-        for r, g, b in frame[[14, 92], [20, 140]].tolist():
-            self.assertGreater(r, max(g, b) + 50)
+        for k in (1, 2):
+            with self.subTest(k):
+                out = self.root / f"covered{k}.mp4"
+                render.render_timeline({"size": f"{160 * k}x{120 * k}", "fps": 8, "video": [{"color": "#0000ff", "duration": 1}],
+                                        "overlays": [{"source": str(src), "fit": "cover", "box": [0.1, 0.1, 0.8, 0.7]}]}, out)
+                frame = frame_rgb(out, 4, 160 * k, 120 * k)[::k, ::k]
+                # The 128x84 box begins at (16, 12) and ends just before (144, 96).
+                np.testing.assert_allclose(frame[[8, 100, 50, 50], [80, 80, 12, 148]], [[0, 0, 255]] * 4, atol=12)
+                for r, g, b in frame[[14, 92], [20, 140]].tolist():
+                    self.assertGreater(r, max(g, b) + 50)
 
     def test_track_filters_run_across_loops_and_keep_their_slot_at_extreme_speeds(self):
         tone = self.media_dir / "tone.wav"
@@ -124,21 +157,24 @@ class TestCorePipeline(IsolatedTestCase):
             with self.assertRaisesRegex(ValueError, f"overlay 1: {field}"):
                 timeline.normalize({**tl, "overlays": [{**overlay, field: value}]})
 
-    def test_webm_alpha_in_overlays_clips_and_held_frames(self):
+    def test_video_alpha_in_overlays_clips_and_held_frames(self):
         # The RGB is red even where alpha is zero. The blue timeline must show through.
         pixels = np.zeros((8, 64, 96, 4), np.uint8)
         pixels[..., 0] = 255
         pixels[:, :, 32:64, 3] = 128
         pixels[:, :, 64:, 3] = 255
-        for codec, hdr in [("libvpx", False), ("libvpx-vp9", False), ("libvpx-vp9", True)]:
+        for codec, hdr in [("libvpx", False), ("libvpx-vp9", False), ("libvpx-vp9", True), ("hevc_videotoolbox", False)]:
             with self.subTest(codec=codec, hdr=hdr):
-                src = self.media_dir / f"{codec}-{hdr}.webm"
+                apple = codec == "hevc_videotoolbox"  # Keynote and Final Cut mix the colours with black
+                src = self.media_dir / f"{codec}-{hdr}.{'mov' if apple else 'webm'}"
                 tags = ["-vf", "format=yuva420p,setparams=range=tv:color_primaries=bt2020:colorspace=bt2020nc:color_trc=arib-std-b67",
                         "-color_range", "tv", "-color_trc", "arib-std-b67", "-color_primaries", "bt2020",
                         "-colorspace", "bt2020nc"] if hdr else []
+                coding = ["-vf", "scale=384:-2:flags=neighbor,format=gbrap,premultiply=inplace=1:planes=7," + media.bt709("ayuv"),
+                          "-allow_sw", "1", "-alpha_quality", "1", "-tag:v", "hvc1"] if apple else ["-auto-alt-ref", "0", "-pix_fmt", "yuva420p", *tags]
                 subprocess.run([media.ffmpeg(), "-v", "error", "-f", "rawvideo", "-pixel_format", "rgba",
-                                "-video_size", "96x64", "-framerate", "8", "-i", "-", "-c:v", codec,
-                                "-auto-alt-ref", "0", "-pix_fmt", "yuva420p", *tags, str(src)], input=pixels.tobytes(), check=True)
+                                "-video_size", "96x64", "-framerate", "8", "-i", "-", "-c:v", codec, *coding, str(src)],
+                               input=pixels.tobytes(), check=True)
                 self.assertEqual(bool(media.probe(src)["hdr"]), hdr)
                 out = self.root / f"{codec}-{hdr}.mp4"
                 clip = {"source": str(src), "fit": "pad", "background": "#0000ff"}
@@ -223,7 +259,7 @@ class TestCorePipeline(IsolatedTestCase):
     def test_a_waveform_of_the_voices_moves_where_the_voice_does_and_the_picture_is_not_still(self):
         """A voice over one plain card, with music under it: the waveform of the voices moves in its box while the voice
         speaks and lies flat where only the music plays, and the still check, which flags the card alone, passes it."""
-        from framx import capcheck
+        from framx import picture_checks
         rate = sound.RATE
         t = np.arange(12 * rate) / rate
         speech = (0.3 * np.sin(2 * np.pi * 180 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 1.5 * t)) * (t < 9)).astype(np.float32)
@@ -249,8 +285,8 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertLess(outside.max(), 0.5)
 
         rec = json.loads(render.record_path(drawn).read_text())
-        self.assertEqual(capcheck.still_picture(drawn, rec, {})[0], [])
-        still = capcheck.still_picture(card, json.loads(render.record_path(card).read_text()), {})[0]
+        self.assertEqual(picture_checks.still_picture(drawn, rec, {})[0], [])
+        still = picture_checks.still_picture(card, json.loads(render.record_path(card).read_text()), {})[0]
         self.assertEqual([p["title"] for p in still], ["Picture stands still"])
 
         with self.assertRaisesRegex(ValueError, 'no voice to draw; give "mix"'):
@@ -460,6 +496,9 @@ class TestCorePipeline(IsolatedTestCase):
             ],
         })
         self.assertGreaterEqual(n["video"][1]["start"], n["video"][0]["start"] + n["video"][0]["frames"])
+        # A flash of a single frame in a movie of 60 a second.
+        flash = {"size": "320x180", "fps": 60, "video": [{"source": str(src), "in": 1, "out": 1.0167}, {"source": str(src), "in": 2, "out": 3}]}
+        self.assertEqual([c["frames"] for c in timeline.normalize(flash)["video"]], [1, 60])
 
         # Beat snapping with adjacent transitions keeps enough frames for both transitions.
         n2 = timeline.normalize({
@@ -521,21 +560,21 @@ class TestCorePipeline(IsolatedTestCase):
         cues = edit.captions([(dense, 0.0, 0.5, 0.0, 1.0)])
         self.assertEqual(len(cues), 2)
         self.assertLess(cues[0][0], cues[0][1])
-        self.assertLess(cues[0][1], cues[1][0])
+        self.assertLessEqual(cues[0][1], cues[1][0])
         self.assertLessEqual(cues[-1][1], 0.5)
 
     def test_captions_keep_out_of_the_phone_feed_band_only_in_9_16(self):
         def caption_style(size):
             w, h = (int(x) for x in size.split("x"))
             n = timeline.normalize({"size": size, "fps": 30, "video": [{"color": "#000000", "duration": 1}]})
-            line = next(x for x in render.script(n, [(0.0, 0.5, "Hello")]).splitlines() if x.startswith("Style: Caption"))
+            line = next(x for x in captioning.script(n, [(0.0, 0.5, "Hello")]).splitlines() if x.startswith("Style: Caption"))
             fields = line.split(",")
             return int(fields[-4]), int(fields[-2]), h  # MarginL, MarginV, height
         side, bottom, h = caption_style("1080x1920")
         self.assertEqual((side, bottom), (130, round(h * 0.27)))  # above TikTok, Reels and Shorts' own text and buttons
         side, bottom, h = caption_style("1080x1350")
         self.assertEqual((side, bottom), (108, round(h * (1 - 0.85))))  # a 4:5 feed post has no such band
-        self.assertTrue(render.feed(1080, 1920) and not render.feed(1080, 1350))
+        self.assertTrue(captioning.feed(1080, 1920) and not captioning.feed(1080, 1350))
 
     def test_caption_style_keys_scales_and_errors(self):
         style = timeline.caption_style({"size": 1.2, "highlight": False, "font": "futura", "keywords": "life calendar",
@@ -571,59 +610,59 @@ class TestCorePipeline(IsolatedTestCase):
 
     def test_caption_look_colours_the_spoken_word_or_the_key_words(self):
         n = timeline.normalize({"size": "1080x1920", "fps": 30, "video": [{"color": "#000000", "duration": 3}]})
-        look = render.caption_look(n)
+        look = captioning.caption_look(n)
         self.assertEqual((look["face"], look["highlight"], look["max_chars"]), ("Arial Black", timeline.HIGHLIGHT, 19))
         cue = [(0.0, 1.0, [[(0.0, 0.4, "Hello,", False), (0.5, 0.9, "world.", False)]])]
-        events = [x for x in render.script(n, cue, look).splitlines() if x.startswith("Dialogue")]
+        events = [x for x in captioning.script(n, cue, look).splitlines() if x.startswith("Dialogue")]
         # the first word is yellow from the start, the second from 0.5 s, each back to white when the next starts
-        self.assertIn("{\\1c&H0AD6FF&\\t(500,501,\\1c&HFFFFFF&)}Hello{\\1c&HFFFFFF&},", events[0])
-        self.assertIn("{\\t(500,501,\\1c&H0AD6FF&)\\t(900,901,\\1c&HFFFFFF&)}world{\\1c&HFFFFFF&}.", events[0])
-        keyed = render.caption_look({**n, "caption_style": {"keywords": ["world"], "font": "Avenir Next"}})
-        events = [x for x in render.script(n, [(0.0, 1.0, [[(0.0, 0.4, "Hello,", False), (0.5, 0.9, "world.", True)]])],
+        self.assertIn("{\\1c&H0AD6FF&\\t(499,500,\\1c&HFFFFFF&)}Hello{\\1c&HFFFFFF&},", events[0])
+        self.assertIn("{\\t(499,500,\\1c&H0AD6FF&)\\t(899,900,\\1c&HFFFFFF&)}world{\\1c&HFFFFFF&}.", events[0])
+        keyed = captioning.caption_look({**n, "caption_style": {"keywords": ["world"], "font": "Avenir Next"}})
+        events = [x for x in captioning.script(n, [(0.0, 1.0, [[(0.0, 0.4, "Hello,", False), (0.5, 0.9, "world.", True)]])],
                                            keyed).splitlines() if x.startswith(("Dialogue", "Style: Caption"))]
         self.assertIn(",Avenir Next Bold,", events[0])
         self.assertTrue(events[1].endswith("{\\q2}Hello, {\\1c&H0AD6FF&}world{\\1c&HFFFFFF&}."))
         # a cue given as plain text (two rows) is drawn as written, with no colour and no tag from its text
-        plain = render.script(n, [(0.0, 1.0, "say {this}\nnow")], {**look, "highlight": False})
-        self.assertIn("{\\q2}say (this)\\Nnow", plain)
+        plain = captioning.script(n, [(0.0, 1.0, "say {this}\nnow")], {**look, "highlight": False})
+        self.assertIn(r"{\q2}say \{this\}\Nnow", plain)
         # a box is one box around both rows
-        boxed = render.caption_look({**n, "caption_style": {"background": "#000000AA"}})
-        self.assertEqual(render.script(n, cue, boxed).split("Style: Caption,")[1].split(",")[14], "4")
+        boxed = captioning.caption_look({**n, "caption_style": {"background": "#000000AA"}})
+        self.assertEqual(captioning.script(n, cue, boxed).split("Style: Caption,")[1].split(",")[14], "4")
         # Chinese speech gets PingFang and no word colour unless asked
-        cjk = render.caption_look(n, cjk=True)
+        cjk = captioning.caption_look(n, cjk=True)
         self.assertEqual((cjk["face"], cjk["highlight"]), ("PingFang SC", False))
 
     def test_caption_placement_and_covering_text_are_reported(self):
         tl = {"size": "1080x1920", "fps": 30, "video": [{"color": "#000000", "duration": 3}],
               "subtitles": [{"start": 0.5, "end": 2.0, "text": "Hola a todos"}]}
         quiet = timeline.normalize(tl)
-        self.assertEqual(render.caption_place(quiet, [], render.caption_look(quiet)), [])
+        self.assertEqual(timeline_checks.caption_place(quiet, [], captioning.caption_look(quiet)), [])
         low = timeline.normalize({**tl, "caption_style": {"position": 0.9}})
-        self.assertEqual([f["title"] for f in render.caption_place(low, [], render.caption_look(low))],
+        self.assertEqual([f["title"] for f in timeline_checks.caption_place(low, [], captioning.caption_look(low))],
                          ["Captions sit under the app's buttons"])
         square = timeline.normalize({**tl, "size": "1080x1080", "overlays": [
             {"text": "Greta Thunberg", "start": 0.0, "end": 3.0, "position": [0.5, 0.8]},
             {"text": "UN Climate Summit", "start": 0.0, "end": 3.0, "position": "top"},
             {"text": "PBS NewsHour", "start": 0.0, "end": 3.0, "position": "bottom"}]})
-        look = render.caption_look(square)
-        found = render.caption_place(square, [], look)
-        self.assertEqual([(f["title"], f["at"]) for f in found], [("Text covers the captions", 0.5)])
+        look = captioning.caption_look(square)
+        found = timeline_checks.caption_place(square, [], look)
+        self.assertEqual([(f["title"], f["at"], f["facts"]) for f in found], [("Text covers the captions", 0.5, {"by": "text"})])
         self.assertIn("text overlay 1 (", found[0]["detail"])
         # "bottom" moves up above the captions instead of covering them
-        box = render.caption_box(square, look, 2)
-        self.assertLess(render.text_y(square["overlays"][2], square, box), box[0])
-        self.assertEqual(render.text_y(square["overlays"][2], square, None), 0.8)
+        box = captioning.caption_box(square, look, 2)
+        self.assertLess(captioning.text_y(square["overlays"][2], square, box), box[0])
+        self.assertEqual(captioning.text_y(square["overlays"][2], square, None), 0.8)
         # two rows asked to sit near the top move down far enough to keep the first row in the frame
         high = timeline.normalize({**tl, "size": "1920x1080", "caption_style": {"position": 0.1, "size": 1.3}})
-        self.assertGreater(render.caption_box(high, render.caption_look(high), 2)[0], 0)
+        self.assertGreater(captioning.caption_box(high, captioning.caption_look(high), 2)[0], 0)
 
     def test_profile_caption_look_sits_under_the_agents(self):
-        from framx import feedback
-        feedback.set_defaults("LinkedIn reel", {"caption_style": {"size": 1.25, "background": "#000000AA"}})
-        tl, applied = render._defaults({"purpose": "LinkedIn reel", "caption_style": {"keywords": ["x"], "background": None}}, True)
+        from framx import memory
+        memory.set_defaults("LinkedIn reel", {"caption_style": {"size": 1.25, "background": "#000000AA"}})
+        tl, applied = render.with_defaults({"purpose": "LinkedIn reel", "caption_style": {"keywords": ["x"], "background": None}}, memory.defaults("LinkedIn reel"))
         self.assertEqual(tl["caption_style"], {"size": 1.25, "keywords": ["x"], "background": None})
         self.assertEqual(applied["caption_style"], {"size": 1.25})  # the agent's own "no box" wins over the kept box
-        tl, applied = render._defaults({"purpose": "LinkedIn reel"}, True)
+        tl, applied = render.with_defaults({"purpose": "LinkedIn reel"}, memory.defaults("LinkedIn reel"))
         self.assertEqual(tl["caption_style"], {"size": 1.25, "background": "#000000AA"})
 
     def test_caption_words_keep_their_marks_and_key_words_match_whole(self):
@@ -644,36 +683,41 @@ class TestCorePipeline(IsolatedTestCase):
     def test_a_row_too_wide_for_the_frame_is_drawn_smaller(self):
         n = timeline.normalize({"size": "1080x1920", "fps": 30, "video": [{"color": "#000000", "duration": 3}],
                                 "caption_style": {"size": 2}})
-        look = render.caption_look(n)
-        event = next(x for x in render.script(n, [(0.0, 1.0, "internationalization")], look).splitlines() if x.startswith("Dialogue"))
+        look = captioning.caption_look(n)
+        event = next(x for x in captioning.script(n, [(0.0, 1.0, "internationalization")], look).splitlines() if x.startswith("Dialogue"))
         self.assertRegex(event, r"\\q2\\fscx\d+\\fscy\d+")
-        event = next(x for x in render.script(n, [(0.0, 1.0, "we did")], look).splitlines() if x.startswith("Dialogue"))
+        event = next(x for x in captioning.script(n, [(0.0, 1.0, "we did")], look).splitlines() if x.startswith("Dialogue"))
         self.assertNotIn("fscx", event)
         # key words colour inside a Chinese subtitle, and the agent's own spacing is kept
-        styled = render.caption_look({**n, "caption_style": {"keywords": ["大模型", "big model"]}})
-        self.assertEqual(render.keyed_text("用大模型 and a big model", styled),
+        styled = captioning.caption_look({**n, "caption_style": {"keywords": ["大模型", "big model"]}})
+        self.assertEqual(captioning.keyed_text("用大模型 and a big model", styled),
                          "用{\\1c&H0AD6FF&}大模型{\\1c&HFFFFFF&} and a {\\1c&H0AD6FF&}big model{\\1c&HFFFFFF&}")
 
+    def test_spoken_words_keep_the_spaces_beside_a_dash(self):
+        look = {"colour": "#FFFFFF", "highlight": "#FFD60A", "keywords": []}
+        row = [(0, .5, "wait -", False), (.5, 1, "- {really}?", False)]
+        self.assertEqual(re.sub(r"\{\\[^}]*\}", "", captioning.marked([row], 0, look)), r"wait - - \{really\}?")
+
     def test_joined_scripts_drop_the_letter_spacing_and_long_subtitles_count_their_rows(self):
-        self.assertTrue(render.shaped("नमस्ते") and render.shaped("مرحبا") and render.shaped("วันนี้"))
-        self.assertFalse(render.shaped("Hello, world") or render.shaped("你好") or render.shaped("Καλημέρα"))
+        self.assertTrue(captioning.shaped("नमस्ते") and captioning.shaped("مرحبا") and captioning.shaped("วันนี้"))
+        self.assertFalse(captioning.shaped("Hello, world") or captioning.shaped("你好") or captioning.shaped("Καλημέρα"))
         n = timeline.normalize({"size": "1080x1080", "fps": 30, "video": [{"color": "#000000", "duration": 3}],
                                 "subtitles": [{"start": 0, "end": 2, "text": "नमस्ते दोस्तों, आज हम कुछ नया देखेंगे और फिर उसके बारे में बात करेंगे"}],
                                 "caption_style": {"position": 0.1}})
-        look = render.caption_look(n)
-        events = [x for x in render.script(n, [(2.0, 3.0, "Hello there")], look).splitlines() if x.startswith("Dialogue")]
+        look = captioning.caption_look(n)
+        events = [x for x in captioning.script(n, [(2.0, 3.0, "Hello there")], look).splitlines() if x.startswith("Dialogue")]
         self.assertNotIn("fsp0", events[0])
         self.assertTrue(events[1].split(",,", 1)[1].split(",,", 1)[1].startswith("{\\fsp0}"))
         self.assertGreater(look["rows"], 2)  # the subtitle wraps to more than two rows
-        self.assertGreater(render.caption_box(n, look, look["rows"])[0], 0)  # and still starts inside the frame
-        edge = render.caption_look({**n, "caption_style": {"area": [0.0, 0.3]}})
+        self.assertGreater(captioning.caption_box(n, look, look["rows"])[0], 0)  # and still starts inside the frame
+        edge = captioning.caption_look({**n, "caption_style": {"area": [0.0, 0.3]}})
         self.assertGreaterEqual(edge["left"], 0.03 * 1080)
 
     def test_an_older_records_caption_size_is_no_change_when_saved_again(self):
-        from framx import feedback
-        self.assertEqual(feedback.kept_look({"size": 0.065, "position": None, "background": None}, "1920x1080"),
-                         feedback.kept_look({"size": 1.17}, "1920x1080"))
-        self.assertEqual(feedback.show("caption_style", None), "standard")
+        from framx import taste
+        self.assertEqual(taste.kept_look({"size": 0.065, "position": None, "background": None}, "1920x1080"),
+                         taste.kept_look({"size": 1.17}, "1920x1080"))
+        self.assertEqual(taste.show("caption_style", None), "standard")
 
     def test_chinese_captions_break_between_words(self):
         text = "这种文学形式以规则文本为基础构建"
@@ -691,6 +735,16 @@ class TestCorePipeline(IsolatedTestCase):
         lines = [t for _, _, t in edit.captions([(words, 0.0, 6.0, 0.0, 1.0)], max_chars=26)]
         self.assertEqual("".join(lines), ja)
         self.assertFalse(any(line[0] in "はがをにでとのもへや" for line in lines[1:]), lines)
+
+    def test_long_written_lines_break_between_words(self):
+        if edit.word_bounds(["兔子不会发出笑声"]) == [None]:
+            self.skipTest("no Swift compiler for the word tokenizer")
+        for limit, *rows in ((29, "海边散步改到周日早上", "七点在南门集合出发"), (14, "报名在周五", "中午十二点截止"), (18, "把旋钮慢慢转到", "最右边，再听一遍"),
+                             (23, "活动时间是12月20日晚上", "7点半，地点在西湖边"), (14, "这周的海边散步，", "改到周日早上"),  # a comma may stand in the margin
+                             (14, "行かなかった", "理由を", "聞いてみた")):
+            self.assertEqual(edit.written_lines("".join(rows), limit), rows)
+        self.assertEqual(edit.written_lines("周末去海边散步 早上七点南门集合出发", 23), ["周末去海边散步", "早上七点南门集合出发"])
+        self.assertEqual(edit.written_lines("请打开 www.example.com/very/long/path 页面", 14), ["请打开", "www.example.com/very/long/path", "页面"])
 
     def test_mandarin_benchmark_caption_breaks(self):
         import wave
@@ -719,9 +773,9 @@ class TestCorePipeline(IsolatedTestCase):
             n = timeline.normalize({"size": "1080x1920", "video": [{"color": "#111111", "duration": duration}],
                                     "audio": [{"role": "voice", "source": str(audio), "end": duration}],
                                     "caption_style": {"keywords": ["笑声", "虚线", "矛盾", "真相", "想象空间"], "position": 0.7}})
-            cues, look = render._caption_cues(n, render.speech_of(n))
+            cues, look = captioning.caption_cues(n, spoken_words.speech_of(n))
             self.assertEqual((look["max_chars"], look["rows"]), (23, 2))
-            lines = [text for _, _, text in render.plain(cues)]
+            lines = [text for _, _, text in captioning.plain(cues)]
             self.assertEqual([t.replace("\n", "") for t in lines], wanted)
             self.assertTrue(all(edit.width(row) <= 23 for t in lines for row in t.splitlines()))
             self.assertNotIn("并\n没有", "".join(lines))
@@ -731,8 +785,8 @@ class TestCorePipeline(IsolatedTestCase):
                 f.setparams((1, 2, media.SR, 0, "NONE", ""))
                 f.writeframes((tone * 8000).astype("<i2").tobytes())
             make_index(audio, words, language="zh")
-            steady, _ = render._caption_cues(n, render.speech_of(n))
-            self.assertEqual(render.plain(steady), edit.captions([(words, 0, duration, 0, 1)], 23, rows=2,
+            steady, _ = captioning.caption_cues(n, spoken_words.speech_of(n))
+            self.assertEqual(captioning.plain(steady), edit.captions([(words, 0, duration, 0, 1)], 23, rows=2,
                                                                 keywords=look["keywords"]))
         # rows break between whole words: not inside 怪谈, nor before a closing mark or a Japanese verb ending
         split_lines = lambda text, max_c: [t for _, _, t in edit.captions(
@@ -795,6 +849,20 @@ class TestCorePipeline(IsolatedTestCase):
         for got, want in zip(margin, (32, 96, 192)):
             self.assertLess(abs(got - want), 8, margin)
 
+    def test_hdr_keeps_its_shades_on_a_blurred_copy_of_itself(self):
+        src = self.media_dir / "ramp.mov"
+        subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=1280x720:r=15:d=0.4,format=yuv420p10le,"
+                        "geq=lum='80+720*X/W':cb=540:cr=520,setparams=colorspace=bt2020nc:color_primaries=bt2020:"
+                        "color_trc=arib-std-b67:range=tv", "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p10le", str(src)], check=True)
+        shown = {}
+        for fit, size in (("crop", "1280x720"), ("blur", "1280x1600")):
+            out = self.root / f"{fit}.mp4"
+            render.render_timeline({"size": size, "fps": 15, "captions": False, "fit": fit, "video": [{"source": str(src)}]}, out)
+            shown[fit] = subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(out), "-frames:v", "1", "-vf", "format=gray,crop=1280:720",
+                                         "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+        crop, blur = (np.median(np.frombuffer(shown[fit], np.uint8).reshape(720, 1280), axis=0) for fit in ("crop", "blur"))
+        self.assertLess(np.abs(crop - blur).mean(), .1)
+
     def test_split_passage_is_not_a_cut_inside_a_word(self):
         from framx import timeline
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
@@ -802,24 +870,24 @@ class TestCorePipeline(IsolatedTestCase):
         clip = lambda a, b, fx: {"source": str(src), "in": a, "out": b, "fit": "crop", "focus": [fx, 0.5]}
         # one passage split at 0.80, inside "world." (0.66-1.12), to frame each part: the sound plays straight on
         split = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 0.8, 0.4), clip(0.8, 2.9, 0.6)]})
-        self.assertEqual([f for f in render.timeline_findings(split) if "interrupts" in f["title"]], [])
+        self.assertEqual([f for f in timeline_checks.timeline_findings(split) if "interrupts" in f["title"]], [])
         # and its sound plays straight through the seam, so "world." is heard and captioned whole
         one = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 2.9, 0.5)]})
         seam = round(0.6 * sound.RATE)
         level = lambda x: float(np.sqrt((x[seam - 96:seam + 96] ** 2).mean()))
         self.assertGreater(level(sound.mix(split)[0]), 0.8 * level(sound.mix(one)[0]))
-        self.assertIn("Hello world.", [t for _, _, t in render.plain(render._caption_cues(split, render.speech_of(split))[0])])
+        self.assertIn("Hello world.", [t for _, _, t in captioning.plain(captioning.caption_cues(split, spoken_words.speech_of(split))[0])])
         # a voice track that starts while the first part plays does not break the passage apart
         narr = make_video(self.media_dir / "narr.mp4", duration=1.0, size="320x240", fps=30)
         make_index(narr, [{"w": "Yes.", "s": 0.3, "e": 0.6, "on": 0.28, "off": 0.62, "cut_after": 0.7, "cut_db": -60.0, "p": 0.9}])
         voiced = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 0.8, 0.4), clip(0.8, 2.9, 0.6)],
                                      "audio": [{"source": str(narr), "role": "voice", "start": 0.3, "in": 0, "end": 1.0}]})
-        self.assertEqual([f for f in render.timeline_findings(voiced) if "interrupts" in f["title"]], [])
+        self.assertEqual([f for f in timeline_checks.timeline_findings(voiced) if "interrupts" in f["title"]], [])
         # a real cut at the same point still clips the word
         cut = timeline.normalize({"size": "360x640", "fps": 30, "video": [clip(0.2, 0.8, 0.4), clip(1.5, 2.9, 0.6)]})
-        found = [f for f in render.timeline_findings(cut) if "interrupts" in f["title"]]
+        found = [f for f in timeline_checks.timeline_findings(cut) if "interrupts" in f["title"]]
         self.assertEqual(len(found), 1)
-        self.assertIn("world.", found[0]["title"])
+        self.assertEqual((found[0]["title"], found[0]["facts"]), ("Cut interrupts “world.”", {"word": "world."}))
         self.assertEqual(found[0]["track"], {"kind": "video", "index": 0})
 
     def test_a_clip_sounds_to_the_end_of_its_frames(self):
@@ -971,27 +1039,27 @@ class TestCorePipeline(IsolatedTestCase):
                                 "video": [{"source": str(src), "in": 0.0, "out": 1.02}]})  # 31 frames show the file to 1.033
 
         def layout():
-            return render.frame_layout(n, render._caption_cues(n, render.speech_of(n, require_word_times=True)))
+            return render.frame_layout(n, captioning.caption_cues(n, spoken_words.speech_of(n, require_word_times=True)))
         make_index(src, [])
         before = layout()
         word = {"w": "B", "s": 1.03, "e": 1.3, "on": 1.03, "off": 1.3, "cut_after": 1.35, "cut_db": -60.0, "p": 0.9}
         make_index(src, [word])  # indexed again: a word starts past the out point, so the sound now stops there
-        self.assertEqual(render.changed_frames({"layout": before}, layout(), n["frames"]), [0, n["frames"]])
+        self.assertEqual(render.changed_ranges({"layout": before}, layout(), n["frames"]), [[0, n["frames"]]])
 
     def test_a_clip_edge_a_few_frames_from_a_shot_change_flashes(self):
-        from framx import capcheck, index
+        from framx import capcheck, shot_changes
         src = self.media_dir / "two-shots.mp4"  # a hard cut at 2.0 s, from dark blue to orange, found as the index finds shots
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x1f2b40:s=160x90:r=30:d=2",
                         "-f", "lavfi", "-i", "color=c=0xc08030:s=160x90:r=30:d=2", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
                         "-filter_complex", "[0][1]concat=n=2:v=1:a=0,drawbox=x='mod(t*60,120)':y=30:w=30:h=30:color=white:t=fill[v]",
                         "-map", "[v]", "-map", "2", "-t", "4", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
                         "-c:a", "aac", str(src)], check=True)
-        self.assertEqual([sh["s"] for sh in index.detect_shots(src, 4.0)], [0.0, 2.0])
+        self.assertEqual([sh["s"] for sh in shot_changes.shots(src, media.probe(src))], [0.0, 2.0])
         # and a shot change at 1.0 s where the picture does not cut, as the index can find in fast movement
         make_index(src, [], shots=[{"i": 0, "s": 0.0, "e": 1.0}, {"i": 1, "s": 1.0, "e": 2.0}, {"i": 2, "s": 2.0, "e": 4.0}])
         spec = lambda *clips: {"size": "160x90", "fps": 30, "captions": False,
                                "video": [{"source": str(src), "in": a, "out": b, **(x[0] if x else {})} for a, b, *x in clips]}
-        flash = lambda *clips: [f for f in render.timeline_findings(timeline.normalize(spec(*clips))) if "flash" in f["title"]]
+        flash = lambda *clips: [f for f in timeline_checks.timeline_findings(timeline.normalize(spec(*clips))) if "flash" in f["title"]]
         # orange, then a clip that starts 0.1 s before the cut: three frames of blue between two orange shots
         found = flash((2.5, 3.3), (1.9, 3.5))
         self.assertEqual(len(found), 1)
@@ -1018,7 +1086,8 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertEqual(flash((2.5, 3.3), (1.9, 3.5, {"transition": "fade"})), [])
 
     def test_caption_check_reads_captions_under_a_name_tag(self):
-        from framx.capcheck import FPS, without_text_on_screen
+        from framx.capcheck import without_text_on_screen
+        from framx.ocr import FPS
         line = lambda text, y=0.2: {"text": text, "conf": 0.9, "y": y}
         frames = [[line("Jerry Liu - LlamaIndex", 0.6), line("we shipped it last week")] for _ in range(int(2 * FPS))]
         rec = {"timeline": {"overlays": [{"kind": "text", "text": "Jerry Liu · LlamaIndex", "start": 0.0, "end": 2.0}]},
@@ -1028,33 +1097,29 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertEqual(kept[-1], [])  # nothing is read under the card
 
     def test_caption_fonts_outside_the_table_are_measured_and_missing_ones_refused(self):
-        from framx import feedback
+        from framx import memory
         self.assertEqual(timeline.caption_style({"font": "Menlo"}), {"font": "Menlo"})  # kept as given
         self.assertEqual(timeline.caption_style({"font": "arial black"}), {"font": "Arial Black"})
         # the probe measures the table's fonts as the table has them, so other fonts break into rows the same way.
-        # The table's fonts without Chinese of their own draw it in PingFang SC, except Georgia (in Songti). macOS
-        # installs PingFang with the system; GitHub's macOS runner image leaves it out, and there libass finds no face
-        # for that Chinese and draws empty boxes instead.
-        pingfang = glob.glob("/System/Library/AssetsV2/com_apple_MobileAsset_Font*/*/AssetData/PingFang.ttc")
-        no_pingfang = "PingFang SC is not installed on this Mac"
+        # The table's fonts without Chinese of their own draw it in PingFang SC, except Georgia (in Songti).
         for name, (face, latin, han) in timeline.CAPTION_FONTS.items():
             with self.subTest(font=name):
-                if not pingfang and name == "PingFang SC":
-                    self.skipTest(no_pingfang)
+                if not PINGFANG and name == "PingFang SC":
+                    self.skipTest(NO_PINGFANG)
                 got = media.font(face)
                 self.assertLess(abs(got[0] - latin) / latin, 0.05, (name, got))
-                if not pingfang and name not in ("Georgia", "Hiragino Sans GB"):
-                    self.skipTest(f"{no_pingfang}, so libass draws {name}'s Chinese as empty boxes")
+                if not PINGFANG and name not in ("Georgia", "Hiragino Sans GB"):
+                    self.skipTest(f"{NO_PINGFANG}, so libass draws {name}'s Chinese as empty boxes")
                 self.assertLess(abs(got[1] - han) / han, 0.05, (name, got))
         for missing in ("Comic Sans", "Helvetica Rounded", "NoSuchFontXYZ", "Helvetica Light", "Menlo Bold", "微软雅黑"):
             self.assertIsNone(media.font(missing), missing)  # libass draws a fallback face for each
         for face in ("Helvetica", "Helvetica Neue Bold", "Helvetica Bold", "Helvetica Neue Light", "Menlo", "Monaco", "苹方-简"):
             with self.subTest(font=face):
-                if not pingfang and face == "苹方-简":
-                    self.skipTest(no_pingfang)
+                if not PINGFANG and face == "苹方-简":
+                    self.skipTest(NO_PINGFANG)
                 self.assertIsNotNone(media.font(face), face)  # libass draws each as itself
         n = timeline.normalize({"size": "1080x1920", "fps": 30, "video": [{"color": "#000000", "duration": 3}]})
-        look = lambda font: render.caption_look({**n, "caption_style": {"font": font}})
+        look = lambda font: captioning.caption_look({**n, "caption_style": {"font": font}})
         self.assertEqual(look("Impact")["face"], "Impact")
         self.assertGreater(look("Impact")["max_chars"], look("Arial Black")["max_chars"])  # narrow type fits more
         # a font that left the Mac after a render: its record still reads, as wide as Arial Black
@@ -1066,8 +1131,8 @@ class TestCorePipeline(IsolatedTestCase):
         self.assertIn("~/Library/Fonts", str(e.exception))
         self.assertIn('"font": null', str(e.exception))
         with self.assertRaises(ValueError):
-            feedback.set_defaults("reel", {"caption_style": {"font": "Comic Sans"}})
-        feedback.set_defaults("reel", {"caption_style": {"font": "Impact"}})
+            memory.set_defaults("reel", {"caption_style": {"font": "Comic Sans"}})
+        memory.set_defaults("reel", {"caption_style": {"font": "Impact"}})
 
     def test_captions_in_a_measured_font_stay_inside_their_area(self):
         """Menlo draws wider than Arial Black: rows broken by its measured width stay inside the caption area of a
@@ -1126,10 +1191,10 @@ class TestCorePipeline(IsolatedTestCase):
             self.assertIn(says, str(e.exception))
 
     def test_a_caption_file_is_burned_in_recorded_and_checked(self):
-        from framx import feedback
+        from framx import memory
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
         make_index(src, sample_words())
-        feedback.set_defaults("reel", {"captions": True, "caption_style": {"size": 1.25}})
+        memory.set_defaults("reel", {"captions": True, "caption_style": {"size": 1.25}})
         own = self.root / "own.ass"
         lines = ["Dialogue: 0,0:00:00.30,0:00:01.10,Caption,,0,0,0,,Hello world.",
                  "Dialogue: 0,0:00:00.30,0:00:01.10,Translation,,0,0,0,,Bonjour le monde.",
@@ -1194,7 +1259,7 @@ class TestCorePipeline(IsolatedTestCase):
         # a record from before caption_file still checks
         n = rec["timeline"]
         n.pop("caption_file")
-        self.assertEqual(render.timeline_findings(n), [])
+        self.assertEqual(timeline_checks.timeline_findings(n), [])
 
     def test_the_words_file_says_when_each_word_plays(self):
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)
@@ -1278,7 +1343,7 @@ class TestCorePipeline(IsolatedTestCase):
             review.adopt(src, "a grade")
 
     def test_framing_counts_cut_faces_not_cropped_shoulders(self):
-        from framx.capcheck import cut_side
+        from framx.crop_checks import cut_side
         face_in = [0.35, 0.45, 0.3, 0.35]
         # a close-up: the speaker's body runs past the left edge, the face is whole
         self.assertIsNone(cut_side({"people": [[0.0, 0.0, 0.8, 0.9, 0.9]], "faces": [face_in]}))
@@ -1294,10 +1359,24 @@ class TestCorePipeline(IsolatedTestCase):
         # small faces in a crowd and weak detections do not count
         self.assertIsNone(cut_side({"people": [[0.0, 0.2, 0.3, 0.7, 0.3]], "faces": [[0.0, 0.1, 0.05, 0.08]]}))
 
+    def test_versions_that_share_a_cache_keep_their_own_helpers(self):
+        """An older framx can build its helper after a newer one was installed, and the two do not speak alike."""
+        old = media.cache_dir() / "bin" / "look"
+        old.parent.mkdir(parents=True)
+        old.write_text("old")
+
+        def build(args, **_):
+            Path(args[-1]).write_text("new")
+            return subprocess.CompletedProcess(args, 0)
+        with mock.patch.object(media, "capture", side_effect=build) as compiled:
+            for _ in range(2):
+                self.assertEqual(Path(media.compile_swift("look.swift", "look", "follow")).read_text(), "new")
+        self.assertEqual(compiled.call_count, 1)
+
     def test_media_follow_sound_index_capcheck_lessons_edge_cases(self):
         import subprocess
         import numpy as np
-        from framx import capcheck, follow, index, lessons, voice
+        from framx import capcheck, follow, index, lessons, ocr, sound_checks, voice
 
         # capcheck.listen_tool compiles via compile_swift without NameError.
         try:
@@ -1312,18 +1391,18 @@ class TestCorePipeline(IsolatedTestCase):
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi",
                         "-i", "color=c=0x112233:s=320x240:r=15:d=1.0",
                         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-an", str(no_audio)], check=True)
-        self.assertEqual(capcheck.sound_problems(no_audio, None), [])
-        self.assertEqual(capcheck.sound_report(no_audio, None), ["sound: the video has no sound"])
+        self.assertEqual(sound_checks.sound_problems(no_audio, None), [])
+        self.assertEqual(sound_checks.sound_report(no_audio, None), ["sound: the video has no sound"])
         title_out = self.root / "title-only.mp4"
         render.render_timeline({"size": "320x240", "fps": 15, "captions": False,
                                 "video": [{"title": ["Hello"], "duration": 1.0, "background": "#101014"}]}, title_out)
         chk = capcheck.check_video(title_out)
         self.assertEqual(chk["findings"], [])
 
-        # capcheck.tokens preserves non-Latin scripts while keeping Latin normalization.
-        self.assertEqual(capcheck.tokens("안녕하세요 세계"), ["안녕하세요", "세계"])
-        self.assertEqual(capcheck.tokens("Привет, мир!"), ["привет", "мир"])
-        self.assertEqual(capcheck.tokens("you re colour stigmatising café"), ["you", "are", "color", "stigmatizing", "cafe"])
+        # ocr.tokens preserves non-Latin scripts while keeping Latin normalization.
+        self.assertEqual(ocr.tokens("안녕하세요 세계"), ["안녕하세요", "세계"])
+        self.assertEqual(ocr.tokens("Привет, мир!"), ["привет", "мир"])
+        self.assertEqual(ocr.tokens("you re colour stigmatising café"), ["you", "are", "color", "stigmatizing", "cafe"])
 
         # lessons.kind matches contractions and lessons.note excludes the current video.
         self.assertEqual(lessons.kind('the edge at 1.20 cuts into "don\'t", which sounds from 1.1 to 1.4'), "clipped_word")
@@ -1379,17 +1458,16 @@ class TestCorePipeline(IsolatedTestCase):
         import math
         import subprocess
         import wave
-        from unittest import mock
         import numpy as np
-        from framx import capcheck, cloud, follow, index
+        from framx import cloud, follow, index, ocr, sound_checks
 
         # 1. Non-decomposing Latin characters fold cleanly without splitting or apostrophe-gluing.
-        self.assertEqual(capcheck.tokens("ma sœur"), ["ma", "soeur"])
-        self.assertEqual(capcheck.tokens("det søde"), ["det", "sode"])
-        self.assertEqual(capcheck.tokens("die Straße"), ["die", "strasse"])
-        self.assertEqual(capcheck.tokens("na mały"), ["na", "maly"])
-        self.assertEqual(capcheck.tokens("København"), ["kobenhavn"])
-        self.assertEqual(capcheck.tokens("Işık"), ["isik"])
+        self.assertEqual(ocr.tokens("ma sœur"), ["ma", "soeur"])
+        self.assertEqual(ocr.tokens("det søde"), ["det", "sode"])
+        self.assertEqual(ocr.tokens("die Straße"), ["die", "strasse"])
+        self.assertEqual(ocr.tokens("na mały"), ["na", "maly"])
+        self.assertEqual(ocr.tokens("København"), ["kobenhavn"])
+        self.assertEqual(ocr.tokens("Işık"), ["isik"])
 
         # 2. Out-of-phase stereo audio is not misreported as dead air or silent.
         anti = self.media_dir / "antiphase.wav"
@@ -1405,8 +1483,8 @@ class TestCorePipeline(IsolatedTestCase):
         subprocess.run([media.ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x112233:s=160x120:r=15:d=1.5",
                         "-i", str(anti), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
                         "-c:a", "aac", "-shortest", str(anti_mp4)], check=True)
-        self.assertFalse(any("dead air" in f["detail"] for f in capcheck.sound_problems(anti_mp4, None)))
-        self.assertFalse(any("silent throughout" in line for line in capcheck.sound_report(anti_mp4, None)))
+        self.assertFalse(any("dead air" in f["detail"] for f in sound_checks.sound_problems(anti_mp4, None)))
+        self.assertFalse(any("silent throughout" in line for line in sound_checks.sound_report(anti_mp4, None)))
 
         # 3. index.vote multi-token boundary alignment handles insert, chained overlap, and in-word insert.
         A1 = [{"w": "foo-bar", "s": 0.0, "e": 0.6, "p": 0.9}]

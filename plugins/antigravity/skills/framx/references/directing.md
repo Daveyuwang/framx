@@ -28,6 +28,10 @@ Give each shot a short `story` identifying its purpose. Keep the timeline's `sto
 
 These are possible beats. Match the available pictures, voice and measured music. For movement, specify what stays fixed, where each move lands and which action motivates the cut. A screen recording needs legible type and an unobstructed pointer. A demonstration needs the state before and after a change. Product geometry and lighting should persist through an angle change.
 
+## Follow a film the user likes
+
+Read it with `prepare_edit(film,mode="shots")`. If it is cut to music, the page says how: its tempo, how many cuts fall on a beat or start a bar, and each shot's length in beats. Then read the new song with `framx call music`. Start it on one of its bars, give your shots the same lengths in its beats (60 / tempo seconds each) and set `"snap":"beats"`. Keep the lengths as uneven as they are in the film, and put the strongest moments on the cuts that start a bar. A film kept as a reference shows its rhythm in `profile`.
+
 ## Finish the film
 
 - Build a short test of the risky movement or effect. Inspect a start, a decisive frame and the landing at delivery size. Use `frames` with a region for small UI text. Check the transition itself in playback.
