@@ -237,6 +237,16 @@ class FilmTests(SessionTestCase):
         film.split(tl := {"size": TALL, "snap": "beats", "audio": [song], "video": [first, second]})
         self.assertEqual(len(tl["video"]), 2)  # a new cut would move to the beat
 
+    def test_known_text_is_kept_once(self):
+        """However often a wide version is saved, also where two of its clips play the same passage."""
+        clip = {"source": str(self.film("teaser", (view(1), 90))), "in": 0, "out": 2}
+        tl, line = {"size": "320x180", "video": [clip, {**clip, "in": 1, "out": 3}]}, [1, 2, .2, .8]
+        footage = follow.seen_in(timeline.normalize(tl)["video"][0], ())["footage"]
+        tl["crop_paths"] = [{"footage": footage, "in": 0, "out": 3, "text": [line]}]
+        for _ in range(3):
+            tl = render.keep_paths(tl, timeline.normalize(tl))
+        self.assertEqual([path["text"] for path in tl["crop_paths"]], [[line], [line]])
+
     def test_a_recorded_presentation_stays_one_clip(self):
         """Its slides keep one place and size, also when one of them is a photo. A film with a slide in it is framed by shot."""
         path = str(self.film("slides", *((view(k), 30) for k in range(4))))

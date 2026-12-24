@@ -81,7 +81,7 @@ def text_in(paths: list, c: dict) -> list | None:
     footage = seen_in(c, ())["footage"]
     found = [path["text"] for path in paths if path.get("text") is not None and path["footage"] == footage
              and min(path["out"], c["out"]) - max(path["in"], c["in"]) > SLACK]
-    return [line for text in found for line in text] if found else None
+    return list({tuple(line): line for text in found for line in text}.values()) if found else None  # two passages can share a line
 
 
 def hold(rows: list[dict], text, native: float) -> list[dict]:
