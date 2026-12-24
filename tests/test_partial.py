@@ -110,6 +110,15 @@ class PartialEncodeTests(SessionTestCase):
                     seen = [number[x] for x in pictures(*media.sampled_pictures(path, at, 2, rate))]
                     self.assertEqual(seen, media.shown(path, at, np.arange(len(seen)), Fraction(rate)).tolist())
 
+    def test_a_movie_can_end_on_the_first_frames_of_the_one_before(self):
+        """A short opening shot moves to the end, or the movie ends as it begins so that it loops."""
+        shot = lambda a, b: {"source": str(self.clip), "in": a, "out": b}
+        cut, shots = {"size": "320x180", "captions": False}, [shot(5, 7), shot(10, 12), shot(15, 17)]
+        self.check(lambda t: t["video"].append(t["video"].pop(0)), 130, {
+            **cut, "video": [shot(0, .2), *shots], "overlays": [{"text": "Go", "start": .1, "end": 1}]})
+        self.check(lambda t: t["video"].append(shot(5, 5.2)), 70, {**cut, "video": shots[:2]})
+        self.assertEqual(render.render_timeline({**cut, "video": [shot(5, 5.2)]}, self.movie)["timeline"]["frames"], 6)
+
     def test_transitions_fades_and_fractional_rates(self):
         self.cut["fps"] = "30000/1001"
         self.cut["video"][1]["transition"] = {"duration": .5, "type": "fade"}

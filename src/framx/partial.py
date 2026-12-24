@@ -217,7 +217,7 @@ def _copies(n, runs, rows):
         if at < start - shift < at + FEW:
             start = after(at + FEW + shift)
         if frames - FEW < stop - shift < frames:
-            stop = before(frames - FEW + shift)
+            stop = before(max(0, frames - FEW + shift))
         if stop - start >= SHORTEST * timeline.rate(n) and (stop - shift == frames or stop - start >= _again(n, stop - shift)):
             yield start, stop, shift
             at = stop - shift
