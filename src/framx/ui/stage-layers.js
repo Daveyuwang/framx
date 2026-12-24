@@ -2,10 +2,10 @@
 // so only the transparent hit regions appear until an edit activates the source view.
 import { tx } from "./i18n.js";
 import { h } from "./api.js";
-import { drawn, frameAt, putLayer, restyle, TIGHT } from "./draft.js";
-import { activeWord, byWord, captionStyle, clearPlace, clearPlaces, clipTo, focusPosition, lineCue, speechCues, titlePoint,
-  transformLayer, wholePicture } from "./stage-geometry.js";
-import { mediaURL, releaseMedia, shown, syncMedia, unlit } from "./stage-media.js";
+import { drawn, frameAt, hides, putLayer, restyle, TIGHT } from "./draft.js";
+import { activeWord, byWord, captionStyle, clearPlace, clearPlaces, clipTo, focusPosition, lineCue, partInLayer, speechCues,
+  titlePoint, transformLayer, wholePicture } from "./stage-geometry.js";
+import { drawCovers, mediaURL, releaseMedia, shown, syncMedia, unlit } from "./stage-media.js";
 
 // libass sizes the font's line box. CSS sizes its em. Measure each local face once. This one names two heights for its lines, and
 // browsers take the other.
@@ -123,14 +123,16 @@ function shape(root, node, item, corner) {
   return { ...item, corner, box, frame };
 }
 
+// Bring a picture to this time of the movie, and return the second of its file that it shows.
 function syncPicture(node, row, time, playing, fps) {
   const media = node.firstElementChild;
-  if (media?.tagName !== "VIDEO") return;
+  if (media?.tagName !== "VIDEO") return 0;
   const speed = row.speed || 1, past = time-row.start;
   const elapsed = (playing ? past : (frameAt(past,fps)+.5)/fps-.0002)*speed; // as in stage-media.js
   const start = row.in || 0;
-  const span = row.source_duration - start;
-  syncMedia(media,start + (row.loop && span>0 ? elapsed%span : elapsed),speed,playing,0);
+  const span = row.source_duration - start, at = start + (row.loop && span>0 ? elapsed%span : elapsed);
+  syncMedia(media,at,speed,playing,0);
+  return at;
 }
 
 export function createLayers(root, context, studio, controls) {
@@ -333,6 +335,7 @@ export function createLayers(root, context, studio, controls) {
         } else if (!text && !live && node.querySelector("img,video")) {
           releaseMedia(node);
           node.prepend(h("span",{class:"layer-content"}));
+          node.querySelectorAll(".draft-cover").forEach(x=>{ x.hidden = true; });
         }
         node.firstElementChild.style.opacity = o.opacity ?? 1;
       }
@@ -374,7 +377,12 @@ export function createLayers(root, context, studio, controls) {
     for (const o of tid) {
       const node = nodes.get("overlay-"+o.draftOverlayIndex);
       if (!node) continue;
-      if (o.kind === "media" && !o.still) syncPicture(node,o,t,playing,st.fps);
+      if (o.kind === "media") {
+        const at = syncPicture(node,o,t,playing,st.fps), content = node.firstElementChild;
+        drawCovers(node.covers ??= [],hides(st,d,d.overlays[o.draftOverlayIndex]).areas,at,content,
+          (area,picture)=>partInLayer(area,o,picture,[root.clientWidth,root.clientHeight]),x=>content.after(x));
+        for (const x of node.covers) x.style.zIndex = content.style.zIndex || "auto"; // below the corners, above a blended picture
+      }
       if (o.fade) {
         const [a,b] = Array.isArray(o.fade) ? o.fade : [o.fade,o.fade];
         node.firstElementChild.style.opacity = (o.opacity ?? 1)*Math.min(1,a ? (t-o.start)/a : 1,b ? (o.end-t)/b : 1);

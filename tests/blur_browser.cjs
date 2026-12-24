@@ -121,6 +121,16 @@ async function workflow(browser, width, colorScheme, zh) {
     assert.ok(Math.abs((there.x - plane.x) / plane.width - .67) < .01 && Math.abs(there.width / plane.width - .3) < .01);
     await capture("area");
 
+    // The picture in picture plays the same seconds a little earlier, so the area is covered there too before anything is saved.
+    for (let k = 0; k < 12; k++) await page.keyboard.press("Shift+ArrowLeft");
+    const inset = page.locator(".stage-layer .draft-cover:visible");
+    await inset.waitFor();
+    const small = await inset.boundingBox();
+    assert.ok(Math.abs((small.x - plane.x) / plane.width - .868) < .01 && Math.abs((small.y - plane.y) / plane.height - .152) < .01
+      && Math.abs(small.width / plane.width - .084) < .01, JSON.stringify([small, plane]));
+    assert.equal(await cover.count(), 2);
+    await capture("inset");
+
     // Faces are found when framx renders, so the player goes back to the saved picture.
     await act(faces);
     await says("Faces, 1 area", "人脸, 1 个区域");

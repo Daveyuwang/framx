@@ -319,9 +319,9 @@ export function createLayers(context, studio) {
       }, modes.map(([v, label]) => h("option", { value: v, selected: v === (o.blend || "normal") }, label)))));
     }
     const faces = o.kind === "media" && !o.sequence && h("label", { class: "opt" }, h("input", {
-      type: "checkbox", checked: hides(server.clip, o).faces,
+      type: "checkbox", checked: hides(server.clip, draft(), o).faces,
       onchange: e => {
-        mutate(n => { n.overlays[i].hide = { ...structuredClone(hides(server.clip, n.overlays[i])), faces: e.target.checked }; }, { redrawSide: true });
+        mutate(n => { n.overlays[i].hide = { ...structuredClone(hides(server.clip, n, n.overlays[i])), faces: e.target.checked }; }, { redrawSide: true });
         el.side.querySelector(`[data-overlay="${i}"] .opt input`)?.focus({ preventScroll: true });
       },
     }), tx("blur.blurFaces"));

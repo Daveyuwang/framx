@@ -184,6 +184,15 @@ export function partInFrame([x,y,w,h], view, picture, frame, fill, place = [0,0,
   return { box:[left,top,w*shown[0]/frame[0],h*shown[1]/frame[1]], reach:clamp(Math.min(w*shown[0],h*shown[1]),short/48,short/6) };
 }
 
+// The same in the box of a picture over the shots, which may show only a part of it.
+export function partInLayer([x,y,w,h], o, picture, frame) {
+  const { whole:[left,top,across,down],part:[l,t,wide,high] } = wholePicture({ ...o,region:o.region || [0,0,1,1],picture },frame);
+  const [a,b,c,d] = [Math.max(x,l),Math.max(y,t),Math.min(x+w,l+wide),Math.min(y+h,t+high)];
+  if (a >= c || b >= d) return null;
+  const shown = [across*o.box[2]*frame[0],down*o.box[3]*frame[1]], short = Math.min(...shown);
+  return { box:[left+a*across,top+b*down,(c-a)*across,(d-b)*down], reach:clamp(Math.min(w*shown[0],h*shown[1]),short/48,short/6) };
+}
+
 // How framx lays a shot out at this second of its file. A film that is framed shot by shot has `parts`, each with the second it begins.
 export const viewAt = (view, at) => view?.parts ? (view.parts.findLast(([from]) => from <= at+.0006) || view.parts[0])[1] : view;
 

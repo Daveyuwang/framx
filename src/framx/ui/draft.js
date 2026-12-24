@@ -399,6 +399,33 @@ export function clipSourceRange(st, c) {
   return sourceRange(c, st.clips[c.i]);
 }
 
+// The seconds of its file that a shot or a picture shows.
+function secondsShown(st, row) {
+  if (row.kind === "freeze") return [row.at, row.at];
+  if (row.kind === "image" || row.still) return [0, Infinity];
+  if (row.kind !== "media") return clipSourceRange(st, row);
+  const from = row.in || 0;
+  return [from, row.loop ? Infinity : from + (row.end - row.start) * (row.speed || 1)];
+}
+
+// What a shot or a picture hides: its faces, and areas as [x, y, width, height, first, last] in shares of the file's own picture
+// and seconds of the file. One that nobody chose anything for hides what others hide in the seconds that it shows, as the movie
+// will (hide.share), and a new one faces when the whole edit does.
+export function hides(st, draft, row) {
+  if (row.hide) return row.hide;
+  const file = row.source || row.path, found = { faces: row.i == null && Boolean(st.hide_faces), areas: [] };
+  const hiding = file && !row.sequence ? [...draft.clips, ...draft.overlays].filter((x) => x.hide && !x.removed && (x.source || x.path) === file) : [];
+  if (!hiding.length) return found;
+  const [start, end] = secondsShown(st, row), [near, edge] = start === end ? [1, .001] : [0, -.001]; // a held frame looks like those beside it
+  for (const x of hiding) {
+    const [a, b] = secondsShown(st, x), meets = (first, last) => (first ?? a - near) < end + edge && (last ?? b + near) > start - edge;
+    found.faces ||= x.hide.faces && meets();
+    for (const area of x.hide.areas) if (meets(area[4], area[5]) && !found.areas.some((y) => y.join() === area.join())) found.areas.push(area);
+  }
+  return found;
+}
+export const hidesAny = (st, draft, row) => { const { faces, areas } = hides(st, draft, row); return faces || areas.length > 0; };
+
 // Where a saved shot's moments stand in its row of the draft: how far its start lies after the row's own, and how many
 // seconds each of its seconds takes.
 function shift(st, row) {

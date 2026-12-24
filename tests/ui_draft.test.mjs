@@ -1276,7 +1276,7 @@ test("Split preserves source coverage and only keeps transitions and split sound
 });
 
 import {
-  activeWord, byWord, cameraBox, captionStyle, clearPlace, clearPlaces, focusPosition, followBox, frameIn, lineCue, partInFrame,
+  activeWord, byWord, cameraBox, captionStyle, clearPlace, clearPlaces, focusPosition, followBox, frameIn, lineCue, partInFrame, partInLayer,
   shapeOf, speechCues, titlePoint, transformLayer, viewPart, viewPoint, wholePicture, zoomedIn,
 } from "../src/framx/ui/stage-geometry.js";
 
@@ -1452,6 +1452,34 @@ test("A muted word takes the pause beside it, joins its neighbour and comes back
   assert.deepEqual([mutedParts(st, d.clips[1]), d.clips[1].mute_at], [[], [[6, 7.7]]]);
 });
 
+test("What a shot hides is hidden wherever the same seconds show, unless something else was chosen there", () => {
+  const st = { ...sampleClip(), overlays: [] }, here = [.1, .2, .3, .1, 1.5, 2], whole = [.5, .5, .2, .2, null, null], file = "/tmp/talk.mp4";
+  const other = (row) => ({ i: null, source: file, words: [], first: null, last: null, transition: null, removed: false, ...row });
+  const teaser = other({ kind: "clip", in: 1.6, out: 2.4 }), later = other({ kind: "clip", in: 3.2, out: 4 }), away = other({ kind: "clip", in: 1.6, out: 2.4, source: "/tmp/b.mp4" });
+  const held = other({ kind: "freeze", at: 2.9, d: 1 }), far = other({ kind: "freeze", at: 6, d: 1 }), inset = { i: null, kind: "media", path: file, in: 0, start: 0, end: 2 };
+  const d = createDraft(st), areas = (row) => hides(st, d, row).areas;
+  d.clips.push(teaser, later, away, held, far);
+  d.overlays.push(inset, { i: null, kind: "text", text: "One", start: 0, end: 1 });
+  d.clips[0].hide = { faces: false, areas: [here, whole] }; // it plays seconds 1 to 3
+  assert.deepEqual([areas(teaser), areas(later), areas(away), areas(held), areas(far), areas(inset), areas(d.overlays[1])],
+    [[here, whole], [], [], [whole], [], [here, whole], []]);
+  inset.speed = .5; // to second 1
+  assert.deepEqual(areas(inset), []);
+  assert.ok(buildSaveBody(st, d).clips.slice(1).every((row) => row.hide === undefined)); // framx finds them again
+  teaser.hide = { faces: false, areas: [] };
+  assert.deepEqual(areas(teaser), []);
+  d.clips[0].removed = true;
+  assert.deepEqual(areas(held), []);
+
+  // On a picture over the shots an area lies in its box, which may show only a part of the file's picture.
+  const near = (found, expected) => found.forEach((v, i) => assert.ok(Math.abs(v - expected[i]) < 1e-9, found + " is not " + expected));
+  const box = [.5, .5, .25, .25], frame = [1600, 900], picture = [1920, 1080], area = [.25, .5, .5, .25];
+  near(partInLayer(area, { box, fit: "contain" }, picture, frame).box, area);
+  near(partInLayer(area, { box, fit: "contain", region: [.5, .5, .5, .5] }, picture, frame).box, [0, 0, .5, .5]);
+  assert.equal(partInLayer([0, 0, .2, .2], { box, fit: "contain", region: [.5, .5, .5, .5] }, picture, frame), null);
+  near(partInLayer([.25, 0, .5, 1], { box: [0, 0, .28125, 1], fit: "cover" }, picture, frame).box, [0, 0, 1, 1]);
+});
+
 test("Only what hides something else is saved, and a new part of a file hides what the others do", () => {
   const st = sampleClip(), area = [.1, .2, .3, .1, 1.5, null];
   st.clips[0].hide = { faces: false, areas: [area] };
@@ -1469,7 +1497,7 @@ test("Only what hides something else is saved, and a new part of a file hides wh
   // When the whole edit hides faces so does what the user adds, until its own box is unchecked.
   st.hide_faces = true;
   const added = { i: null, kind: "clip", source: "/tmp/new.mp4", in: 0, out: 1 };
-  assert.deepEqual([hides(st, added).faces, hides(st, d.clips[1]).faces], [true, false]);
+  assert.deepEqual([hides(st, d, added).faces, hides(st, d, d.clips[1]).faces], [true, false]);
   d.clips = [d.clips[0], added];
   assert.equal(sent()[1], undefined);
   added.hide = { faces: false, areas: [] };

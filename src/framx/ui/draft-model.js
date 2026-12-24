@@ -543,10 +543,6 @@ export function setSilent(c, [from, to], on) {
 const NOTHING = { faces: false, areas: [] };
 export const LEAST_AREA = .02; // share of the picture on each side
 
-// What a shot or a picture hides: its faces, and areas as [x, y, width, height, first, last] in shares of the file's own
-// picture and seconds of the file. A new one hides faces when the whole edit does.
-export const hides = (st, row) => row.hide || (row.i == null && st.hide_faces ? { ...NOTHING, faces: true } : NOTHING);
-export const hidesAny = (st, row) => hides(st, row).faces || hides(st, row).areas.length > 0;
 export const hideChanged = (row, orig) => (orig ? JSON.stringify(row.hide || NOTHING) !== JSON.stringify(orig.hide || NOTHING) : Boolean(row.hide));
 
 // What another use of the same file hides, for a new part of it.

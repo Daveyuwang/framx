@@ -13,7 +13,7 @@ export function createBlur(context, studio) {
   let selected = 0, look = () => {}, timer = 0;
 
   function summary(row) {
-    const { faces, areas } = hides(server.clip, row);
+    const { faces, areas } = hides(server.clip, draft(), row);
     return [faces && tx("blur.faces"), areas.length && plural(areas.length, tx("blur.area"))].filter(Boolean).join(", ") || tx("ui.none");
   }
 
@@ -34,12 +34,12 @@ export function createBlur(context, studio) {
   }
 
   function form({ c, idx }) {
-    const st = server.clip, { faces, areas } = hides(st, c);
+    const st = server.clip, { faces, areas } = hides(st, draft(), c);
     const focus = (what) => el.side.querySelector(`[data-sec="blur"] ${what}`)?.focus({ preventScroll: true });
     const change = (fn, next) => {
       mutate((n) => {
         const row = n.clips[idx];
-        row.hide = structuredClone(hides(st, row));
+        row.hide = structuredClone(hides(st, n, row));
         fn(row.hide, n);
       }, { redrawScript: studio.shell.hasScriptPane(), redrawSide: true });
       focus(next);
@@ -53,10 +53,10 @@ export function createBlur(context, studio) {
       h("label", { class: "opt" }, h("input", {
         type: "checkbox", checked: faces, onchange: (e) => change((hide) => { hide.faces = e.target.checked; }, ".blur-faces input"),
       }), tx("blur.blurFaces")),
-      looked(draft()).some((x) => hides(st, x).faces !== faces) ? h("button", {
+      looked(draft()).some((x) => hides(st, draft(), x).faces !== faces) ? h("button", {
         type: "button", class: "quiet small", disabled: !!ui.busy,
         onclick: () => change((_, n) => {
-          for (const x of looked(n)) x.hide = { ...structuredClone(hides(st, x)), faces };
+          for (const x of looked(n)) x.hide = { ...structuredClone(hides(st, n, x)), faces };
         }, ".blur-faces input"),
       }, tx("blur.applyToAll")) : null),
     faces ? h("p", { class: "hint" }, st.clips[c.i]?.hide?.faces ? tx("blur.watchForMissed") : tx("blur.foundWhenRendered")) : null];
@@ -74,7 +74,7 @@ export function createBlur(context, studio) {
 
     selected = clamp(selected, 0, areas.length - 1);
     const name = tx("blur.areaNumber", selected + 1);
-    const area = () => hides(st, draft().clips[idx]).areas[selected];
+    const area = () => hides(st, draft(), draft().clips[idx]).areas[selected];
     const remove = () => change((hide) => { hide.areas.splice(selected, 1); }, areas.length > 1 ? ".cam-box.active" : ".button-row button");
 
     const size = Array.isArray(c.picture) && c.picture[0] ? c.picture : parseSize(st.source_size) || [16, 9];
@@ -120,7 +120,7 @@ export function createBlur(context, studio) {
     // One stretch of dragging or of arrow keys is one step to undo.
     const place = (n, value) => {
       const row = n.clips[idx];
-      row.hide = structuredClone(hides(st, row));
+      row.hide = structuredClone(hides(st, n, row));
       row.hide.areas[selected].splice(0, 4, ...value.split(",").map(Number));
     };
     const step = (edit, next) => {
@@ -162,7 +162,7 @@ export function createBlur(context, studio) {
 
     const setting = (i, value) => (n, v) => {
       const row = n.clips[idx];
-      row.hide = structuredClone(hides(st, row));
+      row.hide = structuredClone(hides(st, n, row));
       row.hide.areas[selected][i] = value(v);
     };
     const field = (label, says, value, apply, parse, props) => {
@@ -207,7 +207,7 @@ export function createBlur(context, studio) {
     }) : [];
 
     function refresh() {
-      hides(st, draft().clips[idx]).areas.forEach((row, k) => ["left", "top", "width", "height"].forEach((side, i) => {
+      hides(st, draft(), draft().clips[idx]).areas.forEach((row, k) => ["left", "top", "width", "height"].forEach((side, i) => {
         if (boxes[k]) boxes[k].style[side] = `${row[i] * 100}%`;
       }));
       active.setAttribute("aria-label", tx("blur.areaAcrossDown", selected + 1, ...area().slice(0, 4).map((v) => Math.round(v * 100))));
