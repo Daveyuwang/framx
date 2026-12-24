@@ -24,9 +24,10 @@ def _is_file(arg: str) -> bool:
 
 def cut_list(arg: str):
     """Read a JSON argument or the path of a JSON file."""
-    if _is_file(arg):
-        return json.loads(Path(arg).read_text())
-    return json.loads(arg)
+    try:
+        return json.loads(Path(arg).read_text() if _is_file(arg) else arg)
+    except json.JSONDecodeError as err:
+        raise ValueError(f"{arg[:80]!r} is neither a JSON file nor valid JSON. {err}") from None
 
 
 def _argument(raw, name):

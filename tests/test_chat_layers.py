@@ -323,5 +323,5 @@ class TestChatLayers(IsolatedTestCase):
         self.assertEqual(result["timeline"]["overlays"][0]["text"], "Lunch")
         self.assertNotEqual(subprocess.run([*cmd, str(self.out)], capture_output=True).returncode, 0)
         for bad in "[[0, 1]", "cuts.json":
-            with self.assertRaisesRegex(ValueError, "--cuts needs JSON or a file. Expecting"):
+            with self.assertRaisesRegex(ValueError, "--cuts needs JSON or a file. '.*' is neither a JSON file nor valid JSON. Expecting"):
                 cli._argument(bad, "cuts")
