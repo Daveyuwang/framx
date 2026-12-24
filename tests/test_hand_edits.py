@@ -1,4 +1,7 @@
 """A person and an agent take turns on one movie. The agent often writes the whole edit out again from memory."""
+from pathlib import Path
+import shutil
+
 from framx import edit_log, review, runs, taste, timeline_diff
 from tests.helpers import SessionTestCase, make_index, make_music, make_video, sample_words
 
@@ -76,6 +79,26 @@ c.mp4 [0.5–2.5] removed, was /video/2
         self.assertEqual(timeline_diff.as_text(shown["edits"]), ['/overlays/0 "Day one" position bottom → top'])
         self.assertIn('- user asked the assistant: "Put the title back on top" (applied)\n- /overlays/0 "Day one" position bottom → top',
                       self.agent("feedback")[1])
+
+    def test_a_renamed_movie_takes_its_reviews_along(self):
+        trip = Path(self.edit("Trip.mp4", timeline=self.trip)[0]["output"])
+        self.studio(trip, audio=[{"i": 0, "gain": -18, "fade_out": 1}])
+        anna = trip.rename(self.root / "For Anna.mp4")
+        ask = lambda movie: self.agent("feedback", video=str(movie))[1]
+        told = ask(anna)
+        self.assertIn(" of For Anna.mp4, saved ", told)
+        self.assertIn("/audio/0 song.wav gain -12 → -18", told)
+        # The app also follows a new name when it lists the movies. The agent still asks by the name that it knows.
+        self.studio(anna, audio=[{"i": 0, "gain": -20, "fade_out": 1}])
+        final = anna.rename(self.root / "Final.mp4")
+        review.follow_renames()
+        told = ask(anna)
+        self.assertIn(" of Final.mp4, saved ", told)
+        self.assertIn("/audio/0 song.wav gain -18 → -20", told)
+        self.assertIn("no new review of Final.mp4 (2 seen before)", ask(final))
+        self.assertIn("no new review of Trip.mp4 (2 seen before)", ask(trip))
+        self.assertIn("no new review of Trip.mp4:", ask(shutil.copy2(final, trip)))  # a copy has none, whatever its name
+        self.assertIn("Finl.mp4: no such file", ask(self.root / "Finl.mp4"))
 
     def test_a_review_of_speech_tells_the_words_first_and_its_cuts_last(self):
         talk = make_video(self.media_dir / "talk.mp4")

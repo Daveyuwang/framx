@@ -43,6 +43,25 @@ def log(entry: dict) -> dict:
     return entry
 
 
+def follow(old: str, new: Path):
+    """A renamed movie takes its reviews along. A copy leaves them with the original."""
+    path = data_dir() / "edits.jsonl"
+    with locked():
+        if Path(old).exists() or not path.exists():
+            return
+        lines = path.read_text().splitlines()
+        for i, line in enumerate(lines):
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("output") == old:
+                lines[i] = json.dumps({"renamed": old, **row, "output": str(new)})  # after a second time, still the first name
+        part = path.with_suffix(".part")
+        part.write_text("\n".join(lines) + "\n")
+        part.replace(path)
+
+
 def log_proposal_rejection(output: str, source: str | None, purpose: str | None,
                            instruction: str, summary: str) -> dict:
     """Record a finished proposal the user chose not to use ('Keep my draft')."""
@@ -105,6 +124,8 @@ def edits(output=None, *, include_rejected: bool = False, include_chat: bool = F
     if output is None:
         return rows
     target = str(Path(output).expanduser().resolve())
+    if not Path(target).exists():  # a renamed movie still answers to its old name, until another movie takes that
+        target = next((e["output"] for e in rows if e.get("renamed") == target), target)
     return [e for e in rows if e.get("output") and str(Path(e["output"]).expanduser().resolve()) == target]
 
 

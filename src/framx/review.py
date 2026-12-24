@@ -42,6 +42,7 @@ def reopen(output) -> dict:
         if old := moved.pop("renamed", None):
             render.save_record(record_path(out), moved)
             drafts.follow(old, moved)
+            edit_log.follow(old, out)
         else:  # the same movie with a new date
             storage.write_json(record_path(out), moved)
     return record(out)

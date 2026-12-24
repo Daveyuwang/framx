@@ -147,12 +147,21 @@ def pending_feedback(video=None, purpose: str | None = None) -> tuple[str, dict 
     output = video
     seen = set(read_json(data_dir() / "seen.json", []))
     if output is not None:
-        out = str(Path(output).expanduser().resolve())
+        out = Path(output).expanduser().resolve()
         all_for = edit_log.edits(out, include_rejected=True, include_chat=True)
+        if not all_for:
+            from . import review
+            try:
+                review.reopen(out)  # a movie that someone renamed takes its reviews along
+            except LookupError:
+                if not out.exists():
+                    return (f"{out}: no such file. Give the absolute path of a video framx rendered, or leave video out to "
+                            "read every new review"), None, []
+            all_for = edit_log.edits(out, include_rejected=True, include_chat=True)
         new = [e for e in all_for if e["id"] not in seen]
         if not new:
             n = len(all_for)
-            return (f"no new review of {Path(out).name}" + (f" ({n} seen before)" if n else "")
+            return (f"no new review of {out.name}" + (f" ({n} seen before)" if n else "")
                     + ": the user saves changes in the framx app, which review opens"), None, []
     else:
         all_for = [e for e in edit_log.edits(include_rejected=True, include_chat=True)
