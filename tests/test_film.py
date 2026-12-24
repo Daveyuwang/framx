@@ -188,6 +188,9 @@ class FilmTests(SessionTestCase):
               mock.patch.object(screen_text, "seen", lambda asks, cancel=None: [([], [])] * len(asks))):
             for change in ({}, {"stabilize": True}, {"speed": .5, "smooth": True}):
                 self.assertEqual(made(**change), (2, "crop", ["auto"]), change)
+            back = {"size": "90x160", "video": [{"source": str(path), "reverse": True, "transition": None, "l_cut": None}]}
+            film.split(back)
+            self.assertEqual([(c.get("in"), c.get("out")) for c in back["video"]], [(1.5, 3.0), (0, 1.5)])
             self.assertEqual(made(fit="cover"), (2, "crop", ["crop"]))
             self.assertEqual(made(fit="pad"), (1, "pad", []))
             self.assertEqual(made(size="160x90"), (1, None, []))
