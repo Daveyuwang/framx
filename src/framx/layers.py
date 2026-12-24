@@ -338,8 +338,9 @@ class _Room:
             top = review_frames.captions_top(now, speech, cancel) or top
         self.captions = [(span, (look["left"], top * h, w - look["right"], bottom * h)) for span in shown]
         self.caption_block = block if shown else None
-        # the middle of the lowest row, in the saved movie and here
-        self.rows = (lowest(before, captioning.caption_look(before)), lowest(now, look)) if shown else None
+        # the middle of the lowest row: across and down in the saved movie, and down here
+        was = captioning.caption_look(before)
+        self.row = ((was["left"] + self.old[0] - was["right"]) / 2, lowest(before, was), lowest(now, look)) if shown else None
         self.edges = []  # of pictures that leave bars
         self.products = []  # on a plain background that goes on over the bars, with their place in the saved movie
         for clip, (start, end) in zip(now["video"], timeline.times(now)):
@@ -391,8 +392,8 @@ class _Room:
         y = _along(b, d, oh, h, k, roof, floor)
         meets = lambda span: any(_together(span, layer.now) for layer in group)
         captions = [block for span, block in self.captions if meets(span)]
-        if captions and b < self.rows[0] < d:  # a backing for the captions goes with them
-            y = self.rows[1] + (b - self.rows[0]) * k
+        if captions and a < self.row[0] < c and b < self.row[1] < d:  # a backing for the captions goes with them
+            y = self.row[2] + (b - self.row[1]) * k
         else:
             blocks = captions + [place for span, place, was in self.products if meets(span) and not _hit(rect, was)]
             blocks += [block for other, block in self.blocks if others and meets(other)]

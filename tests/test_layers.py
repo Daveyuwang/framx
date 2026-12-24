@@ -64,24 +64,26 @@ class LayersTest(SessionTestCase):
 
     def test_marks_stay_clear_of_captions_and_padded_edges(self):
         plate = {"image": self.plate, "box": [.05, .6, .3125, 60/360]}
+        inset = {"source": self.shot, "mute": True, "box": [.73, .7, .25, .25]}  # beside the captions of the wide frame
         written = [{"start": 0, "end": 2, "text": "Most of the day is spent getting ready."}]
         for size in ((360, 640), (360, 360), (360, 450)):
             name = "%dx%d" % size
-            [o] = self.laid(plate, size=name, subtitles=written)
             now = timeline.normalize({"size": name, "video": [{"source": self.shot}], "captions": False, "subtitles": written})
-            self.assertLess(self.pixels(o, size)[3], review_frames.captions_top(now, False, None) * size[1])
+            for mark in (plate, inset, {**inset, "box": [.02, .7, .25, .25]}):
+                [o] = self.laid(mark, size=name, subtitles=written)
+                self.assertLess(self.pixels(o, size)[3], review_frames.captions_top(now, False, None) * size[1], (size, mark))
             for fit in ("pad", "blur"):
                 [o] = self.laid({**plate, "box": [.05, .72, .3125, 60/360]}, size=name, fit=fit)
                 top, bottom = (edge * size[1] for edge in render.placed_region((640, 360), size, None)[1::2])
                 bottom += top
                 self.assertFalse(self.pixels(o, size)[1] < bottom - 2 and self.pixels(o, size)[3] > bottom + 2, (size, fit, o))
         # what the captions are drawn on goes with them
-        backing = {"image": self.plate, "box": [.15, .79, .7, .1]}
-        [o] = self.laid(backing, subtitles=[{"start": 0, "end": 2, "text": "Ready."}])
-        look = captioning.caption_look(now := timeline.normalize({"size": "360x640", "video": [{"source": self.shot}], "captions": False,
-                                                              "subtitles": [{"start": 0, "end": 2, "text": "Ready."}]}))
-        block = captioning.caption_box(now, look, 1)
-        self.assertTrue(o["box"][1] < sum(block) / 2 < o["box"][1] + o["box"][3], (o, block))
+        for box, style in ([.15, .79, .7, .1], {}), ([.54, .79, .38, .1], {"area": [.5, .95]}):
+            words = {"subtitles": [{"start": 0, "end": 2, "text": "Ready."}], "caption_style": style}
+            [o] = self.laid({"image": self.plate, "box": box}, **words)
+            look = captioning.caption_look(now := timeline.normalize({"size": "360x640", "video": [{"source": self.shot}], "captions": False, **words}))
+            block = captioning.caption_box(now, look, 1)
+            self.assertTrue(o["box"][1] < sum(block) / 2 < o["box"][1] + o["box"][3], (o, block))
 
     def test_a_label_beside_a_product_goes_above_or_below_it(self):
         product = self.media_dir / "Product.mp4"
