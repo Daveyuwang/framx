@@ -325,13 +325,18 @@ def reshapes(size, saved):
     return bool(w) and abs(w * oh - h * ow) >= .02 * w * oh
 
 
+def by_framx(tl) -> tuple:
+    """The fields of an edit that `fill` chose for its frame. framx 0.10.0 and earlier left no note of them."""
+    return tuple(tl.get("framed") or ()) or ("fit", "background") * (tl.get("fit") == "crop" and tl.get("background") == "blur")
+
+
 def reopen(tl):
     """Take back what `fill` chose for the frame that an edit has, so that another shape or a wish of the user's gets its own. This
     changes `tl`."""
-    chosen = tl.pop("framed", None) or ()
-    for key in chosen:
+    fields = by_framx(tl)
+    for key in (*fields, "framed"):
         tl.pop(key, None)
-    for clip in tl["video"] if chosen else ():
+    for clip in tl["video"] if fields else ():
         for key, value in (("fit", "auto"), ("focus", "follow")):
             if clip.get(key) == value:
                 del clip[key]

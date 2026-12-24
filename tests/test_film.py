@@ -1,6 +1,7 @@
 """A finished film without an edit, laid out in another shape: framed shot by shot, without its black bars, its text whole."""
 from fractions import Fraction
 import io
+import json
 import shutil
 import subprocess
 from unittest import mock
@@ -209,6 +210,12 @@ class FilmTests(SessionTestCase):
             self.assertEqual({fit for fit, *_ in shown(tall)}, {"crop"})
             self.assertNotIn("framed", str(self.agent("prepare_edit", video=tall, mode="timeline")))
             self.assertEqual(shown(self.edit("on.mp4", video=tall, size="320x180")[0]["output"]), straight)
+            earlier = self.edit("earlier.mp4", video=str(path), size="144x180")[0]["output"]
+            kept = render.record_path(earlier)
+            saved = json.loads(kept.read_text())
+            del saved["request"]["framed"]  # framx 0.10.0 left no note
+            kept.write_text(json.dumps(saved))
+            self.assertEqual(shown(self.edit("later.mp4", video=earlier, size="320x180")[0]["output"]), straight)
             self.assertEqual(shown(self.edit("bars.mp4", video=tall, fit="pad")[0]["output"]), {("pad", "[0.5, 0.5]", "#000000")})
             own = self.edit("own.mp4", video=tall, fit="crop")[0]["output"]
             self.assertEqual({fit for fit, *_ in shown(self.edit("cut.mp4", video=own, size="320x180")[0]["output"])}, {"crop"})
