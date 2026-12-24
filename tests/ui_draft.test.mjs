@@ -1238,6 +1238,16 @@ test("Split preserves source coverage and only keeps transitions and split sound
   assert.ok(dragResult(trim,40).end - dragResult(trim,40).start > .033);
   const head = editTarget(st,d,deriveTimeline(st,d),"clips",0,"end",0);
   assert.equal(dragResult(head,.8).patch.in,0);
+  // framx takes no still under .04 seconds, which is two frames here, and no title under half a second.
+  Object.assign(c, {kind:"image",title:["Later"],speed:1,reverse:false,d:2,newD:2,j_cut:null,l_cut:null});
+  const least = (kind) => {
+    c.kind = kind;
+    return Math.round(30000/1001*dragResult(editTarget(st,d,deriveTimeline(st,d),"clips",0,"end",0),-9).patch.newD);
+  };
+  assert.deepEqual([least("image"),least("title")],[2,15]);
+  assert.deepEqual([cut(.03),cut(.3)],[null,null]);
+  c.kind = "image";
+  assert.deepEqual([cut(.03),cut(.07)?.parts.map((p) => p.newD)],[null,[.066733,1.935267]]);
   assert.deepEqual([120,65,42,13,6,1,.02,.005].map(tickSpacing),[.5,1,2,5,10,60,3600,10800]);
 });
 

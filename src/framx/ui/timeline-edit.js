@@ -61,13 +61,19 @@ function snapDelta(target, delta, tolerance) {
   return { delta: change, guide };
 }
 
+// The shortest shot that framx takes, in whole frames: .02 seconds of a video, .04 of a still and half a second of a title.
+function shortest(row, fps) {
+  const least = { clip: .02 / (row.speed || 1), sequence: 0, title: .5 }[row.kind] ?? .04;
+  return Math.max(1, Math.ceil(least * fps - 1e-6)) / fps;
+}
+
 function trimClip(target, delta, key) {
   const { st, row, index, items, edge, start, end, fps } = target;
   const head = edge === "start";
   const duration = end - start;
   const next = items[items.findIndex(item => item.index === index) + 1];
   const nextFade = next ? Math.max(0, end - next.start) : 0;
-  const min = Math.min(duration, 1 / fps + (row.transition?.d || 0) + nextFade);
+  const min = Math.min(duration, Math.max(shortest(row, fps), 1 / fps + (row.transition?.d || 0) + nextFade));
   const speed = row.speed || 1;
   const original = st.clips[row.i];
   const patch = {};
@@ -199,7 +205,7 @@ export function splitAt(st, d, timeline, time) {
   const count = Math.round((t - seg.t) * fps);
   const left = count / fps;
   const right = (Math.round(seg.d * fps) - count) / fps;
-  if (Math.min(left, right) < .999 / fps || left <= (row.transition?.d || 0)) return null;
+  if (Math.min(left, right) < shortest(row, fps) - .001 / fps || left <= (row.transition?.d || 0)) return null;
   let first, second;
   if (said(row)) {
     const point = clipSourceRange(st, row)[0] + left;
