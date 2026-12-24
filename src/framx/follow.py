@@ -3,12 +3,14 @@
 Apple Vision finds people, faces and what draws the eye in a few frames a second of the clip, on this Mac.
 The window fills the frame around the one or two people a shot is about, or around what draws the eye in a crowd or a
 view. It widens only when it would cut those people, a title or a caption. A slide or a screen recording stays whole.
+So does a large name on a product, when a window that holds still can stand a little to the side for it.
 It moves like a camera operator would: it holds still while the subject stays inside its middle, moves at a limited
 speed when the subject leaves it, and never jumps inside a shot."""
 from bisect import bisect_left, bisect_right
 import hashlib
 import json
 import tempfile
+from itertools import zip_longest
 from pathlib import Path
 
 import numpy as np
@@ -21,6 +23,9 @@ from .storage import write_json
 FPS = 4          # frames looked at per second
 HOLD = 0.2       # people may drift this share of the window's width from its centre before the window moves
 LOOSE = 0.5      # and what draws the eye in a crowd or a view this much
+LARGE = 0.08     # of the picture's height: text that a crop makes room for, such as the name on a product. Smaller is a sign or a score
+REACH = 0.16     # of the picture's width: how far the crop moves for it at most, or it would lose the rest of a view
+AIR = 0.015      # of the picture's width, on both sides of that text
 MISS = 0.15      # the window widens when it cuts what has to stay whole in more of the looked-at frames than this,
 TITLE = 2        # or a title or a caption for this many seconds in a row
 WIDER = 1.18     # a window that widens does so by this much at least: thin bars look like a mistake
@@ -112,7 +117,7 @@ def subjects(video, start: float, end: float, every: float | None = None, region
     part = ("|" + ",".join(f"{v:.4f}" for v in region) if region else "") \
         + (f"|{json.dumps(own)}" if own else "") \
         + (f"|{stabilize.VERSION}" if stretch else "")  # the whole picture keeps its earlier key
-    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|{3 if every else 4}{part}".encode()).hexdigest()[:16]
+    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{start:.3f}|{end:.3f}|{rate:g}|{3 if every else 5}{part}".encode()).hexdigest()[:16]
     mine = ""
     if filters:  # the clip's time at each frame for its filters, then frame numbers again, in order, for what follows
         clock = f"({end - start:.3f}-(PTS-STARTPTS)*TB)/{speed:g}/TB" if reverse else f"(PTS-STARTPTS)/{speed:g}"
@@ -182,6 +187,39 @@ def subject(row: dict) -> tuple[float, tuple[float, float] | None] | None:
     return x + w / 2, None
 
 
+def name(rows: list[dict]) -> tuple[float, float] | None:
+    """How far left and right the name on the thing that a shot is about, such as a product, gets while the shot lasts. It is the line of
+    text there that is large the longest. None in a shot with people or a title, or without a large line that stays and that the picture
+    shows whole."""
+    if any(look and look[1] for look in map(subject, rows)):
+        return None
+    things = [max(row["salient"], key=lambda b: b[2] * b[3]) for row in rows if row.get("salient")] or [(0, 0, 1, 1)]
+    left, top, right, bottom = np.median([(x, y, x + w, y + h) for x, y, w, h, *_ in things], 0)
+    lines = []
+    for k, row in enumerate(rows):
+        for x, y, w, h in row.get("names", ()):
+            far = lambda line: max(abs(x + w / 2 - line[-1][1]), abs(y + h / 2 - line[-1][2])) / (k - line[-1][0])
+            near = [line for line in lines if 0 < k - line[-1][0] <= FPS and far(line) <= 0.06 and 0.5 <= h / line[-1][4] <= 2]
+            line = min(near, key=far) if near else []
+            line.append((k, x + w / 2, y + h / 2, w, h))
+            lines += [] if near else [line]
+    for line in sorted(lines, key=lambda line: -sum(h for *_, h in line)):
+        _, x, y, w, h = np.transpose(line)
+        a, b, on = float(min(x - w / 2)), float(max(x + w / 2)), (left <= x) & (x <= right) & (top <= y) & (y <= bottom)
+        if len(line) >= max(2, len(rows) / 4) and on.mean() >= 0.5 and np.median(h) >= LARGE and 0.01 < a and b < 0.99:
+            return a, b
+
+
+def beside(cam: float, found: tuple[float, float], window: float) -> float:
+    """Where a window that holds still at `cam` and cuts a name in two (`found` as name gives it) stands to leave it whole, with a little
+    air beside it."""
+    a, b = found
+    cut = lambda x: max(0, x - window / 2 - a) + max(0, b - x - window / 2)
+    low, high = b + AIR - window / 2, a - AIR + window / 2
+    there = min(max(cam, low), high) if low <= high else (a + b) / 2
+    return there if 0 < cut(cam) < b - a and cut(there) <= AIR and abs(there - cam) <= REACH else cam
+
+
 def plan(rows: list[dict], native: float, cuts: list[float] = ()) -> tuple[list[tuple[float, float]], float, float]:
     """The crop window for a clip Vision looked at FPS times a second: (seconds, x from 0 to 1) keyframes of its centre,
     its width as a share of the picture's, and the share of the looks where it cuts what has to stay whole. `native` is
@@ -195,10 +233,10 @@ def plan(rows: list[dict], native: float, cuts: list[float] = ()) -> tuple[list[
     times = np.concatenate([np.maximum(np.arange(a, b) / FPS, start) for (a, start), (b, _) in shots])
     spans = [look[1][1] - look[1][0] for look in seen if look and look[1]]
     room = float(np.percentile(spans, 85)) + 0.04 if spans else 0.0
-    titled = np.array([bool(row.get("text")) for row in rows])
+    titled, text = np.array([bool(row.get("text")) for row in rows]), [name(rows[a:b]) for (a, _), (b, _) in shots]
     window = native
     while True:
-        keys = path(seen, shots, window)
+        keys = path(seen, shots, window, text=text)
         lost = misses(seen, times, keys, window)
         run = np.convolve(lost & titled, np.ones(TITLE * FPS), "same").max() >= TITLE * FPS
         if window == 1 or lost.mean() <= MISS and not run:
@@ -230,12 +268,12 @@ def first_plan(rows: list[dict], native: float, cuts: list[float] = ()) -> tuple
     return keys, window, float(lost)
 
 
-def path(seen: list, shots: list[tuple], window: float, early=False) -> list[tuple[float, float]]:
+def path(seen: list, shots: list[tuple], window: float, early=False, text=()) -> list[tuple[float, float]]:
     """Keyframes for the centre of a crop window of this width, from what subject saw in each look of each shot. A shot is
     the number and the time of its first look and of the next one's. How far the subject may drift and how fast the window
     may move both scale with its width. With `early` it always starts where the subject is in the first second."""
     keys, step = [], SPEED * window / FPS
-    for (a, start), (b, end) in shots:
+    for ((a, start), (b, end)), found in zip_longest(shots, text):
         xs = np.array([look[0] if look else np.nan for look in seen[a:b]])
         hold = window * np.array([HOLD if look and look[1] else LOOSE for look in seen[a:b]])
         if np.isnan(xs).all():
@@ -251,6 +289,8 @@ def path(seen: list, shots: list[tuple], window: float, early=False) -> list[tup
             if abs(x - cam) > free:
                 cam += float(np.clip(x - np.sign(x - cam) * free * 0.5 - cam, -step, step))
             out.append(cam)
+        if found and len(set(out)) == 1:
+            out = [beside(cam, found, window)] * len(out)
         out = np.convolve(np.pad(out, 2, mode="edge"), np.ones(5) / 5, "valid") if len(out) >= 5 else np.array(out)
         keys.append((start, float(out[0])))
         keys += [((a + k) / FPS, float(v)) for k, v in enumerate(out) if (a + k) / FPS > start]

@@ -88,6 +88,10 @@ class TestTimelineDiff(unittest.TestCase):
     def test_a_setting_of_the_whole_movie_is_not_repeated_for_each_clip(self):
         rows = self.edited(lambda tl: tl.update(size="180x320", fit="blur"))
         self.assertEqual([(r["path"], r["after"]) for r in rows], [("/size", "180x320"), ("/fit", "blur")])
+        tall = {**self.base, "size": "180x320", "fit": "crop", "video": [*self.base["video"][:2], {**self.base["video"][2], "fit": "auto"}]}
+        wide = {**self.base, "fit": "auto"}  # the last shot has that one from the movie now
+        for before, after in ((tall, wide), (wide, tall)):
+            self.assertEqual([r["path"] for r in self.rows(after, before)], ["/size", "/fit"])
 
     def test_title_cards_and_nested_values_name_the_changed_part(self):
         before = {**self.base, "video": [{"title": ["Spring", "2026"], "duration": 2}, *self.base["video"]]}
