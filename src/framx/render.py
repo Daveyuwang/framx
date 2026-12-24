@@ -22,7 +22,7 @@ import numpy as np
 from . import (__version__, caption_presets, edit, file_size, grade as colour_grade, kinetic, memory, records, sequence,
                sound, stabilize, taste, timeline, usage)
 from .edit import index_of
-from .storage import cache_dir, locked, record_path, write_json
+from .storage import cache_dir, link, locked, record_path, write_json
 from .media import attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, probe, sdr, square, video_input
 from . import auto_frame, captioning, film, follow, footage, hide, smooth, spoken_words, timeline_checks
 
@@ -1411,7 +1411,7 @@ def _encode(n: dict, out: Path, captioned: tuple[list, dict], draft: bool, repor
                 sequence.check_current(seq)
             if preview_frames and not silent:
                 try:
-                    os.link(part, out)
+                    link(part, out)
                 except FileExistsError:
                     raise ValueError("a range preview needs a new output file") from None
             else:

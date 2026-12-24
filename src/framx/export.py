@@ -473,7 +473,7 @@ def _project(out, rec, folder, *, draft=False):
             stills_dir.mkdir(exist_ok=True)
             for path in stills.values():
                 (Path(tmp) / path.name).replace(path)
-    for old in set(stills_dir.glob("*.png")) - set(stills.values()):
+    for old in set(stills_dir.glob("[!.]*.png")) - set(stills.values()):
         old.unlink()
     if not stills and stills_dir.is_dir():
         stills_dir.rmdir()

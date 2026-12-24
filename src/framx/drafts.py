@@ -30,14 +30,14 @@ def keep(rec: dict, start: str, changes: dict | None, save: dict | None = None):
             (folder / f"{start}.json").unlink(missing_ok=True)
         else:
             storage.write_json(folder / f"{start}.json", {"time": time.time(), "changes": changes, "save": save})
-        for old in folder.glob("*.json"):
+        for old in folder.glob("[!.]*.json"):
             if old.stem not in saves:
                 old.unlink()
 
 
 def _stored(rec: dict) -> dict:
     with storage.locked():
-        return {f.stem: json.loads(f.read_text()) for f in _folder(rec).glob("*.json")}
+        return {f.stem: json.loads(f.read_text()) for f in _folder(rec).glob("[!.]*.json")}
 
 
 def _continued(rec: dict):

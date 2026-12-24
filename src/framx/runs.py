@@ -380,7 +380,7 @@ def recent(n=12) -> list[dict]:
     if not rd.exists():
         return []
     metas = []
-    for p in sorted(rd.glob("*.json"), reverse=True)[:n]:
+    for p in sorted(rd.glob("[!.]*.json"), reverse=True)[:n]:
         try:
             m = LIVE[p.stem].meta if p.stem in LIVE else json.loads(p.read_text())
         except (OSError, ValueError):
@@ -860,11 +860,9 @@ def _record_chat_edit(before_rec: dict | None, before_output: str | None,
         return None
     clean_instr = " ".join(str(instruction or "").split())
     purpose = after.get("purpose") or before.get("purpose")
-    before_dur = (before_rec.get("timeline") or {}).get("duration")
-    after_dur = (after_rec.get("timeline") or {}).get("duration")
-    kept = after_dur if (after_dur and (before_dur is None or abs(after_dur - before_dur) >= 1.0)) else None
+    was, kept = ((rec.get("timeline") or {}).get("duration") for rec in (before_rec, after_rec))
     out_path = str(Path(after_output).expanduser().resolve())
-    props = habits.proposals(idx, ch["ops"], purpose, [], "", kept=kept,
+    props = habits.proposals(idx, ch["ops"], purpose, [], "", kept=kept, was=was,
                              after=after_rec, seconds=ch["seconds"], output=out_path,
                              source=src, instruction=clean_instr)
     entry = edit_log.log_chat_edit(out_path, src, purpose, before, after, ch, clean_instr, props)

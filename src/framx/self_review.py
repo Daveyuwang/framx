@@ -9,7 +9,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from . import media, render, review, review_agent, review_frames, revision, timeline
+from . import media, render, review, review_agent, review_frames, revision, storage, timeline
 from .edit import width
 from .records import fmt_clock
 
@@ -424,11 +424,11 @@ def _publish(p, out):
         try:
             for source, target in [*files, (movie, out)]:
                 media.check_cancel(p.run.cancel_event)
-                os.link(source, target)
-                written.append((source, target))
+                storage.link(source, target)
+                written.append((target, target.stat()))
         except BaseException:
-            for source, target in reversed(written):
-                if target.exists() and source.samefile(target):
+            for target, stat in reversed(written):
+                if target.exists() and os.path.samestat(target.stat(), stat):
                     target.unlink()
             raise
     render.remember_movie(record, rec)

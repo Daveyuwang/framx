@@ -50,7 +50,7 @@ def reopen(output) -> dict:
 def follow_renames():
     """Movies someone renamed get a record at their new name, so the library still lists them. Looks only for files of
     the same length in the folder each missing movie was in."""
-    lengths = {digest: int(length) for length, _, digest in (f.stem.partition("-") for f in render._movies().glob("*.json"))}
+    lengths = {digest: int(length) for length, _, digest in (f.stem.partition("-") for f in render._movies().glob("[!.]*.json"))}
     missing = {}
     for path in (storage.cache_dir() / "renders").glob("*.json"):
         try:
@@ -1103,8 +1103,8 @@ def log_review(out, rec, mine, body, fixes, *, final=None, instruction: str = ""
     note, instruction = (" ".join(str(x or "").split()) for x in (body.get("note"), instruction))
     before, source = rec["settings"], saved.get("source")
     props = habits.proposals(index(source) if source else None, learned["ops"], before.get("purpose"), fixes, note,
-                             kept=saved["timeline"]["duration"], after=saved, seconds=learned["seconds"], output=out,
-                             source=source, instruction=instruction)
+                             kept=saved["timeline"]["duration"], was=rec["timeline"]["duration"], after=saved,
+                             seconds=learned["seconds"], output=out, source=source, instruction=instruction)
     entry = {"output": out, "source": rec.get("source"), "purpose": before.get("purpose"), "before": before,
              "after": mine["settings"], **own, "note": note, "proposals": props}
     if final:

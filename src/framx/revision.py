@@ -5,7 +5,6 @@ checksums to recognise identical pictures, and RGB tiles to localise visible edi
 treating every H.264 prediction error as a new edit.
 """
 import json
-import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -17,7 +16,7 @@ from typing import NamedTuple
 
 import numpy as np
 
-from . import captioning, media, partial, render
+from . import captioning, media, partial, render, storage
 
 RATE = 48_000
 BLOCK = 960  # 20 ms
@@ -614,7 +613,7 @@ def export_ab(result, output):
     with TemporaryDirectory(dir=dest.parent) as folder:
         movie = Path(folder) / "review.mp4"
         render._encode(cut, movie, captioning.caption_cues(cut, []), False)
-        os.link(movie, dest)
+        storage.link(movie, dest)
     return str(dest)
 
 

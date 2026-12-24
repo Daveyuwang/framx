@@ -526,14 +526,13 @@ class TestGroundedEditorialMemory(IsolatedTestCase):
         self.assertEqual(m_ref["digest"]["snap"], "beats")
         self.assertEqual(m_ref["digest"]["clips"], 2)
 
-        # Saving a review on a non-speech montage still proposes length learning.
-        st = review.state(str(montage))
-        saved = review.save(str(montage), {
-            "version": str(st["version"]),
-            "clips": [{"i": 0, "in": 0.0, "out": 1.5}, {"i": 1, "in": 1.6, "out": 3.0}],
-            "settings": {**st["settings"], "captions": False},
-        }, threading.Lock())
-        self.assertTrue(any(p.get("field") == "length" for p in saved["proposals"]))
+        # A review that changes the length offers to keep it, also of a montage without speech. One that leaves it alone does not.
+        for clips, offered in (([{"i": 0}, {"i": 1}], False), ([{"i": 0, "in": 0.0, "out": 1.5}, {"i": 1, "in": 1.6, "out": 2.8}], True)):
+            st = review.state(str(montage))
+            saved = review.save(str(montage), {"version": str(st["version"]), "clips": clips, "overlays": [],
+                                               "settings": {**st["settings"], "captions": False, "size": "360x640" if not offered else "640x360"}},
+                                threading.Lock())
+            self.assertEqual(any(p.get("field") == "length" for p in saved["proposals"]), offered, saved["proposals"])
 
     def test_external_video_import_as_reference(self):
         import subprocess

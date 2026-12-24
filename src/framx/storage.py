@@ -1,8 +1,10 @@
 """The files framx keeps on this Mac: where they live, the lock its processes share, and JSON that is replaced in one step."""
+import errno
 import fcntl
 import hashlib
 import json
 import os
+import shutil
 import tempfile
 import threading
 import time
@@ -66,6 +68,21 @@ def write_json(path: Path, obj, *, compact=False):
         tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def link(source, target):
+    """Put a finished file at `target` too, never over a file that is there. Drives without hard links, such as exFAT, get a copy."""
+    try:
+        os.link(source, target)
+    except OSError as err:
+        if err.errno not in (errno.ENOTSUP, errno.EPERM, errno.ENOSYS, errno.EXDEV):
+            raise
+        open(target, "xb").close()
+        try:
+            shutil.copy2(source, target)
+        except BaseException:
+            Path(target).unlink(missing_ok=True)
+            raise
 
 
 def made(target: Path, make, room: float) -> Path:

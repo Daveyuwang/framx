@@ -805,15 +805,15 @@ class TestHeadless(IsolatedTestCase):
         self.assertFalse(list(self.root.glob("first cut*")))
 
     def test_collision_during_publish_preserves_other_writers_file(self):
-        from framx import delivery
-        real = delivery._new_file
+        from framx import storage
+        real = storage.link
 
         def write(src, dst):
             if dst.name == self.out.name:
                 dst.write_text("mine")
             return real(src, dst)
 
-        with mock.patch.object(delivery, "_new_file", side_effect=write):
+        with mock.patch.object(storage, "link", side_effect=write):
             with self.assertRaises(FileExistsError):
                 headless.edit_video(self.out, video=self.video)
         self.assertEqual(self.out.read_text(), "mine")

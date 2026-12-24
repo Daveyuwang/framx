@@ -1,11 +1,9 @@
 """Publish a new, editable movie only after its picture and audio streams can be decoded."""
-import errno
 import json
 import os
 from pathlib import Path
 import re
 import shlex
-import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 from urllib.parse import quote
@@ -127,21 +125,6 @@ def _decode(movie, n, cancel, info):
     return {**info, "frames": int(counts[-1]), "bytes": movie.stat().st_size}
 
 
-def _new_file(source, target):
-    try:
-        os.link(source, target)  # one filesystem, exclusive and atomic
-    except OSError as exc:
-        if exc.errno not in (errno.ENOTSUP, errno.EPERM, errno.ENOSYS):
-            raise
-        # Some removable drives cannot hardlink. Never replace a file another process created.
-        with source.open("rb") as src, target.open("xb") as dst:
-            try:
-                shutil.copyfileobj(src, dst)
-            except BaseException:
-                target.unlink(missing_ok=True)
-                raise
-
-
 def check_sidecars(value):
     if value not in ("all", "srt", "none"):
         raise ValueError("sidecars must be all, srt or none.")
@@ -164,7 +147,7 @@ def _publish(movie, out, record, result, previous, diff, edits, sidecars):
     try:
         for src in files:
             target = out.parent / src.name
-            _new_file(src, target)
+            storage.link(src, target)
             created.append((target, target.stat()))
         saved.update(output=str(out), mtime=out.stat().st_mtime_ns)
         if previous:

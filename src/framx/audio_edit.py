@@ -7,7 +7,7 @@ import tempfile
 
 import numpy as np
 
-from . import delivery, edit, media, sound, timeline
+from . import delivery, edit, media, sound, storage, timeline
 
 FORMATS = {".wav": lambda samples: ["-c:a", "pcm_s24le"], ".flac": lambda samples: ["-c:a", "flac"],
            ".m4a": lambda samples: sound.aac(samples, "192k"), ".mp3": lambda samples: ["-c:a", "libmp3lame", "-b:a", "192k"]}
@@ -111,6 +111,6 @@ def deliver(path, output, info, version, gaps, settings, clean, target, dry_run,
         stats.update(loudness=loud, peak=peak)
         delivery.version(path, version)
         media.check_cancel(cancel)
-        os.link(staged, output)
+        storage.link(staged, output)
     result.update(status="ready", media=meta, duration=round(length, 6), version=delivery.version(output), audio=stats)
     return result

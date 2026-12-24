@@ -33,10 +33,10 @@ def ask(purpose: str | None, ops: list[dict]) -> dict | None:
 
 
 def proposals(idx: edit.Index | None, ops: list[dict], purpose: str | None, fixes: list[dict], note: str,
-              kept: float | None = None, *, after: dict | None = None, seconds: dict | None = None,
+              kept: float | None = None, *, was: float | None = None, after: dict | None = None, seconds: dict | None = None,
               output: str | None = None, source: str | None = None, instruction: str = "") -> list[dict]:
-    """What the user may want remembered from one review: settings they changed, the length of their version,
-    names they spelled, their note, and concrete revision or reference-cut examples."""
+    """What the user may want remembered from one review: settings they changed, the length of their version where it is not
+    what it was, names they spelled, their note, and concrete revision or reference-cut examples."""
     out = []
     for op in (o for o in ops if o["op"] == "set"):
         f, v = op["field"], op["to"]
@@ -53,7 +53,7 @@ def proposals(idx: edit.Index | None, ops: list[dict], purpose: str | None, fixe
         if (f in (*taste.DEFAULTABLE, "title_style", "card") or f in ("music", "duck") and v is not None
                 or f in ("reframe", "music_fade", "snap") and v):
             out.append({"kind": "defaults", "field": f, "value": v, "purpose": purpose})
-    if kept:
+    if kept and (was is None or abs(kept - was) >= min(1, .05 * was)):
         out.append({"kind": "defaults", "field": "length", "value": round(kept, 1), "purpose": purpose})
     for x in fixes:
         term = x["term"] if "term" in x else (taste.spelling(idx, x["k"], x["w"]) if idx else None)

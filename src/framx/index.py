@@ -1002,7 +1002,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
         info = probe(src, cancel=cancel)
         version_file = out / "version"
         if (version_file.read_text() if version_file.exists() else "") != str(VERSION):
-            for f in out.glob("*.json"):
+            for f in out.glob("[!.]*.json"):
                 if f.name != "fixes.json":
                     f.unlink()
             version_file.write_text(str(VERSION))

@@ -1,6 +1,5 @@
 """Sound: the mix a timeline asks for (placement, gains, fades, ducking under voices, loudness), and what a
 piece of music is made of (tempo, beats, bars, sections), so an agent that cannot hear can cut to it."""
-import errno
 import fcntl
 import functools
 import hashlib
@@ -17,7 +16,7 @@ import numpy as np
 
 from . import timeline, usage
 from .edit import Index
-from .storage import cache_dir, write_json
+from .storage import cache_dir, link, write_json
 from .media import capture, check_cancel, ffmpeg
 
 RATE = 48000   # the mix
@@ -632,13 +631,9 @@ PREVIEW_CACHE_BYTES = 1024**3
 def _link_pcm(source, dest):
     """A private path remains readable after another preview evicts the shared cache entry."""
     try:
-        os.link(source, dest)
+        link(source, dest)
     except FileExistsError:
         pass  # the caller already holds this mix revision
-    except OSError as err:
-        if err.errno != errno.EXDEV:
-            raise
-        shutil.copyfile(source, dest)
 
 
 def _prune_pcm(cache):

@@ -40,7 +40,7 @@ def _looks(path, start, end, folder, cancel) -> tuple[list, list, np.ndarray]:
                        f"{folder}/%d.jpg", "-map", "[small]", "-fps_mode", "passthrough", "-f", "rawvideo", "-"], cancel=cancel)
     if r.returncode:
         raise RuntimeError(f"ffmpeg could not read {path.name}: {r.stderr.decode(errors='replace')[-300:]}")
-    files = sorted(folder.glob("*.jpg"), key=lambda file: int(file.stem))
+    files = sorted(folder.glob("[!.]*.jpg"), key=lambda file: int(file.stem))
     return [start + int(file.stem) / 1000 for file in files], files, _edges(np.frombuffer(r.stdout, np.uint8).reshape(-1, h // 2, w // 2))
 
 
