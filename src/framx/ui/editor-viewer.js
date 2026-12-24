@@ -115,6 +115,7 @@ export function createViewer(context, studio) {
   }
 
   // ----- timeline & playback sync -----
+  let fillLines = null; // puts the lines of the captions on their track
   function drawTimeline() { studio.shell.keepPlace("timeline", fillTimeline); }
 
   function fillTimeline() {
@@ -191,6 +192,8 @@ export function createViewer(context, studio) {
     });
     ui.span = out.span;
     ui.timeline = studio.layout.apply(out.derived);
+    fillLines = out.drawLines;
+    drawLines();
     studio.stage.sync();
     drawTime();
     ui.tlDrawn = out.tlDrawn;
@@ -199,6 +202,8 @@ export function createViewer(context, studio) {
     drawPlayhead();
     drawPassageTimes();
   }
+
+  function drawLines() { fillLines?.(ui.timeline); }
 
   function drawPassageTimes() {
     if (!ui.timeline) return;
@@ -400,7 +405,7 @@ export function createViewer(context, studio) {
   }
 
   return {
-    drawPassageTimes, drawPlayhead, drawStage, drawTime, drawTimeline, editAtPlayhead, follow,
+    drawLines, drawPassageTimes, drawPlayhead, drawStage, drawTime, drawTimeline, editAtPlayhead, follow,
     openDraftPreview, seekPassage, seekTimeline, selectPassage, showPassage, showPlayhead, showSetting,
     syncTrackSelection,
   };

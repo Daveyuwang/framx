@@ -2,6 +2,7 @@
 import { tx } from "./i18n.js";
 import { caption, clock, h, mins, plural, secs } from "./api.js";
 import { deriveTimeline, hasSourceRange, lead, said } from "./draft.js";
+import { speechCues } from "./stage-geometry.js";
 import { countsMinutes, tickSpacing } from "./timeline-edit.js";
 
 const TRACK_H = 40;
@@ -72,7 +73,7 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
   let segs = [];
   let total = 0;
   let allRough = false;
-  let derived = null;
+  let derived = null, drawLines = null;
 
   if (clip && draft) {
     derived = deriveTimeline(clip, draft);
@@ -173,11 +174,11 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
         }, label));
       }
     }
-    if (derived.cues.length) {
+    const lines = (timeline) => draft.set.captions ? speechCues(clip, draft, timeline) : timeline.cues; // as the picture shows them
+    if (lines(derived).length) {
       const C = lane("CC", tx("ui.captions"), true, tx("timeline.captionsTrackCc"));
-      for (const [s, e, text] of derived.cues) {
-        C.el.append(h("span", { class: "clip c", title: text, style: box(s, e - s) }, caption(text, (e - s) * pxPerSec - 12)));
-      }
+      drawLines = (timeline) => C.el.replaceChildren(...lines(timeline).map(([s, e, text]) =>
+        h("span", { class: "clip c", title: text, style: box(s, e - s) }, caption(text, (e - s) * pxPerSec - 12))));
     }
     if (derived.subtitles.length) {
       const S = lane("ST", tx("ui.subtitles"), false, tx("timeline.subtitlesTrackSt"));
@@ -368,7 +369,7 @@ export function renderTimeline({ container, clip, draft, live, plan, picks, show
     void scroller.offsetWidth;
     for (const [v, style] of growing) Object.assign(v.style, style);
   }
-  return { span, tlDrawn: clip ? 0 : segs.length, derived };
+  return { span, tlDrawn: clip ? 0 : segs.length, derived, drawLines };
 }
 
 // What the bar above the tracks says beside the transport: clip count, target, and live-edit progress.

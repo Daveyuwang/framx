@@ -245,10 +245,13 @@ with tempfile.TemporaryDirectory() as root:
       await page.getByRole("tab",{name:"Inspector",exact:true}).click();
       assert.equal(await line.inputValue(),"Thank you");
       await button("Discard").click();
-      // After a cut the live picture has the caption lines that framx writes for it. Capitals tell them from the page's own.
+      // After a cut the live picture and the track have the caption lines that framx writes for it. Capitals tell them from the page's own.
+      let written;
       await page.route("**/layout",async route=>{
         const answer=await (await route.fetch()).json();
         for (const [,,,words] of answer.cues) for (const word of words) word.w=word.w.toUpperCase();
+        for (const cue of answer.cues) cue[2]=cue[2].toUpperCase();
+        written=answer.cues.map(cue=>cue[2]);
         await route.fulfill({json:answer});
       });
       await passages.first().hover();
@@ -256,6 +259,9 @@ with tempfile.TemporaryDirectory() as root:
       await page.evaluate(()=>document.activeElement.blur());
       for (const key of ["[","[",...Array(9).fill("Shift+ArrowRight")]) await page.keyboard.press(key);
       await page.waitForFunction(()=>/^[^a-z]+$/.test(document.querySelector('[data-layer="cue"] .layer-content')?.textContent));
+      const track=await page.locator('[data-lane="CC"] .clip').evaluateAll(lines=>lines.map(line=>line.title));
+      assert.ok(track.length>1);
+      assert.deepEqual(track,written);
       await page.unroute("**/layout");
       const home=await (await page.request.get(new URL("/api/home",url).href)).json();
       const retimed=home.clips.find(c=>c.name==="Retimed.mp4");

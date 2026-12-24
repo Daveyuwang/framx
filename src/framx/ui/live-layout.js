@@ -43,6 +43,7 @@ export function createLayout({ draft, el, server, shell, ui }, studio) {
     ui.timeline = laidOut(st, draft(), plain, laid);
     studio.stage.sync();
     studio.viewer.drawTime();
+    studio.viewer.drawLines();
     if (framed && ui.sideTab === "clip" && !el.side.contains(document.activeElement)) studio.assistant.drawSide();
   }
 
