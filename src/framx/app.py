@@ -136,7 +136,7 @@ def clip(cid: str) -> dict:
     return found
 
 
-def clip_state(cid: str) -> dict:
+def clip_state(cid: str, start: str | None = None) -> dict:
     c = clip(cid)
     review.reopen(c["output"])
     st = review.state(c["output"])
@@ -149,7 +149,7 @@ def clip_state(cid: str) -> dict:
     check = checks.latest(review.record_path(c["output"]), version) if str(Path(c["output"]).stat().st_mtime_ns) == version else None
     st.update(library=storage.library_overrides(), id=cid, version=version, check=check,
               source_id=first["source_id"] if first else None, runs=runs.for_output(c["output"]))
-    return drafts.attach(st, review.record(c["output"]))
+    return drafts.attach(st, review.record(c["output"]), start)
 
 
 NAMING = threading.Lock()
@@ -415,8 +415,8 @@ class App:
         self._waiters: dict[tuple[str, str], tuple[threading.Event, float]] = {}
         self._published = False
 
-    def edit_state(self, cid):
-        return self.sources.attach(clip_state(cid))
+    def edit_state(self, cid, start=None):
+        return self.sources.attach(clip_state(cid, start))
 
     def media_entry(self, path):
         return {"path": path, "name": Path(path).name, "media_id": self.sources.register(path), **picked(path)}
@@ -887,7 +887,7 @@ def handler(app: App):
                     return self.send_json(app.version_jobs.start(clip(rid)["output"], body))
                 c = clip(rid)
                 if sub is None:
-                    return self.send_json({**app.edit_state(rid), "reviewing": app.reviewing(rid, query.get("eid", [None])[0])})
+                    return self.send_json({**app.edit_state(rid, query.get("start", [None])[0]), "reviewing": app.reviewing(rid, query.get("eid", [None])[0])})
                 if sub == "card" and not post:
                     from .mcp_app import review_card_payload
                     return self.send_json(review_card_payload(c["output"], scrub=query.get("scrub") == ["1"], local=True))

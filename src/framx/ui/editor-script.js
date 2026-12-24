@@ -22,7 +22,7 @@ export function createScript(context, studio) {
       ? document.activeElement.closest?.('[role="tab"]')?.dataset.tab
       : null;
     ui.nowWord = ui.nowRow = null;
-    studio.shell.keepScroll("script", () => {
+    studio.shell.keepPlace("script", () => {
       const hasWords = studio.shell.scriptHasWords();
       const scriptName = hasWords ? tx("ui.clipScript") : tx("ui.clips");
       el.script.setAttribute("aria-label", scriptName);

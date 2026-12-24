@@ -36,6 +36,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     reviewing: false, // an agent waits for this review to end
   };
   const session = { hist: null, listening: null, preview: null };
+  let peers; // the other tabs that have this clip open
+  const tellTabs = (data) => peers?.postMessage(data);
   const ui = {
     scriptTab: null, sideTab: "assistant", prevSideTab: "assistant", pane: null, selected: null, selectedAudio: null, selectedOverlay: null, selectedSubtitle: null,
     query: "", busy: null, checking: null, checkError: null, shown: null, revealTimer: null, flash: null,
@@ -68,6 +70,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   const proposal = createProposal(shell, (result, firstCut) => {
     const st = result.state;
     server.clip = st;
+    tellTabs({ saved: true });
     studio.project.openDraft();
     if (!firstCut) { ui.request = ""; ui.askShot = null; ui.notes = []; }
     server.changes = result.cost ? result : null;
@@ -415,7 +418,6 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   const onLeave = (e) => { if (!keeper.safe(true)) e.preventDefault(); };
   const onHide = () => { if (document.hidden) keeper.flush(true); };
 
-  let peers;
   function teardown() {
     studio.assets.dispose();
     studio.stage.dispose();
@@ -444,7 +446,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     drawDraft, editSaved, el, firstReview, focusBtn, goTo, isCurrent, keeper, kind, mtabs, mutate, nowTime, numberValue,
     playBtn, previewDraft, proposal, savedChip, seek, sentenceAudio, server, session, shell, source,
     sourceLine, sourceMonitor, sourceTime, stageNote, stepHistory, tlBody, tlInfo, togglePlay, toggleViewer,
-    totalTime, transport, ui, unsaved, versionExport, video, views,
+    tellTabs, totalTime, transport, ui, unsaved, versionExport, video, views,
   };
   studio.project = createProject(context, studio);
   studio.shell = createShell(context, studio);
@@ -528,7 +530,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       const started = performance.now();
       peers.onmessage = ({ data }) => {
         if (!isCurrent() || !shell.isConnected || server.clipId !== id) return;
-        if (data.request) {
+        if (data.saved) (dirty() ? studio.project.findNewest() : studio.project.loadClip(id)).catch(() => {});
+        else if (data.request) {
           // A different review can have its own waiting agent. Never redirect its Done action.
           const matches = data.eid === window.__framxEid && data.version === server.clip.version;
           if (matches) window.focus();

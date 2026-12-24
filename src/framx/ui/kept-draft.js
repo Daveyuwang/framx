@@ -123,11 +123,17 @@ export function createKeeper({ server, session }, onFail) {
     return last;
   }
 
+  // A save in another tab clears the changes stored for the version both had open. Store the ones made here again.
+  function again() {
+    sent = "";
+    return flush();
+  }
+
   // Whether leaving loses nothing. Closing the page cuts off a large request that is still on its way.
   function safe(closing = false) {
     flush(closing);
     return !failed && (!closing || stored === sent || sent.length < SMALL);
   }
 
-  return { add, flush, leave, note, offer: () => offer, open, safe };
+  return { add, again, flush, leave, note, offer: () => offer, open, safe };
 }

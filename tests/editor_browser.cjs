@@ -277,21 +277,44 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     // It renders again while the page is open, so a save would drop its version.
     await agentRenders();
     await button("Save and render").click();
-    await note.getByText("The agent made a new version while you were editing. Your changes are not in it.").waitFor();
+    await note.getByText("This video got a new version while you were editing. Your changes are not in it.").waitFor();
     await button("Open it with my changes").click();
     await titles.getByText("Set").waitFor();
     assert.deepEqual([await clips.count(), await note.isVisible()], [2, false]);
 
+    // So does one the user saves in another tab, which clears the changes stored for the version both had open.
+    await button("Discard").click();
+    while (await stored(clip.split("/").at(-1))) await page.waitForTimeout(50);
+    const other = await ctx.newPage();
+    await other.goto(root + "#" + clip);
+    await other.locator("button.clip.v").first().waitFor();
+    await clips.first().focus();
+    await page.keyboard.press("Delete");
+    assert.equal(await clips.count(), 2);
+    await other.locator("button.clip.t").first().focus();
+    await other.keyboard.press("Delete");
+    await other.getByRole("button", { name: "Save and render", exact: true }).click();
+    await note.getByText("This video got a new version while you were editing. Your changes are not in it.").waitFor();
+    assert.deepEqual([await clips.count(), await titles.count()], [2, 1]);
+    await button("Open it with my changes").click();
+    await titles.first().waitFor({ state: "detached" });
+    assert.deepEqual([await clips.count(), await note.isVisible()], [2, false]);
+    await button("Save and render").click();
+    await other.waitForFunction(() => document.querySelectorAll("button.clip.v").length === 2); // without changes of its own it follows
+    await other.close();
+
     // Without the changes, the newest version opens as the agent made it.
+    await clips.first().focus();
+    await page.keyboard.press("Delete");
     await agentRenders();
     await button("Save and render").click();
-    await note.getByText("The agent made a new version while you were editing. Your changes are not in it.").waitFor();
+    await note.getByText("This video got a new version while you were editing. Your changes are not in it.").waitFor();
     await button("Discard").click();
     await titles.getByText("Go").waitFor();
     assert.deepEqual([await clips.count(), await note.isVisible()], [3, false]);
 
     const versions = page.locator('[data-sec="versions"]');
-    await versions.getByText("3, unsaved changes").waitFor();
+    await versions.getByText("5, unsaved changes").waitFor();
     await versions.locator("summary").click();
     await versions.locator('[data-save="v1"]').getByText(/^Unsaved changes here. Last edited: Today/).waitFor();
     await sizes();

@@ -19,7 +19,7 @@ export function createAssistant(context, studio) {
       : null;
     const previous = oldHead?.querySelector('[aria-selected="true"], [aria-pressed="true"]')?.dataset.tab;
     const tabId = tab === "checks" ? "tab-checks" : (SIDE_TABS.find(([v]) => v === tab)?.[2] || "tab-assistant");
-    studio.shell.keepScroll("side", () => {
+    studio.shell.keepPlace("side", () => {
       const pane = h("div", {
         class: previous && tab !== previous ? "pane panel-enter" : "pane",
         id: "side-panel",

@@ -299,7 +299,7 @@
   "shell.changedOutsideFramxAfterRenderingAsk": "渲染后文件在 framx 外被修改。保存前，请让智能体接纳此次改动。",
   "shell.changedOutsideFramxToAnotherLength": "文件在 framx 外更改了时长或尺寸。请让智能体重新渲染。",
   "shell.changedOutsideFramxAfterRenderingSave": "渲染后文件在 framx 外被修改（{0}）。保存或还原时会丢失此改动。",
-  "shell.theAgentMadeANewVersion": "你编辑时，智能体生成了新版本，其中没有你的改动。",
+  "shell.thereIsANewVersion": "你编辑时，这个视频有了新版本，其中没有你的改动。",
   "shell.openItWithMyChanges": "打开新版并加上我的改动",
   "shell.yourUnsavedChangesAreNotIn": "{0} 上有未保存的改动，这一版还没有。最后编辑于{1}。",
   "shell.addToThisVersion": "加到这一版",

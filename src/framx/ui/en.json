@@ -299,7 +299,7 @@
   "shell.changedOutsideFramxAfterRenderingAsk": "Changed outside framx after rendering. Ask the agent to adopt that change before you save here.",
   "shell.changedOutsideFramxToAnotherLength": "Changed outside framx to another length or size. Ask the agent to render it again.",
   "shell.changedOutsideFramxAfterRenderingSave": "Changed outside framx after rendering ({0}). Save and Revert render it without that change.",
-  "shell.theAgentMadeANewVersion": "The agent made a new version while you were editing. Your changes are not in it.",
+  "shell.thereIsANewVersion": "This video got a new version while you were editing. Your changes are not in it.",
   "shell.openItWithMyChanges": "Open it with my changes",
   "shell.yourUnsavedChangesAreNotIn": "Your unsaved changes on {0} are not in this version. Last edited: {1}.",
   "shell.addToThisVersion": "Add to this version",

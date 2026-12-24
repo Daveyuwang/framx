@@ -161,7 +161,7 @@ export function createShell(context, studio) {
 
   // An agent went on from the version the user was changing. Its picture does not have those changes.
   function carryNote() {
-    if (ui.newer) return [tx("shell.theAgentMadeANewVersion"), [tx("shell.openItWithMyChanges"), () => studio.project.openNewest(true)]];
+    if (ui.newer) return [tx("shell.thereIsANewVersion"), [tx("shell.openItWithMyChanges"), () => studio.project.openNewest(true)]];
     const leftOut = ({ lost, on }) => tx("shell.someChangesDoNotFit", lost.join(", "), on);
     if (ui.leftOut) return [leftOut(ui.leftOut), [tx("ui.close"), () => { ui.leftOut = null; updateStageNote(); }]];
     const offer = keeper.offer();
@@ -302,16 +302,24 @@ export function createShell(context, studio) {
     } catch (err) { if (shell.isConnected) toast(err.message, true); }
   }
 
-  function keepScroll(pane, fill) {
-    const old = el[pane].querySelector(".pane");
-    const top = old ? old.scrollTop : 0;
+  // Drawing a pane again keeps where it is scrolled to. For someone on the keyboard, what takes the place of the control
+  // in use gets the focus. After a click it stays free, and Space plays the video.
+  function keepPlace(pane, fill) {
+    const root = el[pane], top = root.querySelector(".pane")?.scrollTop || 0, was = root.querySelector(":focus-visible");
+    const name = (x) => x.dataset.editTrack || x.dataset.field || x.getAttribute("aria-label") || (x.closest("label") || x).textContent;
+    const alike = () => [...root.querySelectorAll(was.localName)].filter((x) => name(x) === name(was));
+    const place = was ? alike().indexOf(was) : -1;
     fill();
-    const now = el[pane].querySelector(".pane");
+    const now = root.querySelector(".pane");
     if (now) now.scrollTop = top;
+    if (!was || was.isConnected) return;
+    const next = alike()[place] || alike().at(-1);
+    next?.focus({ preventScroll: true });
+    if (next && was.selectionStart != null) next.setSelectionRange(was.selectionStart, was.selectionEnd);
   }
 
   return {
-    buildSideHead, drawAll, drawSideTabs, drawTabs, drawTop, hasScriptPane, keepScroll, scriptHasWords,
+    buildSideHead, drawAll, drawSideTabs, drawTabs, drawTop, hasScriptPane, keepPlace, scriptHasWords,
     tabs, toggleReference, updateStageNote,
   };
 }

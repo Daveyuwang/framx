@@ -3,7 +3,7 @@ import { ACTIVE, api, go, h, icon, plural, toast, when } from "./api.js";
 import { buildSaveBody } from "./draft.js";
 
 export function createProject(context, studio) {
-  const { calm, dirty, draft, el, firstReview, isCurrent, keeper, kind, server, shell, ui } = context;
+  const { calm, dirty, draft, el, firstReview, isCurrent, keeper, kind, server, shell, tellTabs, ui } = context;
   let clipSeq = 0, retrying = false;
 
   function listen(from) {
@@ -146,11 +146,11 @@ export function createProject(context, studio) {
     ui.revealTimer = setTimeout(reveal, 420);
   }
 
-  async function loadClip(cid, draw = true, rethrow = false) {
+  async function loadClip(cid, draw = true, rethrow = false, start = "") {
     const seq = ++clipSeq;
     try {
-      const eid = window.__framxEid;
-      const st = await api(`clips/${cid}${eid ? `?eid=${encodeURIComponent(eid)}` : ""}`);
+      const query = new URLSearchParams(Object.entries({ eid: window.__framxEid, start }).filter(([, v]) => v));
+      const st = await api(`clips/${cid}${query.size ? `?${query}` : ""}`);
       if (seq !== clipSeq || !shell.isConnected || !isCurrent()) return;
       // A late clip or done event must never reset a draft edited while the request was in flight.
       if (draw && (dirty() || ui.busy)) return;
@@ -186,7 +186,7 @@ export function createProject(context, studio) {
 
   async function openNewest(withChanges) {
     if (ui.busy || !await keeper.flush()) return;
-    await loadClip(server.clipId, false);
+    await loadClip(server.clipId, false, false, withChanges ? server.clip.timeline_id : "");
     if (withChanges && keeper.offer()?.fits) addWaiting();
     else studio.shell.drawAll();
   }
@@ -195,6 +195,8 @@ export function createProject(context, studio) {
   async function findNewest() {
     const { version } = await api(`clips/${server.clipId}`);
     ui.newer = version !== server.clip.version;
+    if (ui.newer) await keeper.again();
+    studio.shell.updateStageNote();
   }
 
   async function loadTranscript() {
@@ -266,6 +268,7 @@ export function createProject(context, studio) {
       const r = await api(`clips/${server.clipId}/save`, { ...body, version: server.clip.version, check: andCheck, eid: window.__framxEid || null });
       if (!shell.isConnected) return;
       server.clip = r.state;
+      tellTabs({ saved: true });
       openDraft();
       server.changes = r;
       offer = !andCheck && !!r.proposals?.length;
@@ -306,6 +309,7 @@ export function createProject(context, studio) {
       const r = await api(`clips/${server.clipId}/revert`, { id: revId });
       if (!shell.isConnected) return;
       server.clip = r.state;
+      tellTabs({ saved: true });
       const restored = openDraft();
       server.changes = null;
       studio.checks.loadPreview(r.state);
@@ -362,7 +366,7 @@ export function createProject(context, studio) {
   }
 
   return {
-    addWaiting, apply, attachRun, cancel, candidateSwitch, clipCuts, listen, loadClip, loadTranscript, noteCandidate, openDraft, openNewest,
+    addWaiting, apply, attachRun, cancel, candidateSwitch, clipCuts, findNewest, listen, loadClip, loadTranscript, noteCandidate, openDraft, openNewest,
     picked, retryButton, revertTo, saveEdit, showChanges, shownPicks,
   };
 }

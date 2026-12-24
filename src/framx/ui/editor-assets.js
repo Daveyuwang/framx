@@ -237,7 +237,7 @@ export function createAssets(context,studio) {
       h("button",{type:"button",class:"quiet icon","aria-label":tx("assets.hideAssets"),title:tx("assets.hideAssets"),onclick:()=>fold(true)},icon("left")));
     const panel=h("div",{class:"pane"});
     el.script.setAttribute("aria-label",tx("ui.assets"));
-    studio.shell.keepScroll("script",()=>{el.script.replaceChildren(head,panel);fill(panel);});
+    studio.shell.keepPlace("script",()=>{el.script.replaceChildren(head,panel);fill(panel);});
   }
 
   function destination(e) {

@@ -53,6 +53,15 @@ class TestDrafts(SessionTestCase):
         self.assertIsNone(saved["draft"])
         self.assertFalse(any("draft" in save for save in saved["history"]))
 
+    def test_a_page_can_take_its_own_along_when_another_tab_saved_since(self):
+        first = self.page(self.trip)
+        self.keep(first, self.changes)
+        self.studio(self.trip, clips=[{"i": 0}, {"i": 1, "in": 0, "out": 1}])
+        self.keep(first, self.changes)  # the save cleared them, and the page that still has them open stores them again
+        self.assertNotIn("waiting", self.page(self.trip))  # to other pages this version is what the user decided on
+        mine = self.page(self.trip, f"?start={first['timeline_id']}")["waiting"]
+        self.assertEqual([mine["on"], mine["changes"]], ["v1", self.changes])
+
     def test_they_are_offered_on_what_agents_made_since_until_the_user_decides(self):
         rendered = lambda text, **by: render.render_timeline({**self.timeline, "overlays": [{"text": text, "start": 0, "end": 2}]}, self.trip, **by)
         on = lambda movie: self.page(movie).get("waiting", {}).get("on")

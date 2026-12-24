@@ -115,9 +115,19 @@ async function workflow(browser,width,colorScheme,zh) {
       await page.keyboard.press("Delete");
       assert.equal(await items.count(),count-1,track);
       if(count>1) assert.ok(await items.first().evaluate(el=>el===document.activeElement),"The item in its place has the focus");
-      await act(undo);
+      await page.keyboard.press("Meta+z");
       assert.equal(await items.count(),count,track);
+      if(count>1) assert.ok(await items.first().evaluate(el=>el===document.activeElement),"Undo leaves the focus on the timeline");
     }
+    const shape=page.getByLabel(zh?"画幅":"Shape",{exact:true}), first=await shape.inputValue();
+    await page.locator('[data-sec="format"] summary').focus();
+    await page.keyboard.press("Enter");
+    await page.waitForFunction(()=>JSON.parse(localStorage.getItem("framx.inspector"))?.format);
+    await page.keyboard.press("Tab");
+    await shape.selectOption("1080x1080");
+    assert.ok(await shape.evaluate(el=>el===document.activeElement),"The shape menu keeps the focus");
+    await page.keyboard.press("Meta+z");
+    assert.equal(await shape.inputValue(),first);
     // A clicked item goes too, also after a jump to the next cut. The next press leaves the rest alone.
     await video.nth(1).click();
     await page.locator(".transport button").last().click();

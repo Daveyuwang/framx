@@ -116,7 +116,9 @@ export function createViewer(context, studio) {
   }
 
   // ----- timeline & playback sync -----
-  function drawTimeline() {
+  function drawTimeline() { studio.shell.keepPlace("timeline", fillTimeline); }
+
+  function fillTimeline() {
     views.hidden = !server.clip || !draft()?.clips.length || shell.classList.contains("focus-view");
     tlBody.hidden = ui.shots && !views.hidden;
     board.root.hidden = !tlBody.hidden;

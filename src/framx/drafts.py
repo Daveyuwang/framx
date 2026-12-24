@@ -64,8 +64,11 @@ def _continued(rec: dict):
         maker = rec.get("by")
 
 
-def waiting(rec: dict) -> tuple[dict, dict, dict] | None:
-    """Changes to an earlier version that no later one has: the record of its movie, the version and the draft."""
+def waiting(rec: dict, start: str | None = None) -> tuple[dict, dict, dict] | None:
+    """Changes to an earlier version that no later one has: the record of its movie, the version and the draft. A page that
+    still had the version `start` open asks for its own, also when the user saved another since, in another tab."""
+    if start:
+        return next(((rec, save, kept) for save in rec.get("history") or [] if timeline_id(save) == start and (kept := _stored(rec).get(start))), None)
     here = {rec["output"]}
     for origin, save in _continued(rec):
         here.add(origin["output"])
@@ -82,7 +85,7 @@ def settle(rec: dict):
                             {**kept, "settled": [*kept.get("settled", ()), rec["output"]]})
 
 
-def attach(state: dict, rec: dict) -> dict:
+def attach(state: dict, rec: dict, start: str | None = None) -> dict:
     """Give the page the draft of the version it opens, mark the earlier versions that have one, and hand over changes
     that an agent's newer version lacks."""
     stored = _stored(rec)
@@ -93,7 +96,7 @@ def attach(state: dict, rec: dict) -> dict:
     for row, save in zip(state["history"], reversed(rec.get("history") or [])):
         if stored and (kept := stored.pop(timeline_id(save), None)):
             row["draft"] = kept["time"]
-    if not state["draft"] and (found := waiting(rec)):
+    if not state["draft"] and (found := waiting(rec, start)):
         origin, save, kept = found
         try:
             before = {"request": save["request"], "timeline": save.get("timeline") or timeline.normalize(save["request"])}
