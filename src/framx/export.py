@@ -815,7 +815,9 @@ def fcpxml(n: dict, items: list, stills: dict, levels: list, ducks: list, name: 
                         tcFormat="NDF", audioLayout="stereo", audioRate="48k")
     ET.SubElement(seq, "spine").extend(spine)
     ET.indent(root)
-    return '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n' + ET.tostring(root, encoding="unicode") + "\n"
+    # Text from other programs may hold control characters, such as PowerPoint's line break. XML allows none of them.
+    xml = re.sub("[\x00-\x08\x0b\x0c\x0e-\x1f]", " ", ET.tostring(root, encoding="unicode"))
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n{xml}\n'
 
 
 # --- OpenTimelineIO ---

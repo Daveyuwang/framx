@@ -239,6 +239,15 @@ class TestExport(IsolatedTestCase):
         gone.rename(self.talk)
         self.assertEqual(Path(export(self.out)["folder"]).name, "clip project")
 
+    def test_text_with_control_characters_leaves_the_project_readable(self):
+        rec_path = render.record_path(self.out)
+        rec = json.loads(rec_path.read_text())
+        rec["timeline"]["overlays"][0]["text"] = "Opening\x0bnote\x07"  # \x0b is a line break in PowerPoint
+        rec_path.write_text(json.dumps(rec))
+        r = export(self.out)
+        for project in (r["fcpxml"], r["resolve"]):
+            self.assertEqual(ET.parse(project).getroot().find(".//marker").get("value"), "Opening note ")
+
     def test_an_older_render_without_track_levels_gets_them_again(self):
         rec_path = render.record_path(self.out)
         rec = json.loads(rec_path.read_text())
