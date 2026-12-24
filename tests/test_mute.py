@@ -60,6 +60,18 @@ class TestMute(SessionTestCase):
         x, y = sound.decode(back["output"], 1, 1.3), sound.decode(self.talk, 1, 1.3)
         self.assertGreater(np.corrcoef(x[:60000, 0], y[:60000, 0])[0, 1], .99)
 
+    def test_a_teaser_with_a_muted_word_is_named_once(self):
+        made, _ = self.edit("quiet.mp4", video=str(self.talk), mute=["big shot"])
+        rows, teaser = review.record(made["output"])["request"]["video"], {"source": str(self.talk), "in": 1, "out": 2}
+        again = lambda name, first: self.edit(name, video=made["output"], version=made["version"], replace={"/video": [first, *rows]})[0]
+        note = ('video clip 1 plays 1.05-2.25 s of talk.mp4, which video clip 2 mutes. Mute it there too with "mute_at", or give [] to keep '
+                "the sound.")
+        opened = again("teaser.mp4", teaser)
+        self.assertIn(note, opened["notes"])
+        self.assertNotIn(note, self.edit("titled.mp4", video=opened["output"], add_text={"text": "Hi", "end": 1})[0]["notes"])
+        self.assertNotIn("mutes", " ".join(again("meant.mp4", {**teaser, "mute_at": []})["notes"]))
+        self.assertNotIn("mutes", " ".join(again("other.mp4", {**teaser, "in": 2.5, "out": 3.5})["notes"]))
+
     def test_every_recording_that_plays_then_is_silenced_and_nothing_else(self):
         music = make_music(self.root / "bed.wav", 40)
         level = {"duck": False, "under": None, "gain": -20}
