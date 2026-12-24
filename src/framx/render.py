@@ -22,7 +22,7 @@ import numpy as np
 from . import (__version__, caption_presets, edit, file_size, grade as colour_grade, kinetic, memory, records, sequence,
                sound, stabilize, taste, timeline, usage)
 from .edit import index_of
-from .storage import cache_dir, link, locked, record_path, write_json
+from .storage import cache_dir, link, locked, read_json, record_path, write_json
 from .media import (alone, attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, plain, plays,
                     probe, sdr, square, video_input)
 from . import auto_frame, captioning, film, follow, footage, hide, smooth, spoken_words, subtitle_tracks, timeline_checks
@@ -1560,27 +1560,37 @@ def review_settings(tl, n, captions, music):
 
 
 def _movies() -> Path:
-    """The record of every movie framx published, filed by the movie's length in bytes."""
+    """The record of every movie framx published, filed by the movie's length in bytes. framx 0.9 gave MOV and M4V files no hash. Those
+    that had left their place by the first look are filed by their date."""
     folder = cache_dir() / "movies"
-    if not folder.exists():  # the first look after an update files the movies rendered before it
+    if not (seen := folder / "seen").exists():  # the first look after an update files the movies rendered before it
         folder.mkdir(parents=True, exist_ok=True)
         for rec in (cache_dir() / "renders").glob("*.json"):
             try:
-                remember_movie(rec, json.loads(rec.read_text()))
+                remember_movie(rec, json.loads(rec.read_text()), folder)
             except (OSError, ValueError):
                 continue
+        seen.touch()
     return folder
 
 
-def remember_movie(rec, data):
+def remember_movie(rec, data, folder=None):
     """File a published movie's record under its length, so a renamed, moved or copied file can find its edit."""
-    if not data.get("movie_hash") or not data.get("output") or rec != record_path(data["output"]):
+    if not data.get("output") or rec != record_path(data["output"]):
+        return
+    output, kept = Path(data["output"]), {k: v for k, v in data.items() if k != "history"}
+    if not data.get("movie_hash") and not (folder and output.suffix.lower() in (".mov", ".m4v") and data.get("mtime") and "timeline" in data):
         return
     try:
-        stat = Path(data["output"]).stat()
+        if not output.exists() and not data.get("movie_hash"):
+            write_json(folder / "dated" / f"{data['mtime']}.json", kept)
+            return
+        stat = output.stat()
         if stat.st_mtime_ns == data.get("mtime"):
-            write_json(_movies() / f"{stat.st_size}-{data['movie_hash'][:16]}.json",
-                            {k: v for k, v in data.items() if k != "history"})
+            if not data.get("movie_hash"):
+                kept["movie_hash"] = _movie_hash(output)
+                write_json(rec, {**data, "movie_hash": kept["movie_hash"]})
+            write_json((folder or _movies()) / f"{stat.st_size}-{kept['movie_hash'][:16]}.json", kept)
     except OSError:
         pass  # Auxiliary cache failure must not roll back the movie or its history.
 
@@ -1596,12 +1606,16 @@ def moved_record(path):
         filed = list(_movies().glob(f"{stat.st_size}-*.json"))
         digest = _movie_hash(path) if filed else ""
         data = next((json.loads(f.read_text()) for f in filed if f.stem.endswith(digest[:16])), None)
+        if not data and (data := read_json(_movies() / "dated" / f"{stat.st_mtime_ns}.json")):  # moving a file keeps its date
+            digest = _movie_hash(path)
+            data["movie_hash"] = digest
         if not data or data["movie_hash"] != digest:
             return None
         original = record_path(data["output"])
         try:  # its own record also has the versions, unless a newer movie took its place
             now = json.loads(original.read_text())
-            data = now if now.get("movie_hash") == digest and not now.get("outside") else data
+            mine = now.get("movie_hash") == digest or not now.get("movie_hash") and now.get("mtime") == stat.st_mtime_ns
+            data = {**now, "movie_hash": digest} if mine and not now.get("outside") else data
         except (OSError, ValueError):
             pass
         return {**data, "output": str(path), "mtime": stat.st_mtime_ns,
