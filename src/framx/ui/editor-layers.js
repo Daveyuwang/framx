@@ -398,8 +398,8 @@ export function createLayers(context, studio) {
       let parts = null; // the clip split at the held frame, so the hold sits where the playhead is
       if (said(row)) {
         const k = row.words.findLast((w) => w.k >= row.first && w.k <= row.last && w.s <= at)?.k;
-        if (k !== undefined && k < row.last) parts = cutInTwo(row, { last: k }, { first: k + 1 });
-      } else if (!saved.reverse && cut - row.in >= 0.1 && row.out - cut >= 0.1) parts = cutInTwo(row, { out: cut }, { in: cut });
+        if (k !== undefined && k < row.last) parts = cutInTwo(server.clip, n, row, { last: k }, { first: k + 1 });
+      } else if (!saved.reverse && cut - row.in >= 0.1 && row.out - cut >= 0.1) parts = cutInTwo(server.clip, n, row, { out: cut }, { in: cut });
       if (parts) n.clips.splice(r, 1, parts[0], hold, parts[1]);
       else n.clips.splice(r + 1, 0, hold);
     }, { redrawScript: true, redrawSide: true });

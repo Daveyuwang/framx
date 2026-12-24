@@ -1614,6 +1614,26 @@ test("The parts of a shot that zooms go on with it, and a held frame looks as it
   assert.ok(unframed(st, still));
 });
 
+test("A camera move that is not saved yet goes on across a cut", () => {
+  const st = threeShots(), d = createDraft(st);
+  Object.assign(d.clips[0], { picture: [1920, 1080], camera: { from: [.2, .5, 1], to: [.8, .4, 2], start: .5, land: 3, ease: "ease_in_out" } });
+  const shown = () => { // the part of the picture in the frame, 30 times a second
+    const { segs } = deriveTimeline(st, d);
+    return Array.from({ length: 120 }, (_, k) => {
+      const seg = segs.findLast((s) => k / 30 > s.t - 1e-4);
+      return cameraBox(d.clips[seg.draftIndex], [360, 640], k / 30 - seg.t, seg.d, { fps: 30 });
+    });
+  };
+  const whole = shown();
+  for (const time of [1, 2.5]) {
+    const { index, parts } = splitAt(st, d, deriveTimeline(st, d), time);
+    d.clips.splice(index, 1, ...parts);
+  }
+  assert.ok(shown().every((box, k) => box.every((v, i) => Math.abs(v - whole[k][i]) < 1e-6)));
+  assert.deepEqual(buildSaveBody(st, d).clips.slice(0, 3).map(({ camera }) => [camera.start, camera.land, camera.part]),
+    [[.5, undefined, [0, .189189]], [undefined, undefined, [.202703, .797297]], [undefined, .5, [.810811, 1]]]);
+});
+
 test("The stage zooms the whole frame in on a point and starts a crop by hand from there", () => {
   const push = { part: [.2, 0, .5, 1], place: [0, 0, 1, 1], within: [.1, .2, .5, .5], zoom: [1, 2], about: [0, .5] };
   assert.deepEqual(viewPart(push, 0), [.2, .2, .25, .5]);

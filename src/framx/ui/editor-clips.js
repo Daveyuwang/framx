@@ -661,7 +661,7 @@ export function createClips(context, studio) {
       items.push(act(tx("clips.leaveThisWordOut"), (n, x) => {
         if (w.k === x.first) x.first += 1;
         else if (w.k === x.last) x.last -= 1;
-        else n.clips.splice(clipIdx, 1, ...cutInTwo(x, { last: w.k - 1 }, { first: w.k + 1 }));
+        else n.clips.splice(clipIdx, 1, ...cutInTwo(server.clip, n, x, { last: w.k - 1 }, { first: w.k + 1 }));
       }));
     }
     if (w.k >= c.first && w.k <= c.last && !c.mute) {

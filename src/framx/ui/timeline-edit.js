@@ -1,5 +1,6 @@
 // All time coordinates are output seconds. Convert once, at the selected source boundary.
-import { clipDuration, clipSourceRange, hasSourceRange, parseFps, said } from "./draft.js";
+import { clipDuration, clipSourceRange, hasSourceRange, parseFps, said, sameCamera } from "./draft.js";
+import { cameraBox, shapeOf } from "./stage-geometry.js";
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const seconds = v => Math.round(v * 1e6) / 1e6;
@@ -155,14 +156,37 @@ export function applyDrag(d, { kind, index }, result) {
   } else Object.assign(d[kind][index], result.patch);
 }
 
+// The part of a shot's camera move that its frames from `begins` up to `ends` show, as timeline.camera_piece in framx divides it.
+function cameraPiece(row, frame, fps, length, begins, ends) {
+  const { start = 0, land, ease, part: [p0, p1] = [0, 1] } = row.camera, still = { start: 0, land: null, ease };
+  const due = (t) => (Math.abs(t * fps - Math.round(t * fps)) < 6e-4 * fps ? Math.round(t * fps) : Math.ceil(t * fps));
+  const first = due(start), last = land == null ? length - 1 : due(land) - 1; // the frames that start and land the move
+  const [from, to] = [first, last].map((k) => clamp(k, begins, ends - 1));
+  const whole = { picture: row.picture, camera: { ...row.camera, start: first / fps, land: (last + 1) / fps } };
+  const widest = cameraBox({ picture: row.picture }, frame)[2];
+  const at = (k) => {
+    const [x, y, w, h] = cameraBox(whole, frame, k / fps, 0, { fps });
+    return [x + w / 2, y + h / 2, widest / w];
+  };
+  if (from === to) return { from: at(from), to: at(from), ...still };
+  const share = (k) => seconds(p0 + (p1 - p0) * (k - first) / (last - first));
+  return { from: at(from), to: at(to), ...still, start: (from - begins) / fps, ...(to < ends - 1 ? { land: (to + 1 - begins) / fps } : {}),
+    ...(ease === "linear" ? {} : { part: [share(from), share(to)] }) };
+}
+
 // The two parts of a shot that is cut in two. `since` marks them and says where each starts in the shot, in seconds: framx goes on
-// with the shot's zoom or camera from there.
-export function cutInTwo(row, first, second, past = 0) {
-  const since = row.since || 0;
+// with the zoom or camera of a saved shot from there. A camera move that is not saved yet is divided here.
+export function cutInTwo(st, d, row, first, second, past = 0) {
+  const since = row.since || 0, orig = st.clips[row.i];
   const a = { ...row, ...first, since };
   const b = { ...structuredClone(row), ...second, since: seconds(since + past), t: undefined, transition: null };
   delete a.l_cut;
   for (const key of ["alternative", "take", "j_cut"]) delete b[key];
+  if (row.camera && !sameCamera(row.camera, orig?.camera)) {
+    const fps = parseFps(st.fps), [length, left, right] = [row, a, b].map((c) => Math.round(clipDuration(c, orig) * fps));
+    const piece = (begins, ends) => cameraPiece(row, shapeOf(st, d), fps, length, begins, ends);
+    [a.camera, b.camera] = [piece(0, left), piece(length - right, length)];
+  }
   return [a, b];
 }
 
@@ -195,5 +219,5 @@ export function splitAt(st, d, timeline, time) {
     first = { d: seconds(left), newD: seconds(left) };
     second = { d: seconds(right), newD: seconds(right) };
   }
-  return { index: seg.draftIndex, parts: cutInTwo(row, first, second, left) };
+  return { index: seg.draftIndex, parts: cutInTwo(st, d, row, first, second, left) };
 }
