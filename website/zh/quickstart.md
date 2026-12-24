@@ -16,7 +16,7 @@ framx sample
 
 `init` 会为本机已安装的智能体配置 framx。如果只想预览配置变更，先运行 `framx init --dry-run`。想在聊天里剪片，配置好后新开一次对话。如果列表里找不到智能体，请[检查连接](../agents/#connect)。
 
-`framx sample` 把内置样片复制成当前目录下的 `Speaker.mp4`，需要 0.9.3 或更高版本。用 `framx doctor` 检查安装，用 `framx app` 打开编辑器。
+`framx sample` 把内置样片复制成当前目录下的 `Speaker.mp4`，需要 0.10.0 或更高版本。用 `framx doctor` 检查安装，用 `framx app` 打开编辑器。
 
 ## 直接在聊天里剪片 {#chat}
 

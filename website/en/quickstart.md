@@ -16,7 +16,7 @@ framx sample
 
 `init` registers framx with installed agents. To see the changes first, run `framx init --dry-run`. To use framx in chat, start a new agent session after registration. [Check the connection](../agents/#connect) if your agent is missing.
 
-The sample command copies `Speaker.mp4` into the current folder. It needs version 0.9.3 or later. Run `framx doctor` to check the installation or `framx app` to open the editor.
+The sample command copies `Speaker.mp4` into the current folder. It needs version 0.10.0 or later. Run `framx doctor` to check the installation or `framx app` to open the editor.
 
 ## Start in chat {#chat}
 
