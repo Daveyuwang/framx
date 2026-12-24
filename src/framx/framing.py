@@ -61,9 +61,9 @@ def _anchor_captions(tl, original, size):
 
 def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel=None):
     """Materialize layout overrides into a normal editable timeline before preflight. fit=None keeps the timeline's own, or
-    "auto" in another shape. `saved` is the record the request comes from, whose zooms, captions and small layers are laid
-    out for that shape. With `finished`, the footage can be a film of many shots, and in a new shape "auto" and a crop without a
-    focus frame each of them on its own."""
+    "auto" in another shape. "auto" decides for the shots without a fit of their own. `saved` is the record the request comes
+    from, whose zooms, captions and small layers are laid out for that shape. With `finished`, the footage can be a film of many
+    shots, and in a new shape "auto" and a crop without a focus frame each of them on its own."""
     tl = deepcopy(request)
     reshaped = bool(saved) and auto_frame.reshapes(size, saved)
     pushes = auto_frame.carry_framing(tl, saved, size, cancel) if reshaped else []
@@ -73,7 +73,7 @@ def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel
         if fit not in timeline.FITS:
             raise ValueError("Choose auto, blur, pad or crop.")
         for clip in tl["video"]:
-            if not clip.get("camera") and not timeline.split(clip):
+            if (fit != "auto" or clip.get("fit") == "auto") and not clip.get("camera") and not timeline.split(clip):
                 clip.pop("fit", None)
     elif reshaped:
         fit = tl["fit"] = tl.get("fit") or "auto"
@@ -128,6 +128,13 @@ def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel
     return tl
 
 
+def in_size(rec, size, fit, layout=None, cancel=None):
+    """The timeline of a saved edit, or of a file as its own footage, in one more size. In the shape it has, "auto" changes nothing."""
+    if fit == "auto" and not auto_frame.reshapes(size, rec):
+        fit = None
+    return adapt(rec["request"], size, fit, layout, saved=rec, finished=True, cancel=cancel)
+
+
 def check_times(times, clock, count):
     """Bound the entire sheet before spending time on a single render."""
     limit = min(6, 20 // count)
@@ -160,7 +167,7 @@ def preview(video, size, fit, version, layout, at):
     rec = headless._saved(path, delivery.version(path, version))
     verify = headless.revision_guard(path, rec)
     verify()
-    request = adapt(rec["request"], headless.SIZES[size], fit, layout, saved=rec, finished=True)
+    request = in_size(rec, headless.SIZES[size], fit, layout)
     with TemporaryDirectory(prefix="framx-framing-") as directory:
         dest = Path(directory) / "frame.mp4"
         frame(request, at, rec["timeline"], dest)

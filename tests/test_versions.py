@@ -1,6 +1,7 @@
 """Delivery sets are separate editable projects with a verified clock and mix."""
 import asyncio
 from concurrent.futures import CancelledError
+import io
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,10 @@ import sys
 import time
 from unittest import mock
 
-from framx import delivery, headless, review, revision, sound, timeline, versions
+import numpy as np
+from PIL import Image
+
+from framx import delivery, framing, headless, media, review, revision, sound, timeline, versions
 from tests.helpers import EMPTY_BOX, IsolatedTestCase, make_video
 
 
@@ -252,8 +256,22 @@ class TestVersions(IsolatedTestCase):
         self.assertEqual(review.record(talk)["request"], request)
         self.assertEqual([r["mix"] for r in rows], ["pass", "pass"])
 
+    def test_a_shot_keeps_a_fit_of_its_own(self):
+        """As in chat. In the shape that the edit has, no shot is framed anew."""
+        phone = str(make_video(self.media_dir / "Phone.mp4", size="360x640", duration=2))
+        first = headless.edit_video(self.root / "Mixed.mp4", timeline={"captions": False, "video": [
+            {"source": str(self.src), "in": 0, "out": .5}, {"source": phone, "in": 0, "out": .5},
+            {"source": phone, "in": .5, "out": 1, "fit": "pad", "background": "#204060"},
+            {"source": phone, "in": 1, "out": 1.5, "fit": "crop", "focus": [.5, .3]}]})
+        look = lambda movie: [(c["fit"], c["focus"], c["background"]) for c in review.record(movie)["timeline"]["video"]]
+        square, same = versions.deliver_versions(first["output"], self.dir, ["240x240", "320x180"], sidecars="none")["versions"]
+        self.assertEqual(look(square["output"])[2:], look(first["output"])[2:])
+        self.assertEqual(look(same["output"]), look(first["output"]))
+        image, _ = framing.preview(first["output"], "16:9", "auto", first["version"], None, .75)
+        small = lambda data: np.asarray(Image.open(io.BytesIO(data)).convert("L").resize((64, 36)), float)
+        self.assertLess(np.abs(small(image) - small(media.frames(first["output"], [.75])[0][1])).mean(), 6)
+
     def test_preserve_a_two_speaker_split_view_even_with_a_different_default_fit(self):
-        from framx import framing
         source = {"source": str(self.src), "in": 0, "out": 2, "fit": "crop", "focus": [[.2, .5], [.8, .5]]}
         req = {"video": [source]}
         self.assertEqual(framing.adapt(req, "180x320", "pad")["video"][0], source)
