@@ -20,16 +20,16 @@ function sampleClip() {
         i: 0, kind: "clip", t: 0, end: 2, d: 2.0, in: 1.0, out: 3.0, speed: 1, label: "talk.mp4 [1-3]",
         source: "/tmp/talk.mp4", first: 0, last: 1, transition: null,
         words: [
-          { k: 0, w: "Hello", s: 1.1, e: 1.5 },
-          { k: 1, w: "world.", s: 1.6, e: 2.7 },
+          { k: 0, w: "Hello", s: 1.1, e: 1.5, cut: [0.95, 1.55] },
+          { k: 1, w: "world.", s: 1.6, e: 2.7, cut: [1.55, 2.85] },
         ],
       },
       {
         i: 1, kind: "clip", t: 2.0, end: 5, d: 3.0, in: 5.0, out: 8.0, speed: 1, label: "talk.mp4 [5-8]",
         source: "/tmp/talk.mp4", first: 2, last: 3, transition: null,
         words: [
-          { k: 2, w: "Build", s: 5.2, e: 5.8 },
-          { k: 3, w: "fast.", s: 6.0, e: 7.7 },
+          { k: 2, w: "Build", s: 5.2, e: 5.8, cut: [5.05, 5.9] },
+          { k: 3, w: "fast.", s: 6.0, e: 7.7, cut: [5.9, 7.85] },
         ],
       },
     ],
@@ -261,6 +261,7 @@ test("adding or removing an end card clears timingIntact while keeping speech cu
   const addedTl = deriveTimeline(st, withAdded);
   assert.equal(addedTl.timingIntact, false);
   assert.equal(addedTl.cues.length, 2);
+  assert.equal(addedTl.total, 7.5); // framx shows a new card for 2.5 s
 
   st.clips.push({ i: 2, kind: "title", title: ["Thanks"], t: 5, d: 2, end: 7 });
   st.duration = 7;
@@ -1018,22 +1019,21 @@ test("describeFrameMove names self-review camera and frame moves by direction", 
   assert.equal(describeFrameMove(null), "Framing");
 });
 
-test("spoken clipDuration matches word-midpoint padding and unpinning handles newly-lost and revived cues", () => {
+test("A shot cut at a word is as long as framx cuts it, and unpinning handles newly-lost and revived cues", () => {
   const st = sampleClip();
   st.clips[0].words = [
-    { k: 0, w: "One", s: 1.0, e: 1.4 },
-    { k: 1, w: "two", s: 1.44, e: 1.8 },
-    { k: 2, w: "three", s: 1.84, e: 2.2 },
+    { k: 0, w: "One", s: 1.0, e: 1.4, cut: [0.85, 1.41] },
+    { k: 1, w: "two", s: 1.44, e: 1.8, cut: [1.41, 1.95] },
+    { k: 2, w: "three", s: 2.3, e: 2.6, cut: [2.15, 2.75] },
   ];
   st.clips[0].first = 0;
   st.clips[0].last = 2;
   st.clips[0].in = 0.85;
-  st.clips[0].out = 2.35;
-  st.clips[0].d = 1.5;
+  st.clips[0].out = 2.8;
+  st.clips[0].d = 1.95;
 
-  // Trimming word 2 cuts at the tight midpoint (1.82 s) instead of adding +0.15 s past word 2.
-  const trimmed = { ...st.clips[0], last: 1 };
-  assert.ok(Math.abs(clipDuration(trimmed, st.clips[0]) - (1.82 - 0.85)) < 1e-6);
+  const length = (ends) => Math.round(100 * clipDuration({ ...st.clips[0], ...ends }, st.clips[0])) / 100;
+  assert.deepEqual([length({}), length({ last: 1 }), length({ first: 1 }), length({ first: 1, last: 1 })], [1.95, 1.1, 1.39, 0.54]);
 
   // Unpinning a cue that became lost after removing its owner clip emits start: 0 and never inverts end < start.
   st.clips[1].first = null;

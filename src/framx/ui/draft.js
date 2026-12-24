@@ -1,8 +1,8 @@
 // Preview clocks, source positions and track geometry. Pure functions, no DOM.
 import {
   aspect, buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, hasSourceRange, hideChanged, isDirty, isPart, joinWords, lead,
-  nameOf, normClipStory, overhangs, overlayChanged, placedHere, reshapes, round3, said, sameCamera, silenceChanged, speechClipsUnchanged,
-  subtitleChanged, subtitleProblem, titleChanged,
+  nameOf, normClipStory, overhangs, overlayChanged, placedHere, reshapes, round3, said, sameCamera, silenceChanged, sourceRange,
+  speechClipsUnchanged, subtitleChanged, subtitleProblem, titleChanged,
 } from "./draft-model.js";
 export * from "./draft-model.js";
 
@@ -185,7 +185,7 @@ export function deriveTimeline(st, draft) {
     const origCard = draft.cardI !== null ? st.clips[draft.cardI] : null;
     const sameCard = origCard && JSON.stringify(origCard.title) === JSON.stringify(cardLines);
     const from = ended;
-    ended = Math.max(from + 1, frame(t + (origCard ? origCard.d : 2)));
+    ended = Math.max(from + 1, frame(t + (origCard ? origCard.d : 2.5)));
     segs.push({
       k: draft.cardI,
       draftIndex: -1,
@@ -380,19 +380,7 @@ export function mutedParts(st, c) {
 }
 
 export function clipSourceRange(st, c) {
-  const orig = c.i !== null && c.i !== undefined ? st.clips[c.i] : null;
-  if (said(c)) {
-    const sameFirst = orig && c.first === orig.first;
-    const sameLast = orig && c.last === orig.last;
-    const wFirst = c.words?.find((x) => x.k === c.first);
-    const wLast = c.words?.find((x) => x.k === c.last);
-    const wPrev = c.words?.find((x) => x.k === c.first - 1);
-    const wNext = c.words?.find((x) => x.k === c.last + 1);
-    const srcIn = sameFirst ? orig.in : (wFirst ? Math.max(wPrev ? (wPrev.e + wFirst.s) / 2 : 0, wFirst.s - 0.15) : (c.in ?? 0));
-    const srcOut = sameLast ? orig.out : (wLast ? Math.min(wNext ? (wLast.e + wNext.s) / 2 : Infinity, wLast.e + 0.15) : (c.out ?? srcIn));
-    return [srcIn, Math.max(srcIn, srcOut)];
-  }
-  return [c.in ?? 0, c.out ?? 0];
+  return sourceRange(c, st.clips[c.i]);
 }
 
 // Where a saved shot's moments stand in its row of the draft: how far its start lies after the row's own, and how many

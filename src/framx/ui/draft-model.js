@@ -30,23 +30,19 @@ export function hasSourceRange(c) {
   return c.kind === "clip" || c.kind === "sequence";
 }
 
+// The part of its file that a shot plays. Its first and its last word say where framx cuts beside them.
+export function sourceRange(c, orig = null) {
+  if (!said(c)) return [c.in ?? 0, c.out ?? 0];
+  const cut = (k) => c.words?.find((w) => w.k === k)?.cut;
+  const from = c.first === orig?.first ? orig.in : cut(c.first)?.[0] ?? c.in ?? 0;
+  const to = c.last === orig?.last ? orig.out : cut(c.last)?.[1] ?? c.out ?? from;
+  return [from, Math.max(from, to)];
+}
+
 export function clipDuration(c, orig = null) {
-  if (said(c)) {
-    const wFirst = c.words?.find((x) => x.k === c.first);
-    const wLast = c.words?.find((x) => x.k === c.last);
-    if (wFirst && wLast) {
-      const wPrev = c.words?.find((x) => x.k === c.first - 1);
-      const wNext = c.words?.find((x) => x.k === c.last + 1);
-      const sameFirst = orig && c.first === orig.first && orig.in !== undefined;
-      const sameLast = orig && c.last === orig.last && orig.out !== undefined;
-      const srcIn = sameFirst ? orig.in : Math.max(wPrev ? (wPrev.e + wFirst.s) / 2 : 0, wFirst.s - 0.15);
-      const srcOut = sameLast ? orig.out : Math.min(wNext ? (wLast.e + wNext.s) / 2 : Infinity, wLast.e + 0.15);
-      return Math.max(0.05, (srcOut - srcIn) / (c.speed || 1));
-    }
-    if (c.in !== undefined && c.out !== undefined) return Math.max(0.05, (c.out - c.in) / (c.speed || 1));
-  }
-  if (hasSourceRange(c)) return Math.max(0, ((c.out ?? 0) - (c.in ?? 0)) / (c.speed || 1)) || .05;
-  return Math.max(.001, c.newD ?? c.d ?? 2);
+  if (!hasSourceRange(c)) return Math.max(.001, c.newD ?? c.d ?? 2);
+  const [from, to] = sourceRange(c, orig);
+  return Math.max(0, (to - from) / (c.speed || 1)) || .05;
 }
 
 export function cloneDraft(d) {

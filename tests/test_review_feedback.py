@@ -153,6 +153,8 @@ class TestReviewAndFeedback(IsolatedTestCase):
         self.assertEqual(ends((0, 1)), [(0, 1.27)])
         self.assertEqual(ends((2, 3)), [(1.53, 2.95)])
         self.assertEqual(ends((1, 2)), [(0.64, 2.04)])
+        words = st["clips"][0]["words"]
+        self.assertEqual((words[1]["cut"][0], words[2]["cut"][1]), (0.64, 2.04))  # and the page shows it there
         self.assertEqual(ends((0, 3)), [(0, 2.95)])
         self.assertEqual(ends((0, 1), (2, 3)), [(0, 1.27), (1.53, 2.95)])  # split between the sentences
         saved = review.save(str(out), {"clips": [{"i": 0, "first": 0, "last": 1}], "settings": st["settings"]},

@@ -107,6 +107,7 @@ def parts_in(m: dict, a: dict) -> list:
 
 def word_range(words: list, start: int, stop: int) -> list:
     return [{"k": k, "w": words[k]["w"], "s": words[k]["on"], "e": words[k]["off"],
+             "cut": edit.span(words, k, k),  # where a shot starts at this word, and where one ends after it
              "fixed": words[k].get("src") == "user", "unsure": edit.unsure(words[k])}
             for k in range(max(0, start), min(len(words), stop))]
 
