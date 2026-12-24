@@ -23,7 +23,7 @@ RATE = 48000   # the mix
 ARATE = 22050  # music analysis
 HOP = 256
 CEILING = -1.0  # dBFS the mix may peak at
-LIMIT = 6.0     # dB the limiter may take off the loudest peaks to reach the loudness target
+LIMIT = 6.0     # dB the limiter may take off the loudest peaks before the whole mix comes down
 
 
 @functools.cache
