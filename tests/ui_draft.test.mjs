@@ -293,6 +293,18 @@ test("changing target length or toggling end card under a target length invalida
   assert.equal(cardAddedTl.cues.length, 0);
 });
 
+test("a save keeps the shape on show when another shot comes first", () => {
+  const st = sampleClip(), size = (change = () => {}) => {
+    const d = createDraft(st);
+    change(d);
+    return buildSaveBody(st, d).settings.size;
+  };
+  assert.equal(size((d) => { d.clips.reverse(); }), "1080x1920");
+  assert.equal(size((d) => { d.set.size = "source"; }), "1920x1080"); // picked in the menu, which names it so
+  st.settings.size = st.source_size;
+  assert.equal(size((d) => { d.clips[0].removed = true; }), "1920x1080");
+});
+
 test("a size change keeps the rest of the agent's caption look, highlight off included", () => {
   const st = sampleClip();
   const look = { font: "Futura", color: "#FFFFFF", highlight: false, keywords: ["build fast"], area: [0.1, 0.6] };

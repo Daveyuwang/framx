@@ -370,6 +370,14 @@ class LayersTest(SessionTestCase):
             np.testing.assert_allclose([view["part"][0] + view["part"][2], view["place"][3] * 640], [part[2], place[3] - place[1]], atol=1e-6)
             self.assertEqual((camera["camera"]["from"], camera["camera"]["to"]), ([.3, .5, 1], [.7, .5, 1.2]))  # the page moves that one
 
+    def test_another_first_shot_leaves_the_frame_and_its_rate_alone(self):
+        tall = str(make_video(self.media_dir / "Tall.mp4", 2, "360x640", fps=24))
+        wide = self.edit("Wide.mp4", timeline={"captions": False, "video": [{"source": self.shot, "out": 1}, {"source": tall, "out": 1}],
+                                               "overlays": [{"image": self.plate, "start": 0, "end": 1, "box": [.05, .1, .3125, 60/360]}]})[0]["output"]
+        self.studio(wide, clips=[{"i": 1}], settings={"size": "640x360"})
+        now = review.record(wide)["timeline"]
+        self.assertEqual((now["size"], now["fps"]), ([640, 360], "30"))
+
     def test_the_app_knows_which_part_of_its_file_each_saved_shot_shows(self):
         gone, half = Path(shutil.copy(self.shot, self.media_dir / "Gone.mp4")), [.25, 0, .5, 1]
         part = {"source": self.shot, "out": .5, "region": [.2, .1, .5, .5], "zoom": [1, 1.5], "focus": [.3, .6]}

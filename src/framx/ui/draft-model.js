@@ -734,7 +734,7 @@ export function buildSaveBody(st, draft) {
           ...(o.i === null || o.i === undefined ? o.still === false ? { source: o.path, ...(o.fit ? { fit:o.fit } : {}) } : { image: o.path } : {}) }),
     })),
     settings: {
-      size: set.size,
+      size: set.size === "source" ? st.source_size : set.size, // as shown, also when another shot comes first now
       fit: set.fit,
       focus: set.focus,
       captions: !!set.captions,

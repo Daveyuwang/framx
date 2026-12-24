@@ -747,6 +747,9 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
             raise ValueError(f"The captions come from {Path(req['caption_file']).name}, which the agent wrote for this "
                              "shape. Ask the agent to change the shape.")
     tl = {**req, "video": video, "captions": bool(st.get("captions")), "size": size}
+    if tl.get("fps") is None:  # it comes from the first shot, which can be another one now
+        rate = timeline.rate(rec["timeline"])
+        tl["fps"] = rate.numerator if rate.denominator == 1 else str(rate)
     if "voice_clean" in st and st["voice_clean"] != bool(req.get("voice_clean")):
         tl["voice_clean"] = st["voice_clean"]
         if st["voice_clean"] and not tl.get("loudness"):
