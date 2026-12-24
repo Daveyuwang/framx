@@ -2299,6 +2299,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         result["same_video_packets"] = True
     if reused in ("picture", "movie"):
         # The record says how this picture was drawn, and when its captions show.
+        if keys.get("picture") != layout["streams"]["picture"]:  # by another framx: the next change of the picture draws all of it
+            layout["whole"] = made.get("whole")
         layout = {**layout, "reuse": made.get("reuse"), "streams": {**layout["streams"], "picture": keys.get("picture")}}
         drawn = [tuple(line) for line in baseline["cues"]]
         lines = captioning.subtitle_lines(n, drawn)

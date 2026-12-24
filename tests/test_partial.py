@@ -311,15 +311,22 @@ class UpdateTests(SessionTestCase):
         return self.edit(name, video=movie["output"], version=movie["version"], **change)[0]
 
     def test_music_leaves_the_picture_and_a_title_leaves_the_sound(self):
+        changed = lambda old, new: render.changed_ranges(review.record(old["output"]), review.record(new["output"])["layout"], 90)
         first = self.before()
         with_music = self.after(first, "music.mp4", audio=self.music)
         self.assertEqual(with_music["reused"], "picture")
-        self.assertEqual(self.after(with_music, "quiet.mp4", loudness=-20)["reused"], "picture")  # also one edit later
+        quiet = self.after(with_music, "quiet.mp4", loudness=-20)
+        self.assertEqual(quiet["reused"], "picture")  # also one edit later
         self.assertTrue(self.after(first, "copy.mp4", audio=self.music, codec="copy")["same_video_packets"])
-        titled = self.after(first, "titled.mp4", replace_text=["First", "Second"])
-        self.assertEqual(titled["reused"], "mix")
-        self.assertNotIn("copied_frames", titled)  # one movie does not mix the pictures of two versions
-        self.assertIn("copied_frames", self.after(titled, "third.mp4", replace_text=["Second", "Third"]))
+        for name, movie in (("titled", first), ("titled, music", with_music), ("titled, quiet", quiet)):
+            titled = self.after(movie, f"{name}.mp4", replace_text=["First", "Second"])
+            self.assertEqual(titled["reused"], "mix")
+            self.assertNotIn("copied_frames", titled, name)  # one movie does not mix the pictures of two versions
+            self.assertEqual(changed(movie, titled), [[0, 90]], name)
+        third = self.after(titled, "third.mp4", replace_text=["Second", "Third"])
+        self.assertIn("copied_frames", third)
+        soft = self.after(third, "soft.mp4", loudness=-22)
+        self.assertEqual(changed(soft, self.after(soft, "fourth.mp4", replace_text=["Third", "Last"])), [[15, 45]])
 
     def test_a_file_that_was_replaced_since_shows(self):
         first, was = self.before(), self.logo.stat()
