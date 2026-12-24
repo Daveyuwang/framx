@@ -341,11 +341,12 @@ def fill(tl, size, graphics=(), *, finished=False, cancel=None):
                 and any(start < b and a < end for _, a, b in graphics)):
             clip["fit"] = "blur"
     lead = [k if (j := timeline.framed_with(tl, shots, k)) is None else j for k in range(len(shots))]  # a held frame goes along with its shot
-    open_ = [(clip, shots[j]) for clip, j in zip(tl["video"], lead) if any(map(clip.get, PICTURES))
-             and (tl["video"][j].get("fit") or "auto") == "auto" and not clip.get("camera")]
+    open_ = [(clip, shots[j].get("crop_shot", shots[j]), bool(clip.get("focus") or tl.get("focus"))) for clip, j in zip(tl["video"], lead)
+             if any(map(clip.get, PICTURES)) and (tl["video"][j].get("fit") or "auto") == "auto" and not clip.get("camera")]
+    asked = {(id(c), chosen): c for _, c, chosen in open_}  # one answer for all parts of a shot
     with ThreadPoolExecutor(3) as pool:
-        filled = list(pool.map(lambda pair: _fills(pair[1], _shape(size), pair[0].get("focus") or tl.get("focus"), cancel), open_))
-    whole = [clip for (clip, _), fills in zip(open_, filled) if not fills]
+        fills = dict(zip(asked, pool.map(lambda key: _fills(asked[key], _shape(size), key[1], cancel), asked)))
+    whole = [clip for clip, c, chosen in open_ if not fills[id(c), chosen]]
     moving = [(clip, c, count) for clip, c, count in zip(tl["video"], shots, counts) if count and follow.moves(c) and clip not in whole]
     try:
         if moving:
@@ -510,6 +511,12 @@ def window(clip, src, output):
     width = min(w // 2 * 2, 2 * round(extent / 2))
     x = min((w - width) // 2 * 2, max(0, 2 * round(((left + right) * w - width) / 4)))
     return [0, x, h // 2 * 2, width] if sideways else [x, 0, width, h // 2 * 2]
+
+
+def look(c) -> dict:
+    """How a normalized shot with fit="auto" stands in its frame, without what its request says of that."""
+    own = "filters" if c.get("auto_window") or c.get("slide_window") else "background" if c["fit"] == "pad" and c.get("caption_safe") is not True else "fit"
+    return {key: c[key] for key in ("fit", own, "caption_safe", "auto_window", "auto_surround", "slide_window", "slide_panels") if c.get(key)}
 
 
 def product(clip, src, output):

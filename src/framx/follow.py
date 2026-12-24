@@ -57,9 +57,10 @@ def seen_in(c: dict, size) -> dict:
     return {"footage": [st.st_size, st.st_mtime_ns], "own": json.loads(json.dumps(own(c))), "size": list(size)}
 
 
-def known(paths: list, c: dict, size) -> dict | None:
+def known(paths: list, c: dict, size, what="keys") -> dict | None:
     """The path that an edit keeps for a clip, so a new title or a trim leaves its framing alone. It holds for the stretch
-    it was found in and any part of it, in a frame of the same shape, and for a frame held there."""
+    it was found in and any part of it, in a frame of the same shape, and for a frame held there. Of a shot that stays "whole",
+    an edit keeps how it stands in the frame."""
     mine, shape, still, (first, last) = seen_in(c, size), size[0] / size[1], c["kind"] == "freeze", stretch(c)
     timed = not still and not recut.steady(c["filters"])  # filters can count time
 
@@ -68,7 +69,7 @@ def known(paths: list, c: dict, size) -> dict | None:
 
     def holds(path):
         early, late = first - path["in"], path["out"] - last
-        return ("keys" in path and path["footage"] == mine["footage"] and seen(path["own"]) == seen(mine["own"])
+        return (what in path and path["footage"] == mine["footage"] and seen(path["own"]) == seen(mine["own"])
                 and abs(path["size"][0] / path["size"][1] - shape) < .005 * shape
                 and min(early, late) >= -SLACK and not (timed and max(early, late) > SLACK))
     return min(filter(holds, paths), key=lambda path: path["out"] - path["in"], default=None)

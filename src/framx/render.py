@@ -145,8 +145,8 @@ def planned(c: dict, size) -> tuple[tuple, float, float, float]:
 
 
 def keep_paths(tl: dict, n: dict) -> dict:
-    """The request of an edit with the path of every crop that follows its subject. Later versions, previews and checks draw
-    these shots along it instead of looking for the subject again."""
+    """The request of an edit with the path of every crop that follows its subject, and how every shot with fit="auto" stands in
+    its frame. Later versions, previews and checks draw the shots so instead of looking at them again."""
     paths = []
     for c in filter(follow.moves, n["video"]):
         if "crop_path" not in c:
@@ -163,6 +163,17 @@ def keep_paths(tl: dict, n: dict) -> dict:
             c.pop("crop_shot", None)
         if c["crop_path"] not in paths:
             paths.append(c["crop_path"])
+    for raw, c in zip(tl.get("video") or (), n["video"]):
+        if (raw.get("fit") or tl.get("fit")) != "auto" or c["kind"] not in ("clip", "freeze") or any(map(c.get, ("camera", "zoom", "link", "hdr"))):
+            continue
+        look, bare = auto_frame.look(c), {**c, "filters": None if c.get("auto_window") or c.get("slide_window") else c["filters"]}
+        if follow.own(bare) is None:
+            path = follow.known([*paths, *(tl.get("crop_paths") or ())], bare, n["size"], "whole")
+            if not path or path["whole"] != look:
+                first, last = follow.stretch(c)
+                path = {**follow.seen_in(bare, n["size"]), "in": first, "out": last, "whole": look}
+            if path not in paths:
+                paths.append(path)
     return {**{k: v for k, v in tl.items() if k != "crop_paths"}, **({"crop_paths": paths} if paths else {})}
 
 

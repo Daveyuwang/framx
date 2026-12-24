@@ -5,8 +5,8 @@ from unittest import mock
 import numpy as np
 from PIL import Image
 
-from framx import framing, media, render, review, timeline
-from tests.helpers import SessionTestCase
+from framx import auto_frame, framing, media, render, review, timeline
+from tests.helpers import SessionTestCase, make_video
 
 FPS, LONG, CUT, HELD = 10, 12, 5, 3  # frames of a shot, before the cut, and of the frame held there
 SHOTS = {  # of a wide picture in a tall frame
@@ -85,11 +85,11 @@ class TestSplitShots(SessionTestCase):
                  "a crowd on a colour": {"source": "Crowd.mp4", "background": "#204060"}, "automatic": {"fit": "auto"}}
         edit = lambda name, rows: self.edit(name, timeline={"size": "180x320", "fps": FPS, "captions": False, "video": rows})[0]["output"]
         whole = self.frames(edit("Whole.mp4", [*map(self.shot, looks.values())]))
-        cut = self.frames(edit("Cut.mp4", [row for more in looks.values() for row in self.parts(more)]))
-        was = [*range(CUT), *[CUT] * HELD, *range(CUT, LONG)]
-        for i, name in enumerate(looks):
-            with self.subTest(name):
-                self.assertLess(np.abs(cut[i * len(was):][:len(was)] - whole[i * LONG:][was]).mean(axis=(1, 2, 3)).max(), 4)
+        for rows, was in ((slice(None), [*range(CUT), *[CUT] * HELD, *range(CUT, LONG)]), (slice(None, None, 2), [*range(LONG)])):  # held, or just cut
+            cut = self.frames(edit(f"Cut {len(was)}.mp4", [row for more in looks.values() for row in self.parts(more)[rows]]))
+            for i, name in enumerate(looks):
+                with self.subTest(name, frames=len(was)):
+                    self.assertLess(np.abs(cut[i * len(was):][:len(was)] - whole[i * LONG:][was]).mean(axis=(1, 2, 3)).max(), 4)
 
         def framed(more, **held):
             tl = {"size": "180x320", "fps": FPS, "captions": False, "video": self.parts(more, **held)}
@@ -107,6 +107,54 @@ class TestSplitShots(SessionTestCase):
                                   ({"camera": {"from": [.3, .4, 1.2], "to": [.7, .6, 1.8]}}, {}, [.5, .5])):  # either was framed by hand
             with self.subTest(shot=more, held=held):
                 self.assertEqual(framed(more, **held)[1]["focus"], focus)
+
+    def test_parts_that_play_on_are_framed_as_one_shot(self):
+        def framed(*spans, source=self.wall):
+            rows = [{"source": source, "in": a, "out": b, "speed": speed} for a, b, speed in spans]
+            return timeline.normalize({"size": "180x320", "fps": FPS, "captions": False, "video": rows})["video"]
+        place = lambda c, k: render.crop_window(c, (180, 320), (640, 360), k, FPS)
+        first, slow, last = framed((0, .8, 1), (.8, 1.2, .5), (1.2, 2, 2))
+        np.testing.assert_allclose([place(first, 8), place(slow, 8)], [place(slow, 0), place(last, 0)], atol=.002)
+        self.assertGreater(abs(place(last, 0)[0] - place(first, 0)[0]), .3)
+        apart = framed((0, .8, 1), (1, 2, 1))  # what is between them was cut out
+        self.assertEqual(place(apart[0], 0), place(apart[1], 0))
+        film = str(self.media_dir / "Film.mp4")
+        subprocess.run([media.ffmpeg(), "-v", "error", "-i", self.wall, "-f", "lavfi", "-t", "2", "-i", f"testsrc=s=640x360:r={FPS}", "-filter_complex",
+                        "[0:v]setsar=1[a];[1:v]format=yuv420p,setsar=1[b];[a][b]concat=n=2", "-crf", "8", film], check=True)
+        for cut in (2, 2.1):  # the footage cuts to another shot there
+            before, after = framed((1, cut, 1), (cut, 4, 1), source=film)
+            self.assertEqual(place(before, 0), place(after, 0))
+
+    def test_every_part_of_a_shot_fills_the_frame_or_none_does(self):
+        looks = lambda movie, start, end, *args, **more: [{"screen": k < 12} for k in range(round(start * 10), round(end * 10))]
+        for parts, fit in ((((0, 1), (1, 2)), "auto"), (((0, .5), (.5, 2)), "auto"), (((.6, 1), (1, 2)), "crop")):
+            tl = {"size": "180x320", "fps": FPS, "video": [{"source": self.wall, "in": a, "out": b} for a, b in parts]}
+            with self.subTest(parts), mock.patch("framx.follow.subjects", looks), mock.patch("framx.follow.tool"):
+                auto_frame.fill(tl, tl["size"])
+                self.assertEqual({c.get("fit") or tl.get("fit", "auto") for c in tl["video"]}, {fit})
+
+    def test_a_shot_that_stays_whole_keeps_its_place_in_every_part(self):
+        box = str(make_video(self.media_dir / "Box.mp4", fps=FPS))  # it moves over a plain ground, so each part alone would get a window of its own
+        movie = self.edit("Tall.mp4", timeline={"size": "180x320", "fps": FPS, "captions": False, "fit": "auto",
+                                                "video": [{"source": box, "in": 0, "out": 3}]})[0]["output"]
+        before = self.frames(movie)
+
+        def shows(movie, was):
+            after = self.frames(movie)
+            self.assertEqual(len(after), len(was))
+            self.assertLess(np.abs(after - before[was]).mean(axis=(1, 2, 3)).max(), 2)
+        with self.subTest("an agent takes the middle out"):
+            shows(self.edit("Cut.mp4", video=movie, remove=[[1, 2]])[0]["output"], [*range(10), *range(20, 30)])
+        with self.subTest("a cut and a held frame in Studio"):
+            self.studio(movie, settings={"size": "180x320"}, clips=[{"i": 0, "in": 0, "out": 1, "since": 0}, {"source": box, "at": 1.05, "duration": .3},
+                                                                   {"i": 0, "in": 1, "out": 3, "since": 1}])
+            shows(movie, [*range(10), 10, 10, 10, *range(10, 30)])
+        with self.subTest("then only the held frame and the end"):
+            self.studio(movie, settings={"size": "180x320"}, clips=[{"i": 1}, {"i": 2, "in": 2.5, "out": 3, "since": 1.5}])
+            shows(movie, [10, 10, 10, *range(25, 30)])
+        with self.subTest("then only the held frame"):
+            self.studio(movie, settings={"size": "180x320"}, clips=[{"i": 0}])
+            shows(movie, [10, 10, 10])
 
     def test_a_version_in_another_shape_frames_a_held_frame_like_its_shot(self):
         looks = {"plain": {}, "push in": {"zoom": [1, 1.6], "focus": [.4, .5]}, "closer": {"zoom": [1.5, 1.5], "focus": [.3, .4]},

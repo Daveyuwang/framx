@@ -823,9 +823,29 @@ def check_area(box, name):
         raise ValueError(f"{name} needs [left, top, width, height] inside the frame, in fractions from 0 to 1.")
 
 
+def _kept_whole(c, tl, size) -> dict | None:
+    """How a shot with fit="auto" stands in its edit as it was saved, so a part of it stays as it was."""
+    from . import follow
+    if c["kind"] not in ("clip", "freeze") or c.get("camera") or c.get("zoom") or c.get("link"):
+        return None
+    try:
+        path = follow.known([path for path in tl.get("crop_paths") or () if "whole" in path
+                             and (c["kind"] == "freeze" or path["whole"].get("caption_safe") == c.get("caption_safe"))], c, size, "whole")
+    except (AttributeError, KeyError, TypeError):
+        raise ValueError(OWN_PATHS) from None
+    return path and path["whole"]
+
+
 def _whole(c, info, size):
-    """What fit="auto" comes down to for a whole picture: a plain background that goes on beside it, or a blur of the picture."""
+    """What fit="auto" comes down to for a whole picture: a plain background that goes on beside it, or a blur of the picture.
+    A slide that leaves room for captions fills a tall frame without its empty sides."""
     from . import auto_frame
+    if c.get("caption_safe") is True:
+        if not (slide := auto_frame.slide_window(c, info)):
+            return {}
+        x, y, cw, ch = slide
+        panels = size[1] > 1.4 * size[0] and auto_frame.slide_panels(c, slide)
+        return {"slide_window": slide, "filters": f"crop={cw}:{ch}:{x}:{y}", **({"slide_panels": panels} if panels else {})}
     window = auto_frame.window(c, info, size)
     if isinstance(window, str):
         return {"fit": "pad", "background": window}
@@ -869,6 +889,7 @@ def _picture_filters(item, what):
     return f"{filters},{crop}" if filters else crop
 
 
+OWN_PATHS = "Leave crop_paths out. framx keeps them with a saved edit."
 HELD = 1.0  # s. A frame of the source this close to what a clip plays shows the same scene
 
 
@@ -927,10 +948,10 @@ def steadied(video, fps):
 
 
 def followed(video, paths, size, fps):
-    """Give each shot whose crop follows its subject the path that its edit keeps in `paths`. The parts of a shot around a held
-    frame without such paths are planned as one, so the picture neither jumps nor changes size there. A held frame stays where
-    it was saved, and goes by its shot when it is new or that shot is planned again."""
-    from . import follow, recut
+    """Give each shot whose crop follows its subject the path that its edit keeps in `paths`. Parts that play on from one another,
+    also around a held frame, are planned as one shot without such paths, so the picture neither jumps nor changes size between
+    them. A held frame stays where it was saved, and goes by its shot when it is new or that shot is planned again."""
+    from . import film, follow, recut
     shots, held = [], None
     for c in video:
         if c["kind"] == "freeze":
@@ -938,20 +959,20 @@ def followed(video, paths, size, fps):
             continue
         if follow.moves(c) and (path := follow.known(paths, c, size)):
             c["crop_path"] = path
-        last = shots[-1][-1] if held and shots else {}
-        if (all(x.get("kind") == "clip" and x["source"] == held and follow.moves(x) for x in (last, c)) and plays_on(last, c, fps)
+        last = shots[-1][-1] if shots and held in (None, c.get("source")) else {}
+        if (all(x.get("kind") == "clip" and follow.moves(x) for x in (last, c)) and plays_on(last, c, fps)
                 and all(last.get(key) == c.get(key) for key in ("filters", "stabilize")) and recut.steady(c["filters"])):
             shots[-1].append(c)
         else:
             shots.append([c])
         held = None
-    for parts in shots:
-        if len(parts) > 1 and not all("crop_path" in c for c in parts):
-            for c in parts:
-                c.pop("crop_path", None)
-            whole = {**parts[0], "in": min(c["in"] for c in parts), "out": max(c["out"] for c in parts)}
-            for c in parts:
-                c["crop_shot"] = whole
+    unplanned = lambda parts: len(parts) > 1 and not all("crop_path" in c for c in parts)
+    for parts in (scene for shot in filter(unplanned, shots) for scene in filter(unplanned, film.scenes(shot))):
+        for c in parts:
+            c.pop("crop_path", None)
+        whole = {**parts[0], "in": min(c["in"] for c in parts), "out": max(c["out"] for c in parts)}
+        for c in parts:
+            c["crop_shot"] = whole
     for k, c in enumerate(video):
         if not follow.moves(c):
             continue
@@ -1472,17 +1493,10 @@ def normalize(tl: dict) -> dict:
         # with no focus given, a video cropped to a much narrower frame follows its subject
         if above_text:
             c["caption_safe"] = "lower_third"
-        if (c.get("caption_safe") and h > w and
-                (tl["video"][k-1].get("fit") or tl.get("fit")) == "auto"):
-            from . import auto_frame
-            if slide := auto_frame.slide_window(c, seen.get(c.get("source"))):
-                x, y, cw, ch = slide
-                c.update(slide_window=slide, filters=f"crop={cw}:{ch}:{x}:{y}")
-                if h > 1.4*w and (panels := auto_frame.slide_panels(c, slide)):
-                    c["slide_panels"] = panels
-        if c["fit"] == "auto":
+        if c["fit"] == "auto" or c.get("caption_safe") is True and h > w and (tl["video"][k-1].get("fit") or tl.get("fit")) == "auto":
             # Persist the request, then lower its per-shot choice to the same geometry in previews and exports.
-            c.update(_whole(c, seen.get(c.get("source")) if c["kind"] == "clip" and not split(c) else None, (w, h)))
+            info = seen.get(c.get("source")) if c["kind"] == "clip" and not split(c) else None
+            c.update(_kept_whole(c, tl, (w, h)) or _whole(c, info, (w, h)))
         elif c["fit"] == "blur" and c["kind"] in ("clip", "freeze") and not c.get("filters"):
             # The defocused border should borrow colour from the edges it extends.
             geometry = seen[c["source"]]
@@ -2029,7 +2043,7 @@ def normalize(tl: dict) -> dict:
     try:
         followed(video, tl.get("crop_paths") or (), (w, h), fps)
     except (AttributeError, KeyError, TypeError):
-        raise ValueError("Leave crop_paths out. framx keeps them with a saved edit.") from None
+        raise ValueError(OWN_PATHS) from None
     heard = {"video": video, "overlays": overlays, "audio": audio, "duration": duration}
     if has_voice(heard):  # without one, music keeps its own level
         for a, entry in zip(tl.get("audio") or [], audio):

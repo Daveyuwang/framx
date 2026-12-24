@@ -14,6 +14,7 @@ from .shot_changes import DARK
 from .storage import cache_dir, read_json, write_json
 
 NEAR = .07  # s between a cut and a beat it is made for: two frames
+BESIDE = .3  # s between a cut in the footage and where an agent divides it there
 NOTES = {"auto": "Each shot is framed on its own, and text in the picture stays whole. A logo without words can be cut off.",
          "crop": 'Each shot is framed on its own, and a crop can cut text in the picture. fit="auto" keeps it whole.'}
 PLAIN = {"source", "in", "out", "speed", "mute", "mute_at", "gain", "look", "background", "region", "hide"}  # of a clip, as true of its parts
@@ -30,6 +31,18 @@ def cuts(path, start, end, cancel=None) -> list[float]:
     """When a new shot begins between two moments of a video. A part of what was searched before needs no other look."""
     kept = next((times for a, b, times in read_json(_store(path), []) if a <= start + .01 and end <= b + .01), None)
     return [t for t in kept or [t for t, _ in shots(path, start, end, cancel)] if start < t < end]
+
+
+def scenes(parts) -> list[list[dict]]:
+    """Clips that play on from one another, apart where the footage itself cuts to another shot."""
+    when = cuts(parts[0]["source"], min(c["in"] for c in parts), max(c["out"] for c in parts))
+    out = [parts[:1]]
+    for before, c in zip(parts, parts[1:]):
+        at = before["in"] if before["reverse"] else before["out"]
+        if any(abs(t - at) < BESIDE for t in when):
+            out.append([])
+        out[-1].append(c)
+    return out
 
 
 def rhythm(path, cuts, duration, cancel=None) -> dict | None:
