@@ -150,8 +150,9 @@ class TestPicture(SmoothCase):
             if fallback:
                 self.without_apple()
             with self.subTest(fallback=fallback):
-                seen = moments(self.frames(self.shot(source=source, speed=.25, **{"in": 0, "out": 1.6}))[:len(at)])
-                np.testing.assert_allclose(seen, want, atol=.012)
+                pixels = self.frames(self.shot(source=source, speed=.25, **{"in": 0, "out": 1.6}))
+                np.testing.assert_allclose(moments(pixels[:len(at)]), want, atol=.012)
+                self.assertGreater(pixels[len(at):].min(), 240)  # nothing of the first shot
 
     def test_recorded_pictures_keep_their_values(self):
         kinds = {"slide.mp4": (), "hd.mp4": ("-colorspace", "bt709", "-c:v", "libx264", "-crf", 8, "-pix_fmt", "yuv420p"),
