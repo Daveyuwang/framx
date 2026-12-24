@@ -7,7 +7,7 @@ import {
 } from "./draft.js";
 import { formatGain, formatLook, isPictureClip, round2, sentenceCase } from "./editor-utils.js";
 import { motionTitle } from "./motion-title.js";
-import { cutInTwo } from "./timeline-edit.js";
+import { cutInTwo, longestTransition } from "./timeline-edit.js";
 
 export function createClips(context, studio) {
   const { draft, draftField, draftPreview, el, isCurrent, mutate, numberValue, seek, server, ui } = context;
@@ -478,20 +478,21 @@ export function createClips(context, studio) {
     if (c.kind !== "title") {
       const tr = c.transition || null;
       const trOpts = tr?.type && !TRANSITIONS.some(([v]) => v === tr.type) ? [...TRANSITIONS, [tr.type, tr.type]] : TRANSITIONS;
+      const longest = () => Math.min(3, longestTransition(ui.timeline || derived, i, server.clip.fps));
       const type = h("select", {
         "data-field": "transition", "aria-label": tx("clips.howClipComesIn", i + 1),
         onchange: (e) => {
           mutate((n) => {
-            n.clips[i].transition = e.target.value ? { type: e.target.value, d: n.clips[i].transition?.d || 0.5 } : null;
+            n.clips[i].transition = e.target.value ? { type: e.target.value, d: n.clips[i].transition?.d || Math.min(0.5, longest()) } : null;
           }, { redrawScript: studio.shell.hasScriptPane(), redrawSide: true });
           scopeEl.querySelector(`${focusPrefix}select[data-field="transition"]`)?.focus({ preventScroll: true });
         },
       }, trOpts.map(([v, label]) => h("option", { value: v, selected: (tr?.type || "") === v }, label)));
       const dur = tr ? h("input", {
-        type: "number", min: 0.1, max: 3, step: 0.1,
+        type: "number", min: 0.1, max: longest(), step: 0.1, title: tx("clips.transitionUpTo", longest()),
         "aria-label": tx("clips.lengthOfTheTransitionIntoClip", i + 1),
         ...draftField(tr.d, (n, v) => { if (n.clips[i]?.transition) n.clips[i].transition = { ...n.clips[i].transition, d: v }; },
-          (text) => { const v = numberValue(text); return v >= 0.1 && v <= 3 ? v : undefined; }),
+          (text) => { const v = numberValue(text); return v >= 0.1 && v <= longest() ? v : undefined; }),
       }) : null;
       const curSpeed = c.speed || 1;
       const speedOpts = SPEEDS.includes(curSpeed) ? SPEEDS : [...SPEEDS, curSpeed].sort((a, b) => a - b);

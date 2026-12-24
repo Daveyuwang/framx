@@ -67,6 +67,14 @@ function shortest(row, fps) {
   return Math.max(1, Math.ceil(least * fps - 1e-6)) / fps;
 }
 
+// The longest transition into a shot, in seconds. It leaves a frame of both shots, beside the transition before and the one after.
+export function longestTransition({ segs }, index, fps) {
+  const k = segs.findIndex((s) => s.draftIndex === index), [prev, seg, next] = [segs[k - 1], segs[k], segs[k + 1]];
+  if (!prev) return 0;
+  const frames = (t) => Math.round(t * fps), room = Math.min(frames(prev.d) - frames(prev.fade), frames(seg.d) - frames(next?.fade || 0));
+  return Math.max(0, Math.floor((room - 1) / fps * 100) / 100);
+}
+
 function trimClip(target, delta, key) {
   const { st, row, index, items, edge, start, end, fps } = target;
   const head = edge === "start";

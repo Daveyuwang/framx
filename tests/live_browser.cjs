@@ -241,7 +241,11 @@ with tempfile.TemporaryDirectory() as root:
     await comes.selectOption("pixelize");
     await page.waitForFunction(()=>document.querySelector(".saved-chip").textContent === "Saved video");
     await comes.selectOption("wipeleft");
-    await page.getByLabel("Length of the transition into clip 2, seconds",{exact:true}).fill("0.5");
+    const lasts = page.getByLabel("Length of the transition into clip 2, seconds",{exact:true});
+    await lasts.fill("0.7"); // the shot has less beside the transition after it
+    await lasts.blur();
+    assert.equal(await lasts.inputValue(),"0.4");
+    await lasts.fill("0.5");
     await page.evaluate(()=>document.activeElement.blur());
     await drafted();
     const chosen = [12,18,24,45], wiped = await views("mixes-chosen",chosen), {clips} = await store();

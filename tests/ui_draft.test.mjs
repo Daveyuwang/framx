@@ -1178,7 +1178,7 @@ test("A picture or effect cut at its head starts later in its own file", () => {
   assert.deepEqual([d.audio[1].start, d.audio[1].end, d.audio[1].in], [2, 2.5, 1.5]);
 });
 
-import { applyDrag, dragResult, editTarget, splitAt, tickSpacing } from "../src/framx/ui/timeline-edit.js";
+import { applyDrag, dragResult, editTarget, longestTransition, splitAt, tickSpacing } from "../src/framx/ui/timeline-edit.js";
 
 test("Every track edits on the output clock, snaps on demand and undoes once", () => {
   const st = sampleClip();
@@ -1680,6 +1680,21 @@ test("A camera move that is not saved yet goes on across a cut", () => {
   assert.ok(shown().every((box, k) => box.every((v, i) => Math.abs(v - whole[k][i]) < 1e-6)));
   assert.deepEqual(buildSaveBody(st, d).clips.slice(0, 3).map(({ camera }) => [camera.start, camera.land, camera.part]),
     [[.5, undefined, [0, .189189]], [undefined, undefined, [.202703, .797297]], [undefined, .5, [.810811, 1]]]);
+});
+
+test("A transition leaves a frame of both its shots, beside the one before and the one after", () => {
+  const st = threeShots(), d = createDraft(st), lasts = (k) => longestTransition(deriveTimeline(st, d), k, 30);
+  const [a, b, c] = d.clips;
+  Object.assign(b, { in: 10, out: 12 });
+  assert.deepEqual([lasts(0), lasts(1), lasts(2)], [0, 1.96, 1.96]); // 59 of 60 frames
+  c.transition = { type: "fade", d: .5 };
+  assert.deepEqual([lasts(1), lasts(2)], [1.46, 1.96]);
+  b.transition = { type: "fade", d: 1 };
+  assert.deepEqual([lasts(1), lasts(2)], [1.46, .96]);
+  a.out = a.in + 1;
+  assert.equal(lasts(1), .96);
+  a.removed = true;
+  assert.equal(lasts(1), 0);
 });
 
 test("The stage zooms the whole frame in on a point and starts a crop by hand from there", () => {

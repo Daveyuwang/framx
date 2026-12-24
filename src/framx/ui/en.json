@@ -1624,6 +1624,7 @@
   "card.notLoaded": "The review did not load.",
   "clips.blurred": "Blurred",
   "clips.keepOne": "A video needs at least one clip. Add another before you remove this one.",
+  "clips.transitionUpTo": "Up to {0} s between these two clips",
   "blur.title": "Blur",
   "blur.clip": "Blur, clip {0}",
   "blur.faces": "Faces",
