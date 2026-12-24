@@ -10,7 +10,7 @@ from fractions import Fraction
 from functools import cache
 from pathlib import Path
 
-from . import (captioning, drafts, edit, edit_log, follow, footage, habits, hand_edits, hide, layers, memory, records,
+from . import (auto_frame, captioning, drafts, edit, edit_log, follow, footage, habits, hand_edits, hide, layers, memory, records,
                reference_cuts, render, sequence, spoken_words, storage, subtitle_tracks, taste, timeline, timeline_diff)
 from .media import probe
 from .records import made_note
@@ -49,9 +49,11 @@ def reopen(output) -> dict:
     can be saved where it is. The original's record stays."""
     out = Path(output).expanduser().resolve()
     if moved := render.moved_record(out):
+        if not (same := _earlier_cut(record_path(out), moved)):  # another movie had this name
+            render.keep_versions(record_path(out))
         if old := moved.pop("renamed", None):
-            if not _earlier_cut(record_path(out), moved):
-                record_path(out).unlink(missing_ok=True)  # the versions of another movie that had this name are not its own
+            if not same:
+                record_path(out).unlink(missing_ok=True)  # its versions are not the ones of this movie
             render.save_record(record_path(out), moved, own=moved.get("history") or ())
             drafts.follow(old, moved)
             edit_log.follow(old, out)
@@ -395,7 +397,7 @@ def state(out: str) -> dict:
             "replaced": not changed and Path(out).expanduser().resolve().stat().st_mtime_ns != rec["mtime"],
             "source_name": names[0] if len(names) == 1 else f"{len(names)} files" if names else "titles",
             "source_size": "x".join(map(str, source_size)) if source_size else None, "size": st["size"],
-            "other_fit": req.get("fit") or "auto",  # how a frame of another shape is filled unless the user chooses
+            "other_fit": "auto" if "fit" in auto_frame.by_framx(req) else req.get("fit") or "auto",  # how a frame of another shape is filled unless the user chooses
             "settings": {**{k: st.get(k) for k in ("size", "fit", "focus", "captions", "length", "purpose", "caption_style")},
                          "focus": "follow" if st.get("reframe") == "follow" else st.get("focus"),
                          "caption_style": taste.kept_look(st.get("caption_style"), st.get("size"), whole=True),
@@ -422,9 +424,26 @@ def state(out: str) -> dict:
             "profile": memory.profile()}
 
 
+SAVING = set()  # what stops each save that is going on
+
+
 def save(out: str, body: dict, lock: threading.Lock) -> dict:
-    with lock:
-        return _save(out, body)
+    SAVING.add(cancel := threading.Event())
+    try:
+        with lock:
+            return _save(out, body, cancel)
+    finally:
+        SAVING.discard(cancel)
+
+
+def stop_saving(patience=5):
+    """End the saves that are going on, before framx itself ends, and give them time to take their unfinished files away. The movies
+    stay as they were, and the changes stay unsaved."""
+    for cancel in list(SAVING):
+        cancel.set()
+    end = time.monotonic() + patience
+    while SAVING and time.monotonic() < end:
+        time.sleep(.05)
 
 
 CHANGED = ("This video changed outside framx after it was rendered, and rendering it here would replace that change. "
@@ -662,8 +681,26 @@ def _edited_overlay(rec, change):
     return base
 
 
+def _recount(req: dict, body: dict, index):
+    """Give the words that the page cut at or corrected the numbers they have now. Their recording can have been transcribed again since
+    the page read it. `on` is when they start. This changes `body`."""
+    def number(source, k, on):
+        words = index(source).words
+        if 0 <= k < len(words) and abs(words[k]["on"] - on) < .001:
+            return k
+        return min(range(len(words)), key=lambda i: abs(words[i]["on"] - on), default=k)
+    for row in body.get("clips") or ():
+        if None not in (row.get("on") or [None]):
+            source = row.get("source") or req["video"][int(row["i"])]["source"]
+            row["first"], row["last"] = (number(source, int(row[key]), on) for key, on in zip(("first", "last"), row["on"]))
+    for fix in body.get("fixes") or ():
+        if fix.get("on") is not None:
+            fix["k"] = number(fix["source"], int(fix["k"]), fix["on"])
+
+
 def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = None) -> dict:
     req, before = rec["request"], rec["settings"]
+    _recount(req, body, index)
     video, used, origins, swaps = [], set(), [], []  # origins: the body clip each clip in video comes from
     for c in body["clips"]:
         base = copy.deepcopy(req["video"][int(c["i"])]) if c.get("i") is not None else \
@@ -791,6 +828,10 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
     for field in ("fit", "focus"):  # a change here is meant for the whole video: it replaces the clips' own
         prev = ("follow" if before.get("reframe") == "follow" else before.get("focus")) if field == "focus" else before.get(field)
         if st.get(field) and st[field] != prev:
+            if field == "fit":
+                auto_frame.reopen(tl)
+                if st[field] == "crop":
+                    auto_frame.surround(tl)
             tl[field] = st[field]
             tl["video"] = video = [{k: v for k, v in c.items() if k != field} for c in video]
     length = float(st["length"]) if st.get("length") not in (None, "") else None
@@ -893,7 +934,7 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
 def laid_out(rec: dict, tl: dict, body: dict, cancel=None) -> dict:
     """The timeline of a draft as it is rendered. In another shape than the saved edit has, its shots, zooms and small layers are laid
     out as in chat. Then those that the user placed in that shape go there, which leaves the others where they are."""
-    from . import auto_frame, framing
+    from . import framing
     size = tl["size"]
     shape = "x".join(map(str, timeline.normalize(tl)["size"])) if size == "source" else size
     if not auto_frame.reshapes(shape, rec):
@@ -1071,6 +1112,7 @@ def _validate_fixes(body: dict, index):
 
 
 def apply_fixes(body: dict, index=edit.Index) -> list:
+    _recount({}, {"fixes": body.get("fixes")}, index)  # a proposal can wait for hours
     fixes = []
     for f in body.get("fixes") or []:
         idx, k, text = index(f["source"]), int(f["k"]), " ".join(str(f["text"]).split())
@@ -1093,14 +1135,14 @@ def _problems(n: dict, found: list[dict]) -> list[dict]:
                     for k, (s, e) in enumerate(cuts[1]) for j, (a, b) in enumerate(cuts[1][:k]) if a < e and s < b]
 
 
-def _save(out: str, body: dict) -> dict:
+def _save(out: str, body: dict, cancel=None) -> dict:
     rec = _current_render(out, body)
     index = cache(edit.Index)
     _validate_fixes(body, index)
     notes: list[str] = []
     own = _edited_timeline(rec, body, index, notes=notes)
     tl = laid_out(rec, own, body)
-    r = render_timeline(tl, out, by="user", use_defaults=False, fixes=body.get("fixes") or [])
+    r = render_timeline(tl, out, by="user", use_defaults=False, fixes=body.get("fixes") or [], cancel=cancel)
     drafts.keep(rec, drafts.timeline_id(rec), None)  # saved now
     warning = None
     try:

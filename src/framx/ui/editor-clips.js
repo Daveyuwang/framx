@@ -491,7 +491,7 @@ export function createClips(context, studio) {
       const dur = tr ? h("input", {
         type: "number", min: 0.1, max: longest(), step: 0.1, title: tx("clips.transitionUpTo", longest()),
         "aria-label": tx("clips.lengthOfTheTransitionIntoClip", i + 1),
-        ...draftField(tr.d, (n, v) => { if (n.clips[i]?.transition) n.clips[i].transition = { ...n.clips[i].transition, d: v }; },
+        ...draftField(Math.min(tr.d, longest()), (n, v) => { if (n.clips[i]?.transition) n.clips[i].transition = { ...n.clips[i].transition, d: v }; },
           (text) => { const v = numberValue(text); return v >= 0.1 && v <= longest() ? v : undefined; }),
       }) : null;
       const curSpeed = c.speed || 1;
@@ -680,7 +680,7 @@ export function createClips(context, studio) {
         const nextText = v && v !== w.w ? v : w.w;
         if (nextText === prevFix) return;
         mutate((n) => {
-          if (v && v !== w.w) n.fixes[key] = { source: c.source, k: w.k, text: v };
+          if (v && v !== w.w) n.fixes[key] = { source: c.source, k: w.k, on: w.s, text: v };
           else delete n.fixes[key];
         }, { redrawScript: true, redrawSide: true });
       },

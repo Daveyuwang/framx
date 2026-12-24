@@ -67,6 +67,8 @@ def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel
     tl = deepcopy(request)
     reshaped = bool(saved) and auto_frame.reshapes(size, saved)
     pushes = auto_frame.carry_framing(tl, saved, size, cancel) if reshaped else []
+    if fit or reshaped:
+        auto_frame.reopen(tl)
     tl["size"] = size
     if fit:
         tl["fit"] = fit = timeline.picture_fit(fit)
@@ -75,6 +77,8 @@ def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel
         for clip in tl["video"]:
             if (fit != "auto" or clip.get("fit") == "auto") and not clip.get("camera") and not timeline.split(clip):
                 clip.pop("fit", None)
+        if fit == "crop":
+            auto_frame.surround(tl)
     elif reshaped:
         fit = tl["fit"] = tl.get("fit") or "auto"
     if layout is None:

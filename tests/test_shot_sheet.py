@@ -1,11 +1,12 @@
 """Pictures, black borders and fractional frame clocks in a headless conversation."""
 import io
+import json
 from unittest import mock
 
 import numpy as np
 from PIL import Image
 
-from framx import headless, index, media, shot_sheet
+from framx import drafts, edit, headless, index, media, render, review, shot_sheet, timeline_diff
 from tests.helpers import IsolatedTestCase, make_video, make_index, sample_words
 
 
@@ -74,6 +75,56 @@ class TestShots(IsolatedTestCase):
         page = self.listen(source, [(word, .9) for word in "A round of applause.".split()], [("[Music]", .9)],
                            [("Thank", .2), ("you.", .99)])
         self.assertEqual([row["text"] for row in page["passages"]], ["A round of applause.", "Thank you."])
+
+    def _from_before(self, idx):
+        """Leave a transcript as framx 0.9 did."""
+        (idx.dir / "meta.json").write_text(json.dumps({k: v for k, v in idx.meta.items() if k != "sounds"}))
+
+    def test_an_earlier_transcript_gets_its_words_back_without_listening_again(self):
+        source = make_video(self.media_dir / "Before.mp4", duration=4)
+        heard = [{"w": w, "s": .2 + .4 * k, "e": .55 + .4 * k, "p": .9} for k, w in enumerate("A round of applause.".split())]
+        guess = [{"w": "Thank", "s": 3., "e": 3.2, "p": .1}, {"w": "you.", "s": 3.2, "e": 3.4, "p": .99}]
+        last = [{"w": w, "s": s, "e": 3.8, "p": .9} for w, s in (("Take", 3.5), ("a", 3.6), ("bow.", 3.6))]  # Whisper gives two one start
+        kept = [{**w, "on": w["s"], "off": w["e"], "cut_after": w["e"], "cut_db": -60.} for w in (*heard[:3], *guess, *last)]
+        old = make_index(source, kept)
+        old.fix(1, "loud")
+        (old.dir / "pass_a.json").write_text(json.dumps({"bounds": [0, 2, 4], "lang": "en", "chunks": [heard, guess, last]}))
+        self._from_before(old)
+        with mock.patch.object(index, "load_audio", side_effect=RuntimeError):
+            self.assertEqual(edit.Index(source).words[-4]["w"], "you.")  # it opens as it is
+        with mock.patch.object(index, "build", side_effect=AssertionError), mock.patch.object(index, "load_audio", wraps=media.load_audio) as read:
+            for _ in range(2):
+                page = headless.prepare_edit(source, words=True)
+        self.assertEqual([row["text"] for row in page["passages"]], ["A loud of applause.", "Take a bow."])
+        self.assertEqual((read.call_count, edit.Index(source).meta["n_words"], edit.Index(source).words[-2:]), (1, 7, kept[-2:]))
+
+    def test_words_that_come_back_into_captions_are_listed_as_changes(self):
+        source = make_video(self.media_dir / "Song.mp4", duration=5)
+        heard = [{"w": w, "s": .3 + .4 * k, "e": .65 + .4 * k, "p": .9} for k, w in enumerate("I love this music.".split())]
+        guess = [{"w": "Thank", "s": 3.4, "e": 3.6, "p": .1}, {"w": "you.", "s": 3.6, "e": 3.9, "p": .99}]
+        old = make_index(source, [{**w, "on": w["s"], "off": w["e"], "cut_after": w["e"], "cut_db": -60.} for w in (*heard[:3], *guess)])
+        first, second, third = (str(self.media_dir / f"Song {k}.mp4") for k in (1, 2, 3))
+        headless.edit_video(first, timeline={"size": "320x180", "captions": True, "video": [{"source": str(source), "in": 0, "out": 4.5}]})
+        (old.dir / "pass_a.json").write_text(json.dumps({"bounds": [0, 5], "lang": "en", "chunks": [heard, guess]}))
+        self._from_before(old)
+        words = lambda: [w["w"] for w in edit.Index(source).words]
+        rec = review.record(first)
+        drafts.keep(rec, drafts.timeline_id(rec), {}, {"clips": [{"i": 0, "first": 1, "last": 3}]})
+        self.assertEqual(words(), ["I", "love", "this", "Thank", "you."])  # an unsaved cut in Studio counts these words
+        drafts.keep(rec, drafts.timeline_id(rec), None)
+        self._from_before(old)
+        shown = [(w["k"], w["w"]) for w in review.state(first)["clips"][0]["words"]]
+        headless.prepare_edit(source, words=True)
+        self.assertEqual((shown, words()), (list(enumerate(words())), ["I", "love", "this", "music."]))  # Studio and the agent count alike
+        texts = lambda out: [text for _, _, text in json.loads(render.record_path(out).read_text())["cues"]]
+        self.assertEqual(texts(first), ["I love this", "Thank you."])
+        changed = headless.edit_video(second, video=first, add_text={"text": "Hi", "start": 0, "end": 1})
+        self.assertEqual(texts(second), ["I love this music."])
+        self.assertEqual([(row["path"], row["item"], row["action"]) for row in changed["edits"]],
+                         [("/overlays/0", '"Hi"', "added"), ("/captions", "“music.”", "added"), ("/captions", "“Thank you.”", "removed")])
+        self.assertIn("/captions “music.” added", "\n".join(timeline_diff.as_text(changed["edits"])))
+        again = headless.edit_video(third, video=second, add_text={"text": "Ho", "start": 1, "end": 2})
+        self.assertEqual([row["path"] for row in again["edits"]], ["/overlays/1"])
 
     def test_spoken_passage_also_reports_the_matte_and_preserves_long_timecodes(self):
         source = make_video(self.media_dir / "Lecture.mp4")

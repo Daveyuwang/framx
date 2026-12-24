@@ -1,5 +1,7 @@
 """Continue an actual delivery without a companion file or the original chat."""
 import asyncio
+import json
+import shutil
 from pathlib import Path
 
 from mcp import Client
@@ -56,8 +58,6 @@ class TestRecut(IsolatedTestCase):
         self.assertFalse(render.rendered_here(self.out))
 
     def test_a_copy_of_an_earlier_version_opens_that_version(self):
-        import shutil
-
         backup = self.root / "Backup.mp4"
         shutil.copyfile(self.out, backup)
         with self.assertRaises(ValueError):  # not a file framx may render over
@@ -120,13 +120,20 @@ class TestRecut(IsolatedTestCase):
             self.assertEqual(len(review.record(renamed)["history"]), 1)
 
     def test_a_backup_put_back_keeps_the_versions_saved_since(self):
-        import shutil
-
         backup = Path(shutil.copy2(self.out, self.root / "Backup.mp4"))
         render.render_timeline({**self.saved["request"], "overlays": []}, self.out, by="user", use_defaults=False)
         back = review.reopen(backup.replace(self.out))
         self.assertEqual(back["request"], self.saved["request"])
         self.assertEqual([(save["id"], save["by"]) for save in back["history"]], [("v1", "agent"), ("v2", "user")])
+
+    def test_a_movie_that_another_replaced_has_its_versions_again_when_it_is_put_back(self):
+        other, saves = self.root / "Other.mp4", lambda movie: [save["by"] for save in review.reopen(movie)["history"]]
+        render.render_timeline({"size": "320x180", "video": [{"color": "#204060", "duration": 1}], "captions": False}, other)
+        render.render_timeline({**self.saved["request"], "overlays": []}, self.out, by="user", use_defaults=False)
+        backup = Path(shutil.copy2(self.out, self.root / "Backup.mp4"))
+        other.replace(self.out)
+        self.assertEqual(saves(self.out), [])
+        self.assertEqual(saves(backup.replace(self.root / "Back.mp4")), ["agent"])
 
     def test_a_renamed_mov_continues_its_edit_and_becomes_an_mp4(self):
         movie = self.root / "Two.mov"
@@ -139,6 +146,23 @@ class TestRecut(IsolatedTestCase):
             headless.edit_video(made, video=movie, sidecars="none", check="media", **change)
             self.assertEqual([Path(c["source"]).name for c in review.record(made)["request"]["video"]], ["Rain.mp4"] * 3)
             self.assertNotEqual(made.read_bytes()[4:12], b"ftypqt  ", "a QuickTime file with the name of an MP4")
+
+    def test_a_mov_from_an_earlier_framx_keeps_its_edit(self):
+        """framx 0.9 noted no hash for it. It can leave its place before or after the first look."""
+        for early in (True, False):
+            movie = self.root / f"Old {early}.mov"
+            headless.edit_video(movie, video=self.out, trim=[0, .5], sidecars="none", check="media")
+            render.render_timeline({**review.record(movie)["request"], "fade_out": .2}, movie, by="user", use_defaults=False)
+            saved = render.record_path(movie)
+            saved.write_text(json.dumps({**json.loads(saved.read_text()), "movie_hash": None}))
+            shutil.rmtree(render._movies())
+            if not early:
+                render._movies()
+            moved = movie.rename(self.root / f"For Anna {early}.mov")
+            with self.subTest(early=early):
+                self.assertTrue(headless.prepare_edit(moved)["renamed"])
+                opened = review.reopen(moved)
+                self.assertEqual((opened["request"]["fade_out"], len(opened["history"])), (.2, 1))
 
     def test_changed_sources_or_bytes_never_continue_a_saved_edit(self):
         import os

@@ -1309,7 +1309,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         plain, request = (_with_text(request, add_text, auto_style=style_title, look=style) for style in (None, title_look))
     # The source for a revision is the movie the caller supplied. Its first
     # underlying camera clip can have an entirely different size or orientation.
-    if previous and size == "source" and timeline is None:
+    if previous and (size == "source" or fit and not size) and timeline is None:
         size = "%dx%d" % tuple(opened["timeline"]["size"])
     fps = _output_rate(fps, request, info, previous, speed if video else None, max_bytes, direction=direction)
     kept_level = None
@@ -1342,7 +1342,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             raise ValueError("Give the destination size with layout, e.g. 9:16.")
         same = layout is None or reshaped and not auto_frame.reshapes(size, reshaped)  # the other shots stay as they are
         fit = request.get("fit") or "auto" if raw else fit or (None if same else "auto")
-        framed = film.NOTES.get(fit or request.get("fit") or "auto")
+        framed = film.NOTES.get(fit or (None if "fit" in auto_frame.by_framx(request) else request.get("fit")) or "auto")
         request = framing.adapt(request, size, fit, layout, saved=reshaped, finished=raw or bool(reshaped), cancel=cancel)
     elif any(item.get("fit") == "auto" for item in (request, *(request.get("overlays") or []))):
         request = deepcopy(request)

@@ -229,6 +229,30 @@ test("buildSaveBody preserves overlay position edits and transition changes clea
 });
 
 
+test("a cut on half a frame falls on the frame that framx takes", () => {
+  const still = (d) => ({ i: null, kind: "color", d, newD: d, words: [], first: null, last: null, transition: null, removed: false });
+  const starts = (...lengths) => {
+    const st = { ...sampleClip(), fps: 30, clips: [], card: [] }, d = createDraft(st);
+    d.clips = lengths.map(still);
+    return deriveTimeline(st, d).segs.map((s) => Math.round(s.t * 30));
+  };
+  assert.deepEqual(starts(.35, .35, .35, 1), [0, 10, 21, 32]); // 10.5, 21 and 31.5 frames
+  assert.deepEqual(starts(.45, .1, .45, 1), [0, 14, 16, 30]);  // 13.5, 16.5 and 30
+});
+
+test("a transition gives way to a shot that gets shorter", () => {
+  const shot = (i, t, transition) => ({ i, kind: "clip", source: "/tmp/a.mp4", in: 1, out: 3, speed: 1, t, d: 2, words: [], first: null, last: null, transition });
+  const st = { ...sampleClip(), fps: 30, clips: [shot(0, 0, null), shot(1, 1, { type: "fade", d: 1 }), shot(2, 2, { type: "fade", d: 1 })] };
+  const saved = (out) => {
+    const d = createDraft(st);
+    d.clips[1].out = out;
+    return [buildSaveBody(st, d).clips.map((c) => c.transition), deriveTimeline(st, d).segs.map((s) => s.fade)];
+  };
+  assert.deepEqual(saved(3), [[undefined, undefined, undefined], [0, 1, 1]]); // it was saved that way
+  assert.deepEqual(saved(2.6), [[undefined, undefined, { type: "fade", d: .56 }], [0, 1, .56]]);
+  assert.deepEqual(saved(1.1), [[undefined, null, null], [0, 0, 0]]); // three frames leave no room
+});
+
 test("a title saves only the parts of its look that changed", () => {
   const st = sampleClip();
   Object.assign(st.overlays[0], { size: 0.08, color: "#FFFFFF", background: "#101620C8", bold: true });
@@ -369,9 +393,9 @@ test("held frames, pictures, clips from other files and picture overlays save as
   d.overlays.push({ i: null, kind: "media", path: "/tmp/badge.png", name: "badge.png", start: 1, end: 3, box: [0.04, 0.04, 0.32, 0.16], removed: false });
   const body = buildSaveBody(st, d);
   assert.deepEqual(body.clips, [
-    { i: 0, first: 0, last: 0 },
+    { i: 0, first: 0, last: 0, on: [1.1, 1.1] },
     { source: "/tmp/talk.mp4", at: 1.55, duration: 2 },
-    { i: 0, first: 1, last: 1 },
+    { i: 0, first: 1, last: 1, on: [1.6, 1.6] },
     { i: 1 },
     { image: "/tmp/chart.png", duration: 3 },
     { source: "/tmp/broll.mov", in: 0, out: 4.5 },
@@ -1384,7 +1408,7 @@ test("A waveform moves along with its shot, and sound that the movie does not ha
   };
   // from and to in the saved movie, then start and end in the draft
   assert.deepEqual(spans(() => {}), [[0, 2, 0, 2], [2, 5, 2, 5]]);
-  assert.deepEqual(spans((clips) => { clips[0].last = 0; }), [[0, .57, 0, .57], [2, 5, .57, 3.57]]);
+  assert.deepEqual(spans((clips) => { clips[0].last = 0; }), [[0, .53, 0, .53], [2, 5, .53, 3.53]]); // 16.5 frames, for which framx takes 16
   assert.deepEqual(spans((clips) => { clips[1].first = 3; }), [[0, 2, 0, 2], [2.9, 5, 2, 4.1]]);
   assert.deepEqual(spans((clips) => clips.reverse()), [[2, 5, 0, 3], [0, 2, 3, 5]]);
   assert.deepEqual(spans((clips) => { clips[1].speed = 2; }), [[0, 2, 0, 2], [2, 5, 2, 3.5]]);
@@ -1490,7 +1514,7 @@ test("Unsaved changes are stored as differences and come back whole, one Undo fr
   d.overlays[0].removed = true;
   d.set.captions = false;
   const stored = JSON.parse(JSON.stringify(packDraft(st, d)));
-  assert.deepEqual(stored.clips[0], { i: 0, set: { last: 0, l_cut: 0.2 }, was: { last: 1 } });
+  assert.deepEqual(stored.clips[0], { i: 0, set: { last: 0, l_cut: 0.2 }, was: { last: 1 }, on: [1.1, 1.1] });
   assert.deepEqual(stored.clips[2], { i: 1, set: {}, gone: ["transition"] });
   assert.deepEqual(stored.set, { set: { captions: false }, was: { captions: true } });
   assert.deepEqual(unpackDraft(st, stored), JSON.parse(JSON.stringify(d)));
@@ -1508,6 +1532,27 @@ test("Unsaved changes are stored as differences and come back whole, one Undo fr
     assert.deepEqual(openHistory({ ...st, draft: { time: 1, changes } }, (time) => told.push(time)).past, []);
     assert.deepEqual(told, lost); // the user hears of changes that cannot be opened
   }
+});
+
+test("Unsaved cuts and corrections stay on their words when the recording is transcribed again", () => {
+  const st = { ...sampleClip(), subtitles: [] }, d = createDraft(st);
+  Object.assign(d.clips[0], { last: 0 });
+  d.fixes["/tmp/talk.mp4|1"] = { source: "/tmp/talk.mp4", k: 1, on: 1.6, text: "word." };
+  const changes = JSON.parse(JSON.stringify(packDraft(st, d)));
+  const heard = structuredClone(st); // one more word at the start, and other times
+  for (const c of heard.clips) {
+    for (const w of c.words) Object.assign(w, { k: w.k + 1, s: w.s + .02 });
+    Object.assign(c, { first: c.first + 1, last: c.last + 1 });
+  }
+  heard.clips[0].words.unshift({ k: 0, w: "So", s: .8, e: 1, cut: [.7, 1] });
+  const again = unpackDraft(heard, changes);
+  assert.deepEqual([again.clips[0].first, again.clips[0].last, Object.keys(again.fixes)], [1, 1, ["/tmp/talk.mp4|2"]]);
+  assert.deepEqual(buildSaveBody(heard, again).fixes, [{ source: "/tmp/talk.mp4", k: 2, on: 1.6, text: "word." }]);
+  assert.deepEqual(unpackDraft(st, changes), JSON.parse(JSON.stringify(d))); // the same transcript
+
+  // The agent made a new version with it.
+  const { draft, lost } = carried(st, heard, (mine) => Object.assign(mine, { clips: d.clips, fixes: d.fixes }));
+  assert.deepEqual([draft.clips[0].first, draft.clips[0].last, Object.keys(draft.fixes), lost], [1, 1, ["/tmp/talk.mp4|2"], []]);
 });
 
 // Three takes of 4 s, a title over each, a line of subtitles, music and a card. `cuts` are the ranges that play now.

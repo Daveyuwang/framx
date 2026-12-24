@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.10.1 (2026-12-24)
+
+- **Sizes.** Bring a video to another size in steps, and each shot is framed from its original picture every time. A square video that became 4:5 and then 16:9 used to lose its top and bottom. Bars that you ask for after an automatic crop are black again. A crop that has to widen, such as for a long title, stands on a blurred background and not on black.
+- **Transcripts.** Recordings that an earlier version transcribed get back spoken words such as “music” and “applause” the next time you or your agent use them. framx does not listen to them again. If that corrects captions that you already have, the words are listed among the changes of the next version.
+- **Muted words.** If your agent uses a muted moment a second time, such as in a teaser, framx names the clip in which it can be heard.
+- **Colors.** An HD video on top is as bright as a shot. It used to be slightly darker. Recordings in PAL show their true greens.
+- **Films.** A finished video that plays backwards is framed shot by shot too. A title card over a shot with FFmpeg filters shows how that shot ends.
+- **Studio.** Shorten a shot, and the transition beside it gets shorter with it. What you selected stays selected after a save, and Delete removes the end card too. The list of changes says in plain words how a camera move changed. Unsaved cuts and corrections stay on their words when your agent transcribes the recording again. If Studio is stopped during a save, it leaves no unfinished video behind.
+- **Files.** A MOV or M4V file from an earlier version keeps its edit when you rename it. A movie that another one replaced has its versions again when you put a backup back.
+
+After you update, the next change to an edit with an HD video on top draws those parts once more.
+
 ## 0.10.0 (2026-12-24)
 
 This release also contains everything under 0.9.3, which was not published on its own.

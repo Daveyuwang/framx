@@ -763,9 +763,10 @@ def from_cuts(source: str, cuts: list, fps: float, captions=None, size=None, fit
     return tl
 
 
+KEPT = "crop_paths", "framed"  # what framx notes in an edit for itself
 EDIT_FIELDS = {"video", "overlays", "audio", "audition", "size", "fps", "fit", "focus", "background", "snap",
                "filters", "loudness", "voice_clean", "fade_in", "fade_out", "purpose", "story", "length", "captions",
-               "caption_file", "caption_words", "caption_style", "subtitles", "subtitle_tracks", "codec", "crop_paths", "hide"}
+               "caption_file", "caption_words", "caption_style", "subtitles", "subtitle_tracks", "codec", "hide", *KEPT}
 
 
 def check_edit_fields(request):
@@ -777,7 +778,7 @@ def check_edit_fields(request):
             raise ValueError(f"{where} needs an object.")
         for key in item:
             if key not in allowed:
-                hint = suggestion(key, allowed) or f"Use fields from {', '.join(sorted(set(allowed) - {'crop_paths'}))}."
+                hint = suggestion(key, allowed) or f"Use fields from {', '.join(sorted(set(allowed) - set(KEPT)))}."
                 raise ValueError(f"Unknown field {key!r} at {where}. {hint}")
 
     check(request, EDIT_FIELDS, "timeline")
@@ -2323,7 +2324,7 @@ def name_of(c: dict) -> str:
     """A video clip in a few words."""
     name = lambda p: Path(p).name
     if c["kind"] in ("clip", "sequence"):
-        return f"{name(c['source'])} [{c['in']:g}-{c['out']:g}]" + (f" at {c['speed']:g}x" if c["speed"] != 1 else "") \
+        return f"{name(c['source'])} [{round(c['in'], 3):g}-{round(c['out'], 3):g}]" + (f" at {c['speed']:g}x" if c["speed"] != 1 else "") \
             + (" reversed" if c["reverse"] else "")
     if c["kind"] == "freeze":
         return f"{name(c['source'])} held at {c['at']:g}"

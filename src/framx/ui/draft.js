@@ -1,6 +1,6 @@
 // Preview clocks, source positions and track geometry. Pure functions, no DOM.
 import {
-  aspect, buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, hasSourceRange, hideChanged, isDirty, isPart, joinWords, lead,
+  aspect, buildSaveBody, clipDuration, clipTimingChanged, cloneDraft, endCard, fittingTransitions, hasSourceRange, hideChanged, isDirty, isPart, joinWords, lead,
   nameOf, normClipStory, overhangs, overlayChanged, placedHere, playsOn, reshapes, round3, said, sameCamera, silenceChanged, sourceRange,
   speechClipsUnchanged, subtitleChanged, subtitleProblem, titleChanged,
 } from "./draft-model.js";
@@ -110,6 +110,12 @@ export function buildTakePreviewBody(st, draft, clipIndex, take, bounds = null) 
  * Unchanged clips keep exact rendered positions; edited, reordered, or added items show immediately
  * with `rough: true` so the user sees every change before clicking Save and render.
  */
+// The nearest whole number and, as in framx, the even one of two that are equally near.
+function nearest(x) {
+  const whole = Math.round(x);
+  return whole % 2 && Math.abs(x - whole) > .5 - 1e-6 ? whole + Math.sign(x - whole) : whole;
+}
+
 export function deriveTimeline(st, draft) {
   const dirty = isDirty(st, draft);
   const activeClips = draft.clips.filter((c) => !c.removed);
@@ -118,7 +124,7 @@ export function deriveTimeline(st, draft) {
   const clipAudioRough = new Map();
   const clipPlacements = [];
   // As in the movie: the lengths add up exactly, and each shot ends on the frame nearest its end.
-  const fps = parseFps(st.fps), frame = (x) => Math.round(x * fps);
+  const fps = parseFps(st.fps), frame = (x) => nearest(x * fps), fits = fittingTransitions(st, draft);
   let t = 0, ended = 0;
   let intactPrefix = true;
 
@@ -133,7 +139,7 @@ export function deriveTimeline(st, draft) {
     const cameraChanged = !sameCamera(c.camera, orig?.camera);
     const moved = !orig || orig.i !== idx;
     if (timingChanged || moved) intactPrefix = false;
-    const fade = idx > 0 && c.transition ? c.transition.d : 0;
+    const fade = idx > 0 && fits.get(c)?.d || 0;
     const from = intactPrefix ? frame(orig.t) : Math.max(0, ended - frame(fade));
     t += (orig && !timingChanged && !hasSourceRange(c) ? orig.d : clipDuration(c, orig)) - frame(fade) / fps;
     ended = intactPrefix ? frame(orig.t + orig.d) : Math.max(from + 1, frame(t));

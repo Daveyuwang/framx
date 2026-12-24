@@ -346,7 +346,9 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
 
   const onKey = (e) => {
     if (!shell.isConnected || !isCurrent()) return;
-    if (e.defaultPrevented || document.querySelector("dialog[open]")) return;
+    const taken = e.defaultPrevented, saves = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && !e.shiftKey && !e.altKey && server.clip;
+    if (saves) e.preventDefault(); // the browser would save the page
+    if (taken || document.querySelector("dialog[open]")) return;
     const activeEl = document.activeElement;
     const tag = activeEl?.tagName;
     const inTextField = tag === "TEXTAREA" || (tag === "INPUT" && !["checkbox", "radio", "range", "button", "submit"].includes(activeEl.type));
@@ -357,8 +359,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
       studio.script.stopListening();
       return;
     }
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && !e.shiftKey && !e.altKey && server.clip) {
-      e.preventDefault(); // the browser would save the page
+    if (saves) {
       if (!e.repeat) studio.project.saveEdit();
       return;
     }

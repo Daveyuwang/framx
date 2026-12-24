@@ -3,7 +3,7 @@ import { h, icon, secs } from "./api.js";
 import { problem } from "./problems.js";
 import {
   cameraEnlargement, cameraSpeed, cameraWindow, clipDuration, deriveTimeline, EASE_LABELS, eased,
-  fieldHistory, hasSourceRange, sameCamera,
+  fieldHistory, hasSourceRange, isPart, sameCamera,
 } from "./draft.js";
 import { clamp, FAST_MOVE, isPictureClip, parseSize, round2, round3, SOFT_ENLARGEMENT } from "./editor-utils.js";
 
@@ -63,6 +63,9 @@ export function createFraming(context, studio) {
     const midAt = hasSourceRange(c) ? ((c.in ?? 0) + (c.out ?? 0)) / 2 : (c.at || 0);
     const img = hasSavedFrame ? clipFrameImage(c, midAt) : null;
 
+    if (c.camera && isPart(st, c) && sameCamera(c.camera, st.clips[c.i].camera)) { // framx divides a saved move when it saves the parts
+      return [img ? h("div", { class: "camera-frame" }, img) : null, h("p", { class: "hint" }, tx("framing.saveToChangeThisPart"))];
+    }
     if (!c.camera) {
       const explain = Array.isArray(c.zoom) && c.zoom.length === 2
         ? tx("framing.usesAgentZoomXToX", c.zoom[0].toFixed(1), c.zoom[1].toFixed(1))

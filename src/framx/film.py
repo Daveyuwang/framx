@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import auto_frame, follow, screen_text, shot_changes, sound, timeline
+from . import auto_frame, follow, screen_text, shot_changes, sound, stabilize, timeline
 from .media import opening, probe
 from .shot_changes import DARK
 from .storage import cache_dir, read_json, write_json
@@ -16,7 +16,7 @@ NEAR = .07  # s between a cut and a beat it is made for: two frames
 BESIDE = .3  # s between a cut in the footage and where an agent divides it there
 NOTES = {"auto": "Each shot is framed on its own, and text in the picture stays whole. A logo without words can be cut off.",
          "crop": 'Each shot is framed on its own, and a crop can cut text in the picture. fit="auto" keeps it whole.'}
-PLAIN = {"source", "in", "out", "speed", "smooth", "mute", "mute_at", "gain", "look", "stabilize", "background", "region",
+PLAIN = {"source", "in", "out", "speed", "reverse", "smooth", "mute", "mute_at", "gain", "look", "stabilize", "background", "region",
          "hide"}  # of a clip, as true of its parts
 OVER = {"transition", "j_cut", "l_cut"}  # belong to a cut
 _searched = {}  # of a file as it was at a time: the spans that this process searched, with their shots
@@ -139,12 +139,15 @@ def split(tl, cancel=None) -> list[int]:
             return [clip], 0
         step = c["speed"] / rate
         found = [(math.floor((t - c["in"]) / step + .5), region) for t, region in shots(c["source"], c["in"], c["out"], cancel)]
+        if c["reverse"]:  # its parts then play in the other order
+            lead, tail = tail, lead
         found[1:] = [(k, region) for k, region in found[1:] if lead < k < c["frames"] - tail]  # k is the frame that first shows it
         edges = [c["in"], *(round(c["in"] + k * step, 6) for k, _ in found[1:]), c["out"]]
         spans = list(zip(edges, edges[1:]))
         if spans[1:] and _screen(c["source"], spans[::1 + len(spans) // 12], cancel):
             return [clip], 0
         parts = [{**({"region": region} if region else {}), **clip, "in": a, "out": b} for (_, region), (a, b) in zip(found, spans)]
+        parts = parts[::-1] if c["reverse"] else parts
         for part in parts[1:]:
             part.pop("transition", None)
             part.pop("j_cut", None)
@@ -172,11 +175,16 @@ def _screen(path, spans, cancel) -> bool:
 def texts(rows, cancel=None) -> list[dict]:
     """The text in the shots of a film, for a crop to leave whole in every size (follow.text_in). `rows` are clips with the number of
     shots that their film has. In a single shot, text that is there all the time counts only in a corner, where a logo stands.
-    Elsewhere it belongs to the place."""
+    Elsewhere it belongs to the place. A steadied shot has it where its picture was moved to."""
     found = screen_text.seen([(c["source"], c["in"], c["out"], screen_text.WHOLE) for c, _ in rows], cancel)
+    courses = [stabilize.course(c, cancel) if c.get("stabilize") else None for c, _ in rows]
+
+    def sides(course, box, start, end):
+        left, _, right, _ = stabilize.carried(course, box, start, end) if course else box
+        return round(max(0, left), 4), round(min(1, right), 4)
     return [{"footage": follow.seen_in(c, ())["footage"], "in": c["in"], "out": c["out"], "text": [
-        [round(max(start, c["in"]), 3), round(min(end, c["out"]), 3), round(x0, 4), round(x1, 4)]
+        [round(max(start, c["in"]), 3), round(min(end, c["out"]), 3), *sides(course, (x0, y0, x1, y1), start, end)]
         for start, end, (x0, y0, x1, y1), first, last in lines
         if first < c["out"] - .01 and last > c["in"] - .01  # and not just in the shot before or after
         and (count > 1 or start > c["in"] + .6 or end < c["out"] - .6 or (x0 < .15 or x1 > .85) and (y1 < .2 or y0 > .8))]}
-        for (c, count), (lines, _) in zip(rows, found)]
+        for (c, count), (lines, _), course in zip(rows, found, courses)]

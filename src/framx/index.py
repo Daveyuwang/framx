@@ -20,7 +20,7 @@ import threading
 import time
 import traceback
 from concurrent.futures import CancelledError, ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 
 import numpy as np
@@ -967,6 +967,44 @@ def cached_phrases(src, report, cancel):
         write_json(out / "meta.json", {**meta, **stats}, compact=True)
 
 
+def restore_words(src):
+    """Correct a transcript from before framx 0.10 once, from what Whisper heard then. Words such as "music" were taken for sounds also
+    where someone says them, and a guess such as "Thank you." stood for music. Other words, review fixes and cloud results stay.
+    edit.Index does this before anyone counts the words. Unsaved changes in Studio have counted them, so theirs stay as they are, and
+    so does a transcript for now while the recording is transcribed anew or its sound cannot be read.
+    `sounds` in meta.json keeps each correction: its second, the words, and whether they are back or gone."""
+    from . import drafts
+    out = index_dir(src)
+
+    def building():
+        raise BlockingIOError
+    with suppress(OSError, RuntimeError), lock(out / "sounds.lock"), lock(out / "build.lock", building):
+        meta, words = read_json(out / "meta.json"), read_json(out / "words.json")
+        if not meta or "sounds" in meta:
+            return
+        chunks = (read_json(out / "pass_a.json") or {}).get("chunks") or []
+        doubted = {w["s"] for chunk in chunks if 0 < len(chunk) < 3 and chunk[0].get("p", 1) < GUESSED for w in chunk}
+        kept = [w for w in words if w["s"] not in doubted or w.get("src")]
+        gone = {w["s"] for w in words} - {w["s"] for w in kept}
+        lost = [w for chunk in chunks for w in chunk if NON_SPEECH.match(w["w"]) and not _sound(w) and w["s"] not in doubted
+                and not any(v["s"] < (w["s"] + w["e"]) / 2 < v["e"] for v in kept)]
+        if (lost or len(kept) < len(words)) and drafts.count_words(src):
+            lost, gone = [], ()
+        elif lost or len(kept) < len(words):
+            near = lambda rows: [tuple(w and w["s"] for w in three) for three in zip([None, *rows], rows, [*rows[1:], None])]
+            before, words = set(near(words)), sorted(kept + lost, key=lambda w: w["s"])
+            db = energy_db(load_audio(src))
+            fresh = add_cut_points([dict(w) for w in words], db, meta["duration"] or len(db) * HOP) if words else []
+            words = [w if three in before else edges for w, edges, three in zip(words, fresh, near(words))]  # only beside a change
+            sentences = build_sentences(words)
+            write_json(out / "words.json", words, compact=True)
+            write_json(out / "sentences.json", sentences, compact=True)
+            meta |= {"n_sentences": len(sentences), "n_words": len(words), "speech_seconds": round(sum(w["e"] - w["s"] for w in words), 1)}
+        corrected = [[w["s"], w["w"], True] for w in lost] + [[chunk[0]["s"], join(w["w"] for w in chunk), False]
+                                                              for chunk in chunks if len(chunk) < 3 and any(w["s"] in gone for w in chunk)]
+        write_json(out / "meta.json", {**meta, "sounds": sorted(corrected)}, compact=True)
+
+
 def _reusable(src, old: dict | None, names, use_cloud, other_langs, speech: bool, language: str | None) -> bool:
     return bool(current(old, src) and names is None and use_cloud is None and other_langs is None
                 and old.get("speech", True) == speech and language in (None, old.get("language"))
@@ -1086,7 +1124,7 @@ def build(video, names=None, use_cloud=None, report=lambda frac, msg: None, spee
         sentences, breaks = _phrases(words, build_sentences(words), db)
         meta = {**info, **breaks, "source": str(src), "version": VERSION, "framx": __version__,
                 "asr_model": ASR_MODEL, "asr_decode": DECODE, "language": language or "en",
-                "language_detected": detected, "other_languages": languages, "speech": bool(want_speech),
+                "language_detected": detected, "other_languages": languages, "speech": bool(want_speech), "sounds": [],
                 "n_words": len(words), "n_shots": len(shots),
                 "tagged": sum("tags" in x for x in shots),
                 "speech_seconds": round(sum(w["e"] - w["s"] for w in words), 1),

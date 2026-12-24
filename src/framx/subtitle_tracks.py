@@ -243,9 +243,10 @@ def files(tracks, folder, name) -> list[Path]:
 
 
 def brief(request):
-    """The request as an agent reads it, with the number of lines in each track. There can be thousands. The paths of its
-    crops stay with framx."""
-    request = {k: v for k, v in request.items() if k != "crop_paths"}
+    """The request as an agent reads it, with the number of lines in each track. There can be thousands. What framx notes in it for
+    itself stays with framx."""
+    from .timeline import KEPT
+    request = {k: v for k, v in request.items() if k not in KEPT}
     if not request.get("subtitle_tracks"):
         return request
     return {**request, "subtitle_tracks": [

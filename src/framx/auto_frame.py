@@ -325,12 +325,40 @@ def reshapes(size, saved):
     return bool(w) and abs(w * oh - h * ow) >= .02 * w * oh
 
 
+def by_framx(tl) -> tuple:
+    """The fields of an edit that `fill` chose for its frame. framx 0.10.0 and earlier left no note of them."""
+    return tuple(tl.get("framed") or ()) or ("fit", "background") * (tl.get("fit") == "crop" and tl.get("background") == "blur")
+
+
+def reopen(tl):
+    """Take back what `fill` chose for the frame that an edit has, so that another shape or a wish of the user's gets its own. This
+    changes `tl`."""
+    fields = by_framx(tl)
+    for key in (*fields, "framed"):
+        tl.pop(key, None)
+    for clip in tl["video"] if fields else ():
+        for key, value in (("fit", "auto"), ("focus", "follow")):
+            if clip.get(key) == value:
+                del clip[key]
+
+
+def surround(tl):
+    """Let crops that widen stand on a blurred copy of their picture where an edit names no background. This changes `tl`."""
+    from . import timeline
+    if tl.get("background"):
+        return
+    for clip in tl["video"]:
+        if timeline.picture_fit(clip.get("fit")) == "pad" and not clip.get("background"):
+            clip["background"] = "#000000"  # as its own bars are drawn
+    tl.update(background="blur", framed=[*(tl.get("framed") or ()), "background"])
+
+
 def fill(tl, size, graphics=(), *, finished=False, cancel=None):
     """Decide fit="auto" for a new layout: a crop fills a narrower frame, follows what each shot is about and widens over a
     blurred surround where it would cut that (follow.plan). The shots that keep their whole picture stay on "auto", and
     those under `graphics` (overlay, start, end) drawn across the picture go over blur. With `finished`, `tl` plays a file that
     can have many shots, and text in them that a crop leaves whole (film.split). The choice is saved with the edit, so an older
-    one opens as it was."""
+    one opens as it was. `framed` names the fields that it filled in (reopen)."""
     from . import film, follow, timeline
     counts = film.split(tl, cancel) if finished else [0] * len(tl["video"])
     try:
@@ -359,11 +387,8 @@ def fill(tl, size, graphics=(), *, finished=False, cancel=None):
     except (OSError, RuntimeError):  # nothing to read text with
         whole += [clip for clip, *_ in moving]
     if len(whole) < len(open_):
-        tl["fit"] = "crop"
-        for clip in tl["video"] if not tl.get("background") else ():
-            if timeline.picture_fit(clip.get("fit")) == "pad" and not clip.get("background"):
-                clip["background"] = "#000000"  # as its own bars are drawn
-        tl["background"] = tl.get("background") or "blur"
+        tl.update(fit="crop", framed=["fit"])
+        surround(tl)
         for clip in whole:
             clip["fit"] = "auto"
 

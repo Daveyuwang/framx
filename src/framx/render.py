@@ -22,7 +22,7 @@ import numpy as np
 from . import (__version__, caption_presets, edit, file_size, grade as colour_grade, kinetic, memory, records, sequence,
                sound, stabilize, taste, timeline, usage)
 from .edit import index_of
-from .storage import cache_dir, link, locked, record_path, write_json
+from .storage import cache_dir, link, locked, read_json, record_path, write_json
 from .media import (alone, attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, plain, plays,
                     probe, sdr, square, video_input)
 from . import auto_frame, captioning, film, follow, footage, hide, smooth, spoken_words, subtitle_tracks, timeline_checks
@@ -95,8 +95,9 @@ def last_frame(c: dict, fps: Fraction) -> dict:
         frame = min(stop - 1, first + math.ceil(boundary) - 1)
         return {**c, "kind": "image", "image": str(sequence.frame_path(seq, frame)), "at": float(frame / Fraction(seq["fps"])),
                 **held}
-    if c["kind"] == "clip":
-        return {**c, "kind": "freeze", "at": c["in"] if c["reverse"] else max(c["in"], c["out"] - float(Fraction(str(c["speed"])) / fps)), **held}
+    if c["kind"] == "clip":  # one with filters of its own ends on what these make of all of it
+        return {**c, "kind": "freeze", "at": c["in"] if c["reverse"] else max(c["in"], c["out"] - float(Fraction(str(c["speed"])) / fps)), **held,
+                **({"whole": c} if c["filters"] else {})}
     return {**c, **held}
 
 
@@ -511,21 +512,27 @@ def _again(path, seconds) -> tuple[list[str], str]:
     return (["-stream_loop", "-1", "-t", seconds], "") if str(path).lower().endswith(".gif") else ([], "loop=-1:32767,")
 
 
+def _in_709(o) -> bool:
+    """Whether a video or a picture on top reaches the frame in BT.709, as one in HDR does too."""
+    return "sequence" not in o and bool(o.get("hdr") or probe(footage.file_of(o)).get("matrix") == "bt709")
+
+
 def _drawn(c) -> list[str]:
     """How this version draws what an older one drew in another way: the blurred surround of a picture, which used to keep sharper
     shapes and harder colours, a look, which used to be slightly green, a camera move, whose colours used to be converted last, a
     steadied shot, by the version that planned its path, smooth motion, by the version that drew it, an HDR recording with
     transparency or on top, whose lower part used to be missing, a card over a blurred shot, which used to be nearly grey and
-    without the shot's own filters, look and zoom, a movie in Display P3, which used to be paler, and an animated WebP or PNG,
-    which used to stand still. Frames from then are not used again beside new ones."""
+    without the shot's own filters, look and zoom, a picture on top, which used to be slightly darker, a movie in other primaries,
+    which used to be paler, and an animated WebP or PNG, which used to stand still. Frames from then are not used again beside new ones."""
     blurred = c.get("fit") == "blur" or c.get("background") == "blur"
     clear = blurred and (c.get("alpha") or c.get("image") and probe(c["image"])["alpha"])
     return (["defocus-v5"] * blurred + ["straight"] * bool(clear) + ["tones"] * bool(c.get("look"))
             + ["move-v2"] * bool(c.get("camera")) + [f"steady-v{stabilize.VERSION}"] * bool(c.get("stabilize"))
             + [f"smooth-v{smooth.VERSION}"] * bool(c.get("smooth")) + ["whole"] * bool(c.get("hdr") and (c["kind"] == "media" or c.get("alpha")))
-            + ["card-v2"] * (c["kind"] == "title" and blurred)
+            + ["card-v2"] * (c["kind"] == "title" and blurred) + ["layer-v2"] * (c["kind"] == "media" and _in_709(c))
             + ["plays"] * any(_again(p, "")[1] for p in (c.get("image"), c.get("background"), c.get("still") and c["path"]))
-            + ["p3"] * bool(c["kind"] in ("clip", "freeze", "media") and "sequence" not in c and probe(footage.file_of(c)).get("p3")))
+            + ["p3" if told == "smpte432" else told for told in (
+                c["kind"] in ("clip", "freeze", "media") and "sequence" not in c and probe(footage.file_of(c)).get("primaries"),) if told])
 
 
 def _defocus(tag, w, h, edges):
@@ -825,13 +832,23 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         parts.append(f"{joined}concat=n={len(segments)}:v=1:a=0,{clock},setpts=N+{origin}[joined{k}]")
         return f"joined{k}"
 
+    def playing(c) -> str:
+        """A clip's pictures at the rate of the movie. One extra source frame lets fps emit a picture even for a cut in the held tail."""
+        timing = f"tpad=stop_mode=clone:stop=1,fps={rate}"
+        if "seek" in c:
+            timing += f",tpad=stop_mode=clone:stop=-1,trim=start_pts={c['skip_frames']},setpts=PTS-STARTPTS"
+        else:
+            timing += ":start_time=0,tpad=stop_mode=clone:stop=-1"
+        return f"{timing},trim=end_frame={c['frames']}" + (",reverse" if c["reverse"] else "")
+
     labels = []
     for k, c in enumerate(n["video"]):
         tag, frames = f"c{k}", c["frames"]
         shot = c.get("title_base") or _title_base(n["video"], k, fps) if c["kind"] == "title" and c["background"] == "blur" else None
         base = {**shot, "frames": frames} if shot else {**c, "kind": "color", "color": c["background"]} if c["kind"] == "title" else c
         course = stabilize.course(base, cancel) if base.get("stabilize") else None
-        label = source(c if c.get("motion") else shot or base, course)
+        whole = (shot or {}).get("whole")
+        label = source(c if c.get("motion") else whole or shot or base, course)
         if ended := shot and plays(shot.get("image")):  # the card holds the picture that a GIF ended on
             label += f"fps={rate},tpad=stop_mode=clone:stop={shot['frames']},trim=start_frame={shot['frames'] - 1},"
         if base["kind"] == "sequence":
@@ -839,13 +856,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             # so even a selection shorter than half an output frame has a picture to show.
             head = f"tpad=stop_mode=clone:stop=-1,fps={rate},trim=end_frame={frames}" + (",reverse" if base["reverse"] else "")
         elif base["kind"] == "clip":
-            # One extra source frame lets fps emit a picture even for a cut in the held tail.
-            timing = f"tpad=stop_mode=clone:stop=1,fps={rate}"
-            if "seek" in base:
-                timing += f",tpad=stop_mode=clone:stop=-1,trim=start_pts={base['skip_frames']},setpts=PTS-STARTPTS"
-            else:
-                timing += ":start_time=0,tpad=stop_mode=clone:stop=-1"
-            head = f"{timing},trim=end_frame={frames}" + (",reverse" if base["reverse"] else "")
+            head = playing(base)
         elif base["kind"] == "image" and plays(base["image"]) and not ended:
             head = f"fps={rate},tpad=stop_mode=clone:stop={frames},trim=end_frame={frames}"
         else:  # a motion title comes as a movie of its own
@@ -872,7 +883,11 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         if shot:
             look = colour_grade.filters(shot, tmp)
             own = [look if over else "", *own]
-            if pic and shot["filters"]:  # they draw the shot's last picture at its time there, and some wait for a few more
+            if whole:  # as in the shot itself, which holds the last picture that they give
+                head, last = playing(whole), whole["frames"]
+                own = [f"{clock},{shot['filters']},fps={rate},tpad=stop_mode=clone:stop=-1,tpad=stop={last},"
+                       f"trim=start_frame={last - 1}:end_frame={last},{held(1 if still else frames)}", *own]
+            elif pic and shot["filters"]:  # they draw the shot's last picture at its time there, and some wait for a few more
                 head = "loop=-1:1,trim=end_frame=4"
                 own = [f"{clock},setpts=N+{shot['frames'] - 1},{shot['filters']},tpad=stop=1,{held(1 if still else frames)}", *own]
         own = "".join(f",{x}" for x in own if x)
@@ -886,7 +901,8 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             if base.get("camera") and pic and c["filters"] else ""
         if base.get("hide"):  # before anything else changes the picture
             count_shown = frames if c["filters"] else min(frames, n["frames"] + origin - max(origin, c["start"]))
-            label, head = hide.cover(parts, f"{label}{head},", base, fps, count_shown, Path(tmp), tag, cancel, course), "null"
+            label, head = hide.cover(parts, f"{label}{head},", whole or base, fps, whole["frames"] if whole else count_shown, Path(tmp), tag,
+                                     cancel, course), "null"
         parts.append(f"{label}{head}{early},setpts=PTS-STARTPTS{own}{steady}[{tag}h]")
         label = fitted(f"[{tag}h]", base, tag, associated, f"{held(frames)}," if still and moving else "") if pic else f"[{tag}h]"
         tail = [to_sdr[1:]] if to_sdr and not early else []
@@ -1070,13 +1086,16 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         local = ["setpts=PTS-STARTPTS"] if resized else []
         mode = o.get("blend", "normal")
         opaque_normal = whole or mode == "normal" and not (o.get("alpha", True) or o["filters"])
+        # A video in BT.709 keeps its own kind of colours. The way through RGB would make it two levels darker than a shot.
+        coded = opaque_normal and _in_709(o)
+        clear = "format=yuva420p:color_spaces=bt709:color_ranges=tv" if coded else "format=rgba"
         if whole:
-            f.append("format=rgba")
+            f.append(clear)
         elif opaque_normal:
             if resized and o.get("hdr"):  # zscale keeps the size it starts with: bring the picture to SDR, then resize it
-                f += [sdr(o["hdr"], alpha=True).lstrip(","), *local, scale, "format=rgba"]
+                f += [sdr(o["hdr"], alpha=True).lstrip(","), *local, scale, clear]
             else:
-                f += [*local, scale + sdr(o.get("hdr"), alpha=True), "format=rgba"]
+                f += [*local, scale + sdr(o.get("hdr"), alpha=True), clear]
         else:
             # Resize associated colour and coverage together so invisible source RGB cannot tint a visible edge.
             if o.get("hdr"):
@@ -1088,7 +1107,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
             fx, fy = o.get("focus") or (.5, .5)
             f.append(f"crop={sw}:{sh}:'max(0,min(iw-ow,{fx}*iw-ow/2))':'max(0,min(ih-oh,{fy}*ih-oh/2))'")
         if o["opacity"] < 1:
-            f.append(f"colorchannelmixer=aa={o['opacity']:g}")
+            f.append(f"lutyuv=a=val*{o['opacity']:g}" if coded else f"colorchannelmixer=aa={o['opacity']:g}")
         if once:
             f.append(repeat)
         f.extend(_alpha_fades(o, dur))
@@ -1546,29 +1565,46 @@ def review_settings(tl, n, captions, music):
 
 
 def _movies() -> Path:
-    """The record of every movie framx published, filed by the movie's length in bytes."""
+    """The record of every movie framx published, filed by the movie's length in bytes. framx 0.9 gave MOV and M4V files no hash. Those
+    that had left their place by the first look are filed by their date."""
     folder = cache_dir() / "movies"
-    if not folder.exists():  # the first look after an update files the movies rendered before it
+    if not (seen := folder / "seen").exists():  # the first look after an update files the movies rendered before it
         folder.mkdir(parents=True, exist_ok=True)
         for rec in (cache_dir() / "renders").glob("*.json"):
             try:
-                remember_movie(rec, json.loads(rec.read_text()))
+                remember_movie(rec, json.loads(rec.read_text()), folder)
             except (OSError, ValueError):
                 continue
+        seen.touch()
     return folder
 
 
-def remember_movie(rec, data):
+def remember_movie(rec, data, folder=None):
     """File a published movie's record under its length, so a renamed, moved or copied file can find its edit."""
-    if not data.get("movie_hash") or not data.get("output") or rec != record_path(data["output"]):
+    if not data.get("output") or rec != record_path(data["output"]):
+        return
+    output, kept = Path(data["output"]), {k: v for k, v in data.items() if k != "history"}
+    if not data.get("movie_hash") and not (folder and output.suffix.lower() in (".mov", ".m4v") and data.get("mtime") and "timeline" in data):
         return
     try:
-        stat = Path(data["output"]).stat()
+        if not output.exists() and not data.get("movie_hash"):
+            write_json(folder / "dated" / f"{data['mtime']}.json", kept)
+            return
+        stat = output.stat()
         if stat.st_mtime_ns == data.get("mtime"):
-            write_json(_movies() / f"{stat.st_size}-{data['movie_hash'][:16]}.json",
-                            {k: v for k, v in data.items() if k != "history"})
+            if not data.get("movie_hash"):
+                kept["movie_hash"] = _movie_hash(output)
+                write_json(rec, {**data, "movie_hash": kept["movie_hash"]})
+            write_json((folder or _movies()) / f"{stat.st_size}-{kept['movie_hash'][:16]}.json", kept)
     except OSError:
         pass  # Auxiliary cache failure must not roll back the movie or its history.
+
+
+def keep_versions(rec):
+    """File a movie's record with its versions, before another movie takes the name. A backup of it that is put back has them again."""
+    data = read_json(rec) or {}
+    for filed in _movies().glob(f"*-{data['movie_hash'][:16]}.json") if data.get("movie_hash") and data.get("history") else ():
+        write_json(filed, data)
 
 
 def moved_record(path):
@@ -1582,12 +1618,16 @@ def moved_record(path):
         filed = list(_movies().glob(f"{stat.st_size}-*.json"))
         digest = _movie_hash(path) if filed else ""
         data = next((json.loads(f.read_text()) for f in filed if f.stem.endswith(digest[:16])), None)
+        if not data and (data := read_json(_movies() / "dated" / f"{stat.st_mtime_ns}.json")):  # moving a file keeps its date
+            digest = _movie_hash(path)
+            data["movie_hash"] = digest
         if not data or data["movie_hash"] != digest:
             return None
         original = record_path(data["output"])
         try:  # its own record also has the versions, unless a newer movie took its place
             now = json.loads(original.read_text())
-            data = now if now.get("movie_hash") == digest and not now.get("outside") else data
+            mine = now.get("movie_hash") == digest or not now.get("movie_hash") and now.get("mtime") == stat.st_mtime_ns
+            data = {**now, "movie_hash": digest} if mine and not now.get("outside") else data
         except (OSError, ValueError):
             pass
         return {**data, "output": str(path), "mtime": stat.st_mtime_ns,
@@ -2013,7 +2053,9 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     if before:
         before = with_paths(before)
     if before and "crop_paths" not in tl:  # an older framx saved the edit, or the agent wrote the timeline out anew
-        tl = {**tl, "crop_paths": (before.get("request") or {}).get("crop_paths")}
+        saved = before.get("request") or {}
+        alike = all(tl.get(key) == saved.get(key) for key in ("fit", "background"))
+        tl = {**tl, "crop_paths": saved.get("crop_paths"), **({"framed": saved["framed"]} if alike and "framed" in saved else {})}
     require_copy = isinstance(tl, dict) and tl.get("codec") == "copy"
     if require_copy:
         # The guarantee is for this operation. Keep the encoding choice on later revisions.
@@ -2125,7 +2167,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     if ground := flat_grounds(n, cancel):  # an opaque overlay on a flat ground may have lost its transparency
         notes.append(ground)
     notes += smooth.advice(tl, n, before)
-    notes += hide.elsewhere(tl, n, before)
+    notes += hide.elsewhere(tl, n, before) + spoken_words.heard_elsewhere(tl, n, before)
     notes += kinetic.letters_note(n)
     if before and any(follow.moves(c) and "crop_path" not in c for c in (before.get("timeline") or {}).get("video", [])):
         notes.append("An older framx saved this edit. Its shots that follow a subject are framed again, so look at them.")
@@ -2137,7 +2179,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
               "speech_captions": len(drawn), "timeline_findings": issues,
               "clipped": clipped, "widened": widened(n), "camera": camera_notes(n, cancel), "notes": notes, "applied": applied,
               "described": timeline.describe(n),
-              "srt": None, "sound": None, "draft": draft, "dry_run": dry_run, "words": None, "changed": None}
+              "srt": None, "sound": None, "draft": draft, "dry_run": dry_run, "words": None, "changed": None,
+              "corrected": spoken_words.corrected(n, speech)}
     if on_plan is not None:
         on_plan(n, captioned)
     if dry_run and (cues or n["subtitles"]):
@@ -2330,6 +2373,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     replaced = save_record(rec, {
         "output": str(out), "mtime": out.stat().st_mtime_ns, "rendered_at": time.time(), "by": by, "framx": __version__,
         "source": first, "timeline": n, "request": tl, "cues": drawn,
+        **({"corrected": result["corrected"]} if result["corrected"] else {}),
         **({"word_events": pops} if pops and cues else {}),
         **({"written": written} if written else {}),  # what shows at a time of the written lines
         **({"srt_hash": _digest(srt)} if lines else {}),

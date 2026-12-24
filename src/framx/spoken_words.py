@@ -122,6 +122,32 @@ def muted(n):
     return names
 
 
+def heard_elsewhere(tl: dict, n: dict, before: dict | None = None) -> list[str]:
+    """Where an edit plays what it mutes in another place, such as in a teaser. What the record `before` had is not named again."""
+    def found(tl, n):
+        rows, asked = [], {track: tl.get(track) or [] for track in ("video", "overlays", "audio")}
+        for h in timeline.heard(n) if any(item.get("mute_at") for items in asked.values() for item in items) else ():
+            item, name = n[h.track][h.i], {"video": "video clip", "overlays": "overlay", "audio": "audio track"}[h.track]
+            rows.append((f"{name} {h.i + 1}", item.get("source") or item["path"], sorted((h.source(h.start), h.source(h.end))),
+                         item.get("mute_at") or (), asked[h.track][h.i].get("mute_at") if h.i < len(asked[h.track]) else ()))
+        return {(path, a, b, round(start, 1), round(end, 1)): (name, other) for name, path, (start, end), _, own in rows if own is None
+                for other, file, _, silent, _ in rows if file == path for a, b in silent if min(b, end) - max(a, start) > timeline.BLIP}
+    known, told = found(*((before or {}).get(key) or {"video": []} for key in ("request", "timeline"))), {}
+    for part, names in found(tl, n).items():
+        if part not in known:
+            told.setdefault((part[0], *names), {})[f"{part[1]:g}-{part[2]:g}"] = True
+    return [f'{name} plays {", ".join(parts)} s of {Path(path).name}, which {other} mutes. Mute it there too with "mute_at", or give [] to '
+            "keep the sound." for (path, name, other), parts in told.items()]
+
+
+def corrected(n: dict, speech: list) -> list[list]:
+    """The words of the captions that framx had wrong in an earlier transcript (index.restore_words), each with its file: the change
+    of an edit that was made with that transcript."""
+    if n["captions"] is False or n.get("caption_words"):
+        return []
+    return [[idx.source, *row] for _, idx, a, b, *_ in speech for row in idx.meta.get("sounds") or () if a <= row[0] < b]
+
+
 def written_words(n: dict, lines: list) -> list[list[dict]]:
     """The words of lines the user wrote, timed by what plays under them (caption_presets.time_lines)."""
     return caption_presets.time_lines(lines, played_words(n, speech_of(n, any_track=True)) if lines else [])

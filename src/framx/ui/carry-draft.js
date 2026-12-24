@@ -11,6 +11,19 @@ const has = (set, ...keys) => keys.some((k) => set[k] != null);
 // What cutting a shot in two leaves on its parts. If the agent took such a part out, nothing the user asked for is lost.
 const SPLIT = new Set(["in", "out", "first", "last", "since", "t", "d", "newD", "transition", "j_cut", "l_cut", "take", "alternative"]);
 
+// The number of the word that starts at `on`. It was `k` before the recording was transcribed again.
+export function numberNow(words, k, on) {
+  const far = (w) => Math.abs(w.s - on), same = words.find((w) => w.k === k);
+  return on == null || same && far(same) < .001 ? k : words.reduce((best, w) => (best && far(best) <= far(w) ? best : w), null)?.k ?? k;
+}
+
+export function fixesNow(st, fixes) {
+  return Object.fromEntries(Object.values(fixes).map((fix) => {
+    const k = numberNow(st.clips.flatMap((c) => (c.source === fix.source ? c.words : [])), fix.k, fix.on);
+    return [`${fix.source}|${k}`, { ...fix, k }];
+  }));
+}
+
 // When each shot of a draft plays, and which moments of its file open and close it.
 export function shotTimes(st, draft) {
   return deriveTimeline(st, draft).segs.map(({ draftIndex, t, d }) => {
@@ -61,8 +74,20 @@ function edge(row, { set, was = {} }, key, tighter, outer) {
   return outer ? set[key] : row[key];
 }
 
-function layClip(st, row, change, first, last, lose) {
-  const set = { ...change.set }, spoken = said(row);
+// A cut by words, with the numbers that these have in the transcript of this version.
+function recounted(row, { on = [], ...change }) {
+  const set = { ...change.set }, was = { ...change.was };
+  for (const [i, key] of ["first", "last"].entries()) {
+    if (set[key] == null || !row.words?.length) continue;
+    const moved = numberNow(row.words, set[key], on[i]) - set[key];
+    set[key] += moved;
+    if (was[key] != null) was[key] += moved;
+  }
+  return { ...change, set, was };
+}
+
+function layClip(st, row, packed, first, last, lose) {
+  const change = recounted(row, packed), set = { ...change.set }, spoken = said(row);
   if (!first) for (const k of ["transition", "j_cut", "take"]) delete set[k]; // of the shot's start
   if (!last) delete set.l_cut;
   if (set.take === "alternative" && !row.alternative) {
@@ -120,7 +145,7 @@ export function carryDraft(st, { changes, places, gone }) {
   const { set, was, card, cardI } = changes;
   for (const [k, v] of Object.entries(set.set)) draft.set[k] = setting(draft.set[k], set.was?.[k], v);
   setShape(st, draft.set, draft.set.size); // the agent may have made this shape too
-  Object.assign(draft, structuredClone({ fixes: changes.fixes, note: changes.note }));
+  Object.assign(draft, structuredClone({ fixes: fixesNow(st, changes.fixes), note: changes.note }));
   if (!same(card, was.card)) {
     const shot = draft.clips.find((row) => places.video[cardI]?.includes(row.i)); // the agent put a shot after the end card
     if (shot) shot.title = [...card];

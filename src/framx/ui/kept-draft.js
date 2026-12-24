@@ -1,7 +1,7 @@
 // Unsaved changes are stored with the project as the user works, so closing the page, or the agent session that
 // serves it, loses none. Only what differs from the saved version is stored.
-import { carryDraft, shotTimes } from "./carry-draft.js";
-import { buildSaveBody, createDraft, createHistory, deriveTimeline, isDirty, pushHistory } from "./draft.js";
+import { carryDraft, fixesNow, numberNow, shotTimes } from "./carry-draft.js";
+import { buildSaveBody, createDraft, createHistory, deriveTimeline, isDirty, pushHistory, wordStarts } from "./draft.js";
 
 const TRACKS = ["clips", "audio", "overlays", "subtitles"];
 const SMALL = 20_000; // characters. A browser finishes sending up to 64 KB after the page has closed.
@@ -13,12 +13,14 @@ function pack(row, saved = {}) {
   const gone = Object.keys(saved).filter((k) => row[k] === undefined);
   const set = Object.fromEntries(Object.entries(row).filter(([k, v]) => !same(v, saved[k])));
   const was = Object.fromEntries(Object.keys(set).filter((k) => saved[k] !== undefined).map((k) => [k, saved[k]]));
-  return { i: row.i, set, ...(gone.length ? { gone } : {}), ...(Object.keys(was).length ? { was } : {}) };
+  return { i: row.i, set, ...(gone.length ? { gone } : {}), ...(Object.keys(was).length ? { was } : {}),
+    ...(set.first != null || set.last != null ? { on: wordStarts(row) } : {}) };
 }
 
-function unpack({ set, gone = [] }, saved = {}) {
+function unpack({ set, gone = [], on = [] }, saved = {}) {
   const row = { ...structuredClone(saved), ...set };
   for (const k of gone) delete row[k];
+  for (const [i, key] of ["first", "last"].entries()) if (on[i] != null) row[key] = numberNow(row.words, row[key], on[i]);
   return row;
 }
 
@@ -34,7 +36,7 @@ export function packDraft(st, draft) {
 }
 
 export function unpackDraft(st, { shots, was, ...changes }) {
-  return eachRow(unpack, createDraft(st), changes);
+  return eachRow(unpack, createDraft(st), { ...changes, fixes: fixesNow(st, changes.fixes) });
 }
 
 // Unsaved changes come back as one step, so Undo shows the saved cut.

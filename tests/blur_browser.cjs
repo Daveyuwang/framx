@@ -132,8 +132,10 @@ async function workflow(browser, width, colorScheme, zh) {
     const response = page.waitForResponse((r) => r.url().endsWith("/save"));
     await act(save);
     const saved = await (await response).json();
-    assert.deepEqual(saved.state.clips.map((c) => c.hide), [{ faces:true, areas:[[.67, .4, .3, .2, .5, 1.2]] }, { faces:true, areas:[] }]);
-    assert.deepEqual([saved.state.overlays[0].hide, saved.state.hide_faces, saved.problems], [{ faces:true, areas:[] }, true, []]);
+    const area = [.67, .4, .3, .2, .5, 1.2];
+    assert.deepEqual(saved.state.clips.map((c) => c.hide), [{ faces:true, areas:[area] }, { faces:true, areas:[] }]);
+    // The picture in picture plays the same seconds, so the area is hidden there too.
+    assert.deepEqual([saved.state.overlays[0].hide, saved.state.hide_faces, saved.problems], [{ faces:true, areas:[area] }, true, []]);
     await page.locator(".changes .edit-lines").first().waitFor();
     const told = (await page.locator(".changes .edit-lines").first().innerText()).replace(/\s+/g, " ");
     for (const line of zh ? ["模糊 无 人脸", "镜头 1 模糊 无 1 个区域"] : ["Blur None Faces", "Shot 1 blur None 1 area"]) assert.ok(told.includes(line), told);

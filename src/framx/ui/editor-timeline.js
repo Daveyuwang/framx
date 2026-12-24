@@ -140,16 +140,18 @@ export function createTimelineTools(context, studio) {
     const kind = item && Object.keys(TRACKS).find(track => item.matches(TRACKS[track][0]));
     if (!kind) return;
     const [selector, attr] = TRACKS[kind], index = Number(item.getAttribute(attr));
-    if (!draft()[kind][index]) return; // the end card
+    const card = kind === "clips" && !draft().clips[index]; // the end card, whose lines are not a shot of the draft
+    if (!card && !draft()[kind][index]) return;
     e.preventDefault();
     if (e.repeat) return;
-    if (kind === "clips" && onlyShot(draft(), draft().clips[index])) { toast(tx("clips.keepOne")); return; }
+    if (kind === "clips" && !card && onlyShot(draft(), draft().clips[index])) { toast(tx("clips.keepOne")); return; }
     pause();
     const place = [...tlBody.querySelectorAll(selector)].indexOf(item);
     ui.selectedAudio = ui.selectedOverlay = ui.selectedSubtitle = null;
-    ui.selected = kind === "clips" ? index : null; // the settings of a removed shot can restore it
+    ui.selected = kind === "clips" && !card ? index : null; // the settings of a removed shot can restore it
     mutate(d => {
-      if (kind === "subtitles" || (kind === "overlays" && d.overlays[index].i === null)) d[kind].splice(index, 1);
+      if (card) d.card = d.card.map(() => "");
+      else if (kind === "subtitles" || (kind === "overlays" && d.overlays[index].i === null)) d[kind].splice(index, 1);
       else d[kind][index].removed = true;
     }, {
       redrawScript: studio.shell.hasScriptPane() && (kind === "clips" || kind === "audio"),

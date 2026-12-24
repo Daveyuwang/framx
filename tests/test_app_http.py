@@ -3,16 +3,19 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
 import wave
+from concurrent.futures import CancelledError
 from email import policy
 from email.parser import BytesParser
 from fractions import Fraction
 from unittest import mock
 
-from framx import app, media, render, runs
+from framx import app, media, render, review, runs
 from tests.helpers import IsolatedTestCase, make_index, make_music, make_video, sample_words
 
 
@@ -56,6 +59,31 @@ class TestAppHTTP(IsolatedTestCase):
             self.assertEqual(runs.access(start.call_args.args[0]), "own")
         self.post_json("/api/settings", {"access": "own"})
         self.assertEqual(runs.access(new), "own")
+
+    def test_a_save_that_framx_ends_leaves_the_movie_and_no_unfinished_file(self):
+        """As when the Mac shuts down while Studio renders."""
+        source = make_video(self.media_dir / "Long.mp4", duration=12, size="1280x720")
+        movie = self.root / "Long cut.mp4"
+        render.render_timeline({"video": [{"source": str(source)}], "captions": False}, movie)
+        before, told = movie.read_bytes(), []
+
+        def save():
+            try:
+                review.save(str(movie), {"clips": [{"i": 0}], "settings": {"size": "1920x1080", "fade_in": 1}}, threading.Lock())
+            except (CancelledError, RuntimeError) as err:
+                told.append(str(err))
+        work = threading.Thread(target=save)
+        work.start()
+        unfinished = lambda: [f.name for f in self.root.iterdir() if ".tmp" in f.name]
+        for _ in range(400):
+            if unfinished():
+                break
+            time.sleep(.01)
+        self.assertTrue(unfinished())
+        review.stop_saving()
+        self.assertEqual((unfinished(), review.SAVING, movie.read_bytes() == before), ([], set(), True))
+        work.join(5)
+        self.assertIn("cancelled", told[0])
 
     def test_an_unexpected_error_still_gets_an_answer(self):
         """Without one the page says that framx stopped."""
