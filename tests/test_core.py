@@ -157,21 +157,24 @@ for line in sys.stdin:
             with self.assertRaisesRegex(ValueError, f"overlay 1: {field}"):
                 timeline.normalize({**tl, "overlays": [{**overlay, field: value}]})
 
-    def test_webm_alpha_in_overlays_clips_and_held_frames(self):
+    def test_video_alpha_in_overlays_clips_and_held_frames(self):
         # The RGB is red even where alpha is zero. The blue timeline must show through.
         pixels = np.zeros((8, 64, 96, 4), np.uint8)
         pixels[..., 0] = 255
         pixels[:, :, 32:64, 3] = 128
         pixels[:, :, 64:, 3] = 255
-        for codec, hdr in [("libvpx", False), ("libvpx-vp9", False), ("libvpx-vp9", True)]:
+        for codec, hdr in [("libvpx", False), ("libvpx-vp9", False), ("libvpx-vp9", True), ("hevc_videotoolbox", False)]:
             with self.subTest(codec=codec, hdr=hdr):
-                src = self.media_dir / f"{codec}-{hdr}.webm"
+                apple = codec == "hevc_videotoolbox"  # Keynote and Final Cut mix the colours with black
+                src = self.media_dir / f"{codec}-{hdr}.{'mov' if apple else 'webm'}"
                 tags = ["-vf", "format=yuva420p,setparams=range=tv:color_primaries=bt2020:colorspace=bt2020nc:color_trc=arib-std-b67",
                         "-color_range", "tv", "-color_trc", "arib-std-b67", "-color_primaries", "bt2020",
                         "-colorspace", "bt2020nc"] if hdr else []
+                coding = ["-vf", "scale=384:-2:flags=neighbor,format=gbrap,premultiply=inplace=1:planes=7," + media.bt709("ayuv"),
+                          "-allow_sw", "1", "-alpha_quality", "1", "-tag:v", "hvc1"] if apple else ["-auto-alt-ref", "0", "-pix_fmt", "yuva420p", *tags]
                 subprocess.run([media.ffmpeg(), "-v", "error", "-f", "rawvideo", "-pixel_format", "rgba",
-                                "-video_size", "96x64", "-framerate", "8", "-i", "-", "-c:v", codec,
-                                "-auto-alt-ref", "0", "-pix_fmt", "yuva420p", *tags, str(src)], input=pixels.tobytes(), check=True)
+                                "-video_size", "96x64", "-framerate", "8", "-i", "-", "-c:v", codec, *coding, str(src)],
+                               input=pixels.tobytes(), check=True)
                 self.assertEqual(bool(media.probe(src)["hdr"]), hdr)
                 out = self.root / f"{codec}-{hdr}.mp4"
                 clip = {"source": str(src), "fit": "pad", "background": "#0000ff"}

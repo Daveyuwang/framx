@@ -419,6 +419,10 @@ def _inspect(path, exe, cancel):
         # transparency, and WebM signals its separate alpha plane in stream metadata.
         info["alpha"] = bool(info.get("alpha_decoder") or re.search(
             r", (?:rgba|bgra|argb|abgr|yuva|gbrap|ya|ayuv|vuya|uyva|pal8)\w*\b", codec[0]))
+        if codec[1] == "hevc" and kind not in IMAGES:  # FFmpeg decodes the transparency that Apple's apps add, but does not mention it here
+            first = capture([exe, "-v", "error", "-i", str(file), "-map", "0:V:0", "-c", "copy", "-frames:v", "1", "-f", "hevc", "-"], cancel=cancel).stdout
+            if note := re.search(rb"\x00\x00\x01\x4e\x01\xa5.(.)", first, re.S):
+                info.update(alpha=True, premultiplied=note[1][0] >> 4 == 1)
     hdr = re.search(r"\((?:(?:tv|pc), )?([\w-]+)/([\w-]+)/(arib-std-b67|smpte2084)\b", codec[0]) if codec and not copied else None
     info["hdr"] = f"{hdr[1].replace('unknown', 'bt2020nc')}/{hdr[2].replace('unknown', 'bt2020')}/{hdr[3]}" if hdr else None
     if v and (yuv := re.search(r", (?:yuv|nv\d|p\d{3}|uyvy|yuyv)\w*(?:\(([^)]*))?", codec[0])):
@@ -504,6 +508,11 @@ def named(info) -> str:
     return f",setparams=colorspace={info['matrix']}" if info.get("matrix") else ""
 
 
+def plain(info) -> str:
+    """The filters, after a comma, that take out the black which Apple's apps mix into the colours of a HEVC movie where it is clear."""
+    return ",setparams=alpha_mode=premultiplied,format=yuva444p:alpha_modes=straight" if info.get("premultiplied") else ""
+
+
 def square(info) -> str:
     """The filters, after a comma, that give footage with wide or narrow pixels the shape that players show."""
     return f",scale={info['width']}:{info['height']},setsar=1" if info.get("stored") else ""
@@ -530,7 +539,7 @@ def _picture_clock(path, at, info, near=None):
     said, planes = probe(path), av1_planes(path)
     args = [*(["-ss", str(seek), "-noaccurate_seek"] if seek else []), *(SOFTWARE if planes else []),
             *alone(path, "v", seek), *video_input(path, info or {})]
-    return args, f"PTS-round(({at - seek:.9f})/TB)", (f",format={planes}" if planes else "") + named(said) + square(said)
+    return args, f"PTS-round(({at - seek:.9f})/TB)", (f",format={planes}" if planes else "") + named(said) + plain(said) + square(said)
 
 
 def picture_input(path, at, info=None, *, near=None, speed=1, early=False):

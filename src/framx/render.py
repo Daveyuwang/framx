@@ -23,7 +23,7 @@ from . import (__version__, caption_presets, edit, file_size, grade as colour_gr
                sound, stabilize, taste, timeline, usage)
 from .edit import index_of
 from .storage import cache_dir, link, locked, record_path, write_json
-from .media import alone, attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, probe, sdr, square, video_input
+from .media import alone, attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, plain, probe, sdr, square, video_input
 from . import auto_frame, captioning, film, follow, footage, hide, smooth, spoken_words, subtitle_tracks, timeline_checks
 
 
@@ -990,7 +990,7 @@ def graph(n: dict, block: list | None = None, *, origin=0, text=(), tmp=None, ca
         elif loop and not o["in"]:  # ffmpeg reads the file again from its start each time it ends
             ins.extend(["-stream_loop", "-1", "-t", f"{played + 0.5:.3f}", *video_input(o["path"], o)])
             info = probe(o["path"], cancel=cancel)
-            relative = "null" + named(info) + square(info)
+            relative = "null" + named(info) + plain(info) + square(info)
         else:
             args, relative = smooth.reading(o, fps, cancel) if o.get("smooth") else picture_input(o["path"], o["in"], o, speed=1 if loop else speed)
             ins.extend(args)
@@ -1819,7 +1819,8 @@ def unedited(rec: dict, n: dict, cues: list, events: list) -> list[str]:
         return bool(stamp := _stamp(value)) and stamp[-1] / 1e9 > rec["rendered_at"] - rec["took"]
 
     def picture(tl):
-        return ([{k: v for k, v in c.items() if k not in timeline.SOUND} for c in tl["video"] + tl["overlays"]],
+        """Transparency is left out. An older framx may have missed that of the same file."""
+        return ([{k: v for k, v in c.items() if k not in (*timeline.SOUND, "alpha")} for c in tl["video"] + tl["overlays"]],
                 {k: v for k, v in tl.items() if k not in ("video", "overlays", "audio", "loudness", "voice_clean")})
 
     def captions():
