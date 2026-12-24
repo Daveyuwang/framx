@@ -286,8 +286,9 @@ def _place(group, room, factor, others):
         inside = lambda a, b, shift, side: shift - min(0, a * k + shift) - max(0, b * k + shift - side)
         return [[(k, inside(r[0], r[2], dx, room.w), inside(r[1], r[3], dy, room.h)) for r in layer.rects] for layer in group]
     if len(group) == 1:
-        return [[room.spot(group, rect, factor, others) for rect in group[0].rects]]
-    step = room.spot(group, _around([rect for layer in group for rect in layer.rects]), factor, others)
+        return [[room.spot(group, rect, was, factor, others) for rect, was in zip(group[0].rects, group[0].was)]]
+    rect, was = (_around([rect for rects in ends for rect in rects]) for ends in zip(*((layer.rects, layer.was) for layer in group)))
+    step = room.spot(group, rect, was, factor, others)
     return [[step] * len(layer.rects) for layer in group]
 
 
@@ -384,8 +385,9 @@ class _Room:
         return any(_together(layer.now, other) and _hit(_moved(rect, step), block, GAP / 2 * self.h)
                    for layer, steps in zip(group, moves) for rect, step in zip(layer.rects, steps) for other, block in blocks)
 
-    def spot(self, group, rect, factor, others):
-        """The scale and shift that bring a rectangle of the saved movie to its place in this frame."""
+    def spot(self, group, rect, was, factor, others):
+        """The scale and shift that bring a rectangle of the saved movie to its place in this frame. It `was` smaller there if a
+        title takes another line here."""
         (ow, oh), w, h, (a, b, c, d) = self.old, self.w, self.h, rect
         if any(layer.picture for layer in group):
             k = min(factor * min(w, h) / min(ow, oh), .88 * w / (c - a), .5 * h / (d - b))
@@ -394,9 +396,10 @@ class _Room:
         across, down = (c - a) * k, (d - b) * k
         # What touches an edge of the frame stays on it. A phone app draws its own text along the top, over the bottom
         # quarter and down the right side.
-        roof = 0 if b < .005 * oh else max(.08 * h, .12 * h - down / 2) if self.phone else min(b / oh, .03) * h
-        floor = h if d > .995 * oh else .74 * h if self.phone else h - min(1 - d / oh, .03) * h
-        x = _along(a, c, ow, w, k, min(a / ow, .03) * w, w - min(1 - c / ow, .03) * w)
+        left, top, right, bottom = was
+        roof = 0 if top < .005 * oh else max(.08 * h, .12 * h - down / 2) if self.phone else min(top / oh, .03) * h
+        floor = h if bottom > .995 * oh else .74 * h if self.phone else h - min(1 - bottom / oh, .03) * h
+        x = _along(a, c, ow, w, k, min(left / ow, .03) * w, w - min(1 - right / ow, .03) * w)
         y = _along(b, d, oh, h, k, roof, floor)
         meets = lambda span: any(_together(span, layer.now) for layer in group)
         captions = [block for span, block in self.captions if meets(span)]

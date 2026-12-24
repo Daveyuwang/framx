@@ -258,6 +258,9 @@ class LayersTest(SessionTestCase):
         ends = [self.pixels({"box": o["box"][end]}) for end in ("from", "to")]
         self.assertEqual([(end[0], end[2] - end[0]) for end in ends], [(0, 200), (18, 200)])
         self.assertEqual(ends[0][1::2], ends[1][1::2])
+        [o] = self.laid({"image": self.plate, "box": {"from": [.05, 0, .3125, 60/360], "to": [.05, .1, .3125, 60/360], "during": [0, .5]}})
+        first, last = (self.pixels({"box": o["box"][end]}) for end in ("from", "to"))
+        self.assertTrue(first[1] == 0 and last[1] >= .08 * 640, (first, last))  # it comes from the edge and stops below the app's tabs
 
     def test_what_keeps_its_share_of_the_frame(self):
         halves = [{"source": self.shot, "mute": True, "box": [side, 0, .5, 1]} for side in (0, .5)]
@@ -285,12 +288,19 @@ class LayersTest(SessionTestCase):
         self.assertEqual(titles("当河水漫过老城区的石桥"), ["当河水漫过\n老城区的石桥"])
         self.assertEqual(titles("When the water rises", size="1280x720"), ["When the water rises"])
         [o] = self.laid({"text": "Field notes", "position": "bottom-left", "size": .06})
-        x, y = o["position"]
-        self.assertLess(y, .74)
-        [bounds] = review_frames.titles_bounds(now := timeline.normalize({"size": "360x640", "video": [{"source": self.shot}],
-                                                                          "overlays": [o]}), now["overlays"], None)
-        self.assertAlmostEqual(x * 360 + bounds[0], .06 * 360, delta=3)
+        self.assertLess(o["position"][1], .74)
+        self.assertAlmostEqual(self.letters(o)[0], .06 * 360, delta=3)
+        for y in (.12, .88):  # one that needs another line here stays clear of the edge that it was near
+            [o] = self.laid({"text": "The quiet road to the northern coast in winter", "position": [.5, y], "size": .1})
+            _, top, _, bottom = self.letters(o)
+            self.assertTrue(.07 * 640 < top < bottom < .75 * 640, (y, top, bottom))
         self.assertEqual(self.laid({"text": "Field notes", "position": "bottom-left"}, size="360x360")[0]["position"], "bottom-left")
+
+    def letters(self, title):
+        """[left, top, right, bottom] of a title at a point in the tall frame, in pixels."""
+        now = timeline.normalize({"size": "360x640", "video": [{"source": self.shot}], "overlays": [title]})
+        [bounds] = review_frames.titles_bounds(now, now["overlays"], None)
+        return [edge + at for edge, at in zip(bounds, (title["position"][0] * 360, title["position"][1] * 640) * 2)]
 
     def red(self, movie):
         """The rectangle of the red plate in a rendered frame."""
