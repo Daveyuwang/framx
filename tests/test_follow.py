@@ -7,7 +7,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from framx import crop_checks, follow, headless, media, render, timeline
+from framx import crop_checks, film, follow, headless, media, render, screen_text, timeline
 from tests.helpers import IsolatedTestCase, make_recording
 
 FILLS = .316  # the share of a 16:9 picture's width that fills a 9:16 frame
@@ -181,6 +181,15 @@ class TestFilledMovies(IsolatedTestCase):
         for why, top, left in (("a sign or a score", 60, 150), ("beside the crop", 540, 860)):
             with self.subTest(why):
                 self.assertEqual(crop(why, top, left), (False, False))
+
+    def test_a_long_clip_is_read_only_where_its_picture_is_cropped(self):
+        talk = self.still("talk.mp4", Image.new("RGB", (1280, 720)))
+        for look, cropped in (({"screen": True}, False), ({"faces": [face(.5)]}, True)):
+            render._plan.cache_clear()
+            with (mock.patch.object(follow, "subjects", return_value=[look] * 160), mock.patch.object(film, "cuts", return_value=[]),
+                  mock.patch.object(screen_text, "plates", return_value=[]) as plates):
+                self.assertEqual(render._plan(talk, 0, 40, (270, 480), 0, kept=(0, 0, 1, 1))[2] < 1, cropped)
+            self.assertEqual(plates.called, cropped)
 
     def test_the_name_on_a_product_is_read_without_the_lamp_beside_it(self):
         rng = np.random.default_rng(3)

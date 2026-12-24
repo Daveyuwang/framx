@@ -113,6 +113,9 @@ def _title_base(video: list[dict], k: int, fps: Fraction) -> dict:
     return last_frame(video[j], fps)
 
 
+SHORT = 30  # s. Name plates are read beside the people in a clip of this length. A longer one first shows whether its picture is cropped
+
+
 @functools.lru_cache(maxsize=64)
 def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int,
           own: tuple | None = None, text: tuple = (), kept: tuple | None = None) -> tuple[tuple, float, float, float]:
@@ -125,12 +128,12 @@ def _plan(source: str, a: float, b: float, size: tuple[int, int], mtime: int,
         pw, ph = src["width"], src["height"]
     native = min(1.0, (size[0] / size[1]) / (pw / ph)) if pw else 0.5
     with ThreadPoolExecutor(2) as pool:
-        cuts, plates = pool.submit(film.cuts, source, a, b), pool.submit(screen_text.plates, source, a, b) if kept else None
+        cuts, plates = pool.submit(film.cuts, source, a, b), pool.submit(screen_text.plates, source, a, b) if kept and b - a <= SHORT else None
         looks = follow.hold(follow.subjects(source, a, b, own=own), text, native)
     shots, held = [t - a for t in cuts.result()], []
     keys, window, lost = follow.plan(looks, native, shots)
-    lines = [(max(start, a) - a, min(end, b) - a, (left - kept[0]) / kept[2], (right - kept[0]) / kept[2])
-             for start, end, left, right in (plates.result() if plates else ())]
+    found = plates.result() if plates else screen_text.plates(source, a, b) if kept and window < 1 else ()
+    lines = [(max(start, a) - a, min(end, b) - a, (left - kept[0]) / kept[2], (right - kept[0]) / kept[2]) for start, end, left, right in found]
     while cut := [line for line in lines if line not in held and follow.halved(line, keys, window)]:
         held += cut
         keys, window, lost = follow.plan(follow.hold(looks, held, native), native, shots)
