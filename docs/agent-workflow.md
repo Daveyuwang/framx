@@ -140,10 +140,10 @@ Check if an authored or translated line needs new wording near a boundary.
 
 Pass the exported MP4 as `video` with `remove`, `cuts` or `trim` in its own seconds. The result is a new edit from the original sources, so every track stays editable.
 
-- Every frame that stays looks as it did. A title card or still gets shorter. A moving shot splits at the cut, with its zoom or camera move where it was.
+- Every shot that stays looks as it did. A title card or still gets shorter. A moving shot splits at the cut, with its zoom or camera move where it was.
 - Music and loops play straight on. A trim at the start takes the same seconds off the song, so shots stay on their beats. The song now ends with the shorter movie. Listen to the end or give it a `fade_out`.
 - Narration, sound effects and the sound of an overlay lose the part that was cut. A pinned sound goes when its moment is gone.
-- Titles, pictures, subtitles and captions stay on the frames they were on. One that lies across the cut stays one item.
+- Titles, pictures, subtitles and captions stay on the frames they were on. One that lies across the cut stays one item. A picture that moves there makes its whole move in the time that is left.
 - A dissolve stays if both shots still reach over it. Otherwise it becomes a straight cut.
 
 A cut within a frame of a picture cut lands on it. If part of the edit cannot follow, framx cuts the delivered picture and sound as footage, and the reply says why. Reasons are a caption file, a cut where a J or L cut overlaps, less than half a second left of a title card, and filters that count time. A new speed also needs an edit without separate audio. To cut the finished file on purpose, use `flatten=true`.
