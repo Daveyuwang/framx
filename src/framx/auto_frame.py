@@ -13,6 +13,7 @@ from . import media, sequence
 
 
 PICTURES = ("source", "image", "sequence")
+WHOLE = 0, 0, 1, 1  # a picture as a part of itself: x, y, width and height in shares
 SLIDE_LABELS = {"chart", "diagram", "presentation", "spreadsheet"}
 
 
@@ -294,7 +295,7 @@ def picture_size(c, cancel=None):
 def _fills(c, size, chosen, cancel):
     """Whether a crop should fill a narrower frame with a normalized shot. A photo, a slide and a screen recording keep
     their whole picture, and so does a product or a chart on a plain background without a `chosen` focus."""
-    from . import follow
+    from . import follow, footage
     if c["kind"] != "clip" or c.get("caption_safe"):
         return False
     try:
@@ -308,7 +309,7 @@ def _fills(c, size, chosen, cancel):
         if most(looks, "screen") or c["filters"] and most(look(), "screen"):  # a part of a page can look like a photo
             return False
         bare = {**c, "zoom": None, "filters": None, "stabilize": None, "hdr": False}  # a ground stays plain under all of these
-        return bool(chosen) or most(looks, "faces") or not window(bare, media.probe(c["source"]), size)
+        return bool(chosen) or most(looks, "faces") or not window(bare, media.probe(c["source"]), size, footage.kept(c) or WHOLE)
     except (OSError, ValueError, RuntimeError):
         return False  # without Apple's compiler the picture stays whole
 
@@ -458,7 +459,7 @@ def _bounds(image):
 
 
 @lru_cache(maxsize=256)
-def _bounds_across(path, stamp, start, end, sideways):
+def _bounds_across(path, stamp, start, end, sideways, kept):
     # Keep geometry only. Include the ends and never pan in response to a noisy estimate.
     offset = min(.07, (end - start) / 4)
     times = np.linspace(start + offset, end - offset, min(9, max(3, round(end-start)+2)))
@@ -468,6 +469,8 @@ def _bounds_across(path, stamp, start, end, sideways):
         [(_, data)] = media.frames(path, [at], width=320)
         with Image.open(io.BytesIO(data)) as image:
             rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+        x, y, across, down = (round(share * side) for share, side in zip(kept, 2 * rgb.shape[1::-1]))
+        rgb = rgb[y:y + down, x:x + across]
         if sideways:
             rgb = rgb.transpose(1, 0, 2)
         # An isolated light or star on a plain canvas would smear into a line.
@@ -493,18 +496,19 @@ def _bounds_across(path, stamp, start, end, sideways):
     return None
 
 
-def window(clip, src, output):
-    """An even source window, a stable canvas colour, or None to keep the entire frame over blur."""
+def window(clip, src, output, kept=WHOLE):
+    """An even source window, a stable canvas colour, or None to keep the entire frame over blur. `kept` is the part of the file's
+    picture that counts, without a film's black bars."""
     if not src or clip["kind"] != "clip" or any(clip.get(key) for key in ("stabilize", "filters", "camera", "zoom", "link", "hdr")):
         return None
-    w, h = src["width"], src["height"]
+    w, h = src["width"] * kept[2], src["height"] * kept[3]
     ratio = output[0] / output[1]
     if w < 64 or h < 64 or abs(w / h / ratio - 1) < .02:
         return None
     sideways = w / h < ratio
     path = Path(clip["source"])
     stat = path.stat()
-    bounds = _bounds_across(path, (stat.st_mtime_ns, stat.st_size), clip["in"], clip["out"], sideways)
+    bounds = _bounds_across(path, (stat.st_mtime_ns, stat.st_size), clip["in"], clip["out"], sideways, kept)
     if not bounds or isinstance(bounds, str):
         return bounds
     if sideways:
@@ -527,5 +531,5 @@ def product(clip, src, output):
     """The part of its picture, as shares, that the product in a window takes up: (left, top, right, bottom)."""
     path, sideways = Path(clip["source"]), src["width"] / src["height"] < output[0] / output[1]
     stat = path.stat()
-    left, right, top, bottom = _bounds_across(path, (stat.st_mtime_ns, stat.st_size), clip["in"], clip["out"], sideways)
+    left, right, top, bottom = _bounds_across(path, (stat.st_mtime_ns, stat.st_size), clip["in"], clip["out"], sideways, WHOLE)
     return (top, left, bottom, right) if sideways else (left, top, right, bottom)
