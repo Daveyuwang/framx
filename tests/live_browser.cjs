@@ -156,6 +156,15 @@ with tempfile.TemporaryDirectory() as root:
     await page.evaluate(()=>document.activeElement.blur());
     await store();
     assert.deepEqual((await walk(here+20)).slice(here-1),[after[here-1],...Array(20).fill(held)]);
+    // The first picture of a shot is held before the shot.
+    const [opening] = await cutTo();
+    for (const key of ["[","["]) await page.keyboard.press(key);
+    await press("Hold the frame at the playhead");
+    await page.evaluate(()=>document.activeElement.blur());
+    await drafted();
+    assert.deepEqual(await shown(),opening);
+    assert.deepEqual((await store()).clips.slice(0,3).map(c=>c.kind),["clip","freeze","clip"]);
+    assert.deepEqual((await cutTo()).slice(0,2).map(([shot])=>shot),[opening[0],opening[0]]);
     // Cut in two or held, a shot that zooms or pans looks as it did, in its own colours.
     await page.goto(moves);
     await page.locator(".clip.v").nth(1).waitFor();

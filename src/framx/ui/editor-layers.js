@@ -396,12 +396,15 @@ export function createLayers(context, studio) {
         ...Object.fromEntries(["hide", "look", "split", "filtered", "own_fit", "own_focus", "background"]
           .filter((key) => row[key]).map((key) => [key, structuredClone(row[key])])) };
       let parts = null; // the clip split at the held frame, so the hold sits where the playhead is
+      let first = cut - row.in < 0.1; // the hold goes before the clip and comes in as the clip did
       if (said(row)) {
         const k = row.words.findLast((w) => w.k >= row.first && w.k <= row.last && w.s <= at)?.k;
-        if (k !== undefined && k < row.last) parts = cutInTwo(server.clip, n, row, { last: k }, { first: k + 1 });
-      } else if (!saved.reverse && cut - row.in >= 0.1 && row.out - cut >= 0.1) parts = cutInTwo(server.clip, n, row, { out: cut }, { in: cut });
+        first ||= k === undefined;
+        if (!first && k < row.last) parts = cutInTwo(server.clip, n, row, { last: k }, { first: k + 1 });
+      } else if (!first && !saved.reverse && row.out - cut >= 0.1) parts = cutInTwo(server.clip, n, row, { out: cut }, { in: cut });
+      if (first) [hold.transition, row.transition] = [row.transition, null];
       if (parts) n.clips.splice(r, 1, parts[0], hold, parts[1]);
-      else n.clips.splice(r + 1, 0, hold);
+      else n.clips.splice(first ? r : r + 1, 0, hold);
     }, { redrawScript: true, redrawSide: true });
     toast(tx("layers.holdsTheFrameAtForS", clock(t), HOLD, studio.shell.hasScriptPane() ? tx("layers.changeHowLongUnderClips") : tx("layers.changeHowLongInInspector")));
   }
