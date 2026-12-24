@@ -7,6 +7,7 @@ import html
 import json
 import re
 import tempfile
+from itertools import groupby
 from pathlib import Path
 
 from . import edit, media
@@ -18,6 +19,7 @@ CLOCK = r"((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})"
 TIMING = re.compile(rf"^[ \t]*{CLOCK}[ \t]*-->[ \t]*{CLOCK}.*$", re.M)
 TAGS = re.compile(r"</?(?:font|c|v|lang|ruby|rt)\b[^<>]*>|<[\d:.]+>|\{\\[^}]*\}", re.I)  # looks and karaoke times
 STYLED = re.compile(r"</?[biu]>", re.I)
+LIGHT = ("", "0", "100", "200", "300", "400", "500")  # what an .ass script says of text that is not bold, italic or underlined
 JOINER = "\u2060"  # shows nothing, and keeps ffmpeg from reading a < or a backslash as markup
 # ISO 639-1 to the three letters an MP4 track has room for
 CODES = dict(pair.split(":") for pair in """af:afr am:amh ar:ara az:aze be:bel bg:bul bn:ben bs:bos ca:cat cs:ces cy:cym da:dan
@@ -33,18 +35,68 @@ def read(path) -> list[list]:
     if not file.is_absolute() or not file.is_file():
         raise ValueError(f"No subtitle file at {str(path)!r}. Give the full path of {FILES}.")
     if file.suffix.lower() in (".ass", ".ssa"):
-        from .timeline import ass_shown, read_ass
-        lines = [[start, end, ass_shown(text)[0]] for _, start, end, _, text in read_ass(file)[2]]
+        lines = _script(file)
     else:
         raw = file.read_bytes()
         try:
             lines = _parsed(raw.decode("utf-16" if raw[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE) else "utf-8-sig"))
         except UnicodeDecodeError:
             raise ValueError(f"Could not read {file.name}. Save it as UTF-8 text.") from None
-    lines = sorted(line for line in lines if line[2] and line[0] < line[1])
+    lines = _timed(lines)
     if not lines:
         raise ValueError(f"No timed lines in {file.name}. Give {FILES}.")
     return lines
+
+
+def _timed(lines):
+    return sorted(line for line in lines if line[2] and line[0] < line[1])
+
+
+def _script(file):
+    """The lines of an .ass script. One drawn again over its own glow, or picture by picture along a path, stays one line."""
+    from .timeline import ass_shown, read_ass
+    _, styles, rows = read_ass(file)
+    lines, last = [], {}
+    for _, start, end, style, text in sorted(rows, key=lambda row: row[1:3]):
+        text = _flat(ass_shown(_tagged(text, style, styles))[0])
+        plain = STYLED.sub("", text)
+        if plain in last and start <= last[plain][1] + .01:
+            last[plain][1] = max(last[plain][1], end)
+        else:
+            lines.append([start, end, text])
+            last[plain] = lines[-1]
+    return lines
+
+
+def _tagged(text, style, styles):
+    """A Dialogue line with its italics, bold and underlining as tags beside the overrides that switch them."""
+    def look(name):
+        return {tag: styles.get(name, {}).get(field, "0") for tag, field in (("b", "bold"), ("i", "italic"), ("u", "underline"))}
+
+    def tags():
+        return "".join(f"<{'/' if value in LIGHT else ''}{tag}>" for tag, value in now.items())
+
+    def switched(block):
+        for tag, value, other in re.findall(r"\\(?:([biu])(\d*)|r([^\\}]*))(?=[\\}])", block[0]):
+            now.update({tag: value or look(style)[tag]} if tag else look(other.strip() or style))
+        return block[0] + tags()
+    now = look(style)
+    return tags() + re.sub(r"\{[^}]*\}", switched, text)
+
+
+def _flat(text):
+    """The text with each stretch of one style in tags of its own, row by row. ffmpeg mixes up styles that lie inside each other."""
+    on, rows = set(), []
+    for row in text.split("\n"):
+        runs = []
+        for part in re.split(f"({STYLED.pattern})", row, flags=re.I):
+            if STYLED.fullmatch(part):
+                (on.discard if part[1] == "/" else on.add)(part[-2].lower())
+            elif part:
+                runs.append((sorted(on), part))
+        rows.append("".join("".join(f"<{tag}>" for tag in tags) + "".join(part for _, part in same)
+                            + "".join(f"</{tag}>" for tag in tags[::-1]) for tags, same in groupby(runs, key=lambda run: run[0])))
+    return "\n".join(filter(None, rows))
 
 
 def _parsed(text):
@@ -56,7 +108,8 @@ def _parsed(text):
         rows = body.rstrip("\n").split("\n")
         if after and not rest and rows[-1].strip().isdigit():
             rows.pop()
-        rows = [" ".join(TAGS.sub("", html.unescape(row) if web else row).split()) for row in rows]
+        rows = [re.sub(r"<([biu])\.[^<>]*>", r"<\1>", html.unescape(row)) if web else row for row in rows]  # <i.name> has a class
+        rows = [" ".join(TAGS.sub("", row).split()) for row in rows]
         lines.append([_seconds(cue[1]), _seconds(cue[2]), "\n".join(filter(None, rows))])
     return lines
 
@@ -190,12 +243,13 @@ def inside(movie, cancel=None) -> list[dict]:
         if stream[1] in media.TEXT]
     tracks = []
     with tempfile.TemporaryDirectory() as folder:
-        for k, language, _, flags, about in found:
-            media.capture([media.ffmpeg(), "-nostdin", "-v", "error", "-i", str(movie), "-map", f"0:s:{k}", "-f", "srt",
-                           f"{folder}/{k}"], cancel=cancel)
+        for k, language, codec, flags, about in found:
+            script, file = codec in ("ass", "ssa"), Path(folder, str(k))
+            media.capture([media.ffmpeg(), "-nostdin", "-v", "error", "-i", str(movie), "-map", f"0:s:{k}",
+                           *(("-c", "copy", "-f", "ass") if script else ("-f", "srt")), str(file)], cancel=cancel)
             name = re.search(r"^ *(?:title|handler_name) *: *(.*\S)", about, re.M)
             name = name[1] if name and name[1] != "SubtitleHandler" else None
-            lines = [line for line in _parsed(Path(folder, str(k)).read_text(encoding="utf-8").replace(JOINER, "")) if line[2]]
+            lines = _timed(_script(file) if script else _parsed(file.read_text(encoding="utf-8").replace(JOINER, "")))
             if lines:
                 first = name and name.split("-")[0]
                 whole = name and CODES.get(first, first) == language  # framx names a track by its full language tag
@@ -284,12 +338,12 @@ def _ways(old, new):
     one. A moment that the old cut played twice belongs to the shot with more of it, then to the one in the same place."""
     ways = []
     for name, rows in new.items():
-        loud = any(row[4] for row in rows)
         for j, (start, end, first, last, voice) in enumerate(rows):
             low, high = sorted((first, last))
             shared = lambda row: min(high, max(row[2:4])) - max(low, min(row[2:4]))
             left = [(low, high)]
             # A picture says nothing while its sound plays on a track of its own.
+            loud = any(row[4] and shared(row) > .01 for row in rows)
             were = [(i, row) for i, row in enumerate(old.get(name, [])) if voice or not loud or not row[4]]
             for _, row in sorted(were, key=lambda x: (not x[1][4], -round(shared(x[1]), 3), abs(x[0] - j))):
                 a, b = sorted(row[2:4])
@@ -308,16 +362,16 @@ def _ways(old, new):
     return ways
 
 
-def write(movie, tracks, cancel=None):
-    """Put the tracks in a finished movie, beside its picture and sound as they are, and read them back from the file."""
-    movie = Path(movie)
+def write(bare, movie, tracks, cancel=None):
+    """Put the tracks beside the picture and sound of `bare`, read them back and make that file `movie`, where an earlier version
+    stays until then."""
     part = movie.with_name(f".{movie.stem}.tracks{movie.suffix}")
     with tempfile.TemporaryDirectory() as folder:
-        inputs, streams, shown = ["-i", str(movie)], ["-map", "0:v:0", "-map", "0:a?"], []
+        inputs, streams = ["-i", str(bare)], ["-map", "0:v:0", "-map", "0:a?"]
         for k, track in enumerate(tracks):
-            shown.append(_one_at_a_time(track["lines"]))
+            shown = _one_at_a_time([[start, end, _flat(text)] for start, end, text in track["lines"]])
             file = Path(folder) / f"{k}.srt"
-            file.write_text(edit.srt([(a, b, re.sub(r"\\|<(?!/?[biu]>)", rf"\g<0>{JOINER}", text)) for a, b, text in shown[-1]]),
+            file.write_text(edit.srt([(a, b, re.sub(r"\\|<(?!/?[biu]>)", rf"\g<0>{JOINER}", text)) for a, b, text in shown]),
                             encoding="utf-8")
             inputs += ["-i", str(file)]
             streams += ["-map", f"{k+1}:0", f"-metadata:s:s:{k}", f"language={code(track['language'])}",
@@ -329,14 +383,17 @@ def write(movie, tracks, cancel=None):
             if tracks:
                 copies = [arg for k in range(len(tracks)) for arg in ("-map", f"0:s:{k}", "-f", "srt", f"{folder}/{k}.out")]
                 media.capture([media.ffmpeg(), "-nostdin", "-v", "error", "-i", str(part), *copies], cancel=cancel, check=True)
-            for k, (track, lines) in enumerate(zip(tracks, shown)):
-                found = _parsed(Path(folder, f"{k}.out").read_text(encoding="utf-8").replace(JOINER, ""))
-                if [text for *_, text in found] != [text for *_, text in lines] or any(
+            for k, track in enumerate(tracks):
+                found, lines = (_parsed(Path(folder, f"{k}.{kind}").read_text(encoding="utf-8").replace(JOINER, ""))
+                                for kind in ("out", "srt"))
+                if [_flat(text) for *_, text in found] != [_flat(text) for *_, text in lines] or any(
                         abs(x - y) > .002 for a, b in zip(found, lines) for x, y in zip(a[:2], b[:2])):
                     raise RuntimeError(f"The {track['language']} subtitles read back from the movie differ. No movie was published.")
             part.replace(movie)
         finally:
             part.unlink(missing_ok=True)
+            if bare != movie:
+                bare.unlink(missing_ok=True)
 
 
 def _one_at_a_time(lines):

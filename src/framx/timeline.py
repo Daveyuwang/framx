@@ -606,13 +606,13 @@ EVENT_FIELDS = ["layer", "start", "end", "style", "name", "marginl", "marginr", 
 
 
 def read_ass(path: str) -> tuple[dict, dict, list]:
-    """An .ass script's [Script Info] keys (lower case), the font of each style, and its Dialogue lines as (line
+    """An .ass script's [Script Info] keys and the fields of each style (both named in lower case), and its Dialogue lines as (line
     number, start, end, style, text with its override blocks), read by the Format lines. Comment lines are left out."""
     try:
         text = Path(path).read_text(encoding="utf-8-sig")
     except UnicodeDecodeError:
         raise ValueError(f"caption_file: {path}: save it as UTF-8 text") from None
-    info, fonts, lines, section, formats = {}, {}, [], "", {}
+    info, styles, lines, section, formats = {}, {}, [], "", {}
     for k, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if line.startswith("[") and line.endswith("]"):
@@ -628,7 +628,7 @@ def read_ass(path: str) -> tuple[dict, dict, list]:
             formats[section] = [x.strip().lower() for x in value.split(",")]
         elif key == "style" and section in ("[v4+ styles]", "[v4 styles]"):
             style = dict(zip(formats.get(section, STYLE_FIELDS), (x.strip() for x in value.split(","))))
-            fonts[style.get("name", "")] = style.get("fontname", "")
+            styles[style.get("name", "")] = style
         elif key == "dialogue" and section == "[events]":
             fields = formats.get(section, EVENT_FIELDS)
             event = dict(zip(fields, value.split(",", len(fields) - 1)))
@@ -637,7 +637,7 @@ def read_ass(path: str) -> tuple[dict, dict, list]:
                 raise ValueError(f"caption_file line {k}: give Dialogue: Layer, Start, End, Style, Name, MarginL, MarginR, "
                                  "MarginV, Effect, Text, with times as H:MM:SS.cc")
             lines.append((k, s, e, event["style"].strip(), event.get("text", "")))
-    return info, fonts, lines
+    return info, styles, lines
 
 
 def ass_seconds(v) -> float | None:
@@ -709,13 +709,13 @@ def caption_file(v, frame: tuple[int, int], duration: float) -> dict | None:
 
 def caption_file_fonts(path: str) -> list[tuple[str, str]]:
     """The fonts an .ass script asks for, each with where it does: the styles its lines use and its \\fn tags."""
-    _, fonts, lines = read_ass(path)
+    _, looks, lines = read_ass(path)
     used, out = {}, []
     for k, _, _, style, text in lines:
         _, asked, styles = ass_shown(text)
         used.update(dict.fromkeys([style, *styles]))
         out += [(f"line {k} (\\fn)", f) for f in asked]
-    return [(f'style "{s}"', fonts[s]) for s in used if fonts.get(s)] + out
+    return [(f'style "{s}"', looks[s]["fontname"]) for s in used if looks.get(s, {}).get("fontname")] + out
 
 
 def check_fonts(n: dict):

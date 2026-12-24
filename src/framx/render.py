@@ -2163,12 +2163,15 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
                        and not title_regions and not preview_frames and not n.get("codec"))
     if require_copy and reused not in ("picture", "movie") and not packet_source:
         raise ValueError("The source changed before copying. Check the latest edit.")
+    held = [track for track in baseline["timeline"].get("subtitle_tracks") or [] if track["lines"]] if reused == "movie" else []
+    # An earlier movie at this path stays until the new one has its subtitle tracks.
+    bare = out.with_name(f".{out.stem}.bare{out.suffix}") if tracks != held and not draft else out
     if reused == "movie":
-        shutil.copyfile(source, out)
-        if _movie_hash(out) != baseline["movie_hash"]:
+        shutil.copyfile(source, bare)
+        if _movie_hash(bare) != baseline["movie_hash"]:
             raise ValueError("The earlier export changed during copying. Reopen it before editing.")
         if file_limit:
-            file_limit["original_bytes"] = out.stat().st_size
+            file_limit["original_bytes"] = bare.stat().st_size
         stats = baseline["sound"]
     else:
         copy_from = packet_source[2] if packet_source else None
@@ -2200,7 +2203,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             kept = (not draft and baseline and not (baseline.get("outside") or baseline.get("patched_title"))
                     and Path(source).is_file() and baseline.get("movie_hash") == _movie_hash(source))
             write = functools.partial(_encode, n, captioned=captioned, draft=draft, cancel=cancel, edit_points=edit_points)
-            some = partial.encode(n, layout, baseline if kept else None, source, out, write, sound=copy_mix, report=report, cancel=cancel)
+            some = partial.encode(n, layout, baseline if kept else None, source, bare, write, sound=copy_mix, report=report, cancel=cancel)
         if some:
             stats, copied, encoded = some
             if encoded < n["frames"]:
@@ -2208,13 +2211,12 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             if copied:
                 result.update(copied_ranges=copied, copied_frames=max(copied, key=lambda span: span[1] - span[0]))
         else:
-            stats = _encode(n, out, captioned, draft, report=report, cancel=cancel, copy_picture=copy_picture,
+            stats = _encode(n, bare, captioned, draft, report=report, cancel=cancel, copy_picture=copy_picture,
                             copy_mix=copy_mix, copy_from=copy_from, title_regions=title_regions, file_limit=file_limit,
                             edit_points=edit_points, size_reference=size_reference)
-    held = [track for track in baseline["timeline"].get("subtitle_tracks") or [] if track["lines"]] if reused == "movie" else []
-    if tracks != held and not draft:
+    if bare != out:
         report(0.98, "Adding the subtitle tracks")
-        subtitle_tracks.write(out, tracks, cancel)
+        subtitle_tracks.write(bare, out, tracks, cancel)
         if reused == "movie":
             result["reused"] = "streams"
     if packet_source or (require_copy and reused == "picture"):

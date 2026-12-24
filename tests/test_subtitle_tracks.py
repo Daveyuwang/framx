@@ -2,8 +2,9 @@
 import re
 import subprocess
 from pathlib import Path
+from unittest import mock
 
-from framx import export, headless, media, review, smart_copy, subtitle_tracks, timeline, versions
+from framx import export, headless, media, render, review, smart_copy, subtitle_tracks, timeline, versions
 from tests.helpers import IsolatedTestCase, SessionTestCase, make_index, make_recording, make_video
 
 
@@ -26,6 +27,14 @@ def streams(movie):
     return re.findall(r"Stream #0:\d+\S*?\((\w+)\): Subtitle:.*?(\(default\))?$", said, re.M)
 
 
+def script(*lines):
+    """An .ass script. Each line is (start, end, style, text) in seconds."""
+    return ("[Script Info]\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, Bold, Italic\n"
+            "Style: Default,Arial,20,0,0\nStyle: Thought,Arial,20,0,-1\n\n"
+            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+            + "".join(f"Dialogue: 0,0:00:{a:05.2f},0:00:{b:05.2f},{style},,0,0,0,,{text}\n" for a, b, style, text in lines))
+
+
 class TestReading(IsolatedTestCase):
     def read(self, name, content):
         path = self.root / name
@@ -42,10 +51,14 @@ class TestReading(IsolatedTestCase):
         # The next cue's number, where blank rows are missing, is not text. A number that is the text stays.
         self.assertEqual(self.read("tight.srt", "1\n00:00:01,000 --> 00:00:02,000\nOne\n2\n00:00:03,000 --> 00:00:04,000\n1984\n"),
                          [[1, 2, "One"], [3, 4, "1984"]])
-        ass = ("[Script Info]\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize\nStyle: Default,Arial,20\n\n"
-               "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
-               "Dialogue: 0,0:00:01.00,0:00:02.50,Default,,0,0,0,,{\\b1}Hello{\\b0}, you\n")
-        self.assertEqual(self.read("a.ass", ass), [[1, 2.5, "Hello, you"]])
+        self.assertEqual(self.read("a.vtt", "WEBVTT\n\n00:01.000 --> 00:02.500\n<i.loud>Hello</i>\n"), [[1, 2.5, "<i>Hello</i>"]])
+
+    def test_scripts_with_layers_drawings_and_styles(self):
+        self.assertEqual(self.read("a.ass", script(
+            (1, 2.5, "Default", r"{\b1}Hello{\b0}, you"), (3, 4, "Default", r"{\blur6}Glow"), (3, 4, "Default", "Glow"),
+            (3, 4, "Default", r"{\p1}m 0 0 l 100 0 100 20 0 20{\p0}"), (5, 6, "Thought", r"Why\hme?{\i0} Me!{\r}\NOh"),
+            (7, 7.04, "Default", r"{\pos(10,10)}Exit"), (7.04, 7.08, "Default", r"{\pos(12,10)}Exit"), (8, 9, "Default", "Exit"))),
+            [[1, 2.5, "<b>Hello</b>, you"], [3, 4, "Glow"], [5, 6, "<i>Why me?</i> Me!\n<i>Oh</i>"], [7, 7.08, "Exit"], [8, 9, "Exit"]])
 
     def test_a_file_that_cannot_be_read_says_what_to_do(self):
         for name, content, message in (("latin.srt", "1\n00:00:01,000 --> 00:00:02,000\nCaf\xe9\n".encode("latin-1"), "Save it as UTF-8"),
@@ -105,6 +118,14 @@ class TestPlacement(IsolatedTestCase):
         moved = {**voice, "start": 1, "end": 7}
         self.assertEqual(self.placed({"video": pictures, "audio": [voice]}, {"video": pictures, "audio": [moved]}, lines),
                          [(1.5, 3, "said over the first shot"), (5, 6.5, "said over the second")])
+
+    def test_a_muted_shot_keeps_its_lines_unless_its_sound_plays_elsewhere(self):
+        first, second = self.shot(0, 5), self.shot(8, 12)
+        lines = [[1, 2, "one"], [6, 7, "nine"]]
+        self.assertEqual(self.placed([first, second], [{**first, "mute": True}, second], lines), [tuple(line) for line in lines])
+        voice = {"source": first["source"], "role": "voice", "start": 5, "in": 0, "end": 9}
+        moved = {"video": [{**first, "mute": True}, {**second, "mute": True}], "audio": [voice]}
+        self.assertEqual(self.placed([first, second], moved, lines), [(6, 7, "one"), (6, 7, "nine")])
 
     def test_a_line_that_runs_on_over_a_card_keeps_its_time_there(self):
         card = {"title": ["The end"], "duration": 3}
@@ -223,6 +244,29 @@ class TestTracks(SessionTestCase):
         self.assertEqual(track(result["output"]), [
             (0, 2, "a < b & c > d"), (2, 3, "C:\\new\\hall <keep> it"), (4, 5, "Ann: wait"), (5, 6, "Ann: wait\n<i>Ben:</i> no"),
             (6, 7, "Ann: wait"), (8, 9, "100% {sure}")])
+
+    def test_nested_and_unclosed_styles_survive(self):
+        lines = [(0, 1, "<b>Hello <i>there</i></b>"), (2, 3, "<u><i>all</i></u> of <I>it"), (4, 5, "<i>Two\nrows</i>"), (6, 7, "a\u2060b")]
+        shown = [(0, 1, "<b>Hello </b><b><i>there</i></b>"), (2, 3, "<i><u>all</u></i> of <i>it</i>"), (4, 5, "<i>Two</i>\n<i>rows</i>"), (6, 7, "ab")]
+        result, _ = self.edit("styles.mp4", video=str(self.raw), subtitle_tracks=[{"source": self.srt("nested.srt", lines), "language": "en"}])
+        self.assertEqual(track(result["output"]), shown)
+        # A plain cut of a recording that came with an .ass track.
+        ass, other = self.root / "layers.ass", self.media_dir / "other.mkv"
+        ass.write_text(script((1, 2, "Default", r"{\blur6}Glow"), (1, 2, "Default", "Glow"), (3, 4, "Default", r"{\p1}m 0 0 l 100 0 100 20{\p0}"),
+                              (5, 6, "Thought", r"Why {\b1}me?")))
+        subprocess.run([media.ffmpeg(), "-v", "error", "-i", str(self.raw), "-i", str(ass), "-map", "0", "-map", "1", "-c", "copy", str(other)], check=True)
+        cut, _ = self.edit("cut.mp4", video=str(other), cuts=[[1, 8]])
+        self.assertEqual(track(cut["output"]), [(0, 1, "Glow"), (4, 5, "<i>Why </i><b><i>me?</i></b>")])
+
+    def test_a_movie_stays_until_its_next_version_has_its_tracks(self):
+        movie = self.root / "same.mp4"
+        cut = lambda end: {"video": [{"source": str(self.raw), "in": 0, "out": end}], "captions": False, "subtitle_tracks": self.both}
+        render.render_timeline(cut(3), movie)
+        before, files = movie.read_bytes(), sorted(self.root.iterdir())
+        with mock.patch.object(subtitle_tracks, "_switch", side_effect=RuntimeError("disk full")), self.assertRaisesRegex(RuntimeError, "disk full"):
+            render.render_timeline(cut(5), movie)
+        self.assertEqual((movie.read_bytes(), sorted(self.root.iterdir())), (before, files))
+        self.assertEqual(review.record(movie)["timeline"]["frames"], 90)
 
     def test_the_size_limit_leaves_room_for_the_tracks(self):
         result, _ = self.edit("small.mp4", video=str(self.raw), subtitle_tracks=self.both, max_bytes=400_000)
