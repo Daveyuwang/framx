@@ -9,6 +9,7 @@ import json
 import os
 import subprocess
 import tempfile
+import threading
 import unittest
 import urllib.request
 import wave
@@ -50,6 +51,9 @@ class IsolatedTestCase(unittest.TestCase):
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+        for thread in threading.enumerate():
+            if thread.name.startswith("framx "):  # index.background still writes to the folder
+                thread.join(60)
         self._tmp.cleanup()
 
 
