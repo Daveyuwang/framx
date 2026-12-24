@@ -150,9 +150,10 @@ export function createScript(context, studio) {
   function addSentence(x) {
     const source = server.source;
     const words = source.words?.slice(Math.max(0, x.w0 - source.context), x.w1 + source.context + 1) || [];
+    const { media_id, picture, source_duration, source_fps } = server.clip.clips.find((c) => c.kind === "clip" && c.source_id === server.videoId);
     mutate((d) => {
       d.clips.push({
-        i: null, kind: "clip", source: source.path, source_id: server.videoId,
+        i: null, kind: "clip", source: source.path, source_id: server.videoId, media_id, picture, source_duration, source_fps,
         first: x.w0, last: x.w1, words, text: x.text, in: x.s, out: x.e,
         d: x.e - x.s, speed: 1, transition: null, ...hiddenIn(d, source.path), removed: false,
       });

@@ -270,6 +270,10 @@ with tempfile.TemporaryDirectory() as root:
       await page.getByText(/Trim retimed clips using source times/).waitFor();
       await page.getByRole("tab",{name:"Source transcript"}).click();
       await page.getByRole("button",{name:/Listen to.*Meetings matter/}).first().waitFor();
+      // A sentence that is added from there shows in the live picture.
+      await button("Add “Goodbye.” to the clip").click();
+      await page.waitForFunction(()=>document.querySelector(".saved-chip").textContent==="Live draft");
+      await button("Discard").click();
       // A talk in a split screen: turn captions on, see them on the live picture and in the export.
       const split=home.clips.find(c=>c.name==="Split.mp4");
       await page.goto(url.split("#")[0]+"#/clip/"+split.id);
