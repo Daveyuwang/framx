@@ -32,16 +32,20 @@ with tempfile.TemporaryDirectory() as root:
         "captions":False,"overlays":[{"text":"A radio with one dial","position":"top-left","size":.09,"start":0,"end":4},
                                      {"image":root+"/label.png","box":[0,0,1,1],"start":0,"end":4}],
         "subtitles":[{"text":"把旋钮慢慢转到最右边，再听一遍","start":0,"end":4}],"caption_style":{"preset":"bold-box"}})
+    film = Path(root)/"Film.mp4"
+    headless.edit_video(film, timeline={"size":"640x360","captions":False,"video":[{"source":src,"in":a,"out":b,"mute":True} for a,b in ((.3,2.3),(8,10))]})
+    quiet = Path(root)/"Quiet.mp4"
+    headless.edit_video(quiet, timeline={"size":"640x360","captions":False,"video":[{"source":str(film),"mute":True}]})
     server = app.App()
     server.clip_url(asked)
-    print(json.dumps([server.url() + "#/clip/" + app.uid(out), app.uid(asked), server.url() + "#/clip/" + app.uid(plain)]))
+    print(json.dumps([server.url() + "#/clip/" + app.uid(out), app.uid(asked), server.url() + "#/clip/" + app.uid(plain), server.clip_url(quiet)]))
     sys.stdin.read()
     server.server.shutdown()
 `], {stdio:["pipe","pipe","inherit"]});
 
 (async () => {
   const [raw] = await Promise.race([once(app.stdout,"data"),once(app,"exit").then(()=>{throw Error("App exited");})]);
-  const [url, asked, plain] = JSON.parse(raw.toString());
+  const [url, asked, plain, quiet] = JSON.parse(raw.toString());
   const browser = await chromium.launch({channel:"chrome"});
   const errors = [];
   try {
@@ -270,6 +274,24 @@ with tempfile.TemporaryDirectory() as root:
     near(await placed(title2),live[0]);
     same(drawn,await picture("format-rendered"));  // the player stays at this moment
     await follows("format-tall");
+    // A finished video in one clip is framed shot by shot.
+    await page.goto(quiet);
+    await page.locator(".clip.v").first().waitFor();
+    await format.evaluate(node=>{node.open=true;});
+    await pick("1080x1920",true);
+    const shots = [];
+    for (const [key,times,name] of [["ArrowRight",1,"first"],["ArrowRight",2,"second"]]) {
+      for (let k=0; k<times; k++) await page.keyboard.press(key);
+      await drafted();
+      shots.push(await picture("film-live-"+name));
+    }
+    const framed = page.waitForResponse(r=>r.url().endsWith("/save"));
+    await button("Save and render").click();
+    assert.equal((await (await framed).json()).state.clips.length,2);
+    await page.waitForFunction(()=>document.querySelector(".saved-chip").hidden);
+    same(shots[1],await picture("film-second"));
+    for (let k=0; k<2; k++) await page.keyboard.press("ArrowLeft");
+    same(shots[0],await picture("film-first"));
     assert.deepEqual(errors,[]);
     console.log("Version framing, crop drag, cancellation, reattach, playback, audio and editable timeline passed.");
   } finally {await browser.close();}

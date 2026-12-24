@@ -184,6 +184,9 @@ export function partInFrame([x,y,w,h], view, picture, frame, fill, place = [0,0,
   return { box:[left,top,w*shown[0]/frame[0],h*shown[1]/frame[1]], reach:clamp(Math.min(w*shown[0],h*shown[1]),short/48,short/6) };
 }
 
+// How framx lays a shot out at this second of its file. A film that is framed shot by shot has `parts`, each with the second it begins.
+export const viewAt = (view, at) => view?.parts ? (view.parts.findLast(([from]) => from <= at+.0006) || view.parts[0])[1] : view;
+
 // The part of its file's picture that framx shows of a shot. `at` is a second of the file, for a crop that moves.
 export function viewPart({ part: [x,y,w,h], tracking, within: [left,top,across,down] = [0,0,1,1] }, at) {
   if (tracking) x = followBox(tracking,at-tracking.in)[0];

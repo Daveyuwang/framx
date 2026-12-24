@@ -1,6 +1,7 @@
 """A finished film without an edit, laid out in another shape: framed shot by shot, without its black bars, its text whole."""
 from fractions import Fraction
 import io
+import shutil
 import subprocess
 from unittest import mock
 
@@ -136,7 +137,10 @@ class FilmTests(SessionTestCase):
         logo[70:110, 130:190] = 255
         self.assertEqual(film.shots(self.film("logo", (logo, 30)), 0, 1), [(0, None)])
         few = [(barred(view(k)) if k in (3, 9, 14) else view(k), 12) for k in range(20)]  # three shots of a long film
-        self.assertEqual([k for k, (_, region) in enumerate(film.shots(self.film("few", *few), 0, 8)) if region], [3, 9, 14])
+        few = self.film("few", *few)
+        self.assertEqual([k for k, (_, region) in enumerate(film.shots(few, 0, 8)) if region], [3, 9, 14])
+        with mock.patch.object(shot_changes, "read", side_effect=AssertionError("searched again")):  # after a trim
+            self.assertEqual([(round(t, 3), bool(region)) for t, region in film.shots(few, 1.3, 2.2)], [(1.3, True), (1.6, False), (2, False)])
 
     def test_each_shot_is_framed_on_its_own_and_its_title_stays_whole(self):
         """Apple Vision reads the title. The new movie has every frame and the sound of the film."""
@@ -191,7 +195,7 @@ class FilmTests(SessionTestCase):
                 self.assertEqual(made(), (1, "blur", []))
 
     def test_a_small_change_before_makes_no_difference(self):
-        """A film that got louder or a card at its end is framed as the file itself, from a wide version of a tall one too."""
+        """A film that got louder or a card at its end is framed as the file itself, from a wide version of a tall one and in the app too."""
         path = self.film("titled", (view(1), 45), (view(2), 45))
         faces = lambda *a, **k: [{"faces": [[.4, .3, .1, .2]]} for _ in range(12)]
         lines = lambda asks, cancel=None: [([[2, 2.8, (.2, .8, .8, .9), 2, 2.8]], [])] * len(asks)
@@ -209,6 +213,15 @@ class FilmTests(SessionTestCase):
                     tall, _ = self.edit(f"{name}, tall.mp4", video=first["output"], size="90x160")
                     self.assertEqual(shots(tall["output"]), expected)
                     self.assertIn(film.NOTES["auto"], tall["notes"])
+                    mine = shutil.copy(first["output"], self.root / f"{name}, mine.mp4")
+                    self.app.clip_url(mine)
+                    clips, settings = [{"i": i} for i, _ in enumerate(self.page(mine)["clips"])], {"size": "90x160", "fit": None}
+                    live = self.page(mine, "/layout", {"clips": clips, "overlays": [], "settings": settings})["clips"]
+                    saved = self.studio(mine, settings=settings)
+                    self.assertEqual(shots(mine), expected)
+                    self.assertEqual([row["path"] for row in saved["edits"]], ["/size"])  # all the user did
+                    self.assertEqual(len(live), len(clips))
+                    self.assertEqual(live[0]["parts"], [[start, clip["view"]] for (start, *_), clip in zip(expected, self.page(mine)["clips"])])
             wide, _ = self.edit("wide.mp4", video=tall["output"], size="160x90")
             again, _ = self.edit("again.mp4", video=wide["output"], size="90x160")
             self.assertEqual(shots(again["output"]), expected)

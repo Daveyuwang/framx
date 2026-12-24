@@ -3,7 +3,7 @@ import { tx } from "./i18n.js";
 import { h, icon, toast } from "./api.js";
 import { clipSourceRange, frameAt, inFrame, reshapes } from "./draft.js";
 import { clamp, parseSize, round3 } from "./editor-utils.js";
-import { GUIDES, cameraBox, frameIn, shapeOf, viewPoint } from "./stage-geometry.js";
+import { GUIDES, cameraBox, frameIn, shapeOf, viewAt, viewPoint } from "./stage-geometry.js";
 import { createLayers } from "./stage-layers.js";
 import { canCompose, createMedia, mediaURL } from "./stage-media.js";
 
@@ -131,7 +131,8 @@ export function createStage(context, studio) {
     let crop = null;
     if (cropping && row) {
       const key = cropping.animate && row.camera ? ui.camBox : null;
-      const point = seg.view && viewPoint(seg.view,clipSourceRange(owner,row)[0]+(t-seg.t)*(row.speed || 1),(t-seg.t)/seg.d);
+      const at = clipSourceRange(owner,row)[0]+(t-seg.t)*(row.speed || 1), view = viewAt(seg.view,at);
+      const point = view && viewPoint(view,at,(t-seg.t)/seg.d);
       const box = cameraBox(row,frame,t-seg.t,seg.d,{ focus:point || row.own_focus || draft().set.focus, key, fps:owner.fps });
       const [, ,w,h] = cameraBox({picture:row.picture},frame,0,seg.d);
       crop = { ...cropping, key, box, limit:[w/4,h/4] };

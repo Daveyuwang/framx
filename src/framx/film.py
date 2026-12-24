@@ -3,7 +3,6 @@ text that stands in them."""
 import hashlib
 import math
 from concurrent.futures import ThreadPoolExecutor
-from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -19,13 +18,18 @@ NOTES = {"auto": "Each shot is framed on its own, and text in the picture stays 
          "crop": 'Each shot is framed on its own, and a crop can cut text in the picture. fit="auto" keeps it whole.'}
 PLAIN = {"source", "in", "out", "speed", "mute", "mute_at", "gain", "look", "background", "region", "hide"}  # of a clip, as true of its parts
 OVER = {"transition", "j_cut", "l_cut"}  # belong to a cut
+_searched = {}  # of a file as it was at a time: the spans that this process searched, with their shots
 
 
 def shots(path, start, end, cancel=None) -> list[tuple[float, list | None]]:
     """The shots between two moments of a film: when the first picture of each is due, in seconds of the file, and its region inside
     the film's black bars, if it has them. A shot that fades in over another begins in the middle, and one that follows a plain
-    picture, such as black, with the first that is not."""
-    return _shots(str(path), start, end, Path(path).stat().st_mtime_ns, cancel)
+    picture, such as black, with the first that is not. A part of what was searched before needs no other look."""
+    spans = _searched.setdefault((str(path), Path(path).stat().st_mtime_ns), [])
+    rows = next((rows for a, b, rows in spans if a <= start and end <= b), None)
+    if rows is None:
+        spans.append((start, end, rows := _shots(str(path), start, end, cancel)))
+    return [(start, [region for t, region in rows if t <= start][-1]), *(row for row in rows if start < row[0] < end)]
 
 
 def cuts(path, start, end, cancel=None) -> list[float]:
@@ -79,8 +83,7 @@ def _store(path):
     return cache_dir() / "cuts" / (hashlib.sha1(f"2|{path}|{stat.st_size}|{stat.st_mtime_ns}".encode()).hexdigest()[:16] + ".json")
 
 
-@lru_cache(maxsize=256)
-def _shots(path, start, end, stamp, cancel):
+def _shots(path, start, end, cancel):
     rate, (small, rows, columns) = shot_changes.read(path, start, end, [
         shot_changes.SMALL, ("scale=32:240:flags=area,scale=1:240:flags=area", 240), ("scale=320:18:flags=area,scale=320:1:flags=area", 320)], cancel)
     firsts, _ = shot_changes.starts(small, rate)

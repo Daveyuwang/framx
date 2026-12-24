@@ -1,7 +1,7 @@
 // A fast rehearsal of the edit. The saved movie remains the reference for sound and effects.
 import { h } from "./api.js";
 import { clipSourceRange, hasSourceRange, hides, hidesAny, isSilent } from "./draft.js";
-import { cameraBox, clipTo, drawsLook, drawsTransition, followBox, partInFrame, transitionLooks, viewPart, zoomedIn } from "./stage-geometry.js";
+import { cameraBox, clipTo, drawsLook, drawsTransition, followBox, partInFrame, transitionLooks, viewAt, viewPart, zoomedIn } from "./stage-geometry.js";
 import { clamp } from "./editor-utils.js";
 
 const SIDES = ["left","top","width","height"];
@@ -274,13 +274,13 @@ export function createMedia(root, invalidate, failed) {
     let late = 0;
     deck.early = playing && hasSourceRange(row) && node.currentTime < sourceTime(st,row,0)-.02;
     const local = Math.max(0,playing ? t-seg.t : Math.round((t-seg.t)*st.fps)/st.fps), share = local/Math.max(.001,seg.d-1/st.fps);
-    const camera = seg.camera || row.camera, view = !crop && !camera && seg.view; // as framx lays the shot out
+    const camera = seg.camera || row.camera, at = sourceTime(st,row,local);
+    const view = !crop && !camera && viewAt(seg.view,at); // as framx lays the shot out
     deck.plane.style.background = shown(row.kind === "color" ? row.color : view ? view.around.startsWith("#") && view.around || "#000" : row.background || "#000");
     if (!node) cover(deck,[]);
     else {
       const fit = (d.set.fit !== st.settings.fit && d.set.fit) || row.own_fit || st.settings.fit || "crop";
       const fill = !crop && (camera || fit === "crop");
-      const at = sourceTime(st,row,local);
       const inherit = JSON.stringify(d.set.focus) === JSON.stringify(st.settings.focus);
       const focus = inherit ? row.own_focus || d.set.focus : d.set.focus;
       const follow = fill && !camera && row.tracking && focus === "follow" && frame.join("x") === st.size;

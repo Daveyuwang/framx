@@ -901,7 +901,7 @@ def laid_out(rec: dict, tl: dict, body: dict, cancel=None) -> dict:
     before = {**tl, **{key: rec["request"].get(key) for key in ("fit", "caption_style")},
               "size": "x".join(map(str, rec["timeline"]["size"]))}  # the draft in the saved shape
     laid = framing.adapt(tl, shape, (body.get("settings") or {}).get("fit"),
-                         saved={**rec, "request": {k: v for k, v in before.items() if v is not None}}, cancel=cancel)
+                         saved={**rec, "request": {k: v for k, v in before.items() if v is not None}}, finished=True, cancel=cancel)
     return {**_placed(laid, body), "size": size}
 
 
@@ -918,7 +918,8 @@ def _placed(tl: dict, body: dict) -> dict:
 def layout(out: str, body: dict, cancel=None) -> dict:
     """How the shots and layers of a draft lie in a frame of another shape than the saved edit has, for the page to draw them live."""
     rec = render.with_paths(_current_render(out, body))
-    tl = laid_out(rec, _edited_timeline(rec, body, cache(edit.Index)), body, cancel)
+    draft = _edited_timeline(rec, body, cache(edit.Index))
+    tl = laid_out(rec, draft, body, cancel)
     n = timeline.normalize(tl)
     speech = spoken_words.speech_of(n) if n["captions"] is not False else []
     spoken_words.respell(speech, body.get("fixes") or [])
@@ -937,8 +938,22 @@ def layout(out: str, body: dict, cancel=None) -> dict:
         overlays.append(row)
     lines = [[*line, [{"w": word, "s": a, "e": b} for row in rows for a, b, word, *_ in row]]
              for line, (_, _, rows) in zip(captioning.plain(cues), cues)] if n["captions"] is not False else []
-    return {"clips": [_view(c, n, block, cancel) for c in n["video"]], "overlays": overlays, "cues": lines,
+    return {"clips": _by_shot(draft, n["video"], [_view(c, n, block, cancel) for c in n["video"]]), "overlays": overlays, "cues": lines,
             "caption_look": _caption_look(n, look)}
+
+
+def _by_shot(draft, clips, views):
+    """The `views` of clips for each shot of the draft. A film that is framed shot by shot has `parts`: the view of each of its own
+    shots, with the second of the file where that begins."""
+    if len(clips) == len(draft["video"]):
+        return views
+    rows, k = [], 0
+    for c in timeline.normalize(draft)["video"]:
+        first, k = k, k + 1
+        while c["kind"] == "clip" and k < len(clips) and clips[k - 1]["out"] < c["out"] - .001:
+            k += 1
+        rows.append(views[first] if k - first == 1 else {"parts": [[clips[j]["in"], views[j]] for j in range(first, k)]})
+    return rows
 
 
 def _caption_look(n: dict, look: dict) -> dict:
