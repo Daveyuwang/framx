@@ -1315,6 +1315,19 @@ test("captions in the draft follow narration that moves, starts later or goes", 
   assert.deepEqual(lines({ removed: true }), []);
 });
 
+test("Once framx has written the captions of a changed cut, the draft shows its lines until the speech changes again", () => {
+  const st = sampleClip(), lines = [[.1, 2.6, "Build\nfast.", [{ w: "Build", s: .15, e: .75 }, { w: "fast.", s: .95, e: 2.6 }]]];
+  const cut = (d) => { d.clips[0].removed = true; }, fix = (d) => { d.fixes["/tmp/talk.mp4|1"] = { text: "there." }; };
+  const now = (asked, change = asked) => {
+    const [was, d] = [asked, change].map((edit) => { const next = createDraft(st); edit(next); return next; });
+    return speechCues(st, d, laidOut(st, d, deriveTimeline(st, d), { draft: was, clips: new Map(), overlays: new Map(), cues: lines }));
+  };
+  assert.deepEqual([now(cut), now(fix)], [lines, lines]);
+  assert.equal(now(cut, (d) => { cut(d); d.overlays[0].text = "Hello"; }), lines); // a title is not speech
+  assert.deepEqual(now(cut, (d) => { cut(d); d.clips[1].last = 2; }).map(([, , text]) => text), ["Build"]);
+  assert.equal(now(cut, () => {}), st.cues); // the saved lines hold again after Undo
+});
+
 test("a rough speech group moves with its passage and reads the latest word fixes", () => {
   const st = sampleClip(), d = createDraft(st);
   d.fixes["/tmp/talk.mp4|1"] = {text:"there."};

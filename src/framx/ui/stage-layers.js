@@ -354,7 +354,7 @@ export function createLayers(root, context, studio, controls) {
       }
       if (speech) {
         const lift = stacked && tl.subtitles.length ? Math.max(1,...sid.map(x=>x.text.split("\n").length)) : 0;
-        const style = tl.cues?.length ? clear(speech[0],speech[1]) : usual; // the saved lines, while they hold
+        const style = tl.cues === st.cues ? clear(speech[0],speech[1]) : usual; // the saved lines, while they hold
         const spoken = lift ? {...style,bottom:style.bottom - (lift*.93+.2)*style.size*Math.min(...frame)/frame[1]} : style;
         put("cue",{kind:"subtitle",index:null,style:spoken,size:d.set.caption_style?.size || 1,
           fill:content=>drawWords(content,speech[2],speech[3],word,d.set.caption_style)},tx("stageLayers.moveCaptions"),false);

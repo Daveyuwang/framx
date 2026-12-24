@@ -245,6 +245,18 @@ with tempfile.TemporaryDirectory() as root:
       await page.getByRole("tab",{name:"Inspector",exact:true}).click();
       assert.equal(await line.inputValue(),"Thank you");
       await button("Discard").click();
+      // After a cut the live picture has the caption lines that framx writes for it. Capitals tell them from the page's own.
+      await page.route("**/layout",async route=>{
+        const answer=await (await route.fetch()).json();
+        for (const [,,,words] of answer.cues) for (const word of words) word.w=word.w.toUpperCase();
+        await route.fulfill({json:answer});
+      });
+      await passages.first().hover();
+      await passages.first().getByRole("button",{name:"Remove",exact:true}).click();
+      await page.evaluate(()=>document.activeElement.blur());
+      for (const key of ["[","[",...Array(9).fill("Shift+ArrowRight")]) await page.keyboard.press(key);
+      await page.waitForFunction(()=>/^[^a-z]+$/.test(document.querySelector('[data-layer="cue"] .layer-content')?.textContent));
+      await page.unroute("**/layout");
       const home=await (await page.request.get(new URL("/api/home",url).href)).json();
       const retimed=home.clips.find(c=>c.name==="Retimed.mp4");
       assert.ok(retimed);

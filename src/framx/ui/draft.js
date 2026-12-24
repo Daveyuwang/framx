@@ -347,12 +347,21 @@ export function unframed(st, { clips, set }) {
     || (c.i ?? null) === null && c.picture && !c.camera && (c.kind === "freeze" || apart(c.picture))));
 }
 
-// The timeline of such a draft, with the part of each shot's picture that the frame shows (`view`, or the `camera` that moves over it)
-// and, in another shape, where each layer sits. `laid` is framx's last answer: the draft it was made for, and what it says of each row
-// that was sent. It holds for what has not changed since, until the next one comes. A trim leaves one end of a shot where it was.
+// Whether only framx knows the lines of a draft's captions: the speech under the saved ones moved, or a word was corrected.
+export const recaptioned = (st, { clips, set, fixes }, { cues }) => Boolean(set.captions) && (!cues.length || Object.keys(fixes).length > 0)
+  && (st.track_speech?.length > 0 || clips.some((c) => !c.removed && said(c)));
+
+// The parts of a draft, and of what a save sends, that hold speech.
+export const speechIn = (st) => ["clips", "audio", "fixes", ...(st.track_speech?.some((x) => x.kind === "overlays") ? ["overlays"] : [])];
+
+// The timeline of such a draft, with the part of each shot's picture that the frame shows (`view`, or the `camera` that moves over it),
+// the lines of its captions and, in another shape, where each layer sits. `laid` is framx's last answer: the draft it was made for, and
+// what it says of each row that was sent. It holds for what has not changed since, until the next one comes. A trim leaves one end of a
+// shot where it was.
 export function laidOut(st, draft, timeline, laid) {
-  if (!unframed(st, draft)) return timeline;
-  const fits = laid && alike(laid.draft.set, draft.set, ["size"]), framed = fits && alike(laid.draft.set, draft.set, ["fit", "focus"]);
+  const reframed = unframed(st, draft), reworded = recaptioned(st, draft, timeline);
+  if (!reframed && !reworded) return timeline;
+  const fits = laid && alike(laid.draft.set, draft.set, ["size"]), framed = reframed && fits && alike(laid.draft.set, draft.set, ["fit", "focus"]);
   const segs = timeline.segs.map((seg) => {
     const row = draft.clips[seg.draftIndex];
     if (!framed || !row || seg.view && !isPart(st, row)) return seg;
@@ -361,7 +370,8 @@ export function laidOut(st, draft, timeline, laid) {
     const says = laid.clips.get(was.find(Boolean) || near[0]);
     return !says ? seg : says.camera ? { ...seg, camera: says.camera } : { ...seg, view: says };
   });
-  if (!reshapes(st, draft.set.size)) return { ...timeline, segs };
+  const lines = fits && alike(laid.draft, draft, speechIn(st)) && alike(laid.draft.set, draft.set, ["captions", "length"]) ? laid.cues : timeline.cues;
+  if (!reshapes(st, draft.set.size)) return { ...timeline, segs, cues: reworded ? lines : timeline.cues };
   const overlays = timeline.overlays.map((o) => {
     const was = fits && laid.draft.overlays[o.draftOverlayIndex], own = placedHere(st, draft, o);
     const to = was && alike(was, o, ["i", "kind", "path"]) && laid.overlays.get(was);
@@ -369,8 +379,7 @@ export function laidOut(st, draft, timeline, laid) {
     return { ...o, ...to, text: to && was.text === o.text ? to.text : o.text, ...own, laid: to || null, rough: o.rough || !!own };
   });
   if (!fits) return { ...timeline, segs, overlays };
-  const { caption_style } = laid.draft.set, spoken = alike(laid.draft, draft, ["clips", "audio", "fixes"]) && alike(laid.draft.set, draft.set, ["captions"]);
-  return { ...timeline, segs, overlays, caption_look: { ...laid.caption_look, caption_style }, cues: spoken ? laid.cues : timeline.cues };
+  return { ...timeline, segs, overlays, caption_look: { ...laid.caption_look, caption_style: laid.draft.set.caption_style }, cues: lines };
 }
 
 // The muted parts of its file that this clip still plays.
