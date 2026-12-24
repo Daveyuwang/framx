@@ -191,6 +191,10 @@ def keep_paths(tl: dict, n: dict) -> dict:
             c.pop("crop_shot", None)
         if c["crop_path"] not in paths:
             paths.append(c["crop_path"])
+    texts = [path for path in tl.get("crop_paths") or () if path.get("text") is not None]
+    for c in n["video"] if texts else ():  # a wide version cuts none of the text, and the next tall one needs it again
+        if c["kind"] == "clip" and not follow.moves(c) and (text := follow.text_in(texts, c)) is not None:
+            paths.append({"footage": follow.seen_in(c, ())["footage"], "in": c["in"], "out": c["out"], "text": text})
     for raw, c in zip(tl.get("video") or (), n["video"]):
         if (raw.get("fit") or tl.get("fit")) != "auto" or c["kind"] not in ("clip", "freeze") or any(map(c.get, ("camera", "zoom", "link", "hdr"))):
             continue

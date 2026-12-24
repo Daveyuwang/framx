@@ -62,8 +62,8 @@ def _anchor_captions(tl, original, size):
 def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel=None):
     """Materialize layout overrides into a normal editable timeline before preflight. fit=None keeps the timeline's own, or
     "auto" in another shape. `saved` is the record the request comes from, whose zooms, captions and small layers are laid
-    out for that shape. A `finished` movie is a file without an edit, used as its own footage. "auto" and a crop without a focus
-    frame each shot in it on its own."""
+    out for that shape. With `finished`, the footage can be a film of many shots, and in a new shape "auto" and a crop without a
+    focus frame each of them on its own."""
     tl = deepcopy(request)
     reshaped = bool(saved) and auto_frame.reshapes(size, saved)
     pushes = auto_frame.carry_framing(tl, saved, size, cancel) if reshaped else []
@@ -113,6 +113,7 @@ def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel
             _update(item, options, what, keys)
     placed = layout.get("overlays") or ()
     graphics = layers.full_frame(tl, saved, placed) if reshaped else ()
+    finished = finished and (reshaped or not saved)
     if fit == "auto":
         auto_frame.fill(tl, size, graphics, finished=finished, cancel=cancel)
     elif fit == "crop" and finished and not isinstance(tl.get("focus"), list):
@@ -159,15 +160,18 @@ def preview(video, size, fit, version, layout, at):
     rec = headless._saved(path, delivery.version(path, version))
     verify = headless.revision_guard(path, rec)
     verify()
-    request = adapt(rec["request"], headless.SIZES[size], fit, layout, saved=rec)
+    request = adapt(rec["request"], headless.SIZES[size], fit, layout, saved=rec, finished=True)
     with TemporaryDirectory(prefix="framx-framing-") as directory:
         dest = Path(directory) / "frame.mp4"
         frame(request, at, rec["timeline"], dest)
         image = media.frames(dest, [0], width=540 if size in ("9:16", "4:5") else 800)[0][1]
     verify()
     moved = lambda now, was: {key: now[key] for key in ("box", "region") if isinstance(now.get(key), list) and now[key] != was.get(key)}
-    return image, {kind: {k: changed for k, (now, was) in enumerate(zip(request.get(kind) or [], rec["request"].get(kind) or []))
-                          if (changed := moved(now, was))} for kind in ("video", "overlays")}
+    starts = lambda tl: [c["start"] for c in timeline.normalize(tl)["video"]]
+    first = dict(zip(starts(request), request["video"]))  # a clip can be several shots now
+    rows = {"video": [first[start] for start in starts(rec["request"])], "overlays": request.get("overlays") or []}
+    return image, {kind: {k: changed for k, (now, was) in enumerate(zip(laid, rec["request"].get(kind) or []))
+                          if (changed := moved(now, was))} for kind, laid in rows.items()}
 
 
 def sheet(renderings, times, clock, report, cancel):

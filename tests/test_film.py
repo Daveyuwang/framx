@@ -7,7 +7,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from framx import (auto_frame, briefing, film, follow, habits, headless, media, memory, reference_cuts, render, review, screen_text,
+from framx import (auto_frame, briefing, film, follow, framing, habits, headless, media, memory, reference_cuts, render, review, screen_text,
                    shot_changes, timeline)
 from tests.helpers import SessionTestCase, make_music
 
@@ -190,6 +190,53 @@ class FilmTests(SessionTestCase):
             with mock.patch.object(memory, "defaults", return_value={"fit": "blur"}):
                 self.assertEqual(made(), (1, "blur", []))
 
+    def test_a_small_change_before_makes_no_difference(self):
+        """A film that got louder or a card at its end is framed as the file itself, from a wide version of a tall one too."""
+        path = self.film("titled", (view(1), 45), (view(2), 45))
+        faces = lambda *a, **k: [{"faces": [[.4, .3, .1, .2]]} for _ in range(12)]
+        lines = lambda asks, cancel=None: [([[2, 2.8, (.2, .8, .8, .9), 2, 2.8]], [])] * len(asks)
+
+        def shots(movie):
+            return [(c["in"], c["out"], round(c["crop_path"]["window"], 2)) for c in review.record(movie)["timeline"]["video"]
+                    if c["kind"] == "clip"]
+        with mock.patch.object(follow, "subjects", faces), mock.patch.object(screen_text, "seen", lines):
+            expected = shots(self.edit("at once.mp4", video=str(path), size="90x160")[0]["output"])
+            self.assertEqual([window > .6 for *_, window in expected], [False, True])
+            for name, change in (("louder", {"loudness": -14}), ("card", {"timeline": {"captions": False, "video": [
+                    {"source": str(path)}, {"title": ["The end"], "duration": 1, "transition": "fade"}]}})):
+                with self.subTest(name):
+                    first, _ = self.edit(f"{name}.mp4", **({} if "timeline" in change else {"video": str(path)}), **change)
+                    tall, _ = self.edit(f"{name}, tall.mp4", video=first["output"], size="90x160")
+                    self.assertEqual(shots(tall["output"]), expected)
+                    self.assertIn(film.NOTES["auto"], tall["notes"])
+            wide, _ = self.edit("wide.mp4", video=tall["output"], size="160x90")
+            again, _ = self.edit("again.mp4", video=wide["output"], size="90x160")
+            self.assertEqual(shots(again["output"]), expected)
+            made, _ = self.agent("deliver_versions", video=first["output"], directory=str(self.root / "sizes"), sizes=["90x160"], sidecars="none")
+            self.assertEqual(shots(made["versions"][0]["output"]), expected)
+            self.assertIn(film.NOTES["auto"], made["notes"])
+            image, placed = framing.preview(first["output"], "9:16", "auto", first["version"], None, 2)
+        small = lambda data: np.asarray(Image.open(io.BytesIO(data)).convert("L").resize((45, 80)), float)
+        self.assertLess(np.abs(small(image) - small(media.frames(again["output"], [2])[0][1])).mean(), 6)
+        self.assertEqual(placed, {"video": {}, "overlays": {}})
+
+    def test_new_cuts_leave_room_for_what_goes_over_the_others(self):
+        """A shot shorter than the dissolve or the sound beside it stays with the next one. The edit keeps its length."""
+        path = str(self.film("two", (view(1), 60), (view(2), 60)))
+        first, second = {"source": path, "in": 0, "out": 3}, {"source": path, "in": 1, "out": 4}
+        for one, other, seconds in (({}, {}, [2, 1, 1, 2]), ({}, {"transition": {"type": "fade", "duration": .5}}, [2, 1, 1, 2]),
+                                    ({}, {"transition": {"type": "fade", "duration": 1.2}}, [3, 3]), ({}, {"j_cut": .5}, [2, 1, 1, 2]),
+                                    ({"l_cut": .5}, {}, [2, 1, 1, 2]), ({"l_cut": 1}, {}, [3, 3])):
+            with self.subTest(**one, **other):
+                tl = {"size": TALL, "video": [{**first, **one}, {**second, **other}]}
+                length = timeline.normalize(tl)["frames"]
+                film.split(tl)
+                self.assertEqual([round(c["out"] - c["in"], 3) for c in tl["video"]], seconds)
+                self.assertEqual(timeline.normalize(tl)["frames"], length)
+        song = {"source": str(make_music(self.media_dir / "song.wav", duration=8))}
+        film.split(tl := {"size": TALL, "snap": "beats", "audio": [song], "video": [first, second]})
+        self.assertEqual(len(tl["video"]), 2)  # a new cut would move to the beat
+
     def framed(self, *clips, lines=(), look=None):
         """The crop that each clip keeps, where Vision reads these lines and finds this in every picture."""
         tl = {"size": TALL, "video": [dict(clip) for clip in clips]}
@@ -206,6 +253,8 @@ class FilmTests(SessionTestCase):
         self.assertEqual([text[2:] for text in path["text"]], [[.9, .98], [.3, .7]])
         path, = self.framed({**one, "in": 1, "out": 2.5}, lines=(sign, logo, title))  # a piece of a longer take
         self.assertNotIn("text", path)
+        for path in self.framed(one, {"source": str(self.film("other", (view(3), 120)))}, lines=(title,)):  # a take among others
+            self.assertNotIn("text", path)
         for path in self.framed({"source": str(self.film("two", (view(1), 60), (view(2), 60)))}, lines=(sign,)):
             self.assertEqual([text[2:] for text in path["text"]], [[.4, .6]])
 

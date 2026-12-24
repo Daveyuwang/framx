@@ -1318,13 +1318,14 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         if not size or not isinstance(size, str):
             raise ValueError("Give the destination size with layout, e.g. 9:16.")
         fit = request.get("fit") or "auto" if raw else fit or (None if layout is None else "auto")
-        request = framing.adapt(request, SIZES.get(size, size), fit, layout, saved=reshaped, finished=raw, cancel=cancel)
+        framed = film.NOTES.get(fit or request.get("fit") or "auto")
+        request = framing.adapt(request, SIZES.get(size, size), fit, layout, saved=reshaped, finished=raw or bool(reshaped), cancel=cancel)
     elif any(item.get("fit") == "auto" for item in (request, *(request.get("overlays") or []))):
         request = deepcopy(request)
         if not previous and request.get("fit") == "auto":
             auto_frame.fill(request, request.get("size"), cancel=cancel)
         auto_frame.fill_overlays(request, opened["request"].get("overlays") or () if previous else (), cancel=cancel)
-    by_shot = len(request["video"]) > pieces
+    by_shot = len(request["video"]) > pieces and framed
     excerpt = None
     if trimmed:
         # Copy the delivered picture only if the trim is the whole change to it. The sound may still be remixed.
@@ -1428,7 +1429,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             side = margins.get("margin_corner", "upper right")
             result["notes"].append(f"Retained a possible margin credit as an editable {side} overlay. Inspect its placement.")
     if by_shot:
-        result["notes"].append(film.NOTES[fit])
+        result["notes"].append(by_shot)
     if fallback:
         result["notes"].append(fallback)
     elif not previous:

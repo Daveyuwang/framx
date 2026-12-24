@@ -18,6 +18,7 @@ BESIDE = .3  # s between a cut in the footage and where an agent divides it ther
 NOTES = {"auto": "Each shot is framed on its own, and text in the picture stays whole. A logo without words can be cut off.",
          "crop": 'Each shot is framed on its own, and a crop can cut text in the picture. fit="auto" keeps it whole.'}
 PLAIN = {"source", "in", "out", "speed", "mute", "mute_at", "gain", "look", "background", "region", "hide"}  # of a clip, as true of its parts
+OVER = {"transition", "j_cut", "l_cut"}  # belong to a cut
 
 
 def shots(path, start, end, cancel=None) -> list[tuple[float, list | None]]:
@@ -78,7 +79,7 @@ def _store(path):
     return cache_dir() / "cuts" / (hashlib.sha1(f"2|{path}|{stat.st_size}|{stat.st_mtime_ns}".encode()).hexdigest()[:16] + ".json")
 
 
-@lru_cache(maxsize=16)
+@lru_cache(maxsize=256)
 def _shots(path, start, end, stamp, cancel):
     rate, (small, rows, columns) = shot_changes.read(path, start, end, [
         shot_changes.SMALL, ("scale=32:240:flags=area,scale=1:240:flags=area", 240), ("scale=320:18:flags=area,scale=320:1:flags=area", 320)], cancel)
@@ -118,22 +119,34 @@ def _dark(sides):
 def split(tl, cancel=None) -> list[int]:
     """Give each shot of a film a clip of its own, without black bars, in a timeline that plays the film. In one clip a single title
     or wide view keeps all of the film small, and a crop slides on after each cut. Returns for each clip the number of shots that its
-    film has, and 0 where the text in the picture does not count: a clip that stays as it is, or a short piece of a longer take."""
+    film has, and 0 where the text in the picture does not count: a clip that stays as it is, a short piece of a longer take, or a
+    single take among others."""
     now, video, counts = timeline.normalize({**tl, "fit": "crop"}), [], []
-    (w, h), rate = now["size"], float(timeline.rate(now))
+    (w, h), rate, clips = now["size"], float(timeline.rate(now)), now["video"]
+    alone = len({c["source"] for c in clips if c["kind"] == "clip"}) == 1
+    # a transition and sound that goes on over a cut need longer clips on both sides, in frames
+    over = [max((c["transition"] or {}).get("frames", 0), rate * max(c.get("j_cut") or 0, before.get("l_cut") or 0))
+            for before, c in zip([{}, *clips], clips)]
 
-    def look(pair):
-        clip, c = pair
+    def look(row):
+        clip, c, lead, tail = row
         width, height = auto_frame.picture_size(c, cancel) if c["kind"] == "clip" else (0, 0)
-        if set(clip) - PLAIN or w * height > .98 * h * width:
+        if tl.get("snap") or set(clip) - PLAIN - OVER or w * height > .98 * h * width:  # a new cut would move to the beat
             return [clip], 0
-        found, step = shots(c["source"], c["in"], c["out"], cancel), c["speed"] / rate
-        starts = (math.floor((t - c["in"]) / step + .5) for t, _ in found[1:])  # the frame that first shows it
-        edges = [c["in"], *(round(c["in"] + k * step, 6) for k in starts), c["out"]]
+        step = c["speed"] / rate
+        found = [(math.floor((t - c["in"]) / step + .5), region) for t, region in shots(c["source"], c["in"], c["out"], cancel)]
+        found[1:] = [(k, region) for k, region in found[1:] if lead < k < c["frames"] - tail]  # k is the frame that first shows it
+        edges = [c["in"], *(round(c["in"] + k * step, 6) for k, _ in found[1:]), c["out"]]
         parts = [{**({"region": region} if region else {}), **clip, "in": a, "out": b} for (_, region), a, b in zip(found, edges, edges[1:])]
-        return parts, len(parts) if parts[1:] or 2 * (c["out"] - c["in"]) > probe(c["source"], cancel=cancel)["duration"] else 0
+        for part in parts[1:]:
+            part.pop("transition", None)
+            part.pop("j_cut", None)
+        for part in parts[:-1]:
+            part.pop("l_cut", None)
+        most = alone and 2 * (c["out"] - c["in"]) > probe(c["source"], cancel=cancel)["duration"]
+        return parts, len(parts) if parts[1:] or most else 0
     with ThreadPoolExecutor(3) as pool:
-        for parts, count in pool.map(look, zip(tl["video"], now["video"])):
+        for parts, count in pool.map(look, zip(tl["video"], clips, over, [*over[1:], 0])):
             video += parts
             counts += [count] * len(parts)
     tl["video"] = video
