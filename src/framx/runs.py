@@ -865,7 +865,7 @@ def _record_chat_edit(before_rec: dict | None, before_output: str | None,
     props = habits.proposals(idx, ch["ops"], purpose, [], "", kept=kept, was=was,
                              after=after_rec, seconds=ch["seconds"], output=out_path,
                              source=src, instruction=clean_instr)
-    entry = edit_log.log_chat_edit(out_path, src, purpose, before, after, ch, clean_instr, props)
+    entry = edit_log.log_chat_edit(out_path, edit_log.video_of(before_rec), purpose, before, after, ch, clean_instr, props)
     for p in props:
         p["edit"] = entry["id"]
     return {"edit": entry["id"], "instruction": clean_instr,

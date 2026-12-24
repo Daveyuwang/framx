@@ -13,6 +13,13 @@ def edit_sources() -> dict[str, str | None]:
     return {e["id"]: (e.get("source") or e.get("output")) for e in edits(include_chat=True)}
 
 
+def video_of(rec: dict) -> str:
+    """What the log counts as one video, whatever its versions are called: the file it is cut from. One made of several
+    files, or of photos, counts as the movie that its versions started from, since another shot may come first."""
+    files = {c["source"] for c in rec["timeline"]["video"] if c.get("source")}
+    return files.pop() if len(files) == 1 else rec.get("first_version") or rec["output"]
+
+
 def log(entry: dict) -> dict:
     with locked():
         path = data_dir() / "edits.jsonl"
@@ -55,15 +62,18 @@ def log_chat_edit(output: str, source: str | None, purpose: str | None, before: 
                 "note": "", "proposals": props})
 
 
-def log_revision(output, source: str | None, before: dict, after: dict) -> dict | None:
-    """Note the settings an edit from chat changed on a finished movie: the same change in another video makes a
-    suggestion. A new shape is another delivery, so how it frames the picture says nothing about taste."""
+def log_revision(output, was: dict, now: dict) -> dict | None:
+    """Note the settings an edit from chat changed on a finished movie, given both records: the same change in another
+    video makes a suggestion. A new shape is another delivery, so how it frames the picture says nothing about taste."""
+    from . import timeline_diff
+    before, after = was["settings"], now["settings"]
     reshaped = before.get("size") != after.get("size")
-    ops = [o for o in taste.changes(None, before, after, [])["ops"] if o["op"] == "set" and taste.chosen(o, before)
+    rows = timeline_diff.changes(was, now)
+    ops = [o for o in taste.changes(None, before, after, [], rows)["ops"] if o["op"] == "set" and taste.chosen(o, before)
            and not (reshaped and o["field"] in ("size", "fit", "reframe"))]
     if not ops:
         return None
-    return log({"kind": "revision", "output": output, "source": source, "purpose": after.get("purpose"), "ops": ops,
+    return log({"kind": "revision", "output": output, "source": video_of(was), "purpose": after.get("purpose"), "ops": ops,
                 "before": {k: before.get(k) for k in ("size", *(o["field"] for o in ops))}})
 
 

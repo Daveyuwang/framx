@@ -152,6 +152,7 @@ def _publish(movie, out, record, result, previous, diff, edits, sidecars):
         saved.update(output=str(out), mtime=out.stat().st_mtime_ns)
         if previous:
             saved["revision"] = saved_comparison.save(previous, saved, movie, diff, edits)
+            saved["first_version"] = previous[1].get("first_version") or str(previous[0])
         render.save_record(render.record_path(out), saved)
     except BaseException:
         for target, stat in reversed(created):

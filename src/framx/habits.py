@@ -138,7 +138,7 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
             item["version"] = memory.memory_version(item)
             out.append(item)
 
-        settings, lengths, discarded = {}, {}, {}
+        settings, lengths, discarded, began = {}, {}, {}, {}
         for e in group_rows:
             eid = e["id"]
             if e.get("kind") == "proposal_rejected":
@@ -153,7 +153,7 @@ def suggestions(*, include_dismissed=False, rows=None) -> list[dict]:
             for name, value, first in (c for op in ops if op.get("op") == "set" for c in taste.chosen(op, before)):
                 votes = settings.setdefault(name, {})
                 votes.pop(src, None)
-                if value != first:
+                if value != began.setdefault((name, src), first):  # taken back, it is no choice
                     votes[src] = (value, eid)
 
             sec = e.get("final_seconds") or e.get("seconds") or {}

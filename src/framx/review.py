@@ -1110,7 +1110,7 @@ def log_review(out, rec, mine, body, fixes, *, final=None, instruction: str = ""
     props = habits.proposals(index(source) if source else None, learned["ops"], before.get("purpose"), fixes, note,
                              kept=saved["timeline"]["duration"], was=rec["timeline"]["duration"], after=saved,
                              seconds=learned["seconds"], output=out, source=source, instruction=instruction)
-    entry = {"output": out, "source": rec.get("source"), "purpose": before.get("purpose"), "before": before,
+    entry = {"output": out, "source": edit_log.video_of(rec), "purpose": before.get("purpose"), "before": before,
              "after": mine["settings"], **own, "note": note, "proposals": props}
     if final:
         offered = compare(mine, final)

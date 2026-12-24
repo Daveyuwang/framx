@@ -1371,7 +1371,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                                   written=timeline is not None or not previous, applied=applied)
     if previous and not dry_run:
         made = review.record(out)
-        noted = edit_log.log_revision(str(out), previous[1].get("source"), previous[1]["settings"], made["settings"])
+        noted = edit_log.log_revision(str(out), previous[1], made)
         if noted and (again := habits.repeated(everywhere=True, reviews=[noted["id"]])):
             result["repeated"] = again
     if replace_text is not None:

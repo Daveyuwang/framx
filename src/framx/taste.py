@@ -222,7 +222,9 @@ def changes(idx: edit.Index | None, before: dict, after: dict, fixes: list[dict]
             and not (f == "focus" and "reframe" in before and before.get("reframe") != after.get("reframe"))  # one choice, counted once
             and not (f == "reframe" and (before.get("fit") != after.get("fit") and after.get("reframe") is None
                                          or before.get("size") != after.get("size")))  # framx follows in a narrower shape
-            and not (f == "loudness" and before.get("voice_clean") != after.get("voice_clean"))]  # the cleanup sets a level
+            and not (f == "loudness" and before.get("voice_clean") != after.get("voice_clean"))  # the cleanup sets a level
+            and not (f == "fit" and rows is not None and not any(x["path"].endswith("/fit") for x in rows))  # another shot is first
+            and not (f == "captions" and any(x["path"].endswith("/mute") for x in rows or []))]  # nothing is said any more
     if titles := _restyled(before, after):
         ops.append({"op": "set", "field": "title_style", "from": titles[0], "to": titles[1]})
     ops += [{"op": "spell", "s": x["t"], "from": x["was"], "to": x["w"]} for x in fixes]

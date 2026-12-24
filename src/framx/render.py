@@ -1572,6 +1572,8 @@ def save_record(rec: Path, data: dict) -> list | None:
                     next_ver += 1
             except (OSError, ValueError, KeyError):
                 history, next_ver = [], 1
+        if isinstance(prev, dict) and prev.get("first_version"):
+            data = {"first_version": prev["first_version"], **data}
         write_json(rec, {**data, "next_version": next_ver, "history": history})
         remember_movie(rec, data)
     return prev.get("outside") if isinstance(prev, dict) else None

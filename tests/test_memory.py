@@ -1,10 +1,13 @@
 """Independent sources, user consent and stale Memory views."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+from pathlib import Path
 from threading import Barrier
 
+from PIL import Image
+
 from framx import app, briefing, edit_log, habits, memory, review
-from tests.helpers import IsolatedTestCase, SessionTestCase, make_video
+from tests.helpers import IsolatedTestCase, SessionTestCase, make_index, make_video, sample_words
 
 
 class TestRepeatedChoices(SessionTestCase):
@@ -137,6 +140,35 @@ class TestRepeatedChoices(SessionTestCase):
             save(source, 3)
         self.assertEqual(offers(), {"default": 3})
 
+    def test_only_what_the_user_chose_in_two_videos_is_a_habit(self):
+        def versions(name, first, *changes):
+            made = [self.edit(f"{name} 1.mp4", timeline={"size": "160x90", "video": first})[0]]
+            for k, change in enumerate(changes, 2):
+                made.append(self.edit(f"{name} {k}.mp4", video=made[-1]["output"], version=made[-1]["version"], **change)[0])
+            return [r["repeated"] for r in made if "repeated" in r]
+        photos = []
+        for k in range(2):
+            photos.append(str(self.media_dir / f"{k}.png"))
+            Image.new("RGB", (160, 90), (90 * k, 60, 120)).save(photos[-1])
+        clips = [str(make_video(self.media_dir / f"{name}.mp4", duration=1, size="160x90")) for name in "ab"]
+        # Two versions of one slideshow are one video, and so are those of a montage that starts with another shot now.
+        # The order of its shots also says nothing about how the user likes them framed.
+        shots = [{"source": v, "in": 0, "out": .5, "fit": fit} for v, fit in zip(clips, ("crop", "blur"))]
+        slides = [{"image": v, "duration": .5, "fit": fit} for v, fit in zip(photos, ("crop", "blur"))]
+        swap = {"order": [1, 0]}
+        self.assertEqual(versions("Slides", slides, {"loudness": -16}, swap, {"loudness": -15.5}), [])
+        self.assertEqual(versions("Montage", shots, {"replace": {"/fade_in": .2}}, swap, {"replace": {"/fade_in": .3}}), [])
+        # A fade tried in two videos and taken back is no choice.
+        fade, none = ({"replace": {"/fade_out": v}} for v in (.3, 0))
+        self.assertEqual([versions(name, [shot], fade, none) for name, shot in zip(("Third", "Fourth"), shots)], [[], []])
+        # Without sound the captions go too, which nobody asked for. The fade is chosen in both.
+        for v in clips:
+            make_index(Path(v), sample_words())
+        fifth, sixth = (versions(name, [{"source": v, "in": 0, "out": 1}], {"mute": True}, fade)
+                        for name, v in zip(("Fifth", "Sixth"), clips))
+        self.assertEqual(fifth, [])
+        self.assertEqual(sixth, [[{"chosen_in": {"fade_out": "2 of 2 videos"}, "settings": {"fade_out": .3}}]])
+        self.assertEqual([s["label"] for s in habits.suggestions()], ["fade out over 0.3 s"])
 
 
 class TestMemory(IsolatedTestCase):
