@@ -283,11 +283,12 @@ class FilmTests(SessionTestCase):
         one = {"source": str(self.film("one", (view(1), 120)))}
         path, = self.framed(one, lines=(sign, logo, title))
         self.assertEqual([text[2:] for text in path["text"]], [[.9, .98], [.3, .7]])
-        path, = self.framed({**one, "in": 1, "out": 2.5}, lines=(sign, logo, title))  # a piece of a longer take
-        self.assertNotIn("text", path)
+        for piece in ({"in": 1, "out": 2.5}, {"stabilize": True}):  # of a longer take, or held by hand
+            path, = self.framed({**one, **piece}, lines=(sign, logo, title))
+            self.assertNotIn("text", path)
         for path in self.framed(one, {"source": str(self.film("other", (view(3), 120)))}, lines=(title,)):  # a take among others
             self.assertNotIn("text", path)
-        for path in self.framed({"source": str(self.film("two", (view(1), 60), (view(2), 60)))}, lines=(sign,)):
+        for path in self.framed({"source": str(self.film("two", (view(1), 60), (view(2), 60))), "stabilize": True}, lines=(sign,)):
             self.assertEqual([text[2:] for text in path["text"]], [[.4, .6]])
 
     def test_a_film_keeps_its_whole_picture_where_its_text_cannot_be_read(self):

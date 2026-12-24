@@ -124,7 +124,7 @@ def split(tl, cancel=None) -> list[int]:
     """Give each shot of a film a clip of its own, without black bars, in a timeline that plays the film. In one clip a single title
     or wide view keeps all of the film small, and a crop slides on after each cut. A recorded screen stays one clip, so that its
     slides keep one place and size. Returns for each clip the number of shots that its film has, and 0 where the text in the picture
-    does not count: a clip that stays as it is, a short piece of a longer take, or a single take among others."""
+    does not count: a clip that stays as it is, a short piece of a longer take, a single take among others, or one held by hand."""
     now, video, counts = timeline.normalize({**tl, "fit": "crop"}), [], []
     (w, h), rate, clips = now["size"], float(timeline.rate(now)), now["video"]
     alone = len({c["source"] for c in clips if c["kind"] == "clip"}) == 1
@@ -150,7 +150,7 @@ def split(tl, cancel=None) -> list[int]:
             part.pop("j_cut", None)
         for part in parts[:-1]:
             part.pop("l_cut", None)
-        most = alone and 2 * (c["out"] - c["in"]) > probe(c["source"], cancel=cancel)["duration"]
+        most = alone and not c.get("stabilize") and 2 * (c["out"] - c["in"]) > probe(c["source"], cancel=cancel)["duration"]
         return parts, len(parts) if parts[1:] or most else 0
     with ThreadPoolExecutor(3) as pool:
         for parts, count in pool.map(look, zip(tl["video"], clips, over, [*over[1:], 0])):
