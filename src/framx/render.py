@@ -506,14 +506,16 @@ def _drawn(c) -> list[str]:
     """How this version draws what an older one drew in another way: the blurred surround of a picture, which used to keep sharper
     shapes and harder colours, a look, which used to be slightly green, a camera move, whose colours used to be converted last, a
     steadied shot, by the version that planned its path, smooth motion, by the version that drew it, an HDR recording with
-    transparency or on top, whose lower part used to be missing, and a card over a blurred shot, which used to be nearly grey
-    and without the shot's own filters, look and zoom. Frames from then are not used again beside new ones."""
+    transparency or on top, whose lower part used to be missing, a card over a blurred shot, which used to be nearly grey and
+    without the shot's own filters, look and zoom, and a movie in Display P3, which used to be paler. Frames from then are not
+    used again beside new ones."""
     blurred = c.get("fit") == "blur" or c.get("background") == "blur"
     clear = blurred and (c.get("alpha") or c.get("image") and probe(c["image"])["alpha"])
     return (["defocus-v5"] * blurred + ["straight"] * bool(clear) + ["tones"] * bool(c.get("look"))
             + ["move-v2"] * bool(c.get("camera")) + [f"steady-v{stabilize.VERSION}"] * bool(c.get("stabilize"))
             + [f"smooth-v{smooth.VERSION}"] * bool(c.get("smooth")) + ["whole"] * bool(c.get("hdr") and (c["kind"] == "media" or c.get("alpha")))
-            + ["card-v2"] * (c["kind"] == "title" and blurred))
+            + ["card-v2"] * (c["kind"] == "title" and blurred)
+            + ["p3"] * bool(c["kind"] in ("clip", "freeze", "media") and "sequence" not in c and probe(footage.file_of(c)).get("p3")))
 
 
 def _defocus(tag, w, h, edges):

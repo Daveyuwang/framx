@@ -356,7 +356,7 @@ def probe(path, *, cancel=None) -> dict:
     has "stored", the width and height in the file and the shape of a pixel. "starts" tells how many seconds into the file its
     picture ("v") and its sound ("a") start. A picture not in RGB has a "matrix": how its
     colours are coded or, where the file does not say, what players assume. "half_colour" is true when it has one colour
-    for every four pixels, as most photos and videos do."""
+    for every four pixels, as most photos and videos do, and "p3" for a movie in Display P3."""
     check_cancel(cancel)
     p = Path(path).expanduser().resolve()
     exe = ffmpeg()
@@ -430,6 +430,7 @@ def _inspect(path, exe, cancel):
         large = int(v[1]) > (704 if codec[1] in ("h264", "hevc") else 1279) or int(v[2]) > 576  # for Apple's players and Chrome
         info["matrix"] = said[1] if said else "bt2020nc" if hdr else "bt709" if large else "smpte170m"
         info["half_colour"] = bool(re.match(r", (?:yuvj?420|nv12|nv21|p01)", yuv[0]))
+        info["p3"] = not hdr and "/smpte432/" in (yuv[1] or "")
     sound = re.search(r"^\s*Stream #[^\n]*?: Audio: (\w+)[^,\n]*, (\d+) Hz, ([\w.() ]+?)(?:,|\n)", err, re.M)
     picture = [codec[1] + (f" HDR ({'HLG' if hdr[3] == 'arib-std-b67' else 'PQ'})" if hdr else "")] if codec and v else []
     info["format"] = ", ".join(picture + ([f"{sound[1]} {sound[3].strip()} {int(sound[2]) / 1000:g} kHz"] if sound else []))
@@ -509,8 +510,10 @@ def named(info) -> str:
 
 
 def plain(info) -> str:
-    """The filters, after a comma, that take out the black which Apple's apps mix into the colours of a HEVC movie where it is clear."""
-    return ",setparams=alpha_mode=premultiplied,format=yuva444p:alpha_modes=straight" if info.get("premultiplied") else ""
+    """The filters, after a comma, for the colours of some movies from Apple's apps. They take out the black that is mixed into a HEVC
+    movie where it is clear, and bring Display P3 to BT.709."""
+    return ",setparams=alpha_mode=premultiplied,format=yuva444p:alpha_modes=straight" * bool(info.get("premultiplied")) \
+        + ",zscale=pin=smpte432:tin=709:p=709:t=709" * bool(info.get("p3"))
 
 
 def square(info) -> str:

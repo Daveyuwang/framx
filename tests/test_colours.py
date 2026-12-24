@@ -32,13 +32,13 @@ class TestColours(SessionTestCase):
         self.png = self.root / "red.png"
         Image.new("RGB", (64, 64), RED).save(self.png)
 
-    def video(self, name, size, matrix, names=True):
+    def video(self, name, size, matrix, names=True, colour="C02020", primaries="bt709"):
         """A red recording coded with this matrix, which its file may leave out."""
         path = self.root / f"{name}.mp4"
-        said = (matrix, "bt709", "tv") if names else ("unknown",) * 3
-        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", f"color=c=0xC02020:s={size}:r=30:d=0.5,format=rgb24",
+        said = (matrix, primaries, "bt709", "tv") if names else ("unknown",) * 4
+        subprocess.run([media.ffmpeg(), "-v", "error", "-f", "lavfi", "-i", f"color=c=0x{colour}:s={size}:r=30:d=0.5,format=rgb24",
                         "-vf", f"scale=out_color_matrix={matrix}:out_range=tv,format=yuv420p,setparams=colorspace={said[0]}:"
-                        f"color_primaries={said[1]}:color_trc={said[1]}:range={said[2]}", "-crf", "5", str(path)], check=True)
+                        f"color_primaries={said[1]}:color_trc={said[2]}:range={said[3]}", "-crf", "5", str(path)], check=True)
         return {"source": str(path), "in": 0, "out": .5}
 
     def shown(self, movie, *points):
@@ -74,6 +74,14 @@ class TestColours(SessionTestCase):
                 for colour in self.shown(out, *((15 * k + 7, x, y) for x, y in ((.5, .95), (.1, .15), (.45, .3)))):
                     with self.subTest(script=name, shot=k):
                         self.assertRed(colour)
+
+    def test_a_movie_in_display_p3_shows_the_same_red(self):
+        shot = self.video("p3", "640x360", "bt709", colour="B1352D", primaries="smpte432")  # the numbers of this red there
+        layer = {"source": shot["source"], "box": [0, 0, 1, 1]}
+        out = self.render("wide.mp4", [shot, {"source": shot["source"], "at": .2, "duration": .5}, {"color": "#000000", "duration": 1.5}],
+                          overlays=[{**layer, "start": 1, "end": 1.5}, {**layer, "start": 1.5, "end": 2.5, "loop": True}], size="640x360")
+        for colour in self.shown(out, *((k, .5, .5) for k in (7, 22, 37, 52, 70))):
+            self.assertRed(colour)
 
     def test_a_blurred_card_is_a_darker_red(self):
         photo = self.root / "red.jpg"
