@@ -547,7 +547,11 @@ def _patched(request, replace):
                     i == 0 or i == 2 and keys[0] in ("video", "overlays", "audio", "subtitle_tracks")):
                 # What kind of item it is decides which fields it takes.
                 kind = {k: node[k] for k in ("text", "waveform") if k in node}
-                timeline.check_edit_fields({key: value} if i == 0 else {keys[0]: [{}] * int(keys[1]) + [{**kind, key: value}]})
+                timeline.check_edit_fields({key: value} if i == 0 else
+                                           _canonical_layers({keys[0]: [{}] * int(keys[1]) + [{**kind, key: value}]}))
+                if key == "volume":  # it takes the place of the saved level
+                    node.pop("gain", None)
+                    node.pop("mute", None)
             elif not isinstance(node, dict) or key not in node:
                 from .contract import suggestion
                 hint = suggestion(key, node) if isinstance(node, dict) else ""
@@ -1173,9 +1177,10 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         else:
             request = (subs.carried(timeline, opened["request"]) if timeline is not None
                        else _patched(opened["request"], replace or {}))
-        if replace and any(isinstance(v, (list, dict)) for v in replace.values()):
+        if replace:
             request = _canonical_layers(request)
-            _timeline_input(request)
+            if any(isinstance(v, (list, dict)) for v in replace.values()):
+                _timeline_input(request)
     elif raw:
         if trim is not None:
             cuts = recut.trim_range(trim, info["duration"])

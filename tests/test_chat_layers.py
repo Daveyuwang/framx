@@ -264,6 +264,12 @@ class TestChatLayers(IsolatedTestCase):
         self.assertEqual((request["fps"], request["video"][0]["gain"], request["video"][1]["mute"]), (24, -6.02, True))
         self.assertEqual(request["video"][1]["transition"], {"type": "fade", "duration": .5})
         self.assertNotIn("volume", request["video"][0])
+        # One change to the saved edit takes the same words. A new volume replaces the level that was saved.
+        version = headless.prepare_edit(self.out)["version"]
+        change = lambda replace: {x["path"]: x["after"] for x in plan(base=self.out, version=version, replace=replace)["edits"]}
+        self.assertEqual(change({"/video/1/transition": .4}), {"/video/1/transition/duration": .4})
+        self.assertEqual(change({"/video/0/volume": 2}), {"/video/0/gain": 6.02})
+        self.assertEqual(change({"/video/1/volume": .5}), {"/video/1/gain": -6.02, "/video/1/mute": False})
         with self.assertRaisesRegex(ValueError, "Give one"):
             plan(timeline={**shots, "fps": 30}, fps=24)
         self.assertTrue(plan(timeline={"video": [{"source": self.clip}]}, mute=True)["muted"])
