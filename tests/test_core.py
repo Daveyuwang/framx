@@ -496,6 +496,9 @@ for line in sys.stdin:
             ],
         })
         self.assertGreaterEqual(n["video"][1]["start"], n["video"][0]["start"] + n["video"][0]["frames"])
+        # A flash of a single frame in a movie of 60 a second.
+        flash = {"size": "320x180", "fps": 60, "video": [{"source": str(src), "in": 1, "out": 1.0167}, {"source": str(src), "in": 2, "out": 3}]}
+        self.assertEqual([c["frames"] for c in timeline.normalize(flash)["video"]], [1, 60])
 
         # Beat snapping with adjacent transitions keeps enough frames for both transitions.
         n2 = timeline.normalize({

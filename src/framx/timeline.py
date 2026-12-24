@@ -1289,7 +1289,7 @@ def normalize(tl: dict) -> dict:
                 a, b = num(c.get("in", 0), f"{what} in", 0), num(c.get("out", src["duration"]), f"{what} out", 0)
                 if b > src["duration"] + (1e-9 if "sequence" in src else 0.25):
                     raise ValueError(f"{what}: out {b:g} is past the end of {Path(src['path']).name}, which runs {src['duration']:g} s")
-                if b <= a or ("sequence" not in src and b - a < 0.02):
+                if b <= a or ("sequence" not in src and b - a < min(0.02, .5 / fps)):  # half a frame still shows one
                     raise ValueError(f"{what}: out {b:g} must come after in {a:g}")
                 speed = num(c.get("speed", 1), f"{what} speed", *SPEED)
                 out.update(kind="clip", speed=speed, reverse=bool(c.get("reverse")), exact=exact((b - a) / speed),
