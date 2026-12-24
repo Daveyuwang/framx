@@ -55,6 +55,19 @@ class TestReviewAndFeedback(IsolatedTestCase):
         self.assertEqual(level(under=18, fade_out=1), was)
         self.assertAlmostEqual(level(under=12), was + 8 + 6, 1)  # now 12 dB under the voices, as the page says
 
+    def test_music_saved_beside_a_silent_shot_goes_under_a_voice_added_later(self):
+        shot, song = {"source": str(make_video(self.media_dir / "talk.mp4")), "in": 0, "out": 2}, str(make_music(self.media_dir / "song.wav"))
+        out = str(self.root / "clip.mp4")
+        render.render_timeline({"size": "320x180", "captions": False, "video": [{**shot, "mute": True}], "audio": [{"source": song}]}, out)
+
+        def spoken(*gains):  # save each level, as the page sends it, then hear the shot
+            for gain in gains:
+                review.save(out, {"clips": [{"i": 0}], "audio": [{"i": 0, "gain": gain, "fade_out": 1}]}, threading.Lock())
+            [music] = timeline.normalize({**review.record(out)["request"], "video": [shot]})["audio"]
+            return music["under"], music["gain"]
+        self.assertEqual(spoken(0), (18, 0))
+        self.assertEqual(spoken(-6, 0), (None, 0))  # a level the user set stays, also this one
+
     def test_review_save_preserves_text_overlay_position(self):
         """review.save keeps an edited text overlay position instead of dropping it."""
         src = make_video(self.media_dir / "talk.mp4", duration=3.0, size="640x360", fps=30)

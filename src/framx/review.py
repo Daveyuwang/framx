@@ -837,8 +837,8 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
                     base.pop("end", None)
             pinned = base.get("pin") is not None
             keys = ("in", "fade_in", "fade_out", "gain", "under") if pinned else ("start", "in", "end", "fade_in", "fade_out", "gain", "under")
-            for key in keys:
-                if a.get(key) is not None:
+            for key in keys:  # the page sends each level as it plays: one the user left alone stays as the edit has it, also open
+                if a.get(key) is not None and not (key in ("gain", "under") and a[key] == was.get(key)):
                     base[key] = float(a[key])
             if a.get("under") not in (None, was.get("under")):
                 base.pop("gain", None)  # a new level under the voices replaces the track's own gain
