@@ -4,9 +4,11 @@ Every fixture produces real files with bundled imageio-ffmpeg and numpy so tests
 actual probing, rendering, audio mixing, indexing reads, review saves, and HTTP endpoints.
 """
 import asyncio
+import atexit
 import glob
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -19,6 +21,8 @@ import numpy as np
 
 from framx import edit, media, render, runs, sound
 
+BUILT = tempfile.mkdtemp(prefix="framx-test-bin-")  # the Swift helpers, by the contents of their source, built once for a run
+atexit.register(shutil.rmtree, BUILT, ignore_errors=True)
 EMPTY_BOX = b"\0\0\0\x08free"  # ends an MP4 that another tool wrote, so its bytes are no longer framx's own export
 # macOS installs PingFang SC with the system. GitHub's macOS runner image leaves it out, and there libass finds no face
 # for the Chinese of most fonts and draws empty boxes instead.
@@ -27,7 +31,7 @@ NO_PINGFANG = "PingFang SC is not installed on this Mac"
 
 
 class IsolatedTestCase(unittest.TestCase):
-    """Run each test with isolated FRAMX_DATA and FRAMX_CACHE directories."""
+    """Run each test with isolated FRAMX_DATA and FRAMX_CACHE directories, apart from the compiled Swift helpers."""
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory(prefix="framx-test-")
@@ -37,6 +41,7 @@ class IsolatedTestCase(unittest.TestCase):
         self.media_dir = self.root / "media"
         for d in (self.data_dir, self.cache_dir, self.media_dir):
             d.mkdir(parents=True, exist_ok=True)
+        (self.cache_dir / "bin").symlink_to(BUILT)
         self._old_env = {k: os.environ.get(k) for k in ("FRAMX_DATA", "FRAMX_CACHE")}
         os.environ["FRAMX_DATA"] = str(self.data_dir)
         os.environ["FRAMX_CACHE"] = str(self.cache_dir)

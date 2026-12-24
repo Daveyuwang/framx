@@ -7,7 +7,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from framx import crop_checks, follow, headless, media, render
+from framx import crop_checks, follow, headless, media, render, timeline
 from tests.helpers import IsolatedTestCase, make_recording
 
 FILLS = .316  # the share of a 16:9 picture's width that fills a 9:16 frame
@@ -156,6 +156,31 @@ class TestFilledMovies(IsolatedTestCase):
         self.assertEqual([look["screen"] for look in (title, other, lines)], [False, False, True])
         np.testing.assert_allclose(title["text"], [50 / 1280 - .01, 1230 / 1280 + .01], atol=.015)
         self.assertEqual(other["text"], [])
+
+    def test_a_name_plate_in_a_shot_stays_whole(self):
+        rng = np.random.default_rng(3)
+        ground = Image.fromarray((np.linspace((40, 60, 90), (150, 120, 80), 720)[:, None] + rng.normal(0, 14, (720, 1280, 3))).clip(0, 255).astype(np.uint8))
+
+        def crop(name, top, left=150, sides=(0, 0, 1, 1)):
+            """The crop to 9:16 around a face in the middle, with a name at this height, and where the name is, in shares of the picture."""
+            picture, large, small = ground.copy(), ImageFont.load_default(46), ImageFont.load_default(30)
+            pen = ImageDraw.Draw(picture)
+            pen.rectangle((left - 24, top - 14, left + 420, top + 108), fill=(20, 110, 70))
+            pen.text((left, top), "Marina Oduya", fill="white", font=large)
+            pen.text((left, top + 58), "Harbor pilot, Port of Rotterdam", fill="white", font=small)
+            clip = {"source": self.still(f"{name}.mp4", picture), **({"region": list(sides)} if sides != (0, 0, 1, 1) else {})}
+            with mock.patch.object(follow, "subjects", return_value=[{"faces": [face(.5)]}] * 8):
+                [c] = timeline.normalize({"size": "270x480", "video": [clip]})["video"]
+                keys, native, window = render.follow_plan(c, (270, 480))
+            ends = [left / 1280, (left + pen.textlength("Harbor pilot, Port of Rotterdam", small)) / 1280]
+            at, spot = np.interp(1, *zip(*keys)), [(x - sides[0]) / sides[2] for x in ends]
+            return at - window / 2 <= spot[0] and at + window / 2 >= spot[1], window > native + .01
+
+        self.assertEqual(crop("plate", 540), (True, True))
+        self.assertEqual(crop("part of the picture", 540, 250, (.1, 0, .8, 1)), (True, True))
+        for why, top, left in (("a sign or a score", 60, 150), ("beside the crop", 540, 860)):
+            with self.subTest(why):
+                self.assertEqual(crop(why, top, left), (False, False))
 
     def test_the_name_on_a_product_is_read_without_the_lamp_beside_it(self):
         rng = np.random.default_rng(3)

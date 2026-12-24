@@ -228,7 +228,7 @@ class FilmTests(SessionTestCase):
         """A film that got louder or a card at its end is framed as the file itself, from a wide version of a tall one and in the app too."""
         path = self.film("titled", (view(1), 45), (view(2), 45))
         faces = lambda *a, **k: [{"faces": [[.4, .3, .1, .2]]} for _ in range(12)]
-        lines = lambda asks, cancel=None: [([[2, 2.8, (.2, .8, .8, .9), 2, 2.8]], [])] * len(asks)
+        lines = lambda asks, cancel=None: [([[2, 2.8, (.2, .8, .8, .9), 2, 2.8, True]], [])] * len(asks)
 
         def shots(movie):
             return [(c["in"], c["out"], round(c["crop_path"]["window"], 2)) for c in review.record(movie)["timeline"]["video"]
@@ -300,18 +300,23 @@ class FilmTests(SessionTestCase):
 
     def framed(self, *clips, lines=(), look=None):
         """The crop that each clip keeps, where Vision reads these lines and finds this in every picture."""
+        render._plan.cache_clear()
         tl = {"size": TALL, "video": [dict(clip) for clip in clips]}
         with (mock.patch.object(follow, "subjects", lambda *a, **k: [{"faces": [], **(look or {})} for _ in range(16)]),
-              mock.patch.object(screen_text, "seen", lambda asks, cancel=None: [([[*line, line[0], line[1]] for line in lines], [])] * len(asks))):
+              mock.patch.object(screen_text, "seen", lambda asks, cancel=None: [([[*line, line[0], line[1], True] for line in lines], [])] * len(asks))):
             auto_frame.fill(tl, TALL, finished=True)
             return render.keep_paths(tl, timeline.normalize(tl))["crop_paths"]
 
     def test_which_text_counts(self):
-        """In a single shot, text that is there all the time is a logo in a corner, or belongs to the place."""
+        """In a single shot, text that is there all the time is a logo in a corner, or belongs to the place. A crop cuts no name plate."""
         sign, logo, title = (0, 4, (.4, .4, .6, .5)), (0, 4, (.9, .05, .98, .12)), (1, 3, (.3, .4, .7, .5))
         one = {"source": str(self.film("one", (view(1), 120)))}
         path, = self.framed(one, lines=(sign, logo, title))
         self.assertEqual([text[2:] for text in path["text"]], [[.9, .98], [.3, .7]])
+        for left, right, wider in ((.1, .5, True), (.02, .2, False)):  # across the edge of the crop, and beside it
+            path, = self.framed(one, lines=((0, 4, (left, .7, right, .76)),))
+            self.assertEqual((path["text"], path["window"] > path["native"]), ([], wider))
+            self.assertEqual(path["keys"][0][1] - path["window"] / 2 <= left, wider)
         for piece in ({"in": 1, "out": 2.5}, {"stabilize": True}):  # of a longer take, or held by hand
             path, = self.framed({**one, **piece}, lines=(sign, logo, title))
             self.assertNotIn("text", path)
@@ -322,7 +327,7 @@ class FilmTests(SessionTestCase):
             self.assertEqual([text[2:] for text in path["text"]], [[.4, .6]])
         with (mock.patch.object(stabilize, "course", return_value="a tenth to the left"),
               mock.patch.object(stabilize, "carried", lambda course, box, start, end: [box[0] - .1, *box[1:]]),
-              mock.patch.object(screen_text, "seen", return_value=[([[*sign, 0, 4]], [])])):
+              mock.patch.object(screen_text, "seen", return_value=[([[*sign, 0, 4, True]], [])])):
             path, = film.texts([(timeline.normalize({"video": [two]})["video"][0], 2)])
         self.assertEqual([text[2:] for text in path["text"]], [[.3, .6]])
 

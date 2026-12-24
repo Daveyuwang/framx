@@ -14,14 +14,14 @@ LINES = [{"start": a, "end": b, "text": text} for a, b, text in
 
 
 def white_letters(what, files, cancel=None):
-    """The box around the white letters in each picture, and no faces."""
+    """The box around the white letters in each picture, as level ones, and no faces."""
     out = []
     for file in files:
         white = np.asarray(Image.open(file).convert("L")) > 200
         rows, columns = np.flatnonzero(white.any(1)), np.flatnonzero(white.any(0))
         h, w = white.shape
         out.append([] if what == "faces" or not len(rows) else
-                   [[columns[0] / w, rows[0] / h, (columns[-1] + 1 - columns[0]) / w, (rows[-1] + 1 - rows[0]) / h]])
+                   [[columns[0] / w, rows[0] / h, (columns[-1] + 1 - columns[0]) / w, (rows[-1] + 1 - rows[0]) / h, 1]])
     return out
 
 
@@ -120,6 +120,9 @@ class Reading(IsolatedTestCase):
         self.assertEqual(len(lines), 1)
         for ours, letters in zip(lines[0][2], (want[0], want[1], want[0] + want[2], want[1] + want[3])):
             self.assertAlmostEqual(ours, letters, delta=.03)
+        Image.open(self.root / "title.png").rotate(6, fillcolor=(48, 80, 112)).save(self.root / "sign.png")
+        [(tilted, _)] = screen_text.seen([(self.root / "sign.png", 0, 1, screen_text.WHOLE)])
+        self.assertEqual([[line[5] for line in found] for found in (lines, tilted)], [[True], [False]])
 
 
 class Places(IsolatedTestCase):
