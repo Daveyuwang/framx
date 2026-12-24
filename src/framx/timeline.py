@@ -608,12 +608,8 @@ EVENT_FIELDS = ["layer", "start", "end", "style", "name", "marginl", "marginr", 
 def read_ass(path: str) -> tuple[dict, dict, list]:
     """An .ass script's [Script Info] keys and the fields of each style (both named in lower case), and its Dialogue lines as (line
     number, start, end, style, text with its override blocks), read by the Format lines. Comment lines are left out."""
-    try:
-        text = Path(path).read_text(encoding="utf-8-sig")
-    except UnicodeDecodeError:
-        raise ValueError(f"caption_file: {path}: save it as UTF-8 text") from None
     info, styles, lines, section, formats = {}, {}, [], "", {}
-    for k, raw in enumerate(text.splitlines(), 1):
+    for k, raw in enumerate(subtitle_tracks.written(path).splitlines(), 1):
         line = raw.strip()
         if line.startswith("[") and line.endswith("]"):
             section = line.lower()

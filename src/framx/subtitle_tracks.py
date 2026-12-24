@@ -29,20 +29,21 @@ CODES = dict(pair.split(":") for pair in """af:afr am:amh ar:ara az:aze be:bel b
     sw:swa ta:tam te:tel th:tha tl:tgl tr:tur uk:ukr ur:urd uz:uzb vi:vie zh:zho""".split())
 
 
+def written(path) -> str:
+    """What a subtitle file says. Some programs on Windows save it in UTF-16."""
+    raw = Path(path).read_bytes()
+    try:
+        return raw.decode("utf-16" if raw[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE) else "utf-8-sig")
+    except UnicodeDecodeError:
+        raise ValueError(f"Could not read {Path(path).name}. Save it as UTF-8 text.") from None
+
+
 def read(path) -> list[list]:
     """The lines of a subtitle file as [start, end, text], in its own seconds. Italics, bold and underlining stay as tags."""
     file = Path(str(path)).expanduser()
     if not file.is_absolute() or not file.is_file():
         raise ValueError(f"No subtitle file at {str(path)!r}. Give the full path of {FILES}.")
-    if file.suffix.lower() in (".ass", ".ssa"):
-        lines = _script(file)
-    else:
-        raw = file.read_bytes()
-        try:
-            lines = _parsed(raw.decode("utf-16" if raw[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE) else "utf-8-sig"))
-        except UnicodeDecodeError:
-            raise ValueError(f"Could not read {file.name}. Save it as UTF-8 text.") from None
-    lines = _timed(lines)
+    lines = _timed(_script(file) if file.suffix.lower() in (".ass", ".ssa") else _parsed(written(file)))
     if not lines:
         raise ValueError(f"No timed lines in {file.name}. Give {FILES}.")
     return lines

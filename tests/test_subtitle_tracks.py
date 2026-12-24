@@ -54,6 +54,7 @@ class TestReading(IsolatedTestCase):
         self.assertEqual(self.read("a.vtt", "WEBVTT\n\n00:01.000 --> 00:02.500\n<i.loud>Hello</i>\n"), [[1, 2.5, "<i>Hello</i>"]])
 
     def test_scripts_with_layers_drawings_and_styles(self):
+        self.assertEqual(self.read("wide.ass", script((1, 2.5, "Default", "Hello")).encode("utf-16")), [[1, 2.5, "Hello"]])
         self.assertEqual(self.read("a.ass", script(
             (1, 2.5, "Default", r"{\b1}Hello{\b0}, you"), (3, 4, "Default", r"{\blur6}Glow"), (3, 4, "Default", "Glow"),
             (3, 4, "Default", r"{\p1}m 0 0 l 100 0 100 20 0 20{\p0}"), (5, 6, "Thought", r"Why\hme?{\i0} Me!{\r}\NOh"),

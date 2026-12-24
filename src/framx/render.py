@@ -24,7 +24,7 @@ from . import (__version__, caption_presets, edit, file_size, grade as colour_gr
 from .edit import index_of
 from .storage import cache_dir, link, locked, record_path, write_json
 from .media import alone, attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, probe, sdr, square, video_input
-from . import auto_frame, captioning, film, follow, footage, hide, smooth, spoken_words, timeline_checks
+from . import auto_frame, captioning, film, follow, footage, hide, smooth, spoken_words, subtitle_tracks, timeline_checks
 
 
 def rendered_here(out: Path) -> bool:
@@ -1216,7 +1216,7 @@ def picture_graph(n, pic, origin, captioned, preview_frames, tmp, cancel=None, p
     if text:
         (Path(tmp) / "text.ass").write_text(text)
     if n.get("caption_file"):
-        own = Path(n["caption_file"]["path"]).read_text(encoding="utf-8-sig")
+        own = subtitle_tracks.written(n["caption_file"]["path"])
         (Path(tmp) / "own.ass").write_text(own if "ycbcr matrix:" in own.lower() else f"{own}\n[Script Info]\n{captioning.RGB}\n")
     post = [] if above else words
     if n["fade_in"]:
@@ -1930,7 +1930,6 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     nothing is rendered: the result says what would play. A full render or dry run to a file framx rendered before
     also says which of its frames this timeline changes ("changed"); a dry run of a long edit to a file framx has not
     rendered says how to look at part of it first."""
-    from . import subtitle_tracks
     began = time.monotonic()
     tl = subtitle_tracks.imported(caption_presets.import_words(tl, output))
     tl, applied = with_defaults(tl, memory.defaults(tl.get("purpose")) if use_defaults else {})
