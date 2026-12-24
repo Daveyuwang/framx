@@ -220,6 +220,13 @@ class TestTracks(SessionTestCase):
         # "ja" is the same language as the file's jpn.
         swapped, _ = self.edit("swapped.mp4", video=cut["output"], subtitle_tracks=[{"source": self.ja, "language": "ja"}])
         self.assertEqual([row["language"] for row in swapped["subtitle_tracks"]], ["eng", "ja"])
+        # So do two movies in one timeline, each with the lines of its own shots. An empty list leaves them out.
+        both = {"video": [{"source": str(self.raw), "out": 2}, {"source": str(other), "in": 5, "out": 7}, {"source": cut["output"], "in": 1, "out": 3}]}
+        joined, _ = self.edit("joined.mp4", timeline=both)
+        self.assertEqual([(round(start), text) for start, _, text in track(joined["output"])],
+                         [(2, "Line 5"), (3, "Line 6"), (4, "Line 6"), (5, "Line 7")])
+        self.assertEqual([row["lines"] for row in joined["subtitle_tracks"]], [4, 3])
+        self.assertEqual(streams(self.edit("plain.mp4", timeline=both, subtitle_tracks=[])[0]["output"]), [])
         shapes = versions.deliver_versions(other, self.root / "shapes", ["1:1"])
         self.assertEqual([len(track(shapes["versions"][0]["output"], k)) for k in (0, 1)], [20, 10])
 

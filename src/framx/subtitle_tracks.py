@@ -186,6 +186,23 @@ def added(request, tracks, clock=None):
     return {**rest, "subtitle_tracks": kept + new} if kept + new else rest
 
 
+def brought(request, cancel=None):
+    """A new timeline with the tracks its videos came with, where their shots play. The videos share one track for each language."""
+    from . import timeline
+    found, n = {}, None
+    for path in dict.fromkeys(clip["source"] for clip in request["video"] if clip.get("source")):
+        if not media.probe(path, cancel=cancel).get("subtitle_tracks"):
+            continue
+        n = n or timeline.normalize(request)
+        clock = shots(timeline.normalize({"video": [{"source": str(path)}]}))
+        for track in placed([{**track, "shots": clock} for track in inside(path, cancel)], n):
+            lines = found.setdefault(tag(track["language"]), {**track, "lines": []})["lines"]
+            lines += track["lines"]
+            lines.sort()
+    tracks = [track for track in found.values() if track["lines"]]
+    return {**request, "subtitle_tracks": tracks} if tracks else request
+
+
 def carried(request, saved):
     """Fill in the tracks that a rewritten timeline names as prepare_edit showed them, by the number of their lines."""
     if not request.get("subtitle_tracks"):

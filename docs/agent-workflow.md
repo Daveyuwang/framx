@@ -311,7 +311,7 @@ framx edit-video talk-subtitled.mp4 --video talk.mp4 --subtitle-tracks \
 
 Viewers pick a language in their player. The tracks start hidden, and `"default":true` turns one on. In MCP the same list goes in `subtitle_tracks`. The times in a file are those of the movie you give, also when the same call cuts it. framx copies the picture and sound, then reads each track back from the finished movie and compares it with the file.
 
-The tracks belong to the edit. Later cuts, trims in Studio and new versions take the lines along, and a line returns with its shot. A file in a language the movie already has replaces that track, and `subtitle_tracks=[]` removes them all. Change a line with `replace_text`. `prepare_edit` shows how many lines a track has, and a rewritten timeline can name the track the same way. A recording that came with subtitle tracks keeps them.
+The tracks belong to the edit. Later cuts, trims in Studio and new versions take the lines along, and a line returns with its shot. A file in a language the movie already has replaces that track, and `subtitle_tracks=[]` removes them all. Change a line with `replace_text`. `prepare_edit` shows how many lines a track has, and a rewritten timeline can name the track the same way. A recording that came with subtitle tracks keeps them, also when a new timeline joins it with others.
 
 To draw one file on the picture instead, use `--subtitles /work/en.srt`.
 

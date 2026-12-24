@@ -1229,6 +1229,8 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
         request = slow_motion.asked(request, smooth)
     if arrange:
         request = split.arrange(request, panels)
+    if timeline is not None and base is None and "subtitle_tracks" not in request:
+        request = subs.brought(request, cancel)
     if from_file or subtitle_tracks is not None:
         # The times in a file are those of the movie that was given. A complete timeline has a clock of its own.
         clock = None if timeline is not None or not src else opened["timeline"] if previous else _whole(src)
