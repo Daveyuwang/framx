@@ -187,18 +187,6 @@ Keep the saved frame visible until the live source has decoded the requested ins
 
 Use native browser modules and local assets. The editor owns the session and undo history. Controllers share that one draft and release their listeners when the screen closes. Keep draft calculations independent of the DOM. The app serves an explicit file list. Keep each module below 800 lines and use `python -m unittest tests.test_studio_files` to check imports, routes and cycles.
 
-## Documentation
-
-The site in `website/` and the pages in `docs/` follow the same rules for words and colours.
-
-- **The playhead marks where you are.** The orange marker shows the current page in the navigation, the current section in the contents and the progress in the header. Use orange for nothing else, apart from the icon beside a request.
-- **A quoted passage is a request to an agent.** The site gives it a copy button. Quote other text inside the sentence.
-- **Lead with the task.** Start a section with what to say or run, then what to look out for. Put options in a table.
-- **Use the names on the screen.** Chinese pages use the labels in `ui/zh.json` and show the Chinese interface.
-- **Take pictures of the bundled sample** in an isolated library, in light and dark. Replace them when the interface changes.
-- **Every example runs.** Use a new output name for each command on a page.
-- Build with `uv run website/build.py`, which also checks the links, and run `node website/browser.cjs`.
-
 ## Making a change
 
 Before:
