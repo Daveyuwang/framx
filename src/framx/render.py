@@ -1828,13 +1828,14 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
     # Reusing encoded streams needs stronger evidence than the changed-frame estimate.
     common = [__version__, n["fps"], n["frames"], _stamp(ffmpeg())]
     streams = {}
+    from . import recut
     # A waveform reads the raw mix or the isolated voice stem while drawing the picture.
     waves = any(o["kind"] == "waveform" for o in n["overlays"])
     if not waves and not any(a.get("filters") for a in n["audio"]):
         streams["mix"] = _digest([common, mixed])
     visual = n["video"] + n["overlays"]
-    if not (waves or own or n["filters"] or any(kinetic.reactive(c) for c in n["video"]) or
-            any(c.get("filters") or c.get("stabilize") or c.get("sequence") or c.get("focus") == "follow" and "crop_path" not in c for c in visual)):
+    if not (waves or any(kinetic.reactive(c) for c in n["video"]) or not all(recut.alone(c.get("filters")) for c in (n, *visual)) or
+            any(c.get("stabilize") or c.get("sequence") or c.get("focus") == "follow" and "crop_path" not in c for c in visual)):
         files = [_stamp(c.get(key)) for c in visual for key in ("source", "image", "path", "background")]
         picture = [{k: v for k, v in c.items() if k not in timeline.SOUND} for c in visual]
         if revisions := [v for c in n["video"] if (v := kinetic.art_version(c))]:
@@ -1842,6 +1843,8 @@ def frame_layout(n: dict, captioned: tuple[list, dict]) -> dict:
         picture += sorted({mark for c in visual for mark in _drawn(c)})
         if n.get("codec"):
             picture.append(n["codec"])
+        if n["filters"] or own:
+            picture.append([n["filters"], own and [own, _stamp(own["path"])]])
         streams["picture"] = _digest([common, files, picture, n["size"], n["fade_in"], n["fade_out"],
                                       head, events, box])
     reuse = None

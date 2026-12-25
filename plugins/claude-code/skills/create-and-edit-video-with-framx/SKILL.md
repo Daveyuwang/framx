@@ -14,7 +14,7 @@ For known edits call `edit_video(video,output,…)` once with a new MP4 path. Co
 | Keep or remove, lossless trim | `cuts=[[1,4],[7,9]]` keeps, `remove=[[4,7]]` drops, `trim=[1,2]` takes seconds off the ends. `codec="copy"` keeps the picture lossless for one range or a new sound |
 | Ums and dead air | `remove="fillers"`, `max_pause=0.5`. `dry_run=true` lists the cuts first |
 | Spoken words | `quotes={from:"start",through:"end"}` |
-| Captions, translation, karaoke, TikTok word pop | `captions=true`, or written lines `subtitles=[{start:0,end:2,text:"Hi\nHola"}]` or an .srt path. Look: `caption_style={preset:"word-pop",size:1.2}` with clean, bold-box, karaoke-highlight, word-pop or bilingual-stack, also font, color, background, highlight, position |
+| Captions, translation, karaoke, TikTok word pop | `captions=true`, or written lines `subtitles=[{start:0,end:2,text:"Hi\nHola"}]` or an .srt path. `caption_style={preset:"karaoke-highlight",size:1.3}` keeps the phrase and marks each word as it is said, as on TikTok and Reels. `preset:"word-pop"` shows one word at a time. Both time the words of written lines too. Also clean, bold-box, bilingual-stack, font, color, background, highlight, position |
 | Switchable subtitle tracks | `subtitle_tracks=[{source:"/en.srt",language:"en"}]` |
 | Title, label, name plate (lower third) | `add_text={text:"Ada Lovelace\nAnalyst",position:"bottom-left",start:0,end:5,fade:0.3}`. Also top, bottom, center, the corners or `[x,y]`, `size:0.06` of the short edge, color, `background:"#101620C8"`, bold, `last:2` seconds, `shot:1` |
 | Logo, image or video on top, watermark | `overlays={image:"/logo.png",box:[0.78,0.05,0.17,0.12],fade:[0.4,0],opacity:0.9}`. Box is left, top, width, height in shares of the frame. The image keeps its shape in it |
@@ -28,8 +28,8 @@ For known edits call `edit_video(video,output,…)` once with a new MP4 path. Co
 | Split screen, side by side, stacked | `panels={clips:[{source:"/a.mov",in:1,out:4},{source:"/b.mov",in:0,out:3}],layout:"columns",sound:0}`, or `"rows"` |
 | Podcast video, waveform | `timeline={size:"1280x720",video:[{image:"/cover.png",duration:3}],audio:[{source:"/voice.wav",role:"voice",end:3}],overlays:[{waveform:"mix",box:[0.1,0.6,0.8,0.2]}]}` |
 | Vertical, square, crop, reframe | `size="9:16"` fills the frame around the subject, shot by shot. Leave `fit` out. To choose the spot, `size="9:16",fit="crop",layout={video:{"0":{focus:[0.4,0.5]}}}`. Several sizes: `deliver_versions(video,directory,sizes)` |
-| Export | `size="1280x720"`, `fps=30`, `codec="hevc"`, `max_bytes` |
-| Revise | Last MP4 as video, then any row above. `replace_text=["Old","New"]`, `order=[1,0]`. Take a layer out with `base`, `version` and `replace={"/overlays/0":null}` |
+| Export, platform specs | TikTok, Reels and Shorts `size="9:16"`, YouTube and X `"16:9"`, LinkedIn and Facebook `"1:1"` or `"4:5"`, all at `loudness=-14`. There are no platform presets. Also `size="1280x720"`, `fps=30`, `codec="hevc"`, `max_bytes` |
+| Revise | Last MP4 as video, then any row above. It opens the saved edit. Everything you do not name stays as it is, and unchanged pictures and sound are copied. `replace_text=["Old","New"]`, `order=[1,0]`. Take a layer out with `base`, `version` and `replace={"/overlays/0":null}` |
 
 ## Traps
 

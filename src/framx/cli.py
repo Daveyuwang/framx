@@ -141,7 +141,7 @@ def _edit_commands(sub):
     silent.add_argument("--mute", action="store_true", help="video without an audio track, or only the sound given with --audio")
     silent.add_argument("--mute-parts", metavar="JSON", help='silence words each time they are said, or seconds, e.g. \'["big shot",[12.3,12.8]]\'')
     edit_group.add_argument("--music-bed", **_option("music_bed"), help="continuous source music under cuts")
-    edit_group.add_argument("--flatten", action="store_true", help="discard tracks on purpose. Omit for compression or resizing")
+    edit_group.add_argument("--flatten", action="store_true", help=argparse.SUPPRESS)
     edit_group.add_argument("--unsaved", action="store_true", help="start from what the user changed in Studio and has not saved")
 
     project = make.add_argument_group("Build or revise a timeline")

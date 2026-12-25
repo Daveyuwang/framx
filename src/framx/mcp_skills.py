@@ -69,7 +69,8 @@ class FramxSkillsExtension(Extension):
         # The two installed skill directories are siblings. MCP clients address each
         # as its own URI authority, so resolve the cross-reference here.
         task = skill.TASK_FILE.read_text().replace("../framx/SKILL.md", SKILL_URI)
-        for name, files in (("framx", skill.bundle()), (skill.TASK, {"SKILL.md": task})):
+        framx = {rel: text.replace(f"../{skill.TASK}/SKILL.md", f"skill://{skill.TASK}/SKILL.md") for rel, text in skill.bundle().items()}
+        for name, files in (("framx", framx), (skill.TASK, {"SKILL.md": task})):
             entry, bindings = _manifest(name, files)
             self._entries[entry["uri"]] = entry
             self._resources.extend(bindings)

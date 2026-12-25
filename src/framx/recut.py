@@ -136,6 +136,18 @@ def steady(filters):
             and not re.search(r"enable|(?<![\w.])[tTnN](?![\w=])", chain))
 
 
+# More filters that draw from their picture alone. Left out are those that read a file (lut3d, subtitles) or a clock (drawtext).
+ALONE = (STEADY - {"lut3d"}) | set("""avgblur bilateral bwdif colorspace delogo deshake despill erosion dilation exposure fade fps framestep
+    hqdn3d lut lutrgb lutyuv nlmeans noise null rotate setdar setfield setparams setpts sharpness smartblur sobel tblend tmix tonemap
+    unsharp yadif zoompan zscale""".split())
+
+
+def alone(filters):
+    """Whether an ffmpeg chain draws from its picture alone, so that the same picture always comes out the same."""
+    chain = filters or ""
+    return set(re.findall(r"(?:^|[,;\]])\s*(\w+)", chain)) <= ALONE and not re.search("file|random", chain)
+
+
 def obstacle(n, req):
     """Why the tracks of this edit cannot follow a cut, or None when they can."""
     tracks = [(n[name], req.get(name) or []) for name in ("video", "overlays", "audio")]

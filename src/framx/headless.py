@@ -1009,8 +1009,10 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             timeline = split.compose(panels, size, fps, cancel)
             fps = None
     if timeline is not None:
-        if caption_style is not None:
-            raise ValueError("Set caption_style inside the complete timeline.")
+        if caption_style is not None and isinstance(timeline, dict):
+            if timeline.get("caption_style", caption_style) != caption_style:
+                raise ValueError("The timeline and the call set different caption styles. Give one.")
+            timeline, caption_style = {**timeline, "caption_style": caption_style}, None
         if fps is not None and isinstance(timeline, dict):
             if timeline.get("fps", fps) != fps:
                 raise ValueError(f"The timeline sets fps {timeline['fps']} and the call {fps}. Give one.")
