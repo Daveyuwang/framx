@@ -52,7 +52,7 @@ Commons; put them, under the names TASKS uses, in OUT/material or the folder FRA
 briefs' material goes in OUT/material: a screen recording of the framx app, two openly licensed music tracks, and
 the generated pictures and shots of hybrid-dance and hybrid-drawing, which all arms edit as they are. kinetic-data
 and explainer-savings supply their figures in the prompt. setup makes the synthetic 120 BPM song.wav there.
-To include the released baseline, install tag v0.3.0 in its checkout's .venv, set FRAMX_BENCH_V030 to that checkout,
+To include the released baseline, install commit 87deb0cb3fc4 (0.3.0) in its checkout's .venv, set FRAMX_BENCH_V030 to that checkout,
 and pass --arms bare v0.3.0 framx. The baseline loads that release's vidx server and skill.
 
 Usage (framx's environment):

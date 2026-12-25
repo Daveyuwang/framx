@@ -52,6 +52,8 @@ A 5-minute, 720p, 30 fps cut of one take has 89 burned-in caption lines and 2 ti
 | Take 2.4 s off the start | 501 of 8,821 | 10.0 s | 3,571 | 18.8 s |
 | Cut two passages | 1,015 of 8,586 | 11.5 s | 6,086 | 24.8 s |
 
+*Paris after rain* is a 14.5-second film of four shots, 1536 × 640 at 24 fps. We ran the script behind the [0.8.0 test](../eval/results/0.8.0/README.md) again with 0.11.0 on an Apple M5, three times. The test added the closing title and the hiss. A full render took a median 2.38 s. Removing the hiss with the picture protected took 0.23 s, or 0.82 s with the comparison, and the decoded picture stayed identical. All six proposals that also brought back the deleted title were rejected.
+
 ## Findings from the first briefs
 
 The December 3 pilot used Claude Sonnet 5.5 at xhigh effort with the historical runner from commit `87deb0c`. The runs shared the historical runner's writable Python environment. One arm installed Pillow in it. Subsequent runs now give each arm a private environment from the same dependency pins.
