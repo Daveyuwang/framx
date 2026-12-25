@@ -31,4 +31,4 @@ Compare [Afterglow](afterglow.mp4) and [Drift](drift.mp4) from 3 seconds in. The
 
 ## Earlier work
 
-[Paris after rain](https://github.com/Daveyuwang/framx/releases/download/v0.8.3/paris-after-rain.mp4) uses four [Blender shots](../../eval/paris/README.md). [Liftoff](../liftoff.webp) uses [Apollo 11 footage](https://images.nasa.gov/details/KSC_69-71212-sRGB) and [Born of the Sky](https://www.scottbuckley.com.au/library/born-of-the-sky/). [One year](../one-year.webp) uses Seedream 5.5, Seedance 2.5 and [Wildflowers](https://www.scottbuckley.com.au/library/wildflowers/). Music on the last two films by Scott Buckley, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+*Paris after rain* uses four [Blender shots](../../eval/paris/README.md). [Liftoff](../liftoff.webp) uses [Apollo 11 footage](https://images.nasa.gov/details/KSC_69-71212-sRGB) and [Born of the Sky](https://www.scottbuckley.com.au/library/born-of-the-sky/). [One year](../one-year.webp) uses Seedream 5.5, Seedance 2.5 and [Wildflowers](https://www.scottbuckley.com.au/library/wildflowers/). Music on the last two films by Scott Buckley, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
