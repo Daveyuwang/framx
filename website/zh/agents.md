@@ -1,42 +1,41 @@
 # 连接智能体
 
-framx 会调用 Mac 上的 Claude Code、Codex、OpenCode 或 DeepSeek Harness。先在终端里打开你要用的工具，确认已经登录。
+framx 支持 Claude Code、Codex、OpenCode、Antigravity 和 DeepSeek Harness。先在智能体自己的应用或命令行里登录。
 
-## 接好后怎么确认 {#connect}
-
-以 Codex 为例，先预览配置变更，再接入并检查。
+## 接入并检查 {#connect}
 
 ```bash
-framx init --dry-run
-framx init --harness codex
+framx init
 framx doctor
 ```
 
-只接入一个工具时，把 `codex` 换成 `claude`、`opencode` 或 `dsh` 即可。要配置本机检测到的所有客户端，直接运行 `framx init`。配置后新开一次对话。
+`framx init` 会接入它找到的每个智能体。只接一个，就加 `--harness codex`，也可以是 `claude`、`opencode`、`antigravity` 或 `dsh`。其他 MCP 客户端用 `framx init --harness generic --json`，它会给出要添加的配置。
 
-在聊天里可以直接说想怎么剪。Codex 能发现 `create-and-edit-video-with-framx` 这个技能，是否自动选用取决于宿主。要明确指定，输入 `$framx`。如果旧会话缺少工具，运行 `framx doctor --json`，查看 `chat_editing` 里的本机启动器检查结果，再新开一次对话。
+接好后新开一个对话。照平时的说法提需求就行，在 Codex 里也可以用 `$framx` 开头来指定。
 
-在 **Settings → Agents** 点 **Check again**。展开对应条目，再点 **Connection details**，核对登录账号、程序路径和模型 ID。其他 MCP 客户端可以用 `framx init --harness generic --json` 查看所需配置。
+工具没出现时，`framx doctor` 会告诉你怎么修。在应用里打开**设置 → 智能体**，点**再次检查**，展开**连接详情**，可以看到正在用的账号和程序。
 
-## 换模型，调推理强度 {#model}
+## 选模型和推理强度 {#model}
 
-1. 在 **Settings → Agents** 的 **Agent status** 下，点开你要用的智能体。
-2. 在 **Model** 中选模型。新模型还没列出来时，点 **Add model…**，粘贴完整 ID，再点 **Add and use**。OpenCode 使用 `提供商/模型` 的格式。
-3. 在 **Reasoning effort** 里选推理强度。Claude Code 和 Codex 默认用 `xhigh`。选 **Auto** 则交给智能体决定。
+这里的设置只管从应用里启动的任务。聊天窗口用它自己的模型。
 
-模型也有 **Auto**。它优先沿用打开 framx 的那次会话所用的模型，其次读取智能体自己的配置。改动只对新任务生效，已有对话仍用原来的设置。启动任务时，服务商会检查账号能否使用该模型。
+1. 打开**设置 → 智能体**，展开一个智能体。
+2. 选**模型**。列表里没有，就点**添加模型…**，填完整 ID。OpenCode 的格式是 `提供商/模型`。
+3. 选**推理强度**。Claude Code 和 Codex 默认是 `xhigh`。
 
-## 从终端查看或重设 {#settings}
+**自动**会先沿用打开应用的那个对话所用的模型，其次用智能体自己的设置。改动只对新任务生效。
 
-第一行列出可选项。第二行会把 Codex 新任务的模型和推理强度都改回自动选择。
+## 在终端里设置 {#settings}
 
 ```bash
 framx settings --agent codex --choices
 framx settings --agent codex --model auto --effort auto
 ```
 
-也可以在发起任务的对话里让智能体通过 `settings` 工具修改。正在剪片的任务不能自行更改这些设置。
+第一行列出可选项，第二行改回自动。
 
-## 控制工具权限 {#access}
+## 决定智能体能做什么 {#access}
 
-新安装时，**工具权限**默认沿用智能体自己的设置。无人值守时，需要批准的操作会被拦下。选择 **Full access** 后，智能体可以直接运行终端命令、下载文件和使用已连接的工具。升级时会保留之前的选择。处理未公开的素材前，先了解[哪些内容可能发到云端](../privacy/)。
+**工具权限**选**智能体权限**，就沿用智能体自己的规则。应用里的任务没有人可以询问，需要批准的步骤会被拦下。选**完全访问**，任务就能直接使用终端、下载和已连接的工具。
+
+处理没公开的素材之前，先看看[哪些内容会离开这台 Mac](../privacy/)。

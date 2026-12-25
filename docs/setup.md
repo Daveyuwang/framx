@@ -1,103 +1,77 @@
-# Setup and integrations
+# Setup
 
-[Project home](../README.md) | [Agent-led installation](../AGENT_SETUP.md) | [Editing guide](README.md)
+[Project home](../README.md) | [Edit in Studio](README.md) | [Edit in chat](agent-workflow.md) | [For agents: install framx](../AGENT_SETUP.md)
 
 ## Install on a Mac
 
-framx uses Apple silicon, Python 3.12 or later and [uv](https://docs.astral.sh/uv/). Install the Xcode Command Line Tools with `xcode-select --install` if needed. framx compiles its Apple Vision helpers on first use and ships a copy of FFmpeg.
-
-Install a release from PyPI. Quick cut and the included sample work without signing in. For edits in the app with an agent, sign in to its CLI.
+framx needs a Mac with Apple silicon, [uv](https://docs.astral.sh/uv/getting-started/installation/) and the Xcode Command Line Tools (`xcode-select --install`). It runs on Python 3.12 or later, which uv installs if you do not have it. FFmpeg is included.
 
 ```bash
 uv tool install framx
 framx init
 framx doctor
-framx app
 ```
 
-Update a PyPI install with `uv tool upgrade framx`, then run `framx init` to give your agents the new instructions. For the development version, use `uv tool install git+https://github.com/Daveyuwang/framx@main`. To run your checkout, install with `uv tool install .` from its root. Use `framx --version` to check which version you’re running.
+`framx init` connects your agents, and `framx doctor` checks the result and says how to fix what is missing. If the shell cannot find `framx`, run `uv tool update-shell` and open a new terminal.
 
-### Try the current checkout
+**Update** with `uv tool upgrade framx`, then run `framx init` again so that your agents read the new instructions.
 
-To try changes that are not released yet, replace the first quickstart command with `uv tool install .` from the repository root. Then run `framx init` and `framx sample` in an empty folder. The second command copies the bundled movie to `Speaker.mp4`. Start a new chat there. If the shell can't find the installed command, check the user tool directory reported by `uv tool dir --bin`.
+**Models.** The first recording with speech downloads Whisper large-v3-turbo, about 1.6 GB. After that, transcription, rendering and checks work offline. To prevent any download, set `HF_HUB_OFFLINE=1` where your agent starts.
 
-Run `uv run framx app` from the repository for the local editor. Use `uv run framx edit-video --help` to check for the [chat workflow](agent-workflow.md). If it is missing in a release, use these checkout commands. To register this checkout with Codex, use `uv run framx init --harness codex`, then `uv run framx doctor`. Keep the checkout and its virtual environment in place while registered.
-
-### Optional visual search
-
-To find shots by what they show, install the `visual` extra. Use this command in place of the first install command above.
+### Search by what a shot shows
 
 ```bash
 uv tool install 'framx[visual]'
 ```
 
-The first visual search or index downloads Google’s SigLIP 2 model (about 1.5 GB). Run `framx doctor` to check whether the model is ready.
+This adds Google’s SigLIP 2, about 1.5 GB, on first use. It finds shots that look like your words, in English or Chinese. Indexing ten minutes of 1080p takes up to half a minute longer.
 
-Indexing samples several frames per shot. Allow up to half a minute extra for ten minutes of 1080p H.264, and longer for AV1. For previously indexed videos, the first visual search fills in the missing frames.
+### Run a checkout
 
-### Speech and privacy
+```bash
+git clone https://github.com/Daveyuwang/framx && cd framx
+uv run framx app
+uv run framx init --harness codex
+```
 
-The first speech index downloads Whisper large-v3-turbo (about 1.6 GB). After that, local transcription, rendering and checks work offline. The agent’s model provider still receives the material you share through its tools, such as transcripts or frames. A second independent listen for disputed captions uses Apple’s speech model on macOS 26. On earlier macOS, disputed lines remain flagged unless you configure a [cloud listener](#cloud-listener).
-
-To prevent Hugging Face model downloads, set `HF_HUB_OFFLINE=1` before launching Codex or Studio. Run `framx init` again on an older installation and restart the client so its server inherits the setting. Speech and visual search then require cached models. An agent may still contact its provider.
+Keep the folder and its `.venv` in place while an agent is connected to it. If your terminal and your chat seem to run different versions, `framx doctor` compares them under `shell CLI`.
 
 ## Connect an agent
-
-`framx init` registers the MCP server and editing skills with the harnesses it finds. You can preview the changes or select a single harness.
 
 ```bash
 framx init --dry-run
 framx init --harness codex
 ```
 
-| Harness | Registration | Tools available |
+Without `--harness`, `init` connects every agent it finds. It copies a config file before it changes it, and leaves a registration of your own alone.
+
+| Agent | Where framx is registered | Ready in |
 | --- | --- | --- |
-| Claude Code | User-scoped MCP server | Next session |
-| Codex | `~/.codex/config.toml` | Next session |
-| OpenCode | `opencode.json`, using the installed version’s server layout | Immediately |
-| Antigravity | Plugin in `~/.gemini/config/plugins/framx` | Immediately |
-| DeepSeek Harness | `~/.dsh/cordis.patch.yml` | Next session |
-| Other MCP clients | `framx init --harness generic --json` prints the entry to add | Depends on the client |
+| Claude Code | User MCP servers | The next chat |
+| Codex | `~/.codex/config.toml` | The next chat |
+| OpenCode | `opencode.json` | At once |
+| Antigravity | `~/.gemini/config/plugins/framx` | At once |
+| DeepSeek Harness | `~/.dsh/cordis.patch.yml` | The next chat |
+| Any other MCP client | `framx init --harness generic --json` prints the entry | Depends on the client |
 
-The installer backs up configs before editing, preserves custom registrations and points entries it manages at the current executable. It gives manual instructions for OpenCode configs with comments where an edit is needed. For help interpreting `framx doctor --json` or using the CLI before MCP loads, follow the [agent setup steps](../AGENT_SETUP.md).
+Then ask for an edit in your own words. Your agent decides when to use framx. In Codex, `$framx` at the start of a request makes the choice.
 
-### Ask in your own words
+> 剪出访谈里最有用的建议，保留例子，15 秒内，加字幕
 
-Try “剪出访谈里最有用的建议，保留例子，15 秒内，加字幕” with a local file. The installed `create-and-edit-video-with-framx` skill covers ordinary video requests. `framx` covers explicit requests, the editor and project controls. Your host decides when to load a skill. In Codex use `$framx` to specify the route. If a session predates installation, the [CLI](agent-workflow.md) works immediately.
+### Install the plugin instead
 
-In the source checkout, Codex can discover both skills from `.agents/skills`. If an older installation offers the same name, pick the entry from the checkout or invoke `$create-and-edit-video-with-framx` for an edit. To use framx from any folder, run `uv run framx init --harness codex --dry-run` in the checkout to inspect the changes. Run it without `--dry-run` to apply them. Codex reads the shared skills beside the ones in a registered plugin. `init` updates the shared ones and tells you which command updates a plugin that differs. It leaves the plugin cache alone.
+The plugin brings the editing instructions and starts the installed framx.
 
-Check `uv run framx doctor --json` for the launcher and `chat_editing`. A working local launcher and the skills or tools in an already open chat can differ. Start a new chat to refresh them. [Check discovery without starting a model turn](../eval/README.md#check-the-chat-workflow).
+| Client | Install | Update |
+| --- | --- | --- |
+| Claude Code | `claude plugin marketplace add Daveyuwang/framx`<br>`claude plugin install framx@framx` | `claude plugin marketplace update framx`<br>`claude plugin update framx@framx` |
+| Codex | `codex plugin marketplace add Daveyuwang/framx`<br>`codex plugin add framx@framx` | `codex plugin marketplace upgrade framx`, or `codex plugin add framx@framx` for a local marketplace |
 
-If a terminal rejects `edit-video` while the chat tools work, run `.venv/bin/framx doctor --json` from the checkout in that terminal. The `shell CLI` check compares the active installation to the executable your shell finds. The `command` field names the MCP launcher. Custom launchers can point elsewhere. The check leaves both paths alone and shows an explicit command for the current installation.
+A plugin has its own copy of the instructions. Update it whenever you update framx. `framx doctor` tells you when the one in Codex differs. In Claude Code, `/framx` opens the app or takes a brief, such as `/framx a 45-second LinkedIn reel from ~/Movies/talk.mp4`.
 
-### Marketplace plugins
+### Write the entry yourself
 
-The plugins bundle both skills and a launcher for the installed `framx` executable. Choose the commands for your client.
-
-**Claude Code**
-
-```bash
-claude plugin marketplace add Daveyuwang/framx
-claude plugin install framx@framx
-```
-
-Type `/framx` to open the app, or give it a brief such as `/framx a 45-second LinkedIn reel from ~/Movies/talk.mp4`. With the model set to Auto in Settings, clips started this way use the session’s model when available.
-
-**Codex**
-
-```bash
-codex plugin marketplace add Daveyuwang/framx
-codex plugin add framx@framx
-```
-
-Ask Codex to cut a video or open the framx app. Skill selection depends on the host and the request.
-
-A plugin has its own copy of the editing instructions, so update it when you update framx. In Claude Code, run `claude plugin marketplace update framx` and then `claude plugin update framx@framx`. In Codex, run `codex plugin marketplace upgrade framx`, or `codex plugin add framx@framx` if you added the marketplace from a local folder. `framx doctor` warns you when the plugin in Codex differs from framx.
-
-### Manual MCP configuration
-
-For Claude Code, run `claude mcp add --scope user framx -- framx mcp`. For Codex, add the following table to `~/.codex/config.toml`. Indexing and checks can take several minutes.
+For Claude Code, run `claude mcp add --scope user framx -- framx mcp`. For Codex, add this to `~/.codex/config.toml`. The long timeout leaves room for indexing.
 
 ```toml
 [mcp_servers.framx]
@@ -106,9 +80,7 @@ args = ["mcp"]
 tool_timeout_sec = 1800
 ```
 
-`framx init` leaves your approval settings in place. A noninteractive client can block tools that need confirmation. Review your agent’s permissions or run the request interactively if that happens. If a desktop client cannot find `framx`, use the absolute path printed by `command -v framx`.
-
-For OpenCode 2 with servers under `mcp.servers`, merge this entry into `~/.config/opencode/opencode.json`.
+For OpenCode 2, add this to `~/.config/opencode/opencode.json`.
 
 ```json
 {
@@ -124,47 +96,45 @@ For OpenCode 2 with servers under `mcp.servers`, merge this entry into `~/.confi
 }
 ```
 
-`framx mcp` uses stdio. For a client that needs Streamable HTTP, run `framx mcp --http` and connect to `http://127.0.0.1:8765/mcp` with the bearer token in `~/.config/framx/http-token`. Clients can negotiate MCP Tasks, Elicitation, Skills resources and a review card. The editing references are available under `skill://framx/` and the preference profile at `framx://profile`.
+If a desktop client cannot find `framx`, use the path that `command -v framx` prints. A client that runs without anyone to ask may block tools that need approval. framx never changes those settings.
+
+`framx mcp` speaks stdio. For Streamable HTTP, run `framx mcp --http` and connect to `http://127.0.0.1:8765/mcp` with the bearer token in `~/.config/framx/http-token`.
 
 ## Optional services
 
-Set these variables in the environment that launches the MCP server. If the client filters credentials (as DeepSeek Harness does), use an executable `~/.config/framx/launch` that loads your environment and runs the absolute path to framx with `"$@"`. Run `framx init` after creating the launcher. The marketplace plugins also use it when present.
+Each service is off until you set its variables where the MCP server starts. Keep keys out of config files. If your client drops them, as DeepSeek Harness does, write an executable `~/.config/framx/launch` that sets them and runs framx with `"$@"`, then run `framx init`.
 
 ### Cloud listener
 
-Set `FRAMX_CLOUD_BASE_URL`, `FRAMX_CLOUD_API_KEY` and `FRAMX_CLOUD_MODEL` for an OpenAI-compatible chat endpoint that accepts audio. `FRAMX_CLOUD_EXTRA` accepts a JSON object of provider-specific request options.
+A full check flags caption lines that do not match the sound. On macOS 26, Apple’s speech model listens to them again on your Mac. A cloud listener takes over that job if you set one up, and also helps with English transcripts.
 
-During English indexing, two local transcriptions are compared. The listener receives the disputed audio with a second of context, uncertain non-dictionary words and any names supplied as spelling hints. The caption check can also send flagged lines for a second opinion. framx reports the seconds sent. In the project’s tests, that ranged from 0–4% of a talk to 16% of a panel with overlapping speakers.
+Set `FRAMX_CLOUD_BASE_URL`, `FRAMX_CLOUD_API_KEY` and `FRAMX_CLOUD_MODEL` for an OpenAI-compatible endpoint that accepts audio. While framx indexes an English recording, the listener receives the parts where two local transcriptions disagree, uncertain words and the names you gave. In a full check it receives every flagged caption line. Each excerpt has a second on either side. In our tests that was 0 to 4% of a talk, and 16% of a panel where people talked over each other. `FRAMX_CLOUD_EXTRA` takes further request options as JSON.
 
 ### Image and video generation
 
-Set `FRAMX_GEN_API_KEY` to enable the agent’s `generate` tool. The tested provider is Volcengine Ark. It makes still images and video shots from a prompt. Input pictures can set a shot’s first and last frames, or serve as references whose subject or look a picture or shot keeps. A shot has sound only when the agent asks for it.
+Set `FRAMX_GEN_API_KEY` to give your agent the `generate` tool. It makes pictures and short shots from a prompt, and can use your pictures as references or as the first and last frame.
 
-| Variable | Default or purpose |
+| Variable | Default |
 | --- | --- |
-| `FRAMX_GEN_PROVIDER` | `ark` by default. Also accepts `openai` or `vertex`. |
+| `FRAMX_GEN_PROVIDER` | `ark` (Volcengine Ark), or `openai`, `vertex` |
 | `FRAMX_GEN_BASE_URL` | `https://ark.cn-beijing.volces.com/api/v3` |
 | `FRAMX_GEN_IMAGE_MODEL` | `doubao-seedream-5-5-261028` |
 | `FRAMX_GEN_VIDEO_MODEL` | `doubao-seedance-2-5-260628` |
 | `FRAMX_GEN_LIMIT` | `images=8,video_seconds=15,voice_chars=1800,daily_images=30,daily_video_seconds=60,daily_voice_chars=6000` |
-| `FRAMX_GEN_EXTRA` | JSON with further `image` and `video` request options, not the fields `generate` sets itself |
+| `FRAMX_GEN_EXTRA` | JSON with further `image` and `video` options |
 
-**Other providers.** Clear any previous model, base URL, key and extra options before switching. Use a dedicated key or bearer token for the selected service. `FRAMX_GEN_BASE_URL` and `FRAMX_GEN_EXTRA` are specific to the Ark adapter. Changing provider keeps the same local and daily counters. Check the provider's terms and pricing before sending any prompts or frames.
+**Limits** count per material folder and per day. Drafts count. framx refuses a request that a known Ark model cannot take before it sends anything.
 
-| Provider | Supported input and output |
+**Unanswered requests** stay counted, because the provider may have charged for them. For a shot on Ark, framx first looks for the task in Ark’s list and takes it over. If none appears within ten minutes, the seconds come back. A shot that takes longer than five minutes returns a task ID to fetch later.
+
+**Records.** Each result has a `.made.json` file with its prompt, model, input pictures and usage. The editor shows where material came from, and exports list what was generated.
+
+| Other provider | What it takes |
 | --- | --- |
-| `openai` | [Image API](https://developers.openai.com/api/docs/guides/image-generation) with a text prompt. Defaults to `gpt-image-2.5-flare`. Choose auto, square 1024, 1536×1024 or 1024×1536. Supports transparent PNG. |
-| `vertex` | Set `FRAMX_GEN_PROJECT` and use a Google Cloud access token in `FRAMX_GEN_API_KEY`. `FRAMX_GEN_REGION` defaults to `us-central1`. [Imagen](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/image/generate-images) takes a prompt and an aspect ratio as `size`. [Veo](https://docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-an-image) takes a prompt and optional PNG or JPEG first frame. Choose 16:9 or 9:16 and 4, 6 or 8 seconds. Use 8 seconds for 1080p. |
+| `openai` | A prompt, for the [Image API](https://developers.openai.com/api/docs/guides/image-generation). The default is `gpt-image-2.5-flare`. Sizes are auto, square 1024, 1536×1024 and 1024×1536. |
+| `vertex` | An access token as the key, and `FRAMX_GEN_PROJECT`. `FRAMX_GEN_REGION` defaults to `us-central1`. [Imagen](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/image/generate-images) takes a prompt and a shape. [Veo](https://docs.cloud.google.com/gemini/platform/models/video/generate-videos-from-an-image) takes a prompt and an optional first frame, in 16:9 or 9:16, for 4, 6 or 8 seconds. 1080p needs 8. The defaults are `imagen-4.0-generate-001` and `veo-3.1-generate-001`. |
 
-The Vertex defaults are `imagen-4.0-generate-001` and `veo-3.1-generate-001`. To resume a submitted shot, keep the same folder, project and region. Pass the full operation name to `--task`. An interrupted submission without an operation name stays counted. Reconcile it with the provider before making further requests. The OpenAI and Vertex adapters have offline contract tests only.
-
-framx knows what each current Ark picture and video model takes, such as the number of references, the sizes, lengths and resolutions, and drafts. It refuses a request the model cannot take before counting or sending anything. A model it does not know gets the request as asked, with a note that framx could not check it.
-
-The limits count pictures and video seconds per material folder and per day. Draft seconds count toward the same allowance. A shot still running after five minutes returns a task ID to fetch later. Draft-based final shots on Ark use 1080p or 4K. Drafts are made without sound, because no test has yet shown that a final shot keeps a draft’s sound.
-
-Ark offers no way to send a request twice safely, so a shot request that gets no reply stays counted. Before framx sends another shot for that folder, it looks in Ark’s free task list for a task it did not start, from around that time and with the same length, resolution, sound and shape (for a final shot, made from the same draft). It takes over a single match and names several for the agent to choose from. If none appears within ten minutes, the seconds come back. A picture request that gets no reply also stays counted, since Ark may have charged for it.
-
-Generated assets go in the clip’s material folder. Each has a `.made.json` record with its prompt, model, input pictures and their roles, usage and terms, and for a shot whether it has sound. The editor displays provenance and exports list AI-generated material. Proposal-only runs in the app have generation disabled. [Generation benchmark](../eval/runs/EDITING.md#with-a-generator-for-pictures-and-shots)
+Before you switch, replace the key and clear the model, URL and options, or the old key goes to the new provider. Read its terms and prices first. Ark is tested with real requests. The other two are tested offline only. [Generation benchmark](../eval/runs/EDITING.md#with-a-generator-for-pictures-and-shots)
 
 ### Narration
 
@@ -172,10 +142,9 @@ Generated assets go in the clip’s material folder. Each has a `.made.json` rec
 framx narrate 'The first line. Then a pause.' voice.wav
 ```
 
-The default voice runs on macOS with `say`. The WAV and `voice.wav.made.json` include the audio and a local record with voice, model, sentence times and script. Keep the record with your assets. Disclose synthetic speech on delivery.
+This uses a voice of your Mac. `voice.wav.made.json` records the voice, the script and the time of each sentence. Tell your audience when a voice is synthetic.
 
-- For [Piper](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md), point `FRAMX_VOICE_MODEL` to an installed `.onnx` file with its adjacent `.onnx.json`. Select `--provider piper` or set `FRAMX_VOICE_PROVIDER=piper`. Set `FRAMX_PIPER_BIN` if the command is outside your PATH. Use `--voice` for a numeric speaker ID. framx downloads nothing.
-- [ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/convert) charges for speech and receives each sentence. Configure `FRAMX_VOICE_PROVIDER=elevenlabs`, `FRAMX_VOICE_API_KEY` and `FRAMX_VOICE_ID`. The model defaults to `eleven_multilingual_v2`. Select `--provider elevenlabs` or MCP `provider="elevenlabs"` on the specific request. Other requests stay local.
-- The cloud ledger reserves the characters of the whole script first. Unsent lines and known rejections return to the allowance. An ambiguous timeout keeps the attempted line counted. The provider determines the actual cost. Inspect usage before retrying.
+- **[Piper](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md)** runs locally. Point `FRAMX_VOICE_MODEL` to an `.onnx` file with its `.onnx.json`, and add `--provider piper`. `FRAMX_PIPER_BIN` names the program if it is not on your PATH.
+- **[ElevenLabs](https://elevenlabs.io/docs/api-reference/text-to-speech/convert)** receives each sentence and charges for it. Set `FRAMX_VOICE_PROVIDER=elevenlabs`, `FRAMX_VOICE_API_KEY` and `FRAMX_VOICE_ID`, and add `--provider elevenlabs` to the request. The characters count toward `FRAMX_GEN_LIMIT`.
 
-macOS narration was tested on a local machine. Tests for Piper and ElevenLabs use a simulated command and intercepted HTTP replies respectively.
+The Mac voices are tested on a real machine, Piper and ElevenLabs with simulated replies.

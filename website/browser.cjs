@@ -13,8 +13,12 @@ const server = http.createServer((req, res) => {
     res.writeHead(404).end();
     return;
   }
-  res.writeHead(200, {"Content-Type": mime[path.extname(file)]});
-  fs.createReadStream(file).pipe(res);
+  // Seeking needs byte ranges, which GitHub Pages serves too.
+  const size = fs.statSync(file).size, range = /bytes=(\d+)-(\d*)/.exec(req.headers.range || "");
+  const start = range ? +range[1] : 0, end = range && range[2] ? +range[2] : size-1;
+  res.writeHead(range ? 206 : 200, {"Content-Type":mime[path.extname(file)], "Accept-Ranges":"bytes", "Content-Length":end-start+1,
+    ...(range && {"Content-Range":`bytes ${start}-${end}/${size}`})});
+  fs.createReadStream(file, {start,end}).pipe(res);
 });
 
 async function test(browser, origin) {
@@ -44,7 +48,7 @@ async function test(browser, origin) {
       }
       for (const width of [1440,1024,768,390,320]) {
         await page.setViewportSize({width,height:810});
-        const overflow = await page.evaluate(() => [...document.querySelectorAll("html,main,article,section,pre,td,.bar,.tasks a")]
+        const overflow = await page.evaluate(() => [...document.querySelectorAll("html,main,article,section,td,.bar,.requests a,.demo")]
           .filter(n => n.clientWidth && n.scrollWidth > n.clientWidth + 1).map(n => n.tagName));
         assert.deepEqual(overflow, [], url+" at "+width);
       }
@@ -53,10 +57,14 @@ async function test(browser, origin) {
   console.log(slugs.length*2 + " pages checked at five widths.");
 
   for (const lang of ["en","zh"]) {
+    // A tab of its own, since open videos hold connections and Chrome allows six to one server.
+    const page = await browser.newPage({ reducedMotion:"reduce" });
+    page.setDefaultTimeout(5000);
+    page.on("pageerror", e => errors.push(e.message));
     await page.goto(root+lang+"/#examples");
     const videos = page.locator(".examples video");
     assert.equal(await videos.count(),6);
-    assert.ok(await videos.evaluateAll(nodes => nodes.every(v=>v.paused && v.controls && v.preload==="none")));
+    assert.ok(await videos.evaluateAll(nodes => nodes.every(v=>v.paused && !v.controls && v.preload==="none")));
     for (const [i,d] of [6,110/24,7,6,6,5].entries()) {
       const video=videos.nth(i);
       await video.scrollIntoViewIfNeeded();
@@ -65,14 +73,31 @@ async function test(browser, origin) {
         image.src=v.poster;
         await image.decode();
         v.muted=true;
-        await v.play();
-        return v.duration;
+        v.nextElementSibling.click();
+        while (v.readyState < 3) await new Promise(r=>setTimeout(r,50));
+        return v.controls && document.activeElement===v && v.duration;
       });
       assert.ok(Math.abs(length-d)<.001);
       assert.equal(await videos.evaluateAll(nodes=>nodes.filter(v=>!v.paused).length),1);
     }
     await videos.last().evaluate(v=>v.pause());
-    assert.ok((await page.locator("#afterglow a").getAttribute("href")).endsWith("drift.mp4"));
+    // The revision takes over at the same moment, with its own title and the same tracks.
+    const demo = page.locator(".demo"), shown = demo.locator("video:not([hidden])");
+    await demo.scrollIntoViewIfNeeded();
+    await demo.locator("video").evaluateAll(nodes=>nodes.forEach(v=>v.muted=true));
+    assert.equal(await shown.getAttribute("data-cut"),"afterglow");
+    await demo.locator("input[type=range]").evaluate(n=>{n.value=3.6;n.dispatchEvent(new Event("input",{bubbles:true}));});
+    await demo.locator(".play").click();
+    await page.waitForFunction(()=>document.querySelector('.demo [data-cut=afterglow]').currentTime>3.7);
+    await demo.locator("label").nth(1).click();
+    await page.waitForFunction(()=>{ const v=document.querySelector('.demo [data-cut=drift]'); return !v.hidden && !v.paused && v.currentTime>3.8; });
+    assert.equal(await demo.locator(".title span:visible").textContent(),"Drift");
+    assert.equal(await demo.locator("video").evaluateAll(nodes=>nodes.filter(v=>!v.paused).length),1);
+    await page.waitForFunction(()=>parseFloat(document.querySelector(".demo").style.getPropertyValue("--at"))>63);
+    await demo.locator(".play").click();
+    assert.ok(await shown.evaluate(v=>v.paused));
+    await demo.locator("[name=cut]").nth(1).press("ArrowUp");
+    assert.equal(await shown.getAttribute("data-cut"),"afterglow");
     if (process.env.FRAMX_TEST_CAPTURE) {
       await page.goto(root+lang+"/#examples");
       await page.evaluate(()=>document.fonts.ready);
@@ -82,34 +107,36 @@ async function test(browser, origin) {
         await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/site-"+lang+"-"+width+".png"});
       }
     }
+    await page.close();
   }
   await page.setViewportSize({width:320,height:810});
   await page.goto(root+"zh/");
   const screen = page.locator(".screen a");
   const viewer = page.locator("#viewer");
   const thumbnail = screen.locator("img");
+  await thumbnail.scrollIntoViewIfNeeded();
   await thumbnail.evaluate(img => img.decode());
   const dimensions = await thumbnail.boundingBox();
   await thumbnail.tap({position:{x:Math.floor(dimensions.width*0.92), y:50}});
   await viewer.waitFor();
-  assert.ok((await viewer.locator("img").getAttribute("src")).endsWith("/shots-light.png"));
+  assert.ok((await viewer.locator("img").getAttribute("src")).endsWith("/editor-zh-light.png"));
   const viewport = viewer.locator(".viewport");
   assert.ok(await viewport.evaluate(el => el.scrollWidth > el.clientWidth && el.scrollLeft > 0.8 * (el.scrollWidth - el.clientWidth)));
   await page.locator("#zoom").tap();
   assert.ok(await viewport.evaluate(el => el.scrollWidth === el.clientWidth));
   await viewer.locator(".close").tap();
   await page.locator("#theme").tap();
-  await page.waitForFunction(() => document.querySelector(".screen img").currentSrc.endsWith("/shots.png"));
+  await page.waitForFunction(() => document.querySelector(".screen img").currentSrc.endsWith("/editor-zh.png"));
   await screen.press("Enter");
-  assert.ok((await viewer.locator("img").getAttribute("src")).endsWith("/shots.png"));
+  assert.ok((await viewer.locator("img").getAttribute("src")).endsWith("/editor-zh.png"));
   await page.keyboard.press("Escape");
   assert.ok(await screen.evaluate(el => el === document.activeElement));
   await page.locator("#theme").tap();
 
-  await page.goto(root+"zh/create/#preview");
+  await page.locator(".demo .scrub").evaluate(n => n.scrollIntoView({block:"center"}));
   const start = await page.evaluate(() => scrollY);
   const cdp = await page.context().newCDPSession(page);
-  const box = await page.locator("#seek").boundingBox();
+  const box = await page.locator(".demo input[type=range]").boundingBox();
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   for (let dy = 0; dy <= 150; dy += 15) {
     await cdp.send("Input.dispatchTouchEvent", {
@@ -184,19 +211,16 @@ async function test(browser, origin) {
     await page.waitForURL(root+lang+"/commands/#cmd-"+name);
     await page.setViewportSize({width:320,height:620});
   }
-  await page.goto(root+"en/create/#preview");
-  await page.locator("#play").click();
-  await page.waitForFunction(() => document.querySelector("#seek").valueAsNumber > 4.1);
-  await page.locator("#play").click();
-  await page.locator("#seek").press("End");
-  assert.equal(await page.locator("output").textContent(),"00:12");
+  await page.goto(root+"en/quickstart/#chat");
+  await page.locator(".ask button").first().click();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await page.locator(".ask p").first().textContent());
   await page.goto(root);
   await page.waitForURL(root+"en/");
   await page.keyboard.press("Control+k");
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("#search").isVisible(),false);
   assert.deepEqual(errors, []);
-  console.log("Navigation, theme, language, keyboard search, clipboard, screenshots and player passed.");
+  console.log("Navigation, theme, language, keyboard search, clipboard, screenshots, requests and the revision demo passed.");
 }
 
 (async () => {

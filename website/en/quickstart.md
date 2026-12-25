@@ -1,12 +1,10 @@
 # Quickstart
 
-On an Apple silicon Mac you can edit a sample, trim your own footage or ask an agent like Claude Code or Codex to cut a talk.
+Make a first cut in a few minutes, with the sample or with a video of your own.
 
 ## Install framx {#install}
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/), Python 3.12 or later and the Xcode Command Line Tools. To install the command line tools, run `xcode-select --install`.
-
-For an existing PyPI installation managed by uv, replace the first command with `uv tool upgrade framx`.
+You need a Mac with Apple silicon, [uv](https://docs.astral.sh/uv/getting-started/installation/) and the Xcode Command Line Tools. If the tools are missing, run `xcode-select --install`. Then open an empty folder in a terminal.
 
 ```bash
 uv tool install framx
@@ -14,48 +12,41 @@ framx init
 framx sample
 ```
 
-`init` registers framx with installed agents. To see the changes first, run `framx init --dry-run`. To use framx in chat, start a new agent session after registration. [Check the connection](../agents/#connect) if your agent is missing.
+- `framx init` connects the agents installed on this Mac. Add `--dry-run` to see what it would change.
+- `framx sample` copies a 12-second product video to `Speaker.mp4`.
 
-The sample command copies `Speaker.mp4` into the current folder. It needs version 0.10.0 or later. Run `framx doctor` to check the installation or `framx app` to open the editor.
+To update later, run `uv tool upgrade framx`, then `framx init` again so that your agents read the new instructions.
 
-## Start in chat {#chat}
+## Ask for a cut {#chat}
 
-Start a new chat in that folder and try the sample.
+Start a new chat in the same folder. A chat that was already open does not have framx yet.
 
 > Turn Speaker.mp4 into an eight-second product teaser with the original music and the words “Mono M01” on the last two seconds, saved as Teaser.mp4.
 
-For your own recording, give your agent a local path and ask for the video. If your host needs a hint, start with `$framx` in Codex.
+Then change one thing, in this chat or in a new one.
+
+> In Teaser.mp4, change the closing words to “Take it anywhere” and keep the rest.
+
+framx opens the saved edit, so the shots and the sound stay as they are. Keep the original footage where it is.
+
+For your own recording, give the path, say what to keep and how long it may be.
 
 > From /Users/me/Movies/talk.mp4, keep the rule for meetings and the example that proves it. Under 15 seconds, natural pace, with captions.
 
-Then ask “Add a small title that says One rule in the top left for the first two seconds. Keep the sound and subtitles. Save it as Rule.mp4.”
-
-In a new chat on the same Mac, give the agent the path to Rule.mp4. Try “Change One rule to Meeting notes and send me [a square and a vertical version](../export/#versions).” Keep the original footage and saved edit in place so the title can reopen as text. You can also [edit in the terminal](../commands/#direct).
+If Codex does not pick framx by itself, start the request with `$framx`. If the tools are missing, [check the connection](../agents/#connect).
 
 ## Try it without an agent {#local}
 
-On first launch, choose **Edit sample**. Open **Shots** to rearrange four shots and play the result. For your own recording choose **New clip → Choose a file… → Quick cut**. Set the range with I and O, split with S and use **Create cut** to save an editable movie.
+Run `framx app` and choose **Edit sample**. Rearrange the four shots, change the title and save. The original stays as it was.
 
-For a talk, open **Select by text**. Transcribe locally or use the existing transcript. Find a phrase and use Enter or Shift+Enter to step through matches in the transcript. Click a line to hear it and press **+** to keep it. Shift-click to add a range. Use **Play selection** to check the order, then **Use selection** to adjust the edges. Captions include an SRT file. **Copy for agent** hands the current selection to a chat you choose.
+For a video of your own, choose **New clip**, add the file and open **Quick cut**. [Cut by time or by sentence](../cut/#quick).
 
-To cut out a retake, switch **Keep** to **Remove**, mark the lines and choose **Play joins**. **Remove selection** replaces your ranges with the rest of the original recording. Use Undo to go back.
+## Let the app run the agent {#app}
 
-Without footage, use **Motion title** in the composer. Set the title and play the preview. [Try the same title in a timeline](../timeline/#motion).
-
-## Choose a recording {#source}
-
-Before your first run, check **Settings → Agents**. New installations use **Agent permissions**. Actions requiring approval are blocked in unattended runs. **Full access** allows unattended tool calls. Upgrading preserves a saved choice. [Choose a model and reasoning effort](../agents/#model) for new runs.
-
-Choose a file on Home or in **New clip**. Describe what you want. To change the defaults, open **Edit options** and choose **What is said**, **45 s** and **9:16**. If you have an idea but no footage, [start from a description](../create/) instead.
-
-## Make the clip {#brief}
-
-In **What should the clip say?**, tell the agent which idea to keep. For example, for a talk about meetings, try this.
+1. In **New clip**, choose a file and write what to keep. Name the first line if you know it.
+2. Open **Edit options** to set the length, the shape and the agent.
+3. Choose **Make the clip**. The first recording with speech downloads a speech model of about 1.6 GB.
 
 > Start with the cost of the Monday meeting. Keep the example where the team replaced it with a written update. Cut the introductions and add captions.
 
-Choose your agent and click **Make the clip**. The first transcription downloads a speech model of about 1.6 GB. Later edits can reuse the index.
-
-## Find the result {#result}
-
-Open **Library → Recent clips** and click the thumbnail to edit. Choose **Review** for a quick preview. By default, the movie is in `~/Movies/framx`. In **Checks**, select any flagged time and play it in context. You can [change the cut or ask for a revision](../review/) before sharing it.
+New clips appear in **Library** and in `~/Movies/framx`. Before the first run, check what the agent may do under [tool access](../agents/#access).

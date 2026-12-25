@@ -1,14 +1,13 @@
 {% macro screenshot(name, alt, caption) %}
   {% set src = prefix ~ 'assets/' ~ name ~ '.png' %}
   {% set size = screens[name] %}
-  <figure class="screen screen-{{ name }}">
+  <figure class="screen screen-{{ name|replace('-zh','') }}">
     <a href="{{ src }}">
       <picture>
-        {% if name in ('editor', 'shots') %}
+        {% if name ~ '-light' in screens %}
         <source data-light media="(prefers-color-scheme: light)" srcset="{{ prefix }}assets/{{ name }}-light.png">
         {% endif %}
-        <img src="{{ src }}" alt="{{ alt }}" width="{{ size[0] }}" height="{{ size[1] }}"
-             {% if home %}fetchpriority="high"{% else %}loading="lazy"{% endif %}>
+        <img src="{{ src }}" alt="{{ alt }}" width="{{ size[0] }}" height="{{ size[1] }}" loading="lazy">
       </picture>
       <span class="caption">{{ caption }}<span>{{ icon('expand') }}{{ tr('Enlarge','放大') }}</span></span>
     </a>
@@ -17,13 +16,13 @@
 
 {% macro guide_screen(slug, anchor) %}
   {% if (slug, anchor) == ('create', 'idea') %}
-    {{ screenshot('new-clip',
+    {{ screenshot(tr('new-clip','new-clip-zh'),
         tr('Edit options for a 12-second scene with a request to see the plan first.', '展开剪辑选项，片长为 12 秒，已勾选先看方案。'),
         tr('Ask for a plan before the first render.', '勾选后，先看方案，再决定怎么拍。')) }}
   {% elif (slug, anchor) == ('create', 'prompts') %}
     {{ screenshot(tr('video-prompts', 'video-prompts-zh'),
         tr('Previewing a street lighting idea in three steps over 12 seconds.', '预览一条街景拍法，看看怎样在 12 秒里跟着一道光移动。'),
-        tr('Use the last check to inspect the reflection.', '看片时检查倒影的方向，确认光源和反光对得上。')) }}
+        tr('Each idea ends with something to check in the finished shot.', '每条拍法都会提醒你看片时留意什么。')) }}
   {% elif (slug, anchor) == ('agents', 'model') %}
     {{ screenshot('agent-settings',
         tr('Agent status with Codex expanded. Model and Reasoning effort appear side by side.', '展开 Codex 后，左侧选模型，右侧选推理强度。'),
@@ -31,16 +30,14 @@
   {% elif (slug, anchor) == ('review', 'open') %}
     {{ screenshot('review-card',
         tr('Local review card showing a courtyard reflected in water and a pin at 3.3 seconds.', '本机审片卡显示雨后庭院的倒影，胶片条停在第 3.3 秒。'),
-        tr('Open the editor at 3.3 seconds.', '点 Open in editor，从第 3.3 秒接着看。')) }}
+        tr('The card opens the editor at the pinned moment.', '从卡片打开编辑器，会停在选中的那一刻。')) }}
+  {% elif (slug, anchor) == ('review', 'notes') %}
+    {{ screenshot(tr('shots','shots-zh'),
+        tr('A note on the last shot of the included sample. A ring marks the logo.', '在内置样片的最后一个镜头上写标注，圆圈标出了标志。'),
+        tr('Press M, click the detail and say what to change.', '按 M，点一下要改的地方，写下怎么改。')) }}
   {% elif (slug, anchor) == ('memory', 'evidence') %}
     {{ screenshot('memory',
         tr('Memory lists two example recordings behind a rule to open interviews on the main point.', '示例中，智能体根据两条访谈的审片记录，归纳出开场直奔主题的偏好。'),
-        tr('Expand “2 reviews” to see both sources.', '展开 2 reviews，就能看到两条依据。')) }}
-  {% elif (slug, anchor) == ('cut', 'music') %}
-    {{ screenshot('editor',
-        tr('A title selected over a blue jellyfish. The video, text and music each have their own track.', '在蓝色水母的画面上选中了标题，画面、文字和配乐各占一条轨道。'),
-        tr('Drag the title on the picture. The music stays in place.', '直接在画面上拖动标题，下方的配乐保持原位。')) }}
-  {% elif (slug, anchor) == ('create', 'preview') %}
-    {% include 'player.html' %}
+        tr('Expand “2 reviews” to see both sources.', '展开审片次数，就能看到两条依据。')) }}
   {% endif %}
 {% endmacro %}

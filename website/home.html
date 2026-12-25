@@ -1,31 +1,34 @@
-<section class="hero">
-  <div class="lead">
-    <div>
-      <h1>{{ tr("Make and edit video in chat","在对话里做视频、剪片") }}</h1>
-      <p>{{ tr("Give Codex or Claude Code a recording or an idea. Get a finished video in the same chat. Open the edit on your Mac to adjust a shot, fix a caption or mark a frame for the next change.", "把一段素材或一个想法交给 Codex 或 Claude Code，在同一个对话里拿到成片。想亲手改时，在 Mac 上打开时间线，调镜头、改字幕，或在画面上标出下一处修改。") }}</p>
-    </div>
-    <div class="actions"><a class="primary" href="{{ url('quickstart') }}">{{ tr("Quickstart","快速上手") }}{{ icon("right") }}</a>
-      <a href="{{ url('commands') }}">{{ tr("CLI & MCP","命令行与 MCP") }}</a></div>
+<section class="lead">
+  <h1>{{ tr("Make and edit video in chat","在对话里做视频、剪片") }}</h1>
+  <p>{{ tr("Give Codex or Claude Code a recording or an idea. You get a finished movie and the timeline behind it, so the next change can come from you or your agent.", "把素材或想法交给 Codex 或 Claude Code，拿到成片，也拿到背后的时间线。下一处修改，可以接着说，也可以自己动手。") }}</p>
+  <div class="actions">
+    <a class="primary" href="{{ url('quickstart') }}">{{ tr("Get started","快速上手") }}{{ icon("right") }}</a>
+    <div class="install"><pre><code class="language-bash">uv tool install framx</code></pre></div>
   </div>
-  {% include 'examples.html' %}
-  {{ screenshot('shots',
-      tr('Frame 259 of the included sample. A point on the logo marks the requested change.', '在内置样片的第 259 帧，标出要移动的标志。'),
-      tr('Press M and click on the picture to tell your agent what to change.', '按 M，在画面上点出位置，告诉智能体怎么改。')) }}
 </section>
-<h2>{{ tr("Editing guides","剪辑指南") }}</h2>
-<div class="tasks">
-{% for key, text in [
-  ('cut',tr('Trim a talk by clicking words in the transcript.', '对着文稿选句子，把一段访谈剪成短片。')),
-  ('create',tr('Turn an idea into shots, graphics or a 3D scene.', '从一句想法开始，选工具、做画面、配音乐。')),
-  ('review',tr('Compare two cuts and protect the soundtrack.', '对照两版成片，改画面时保留原来的声音。')),
-  ('memory',tr('Teach your agent which edits to repeat.', '让智能体记住你的剪辑习惯，查看依据或暂停使用。'))
+{% include 'demo.html' %}
+<h2>{{ tr("Ask in your own words","想怎么剪，直接说") }}</h2>
+<ul class="requests">
+{% for request, key, anchor in [
+  (tr('Keep the rule about meetings and what came of it. Under 15 seconds, with captions.', '留下开会那条规则和它的结果，15 秒以内，加字幕。'), 'quickstart', 'chat'),
+  (tr('Cut every um and uh, and the second take of the intro.', '把 um、uh 都剪掉，开场只留第一遍。'), 'cut', 'speech'),
+  (tr('Blur every face, and the address on screen.', '人脸都模糊掉，屏幕上的地址也遮住。'), 'cut', 'blur'),
+  (tr('Open with an animated title in lime and black.', '开头加一段黄绿配黑色的动态标题。'), 'create', 'motion'),
+  (tr('Give me a square and a vertical version.', '再给我方形和竖屏各一版。'), 'export', 'versions'),
+  (tr('What changed since the last version?', '跟上一版比，改了哪些地方？'), 'review', 'saved')
 ] %}
-  <a href="{{ url(key) }}">{{ icon(key) }}<div><h3>{{ pages[key].title }}</h3><p>{{ text }}</p></div>{{ icon("right") }}</a>
+  <li><a href="{{ url(key) }}#{{ anchor }}"><q>{{ request }}</q><span>{{ pages[key].title }}{{ icon("right") }}</span></a></li>
 {% endfor %}
-</div>
-<h2>{{ tr("Reference","常用参考") }}</h2>
+</ul>
+{% include 'examples.html' %}
+<h2>{{ tr("Take over by hand","随时自己动手") }}</h2>
+<p class="intro">{{ tr("Run framx app to open the same edit in Studio. Drag a title, trim a shot or press M to mark the spot your agent should fix.", "运行 framx app，在 Studio 里打开同一个工程。拖动标题、裁镜头，或按 M 标出要让智能体改的地方。") }}</p>
+{{ screenshot(tr('editor','editor-zh'),
+    tr('The included sample in Studio, with its wordmark selected on the picture and on track T1.', '在 Studio 里打开内置样片，画面和 T1 轨道上都选中了文字标志。'),
+    tr('The sample that comes with framx.', '随 framx 附带的样片。')) }}
+<h2>{{ tr("Look something up","查资料") }}</h2>
 <div class="links">
-{% for key in ['commands','timeline','export','help'] %}
-<a href="{{ url(key) }}">{{ icon(key) }}{{ pages[key].title }}{{ icon('right') }}</a>
+{% for key in ['commands','timeline','privacy','help'] %}
+<a href="{{ url(key) }}">{{ pages[key].title }}{{ icon('right') }}</a>
 {% endfor %}
 </div>

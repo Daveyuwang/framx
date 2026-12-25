@@ -1,61 +1,64 @@
 # Review and revise
 
-Check the rendered movie, ask for a focused change and compare the result before it replaces your cut.
+Watch the cut, point at what is wrong, and see what changed before you accept it.
 
-## Open at a specific moment {#open}
+## Open a cut {#open}
 
-Choose **Review** in **Library**, or open the card in a chat that supports MCP Apps. The local card previews the rendered movie. Chat cards show sampled frames.
+Ask your agent to open the review, choose **Review** in **Library**, or run `framx review clip.mp4`. Some chats show a review card with frames from the movie.
 
-1. Click the filmstrip or a timestamped finding to pin a moment. Click the same finding again to clear it.
-2. Choose **Open in editor**. With the filmstrip focused, the arrow keys step between samples, Enter opens the editor and Escape clears the pin.
-3. If you closed the editor, open it again from the card. If your browser opens a second tab, it shows the same unsaved changes. Continue in one of them. [Use the fallback link](../help/#browser) if no window appears.
-
-## Change the shot order {#shots}
-
-Switch from **Timeline** to **Shots**. Drag a shot or use Option with the arrow keys. Tiles show the saved movie. Use **Preview changes** to see the draft. Choose **Ask** to attach a shot’s position and time. To continue in another chat, save first, then choose **Copy for agent**. Paste only into a trusted chat because the text includes local paths.
+Click the filmstrip or a problem to pin a moment, then choose **Open in editor**. If nothing opens, [use the link](../help/#browser).
 
 ## Mark a detail {#notes}
 
-Open a saved cut and choose **Note** or press **M**. Step to a frame, click a detail or leave the whole frame selected. Describe the change and choose **Attach note**. Click the note in **Assistant** to adjust it. You can add up to eight before choosing **Send** or **Copy for agent**. Unsent notes stay in this editor tab. After saving another version, mark the new frame.
+1. Pause where something is wrong and press `M`.
+2. Click the detail, or leave the whole frame selected.
+3. Say what to change and choose **Attach note**.
 
-To check a requested move in chat, the agent can give `diff_video` a `move_region` rule. It reports the shift in pixels for a distinctive area on a selected frame. Repeated marks or a change in scale can make the measurement inconclusive.
+You can collect up to eight notes in **Assistant**. **Send** gives them to the agent in the app. **Copy for agent** puts them on the clipboard for a chat you trust, because they include file paths.
 
-## Compare two saved versions {#saved}
+## Change it yourself {#edit}
 
-Open a revision saved as a new movie or a size from **Video versions**. Choose **Compare**. Expand the changes for the measured intervals and protection results. Use **Compare frames** to step through both files together. Drag the divider in **Split view** when the shapes match. To ask in chat, give the agent the later movie and ask what changed. `prepare_edit` verifies both files before returning the saved comparison.
+- **Order.** Switch **Timeline** to **Shots** and drag a shot.
+- **Timing.** Drag the edge of a clip, or type the times in **Inspector**.
+- **Picture.** Drag a title or a picture, and drag a corner to resize it.
+- **Sound.** Set the level, the fade-out and how far music drops under speech.
 
-## Check a flagged cut {#checks}
+**Preview changes** plays the draft, and **Save and render** updates the movie. Unsaved changes are kept when you close the page. If shots moved and titles stayed behind, choose **Move with the shots**.
 
-In **Checks**, select a timestamp and play the surrounding seconds. Listen for clipped words and compare the captions with the speaker. Correct the word or adjust the cut, then choose **Save and check**.
+**Inspector → Earlier versions** lists the last 20 saves and what each one changed.
 
-**NOT READY** means there are unresolved findings. Only you can accept an eligible exception. Some issues, including missing frames or incorrect captions, require a fix. A passing check can still miss a name or a subtle change in the picture.
+## Protect what is right {#protect}
 
-## Review the visuals {#self-review}
+Before you ask for a change in **Assistant**, open **Protect**.
 
-**Use the original brief.** For one visual clip up to 20 seconds, select **Review the first cut against my brief** in **New clip**. Choose Codex or Claude Code and make the clip. You can watch it right away. If a local preview shows a possible improvement, your agent gets the brief and sample frames in one call.
-
-For example, a film called *Snowfall* may open with a small title over the subject. The review can try larger type in an open part of the frame and let the picture take over after a few seconds. Check that the name stays readable and the subject stays in view.
-
-**Ask about a cut or change it.** In **Assistant**, ask “Does the title spoil the reveal?” for feedback or say “Move the title to the last second” for an edit. To check the result against your initial request, ask the agent to compare it with the original brief and suggest a fix if needed. Codex and Claude Code can [review sampled frames](../privacy/#agent) in up to two extra calls.
-
-**Decide what to keep.** A requested edit opens for comparison. For an automatic first-cut suggestion, open **Compare cuts** in Assistant. Click the **Original** and **Result** timestamps to inspect the frames. Use **Play A/B** to watch the change, then **Keep original** or **Use this cut**. The background suggestion expires after 30 minutes.
-
-Use a full-quality framx MP4 or its current draft. Samples can miss a flash or a clipped word. Watch the full video with sound and run **Checks** before delivery.
-
-## Keep part of the edit unchanged {#protect}
-
-In **Assistant**, open **Protect** before sending your request.
-
-| Request | Select |
+| Request | Choose |
 | --- | --- |
-| Remove the hiss without changing the image. | **Keep the picture** |
-| Zoom in on the last reflection and keep the original sound. | **Keep the audio mix** |
-| Also allow shortening the beginning or end. | **Allow trims at either end** to check the retained portion. |
+| Remove the hiss, leave the picture alone. | **Keep the picture** |
+| Zoom in on the last reflection, leave the sound alone. | **Keep the audio mix** |
+| The same, and it may get shorter. | Add **Allow cuts** |
 
-If you’ve already made changes, framx compares the proposal with a private render of your draft.
+In chat, say what to keep. Your agent can check it with [a rule](../commands/#automate).
 
 ## Compare and accept {#compare}
 
-Switch between **Before** and **After** to check the same moment. If highlights are available, **Play A/B** plays both versions in sequence. Use **Full video** to catch changes outside the excerpts.
+A proposed change opens beside the current cut. Switch between **Before** and **After**, or choose **Play A/B** to hear both. **Full video** shows what the excerpts leave out.
 
-Choose **Use this cut** to accept. If a protection fails or can’t be verified, acceptance is blocked. For an edit you requested, choose **Request a repair** to send the findings back. Closing the proposal preserves the draft and its undo history.
+**Use this cut** accepts it. If something protected changed, or framx cannot tell, that button stays off and **Request a repair** sends the findings back. If you close the comparison, your draft is unchanged.
+
+## Compare two saved movies {#saved}
+
+> What changed between Teaser.mp4 and Teaser-2.mp4?
+
+If one movie was made from the other, open the later one in Studio and choose **Compare**. **Compare frames** steps through both together, and **Split view** lets you drag across the picture.
+
+## Fix what the check found {#checks}
+
+**Checks** lists problems with their times. Select a time to play the seconds around it, fix the cause, then choose **Save and check**.
+
+Some findings are choices, such as a still picture under narration. Only you can accept those. Missing frames and wrong captions need a fix. A clean check can still miss a misspelled name, so watch the whole movie with sound.
+
+## Ask for a second look {#self-review}
+
+For a visual clip of up to 20 seconds, check **Review the first cut against my brief** in **New clip**. framx tries a few small changes to framing, timing or title on your Mac. If one looks better, it sends your brief and some frames to your agent, once. Open **Compare cuts** to decide.
+
+You can also ask in **Assistant**. “Does the title spoil the reveal?” gets an answer. “Move the title to the last second” gets an edit.

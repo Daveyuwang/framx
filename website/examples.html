@@ -15,15 +15,12 @@
       tr('Put Wide.mp4 and Close.mp4 side by side for five seconds, with the wide shot on the left.', '把 Wide.mp4 和 Close.mp4 并排放五秒，远景放左边。'))
   ] %}
   <figure id="{{ slug }}">
-    <video controls playsinline preload="none"{% if slug == 'cupola' %} loop{% endif %}
+    <div class="clip"><video controls playsinline preload="none"{% if slug == 'cupola' %} loop{% endif %}
       aria-labelledby="{{ slug }}-title" aria-describedby="{{ slug }}-request"
-      poster="{{ prefix }}examples/{{ slug }}.jpg" src="{{ prefix }}examples/{{ slug }}.mp4"></video>
+      poster="{{ prefix }}examples/{{ slug }}.jpg" src="{{ prefix }}examples/{{ slug }}.mp4"></video></div>
     <figcaption>
       <h3 id="{{ slug }}-title">{{ title }} <span>{{ duration }} {{ tr('s','秒') }}{% if slug == 'dawn' %}{{ tr(', silent preview','，静音预览') }}{% endif %}</span></h3>
       <p id="{{ slug }}-request">{{ request }}</p>
-      {% if slug == 'afterglow' %}
-      <a href="{{ prefix }}examples/drift.mp4">{{ tr("Watch the revision with “Drift” and the same music","看改成「Drift」的版本，配乐不变") }}</a>
-      {% endif %}
     </figcaption>
   </figure>
   {% endfor %}

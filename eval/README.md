@@ -4,7 +4,7 @@
 
 ## Real three-turn comparisons
 
-[Codex with framx, ffmpeg-skill and no video skill](results/0.9.3/agents/README.md) is the latest comparison. **Codex alone did better than framx 0.9.3 and the skill**: it delivered 36 of 36 turns against 35 for each, and a median conversation took 135 seconds against 173 with framx. Version 0.10 has not been compared yet. The page reports delivery and blind preferences separately, including the pairs that still need human playback. It also covers installation, first calls and three creation tasks with video-shotcraft. Run `python -m eval.replay_agents` offline to check the counts and recompute the results.
+[Codex with framx, ffmpeg-skill and no video skill](results/0.9.3/agents/README.md) is the latest comparison. **Codex alone did better than framx 0.9.3 and the skill**: it delivered 36 of 36 turns against 35 for each, and a median conversation took 135 seconds against 173 with framx. Later versions have not been compared in full. The page reports delivery and blind preferences separately, including the pairs that still need human playback. It also covers installation, first calls and three creation tasks with video-shotcraft. Run `python -m eval.replay_agents` offline to check the counts and recompute the results.
 
 [Codex alone and with framx](codex_rounds/README.md) compares delivery quality, elapsed time and reported token use across an initial request, a revision and a new conversation. The user prompts never name the editor. Replay the published measurements locally or inspect the [evaluation rules](codex_rounds/protocol.md).
 
@@ -127,11 +127,11 @@ Sixty descriptions of shots in ten videos, written in English and in Chinese, co
 
 The [0.8.1 decision replay](results/0.8.1/README.md) checks repeated saves, reversals, conflicting evidence and purpose boundaries against 0.8.0 without a model.
 
-A simulated user reviewed 15 briefs in each of two task orders. Saved settings and rules requiring evidence from a second video cut total edit cost by 37% against no memory. A later three-order comparison measured a further 9% reduction with pinned references and revised prompts, concentrated in one order (*p* = 0.23). These runs measure the simulated user’s revision effort. [Evaluation script](simusers.py) · [Simulated preferences](preferences.json)
+A simulated user reviewed 15 briefs in each of two task orders. Saved settings and rules requiring evidence from a second video cut total edit cost by 37% against no memory. A later three-order comparison measured a further 9% reduction with pinned references and revised prompts, concentrated in one order (*p* = 0.23). These runs measure the simulated user’s revision effort. [Evaluation script](simusers.py) | [Simulated preferences](preferences.json)
 
 ## Renderer experiments
 
-Development measurements cover numbered image sequences, alpha blending, frame-range previews and the cost of revising the ending of a ten-minute edit. The engineering notes include input sizes, machine details, decoded-frame comparisons and timing tables. [Renderer experiments](../docs/renderer-notes.md) · [Sequence benchmark](sequence_bench.py) · [Preview benchmark](range_bench.py)
+Development measurements cover numbered image sequences, alpha blending, frame-range previews and the cost of revising the ending of a ten-minute edit. The engineering notes include input sizes, machine details, decoded-frame comparisons and timing tables. [Renderer experiments](../docs/renderer-notes.md) | [Sequence benchmark](sequence_bench.py) | [Preview benchmark](range_bench.py)
 
 ## Local review exercises
 

@@ -138,18 +138,16 @@ def build():
     for name in ("inter.woff2", "OFL-Inter.txt"):
         shutil.copyfile(APP / "ui" / name, OUT / "assets" / name)
     screens = {}
-    for name in ("shots", "shots-light", "editor", "editor-light", "review-card", "agent-settings",
-                 "new-clip", "video-prompts", "video-prompts-zh", "memory"):
-        source = HERE.parent / "docs" / f"{name}.png"
+    for source in sorted((HERE.parent / "docs").glob("*.png")):
         with source.open("rb") as image:
             # Read the PNG's intrinsic dimensions so the page can reserve space before loading.
             image.seek(16)
-            screens[name] = struct.unpack(">II", image.read(8))
+            screens[source.stem] = struct.unpack(">II", image.read(8))
         shutil.copyfile(source, OUT / "assets" / source.name)
     examples = HERE.parent / "docs" / "examples"
     (OUT / "examples").mkdir()
     for name in ("afterglow", "dawn", "night-watch", "studio", "cupola", "two-views", "drift"):
-        for ext in (["mp4"] if name == "drift" else ["jpg", "mp4"]):
+        for ext in ("jpg", "mp4"):
             shutil.copyfile(examples / f"{name}.{ext}", OUT / "examples" / f"{name}.{ext}")
     for lang, pages in books.items():
         def tr(en, zh):
