@@ -24,7 +24,7 @@ from pathlib import Path
 
 import yaml
 
-from . import skill
+from . import __version__, skill
 
 HARNESSES = ("claude", "codex", "opencode", "antigravity", "dsh", "generic")
 TIMEOUT = 1800  # seconds a tool call may take: indexing a long recording or checking a long clip takes minutes
@@ -295,26 +295,45 @@ def _section(text: str) -> tuple[int, int] | None:
     return sum(map(len, lines[:at])), sum(map(len, lines[:stop]))
 
 
-def _codex_skills(p: Plan, plugins=()):
-    """An enabled plugin may predate the task skill. Never write into the plugin cache."""
+def _codex_plugin(cfg: dict, plugins: list[str]) -> tuple[bool, list[str]]:
+    """Whether an enabled plugin has this framx's skills, and a note for each one whose copy differs. The plugin cache is
+    Codex's to write, so the note names Codex's own command: a Git marketplace updates its plugins when it is upgraded, a
+    local one when the plugin is added again."""
+    want, current, notes = skill.installation("codex"), False, []
+    exe = "codex" if shutil.which("codex") else shlex.quote(which("codex", *CODEX_APPS) or "codex")
     for key in plugins:
         market = key.partition("@")[2]
         if not re.fullmatch(r"[\w-][\w.-]*", market):
             continue
-        cache = codex_home() / "plugins" / "cache" / market / "framx"
-        try:
-            if any(path.read_bytes() == skill.TASK_FILE.read_bytes()
-                   for path in cache.glob(f"*/skills/{skill.TASK}/SKILL.md")):
-                p.notes.append(f"found {skill.TASK} in the plugin cache")
-                return
-        except OSError:
-            continue
+        copies = sorted((codex_home() / "plugins" / "cache" / market / "framx").glob("*/skills"))
+        if any(_holds(c, want) for c in copies):
+            current = True
+        elif copies:
+            source = ((cfg.get("marketplaces") or {}).get(market) or {}).get("source_type")
+            update = f"marketplace upgrade {market}" if source == "git" else f"add {key}"
+            notes.append(f"its instructions ({copies[-1].parent.name}) differ from this framx ({__version__}): "
+                         f"run `{exe} plugin {update}`")
+    return current, notes
+
+
+def _holds(folder: Path, files: dict[str, str]) -> bool:
+    """Whether a folder has every one of these files with the same text."""
+    try:
+        return all((folder / rel).read_text() == text for rel, text in files.items())
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
+def _codex_skills(p: Plan, plugin: bool = False):
+    """Codex offers its model the shared skills beside a plugin's, so shared ones already there are kept up to date too."""
+    shared = home() / ".agents" / "skills"
+    if plugin and not any((shared / name).exists() for name in ("framx", skill.TASK)):
+        p.notes.append(f"found {skill.TASK} in the plugin cache")
+        return
     before = len(p.changed)
-    p.skill(home() / ".agents" / "skills")
+    p.skill(shared)
     if len(p.changed) != before:
         p.notes.append(f"{'refresh' if p.dry else 'refreshed'} the shared skills for chat editing, including {skill.TASK}")
-        if p.status == "already" and plugins:
-            p.status = "updated"
     else:
         p.notes.append(f"found {skill.TASK} in the shared skills")
 
@@ -332,8 +351,10 @@ def codex(p: Plan, cmd: list[str]):
     server = (cfg.get("mcp_servers") or {}).get("framx")
     q = quoted
     if plugins:
-        p.notes.append("framx is registered through the Codex plugin")
-        _codex_skills(p, plugins)
+        current, behind = _codex_plugin(cfg, plugins)
+        p.notes += ["framx is registered through the Codex plugin", *behind]
+        _codex_skills(p, current)
+        p.status = "updated" if p.changed else "manual" if behind else "already"
         return
     if server:
         existing = [server.get("command"), *(server.get("args") or [])]
