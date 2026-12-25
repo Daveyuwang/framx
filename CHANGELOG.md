@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.0 (2026-12-25)
+
+- **Captions.** English captions break between phrases, such as after a comma or before “and” and “who”. They seldom part “the” from its noun or “we” from its verb now. In 600 sentences from real talks, interviews and commentary, 12% of the captions in a vertical video ended inside a phrase, down from 25%. In a wide video it was 3%, down from 17%. An edit that you saved earlier keeps its lines until you change its size or caption style.
+- **Titles.** A title of two lines on a background has one box behind both, in Studio too. Each line used to have its own, and where the two met it was darker.
+- **Changes to the sound.** New music or another level copies the picture as it is, also when shots have FFmpeg filters or the edit has a caption script of its own. The picture was encoded again before, and `codec="copy"` was refused.
+- **Edits stay open.** Agents no longer see the option that turns a saved edit into a flat file. They took it for a way to leave the movie alone.
+- **Caption style.** `caption_style` beside a whole timeline goes into it. It used to be refused.
+- **Agents.** The first page that an agent reads shows how to write what people ask for most, such as a name plate, a crossfade, music under a voice, blurred faces and switchable subtitles. In 24 recorded requests, agents went on to search framx’s documents 50 times. The page now has the words of 45 of those searches. It had those of 31.
+
+After you update, the next change to an edit with a two-line title on a background draws those parts once more.
+
 ## 0.10.6 (2026-12-24)
 
 - **Setup.** After an update, Codex could go on reading older instructions for framx, while `framx init` and `framx doctor` reported that everything was fine. `framx init` now updates the shared copy in every case. If framx's plugin in Codex has other instructions, both commands say so and show the command that updates it.

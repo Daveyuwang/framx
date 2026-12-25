@@ -49,9 +49,10 @@ class TestRevisionWorkflow(IsolatedTestCase):
         render.render_timeline(self.cut, self.movie)
         make_video(self.src, size="320x180", fps=24, tone_hz=790)
         self.assertIsNone(render.render_timeline(dict(self.cut, video=self.mute), self.movie)["reused"])
-        filtered = dict(self.cut, filters="hflip")
-        render.render_timeline(filtered, self.movie)
-        self.assertIsNone(render.render_timeline(dict(filtered, video=self.mute), self.movie)["reused"])
+        for chain, reused in (("hflip", "picture"), ("geq=lum=lum(X\\,Y):cb=128:cr=128", None)):  # one that framx knows, one it does not
+            filtered = dict(self.cut, filters=chain)
+            render.render_timeline(filtered, self.movie)
+            self.assertEqual(render.render_timeline(dict(filtered, video=self.mute), self.movie)["reused"], reused, chain)
 
     def test_missing_delivery_falls_back_to_a_full_render(self):
         render.render_timeline(self.cut, self.movie)

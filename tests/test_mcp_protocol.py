@@ -103,6 +103,7 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertEqual(got["skill"], task)
                 read_task = (await client.read_resource(task_uri)).contents[0].text
                 self.assertIn("(skill://framx/SKILL.md)", read_task)
+                self.assertIn(f"({task_uri})", (await client.read_resource("skill://framx/SKILL.md")).contents[0].text)
                 self.assertEqual(task["resources"], [{"uri": task_uri, "size": len(read_task.encode()),
                     "digest": f"sha256:{hashlib.sha256(read_task.encode()).hexdigest()}"}])
 
@@ -115,7 +116,8 @@ class TestMCPProtocol(IsolatedTestCase):
                 self.assertIn("framx://profile", uris)
                 self.assertIn("ui://framx/review-card.html", uris)
 
-                bundle = skill.bundle("generic", plugin=True)
+                # Its link to the other skill names that one's own address here.
+                bundle = {rel: text.replace(f"../{skill.TASK}/SKILL.md", task_uri) for rel, text in skill.bundle("generic", plugin=True).items()}
                 for meta in entry["resources"]:
                     uri = meta["uri"]
                     self.assertIn(uri, uris)

@@ -57,6 +57,7 @@ class Catalog(IsolatedTestCase):
             async with Client(server.mcp) as client:
                 shown = next(t for t in (await client.list_tools()).tools if t.name == "edit_video")
                 self.assertFalse(hidden & shown.input_schema["properties"].keys())
+                self.assertIn("flatten", hidden)  # agents that saw it lost the edit they meant to leave alone
                 reply = await client.call_tool("edit_video", {
                     "video": str(clip), "output": str(self.root / "a.mp4"), "dry_run": True, "pictures": False,
                     "stabilize": True, "look": {"contrast": 1.1}, "voice_clean": True})

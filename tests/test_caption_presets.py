@@ -76,6 +76,14 @@ class Presets(IsolatedTestCase):
         self.assertAlmostEqual(np.ptp(high["word-pop"]) / np.ptp(high["clean"]), 2, delta=.35)
         self.assertEqual(lines["word-pop"], lines["clean"])
 
+    def test_a_style_beside_a_whole_timeline_goes_into_it(self):
+        lines, look = [{"start": 0, "end": 1, "text": "Monday morning"}], {"preset": "bold-box", "size": 1.2}
+        headless.edit_video(self.out, timeline=self.base, subtitles=lines, caption_style=look, check="media")
+        self.assertEqual(review.record(self.out)["request"]["caption_style"], look)
+        with self.assertRaisesRegex(ValueError, "different caption styles"):
+            headless.edit_video(self.root / "two.mp4", timeline={**self.base, "caption_style": {"preset": "clean"}}, subtitles=lines, caption_style=look)
+        self.assertFalse((self.root / "two.mp4").exists())
+
     def test_a_word_too_brief_to_read_joins_the_next(self):
         row = [(2.767, 2.833, "going"), (2.833, 2.9, "to"), (2.9, 2.967, "be"), (2.967, 3.367, "collecting"), (3.367, 4.3, "data")]
         shown = [" ".join(w[2] for w in words) for *_, words in caption_presets.pop_events([row], 4.3, Fraction(30))]

@@ -11,7 +11,7 @@ from unittest import mock
 
 import numpy as np
 
-from framx import media, ocr, partial, recut, render, review, revision, timeline
+from framx import captioning, media, ocr, partial, recut, render, review, revision, timeline
 from tests.helpers import SessionTestCase, make_index, make_music, make_video, sample_words
 
 
@@ -328,11 +328,43 @@ class UpdateTests(SessionTestCase):
         soft = self.after(third, "soft.mp4", loudness=-22)
         self.assertEqual(changed(soft, self.after(soft, "fourth.mp4", replace_text=["Third", "Last"])), [[15, 45]])
 
+    def test_filters_and_a_caption_script_leave_the_picture_to_a_change_of_the_sound(self):
+        script = self.media_dir / "words.ass"
+        script.write_text("[Script Info]\nPlayResX: 320\nPlayResY: 180\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize\nStyle: Word,Arial,20\n\n"
+                          "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+                          "Dialogue: 0,0:00:00.20,0:00:01.00,Word,,0,0,0,,Hello\n")
+        shot = {"source": str(self.clip), "in": 0, "out": 3, "filters": "crop=iw/2:ih,scale=320:180,setsar=1"}
+        styled = {"captions": False, "caption_file": str(script), "filters": "eq=contrast=1.05", "video": [shot],
+                  "overlays": [{"image": str(self.logo), "box": [.1, .1, .3, .3], "filters": "pad=80:80:8:8:color=navy"}]}
+        first = self.edit("styled.mp4", timeline={**self.cut, **styled})[0]
+        for name, change in (("music", {"audio": self.music}), ("quiet", {"loudness": -20}), ("copied", {"audio": self.music, "codec": "copy"})):
+            with self.subTest(name):
+                self.assertEqual(self.after(first, f"{name}.mp4", **change)["reused"], "picture")
+        script.write_text(script.read_text().replace("Hello", "Hallo"))
+        self.assertIsNone(self.after(first, "script.mp4", loudness=-20)["reused"])
+
+    def test_a_filter_that_reads_a_file_or_a_clock_is_drawn_again(self):
+        for chain in (None, "", "crop=474:576:172:0,scale=1080:1312,setsar=1,pad=1080:1920:0:608", "eq=gamma=1.2,hqdn3d", "crop=iw/2:ih"):
+            self.assertTrue(recut.alone(chain), chain)
+        for chain in ("lut3d=/film.cube", "lut3d=film.cube", "curves=psfile=a.acv", "subtitles=a.srt", "drawtext=text='%{localtime}'", "movie=/a.png[l];[in][l]overlay",
+                      "random=30", "geq=random(1)*255", "eq=gamma=1.2,unknown=3"):
+            self.assertFalse(recut.alone(chain), chain)
+
     def test_a_file_that_was_replaced_since_shows(self):
         first, was = self.before(), self.logo.stat()
         self.paint("blue")
         os.utime(self.logo, ns=(was.st_atime_ns, was.st_mtime_ns))  # Finder keeps the date of the file it puts there
         self.assertIsNone(self.after(first, "after.mp4", audio=self.music)["reused"])
+
+    def test_an_edit_from_before_captions_broke_by_phrase_keeps_its_picture(self):
+        for captions in (True, False):
+            with self.subTest(captions=captions):
+                with mock.patch.object(captioning, "by_phrase", return_value=False):
+                    first = self.before(f"{captions}.mp4", captions=captions)
+                path = render.record_path(first["output"])
+                record = json.loads(path.read_text())
+                self.assertNotIn("phrased", record["timeline"])  # framx 0.10 did not know it
+                self.assertEqual(self.after(first, f"{captions}-music.mp4", audio=self.music)["reused"], "picture")
 
     def test_captions_stay_as_the_picture_shows_them(self):
         first = self.before()

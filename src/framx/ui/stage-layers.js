@@ -61,6 +61,8 @@ function drawTitle(node, item, patch) {
     fontFamily:'"'+face+'", "Arial CJK", sans-serif', textAlign:align === 0 ? "left" : align === 1 ? "right" : "",
     fontWeight:row.bold === false ? "normal":"bold", color:shown(row.color) || "white",
   });
+  node.classList.remove("block");
+  if (row.background) node.classList.toggle("block",content.getClientRects().length > 1); // inline text has a rectangle per row
 }
 function drawCaption(node, item, patch) {
   const { style, edge, size } = item, face = style.font || "Arial";
