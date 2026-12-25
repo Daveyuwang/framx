@@ -15,7 +15,7 @@ framx doctor
 framx app
 ```
 
-Update a PyPI install with `uv tool upgrade framx`. For the development version, use `uv tool install git+https://github.com/Daveyuwang/framx@main`. To run your checkout, install with `uv tool install .` from its root. Use `framx --version` to check which version you’re running.
+Update a PyPI install with `uv tool upgrade framx`, then run `framx init` to give your agents the new instructions. For the development version, use `uv tool install git+https://github.com/Daveyuwang/framx@main`. To run your checkout, install with `uv tool install .` from its root. Use `framx --version` to check which version you’re running.
 
 ### Try the current checkout
 
@@ -65,7 +65,7 @@ The installer backs up configs before editing, preserves custom registrations an
 
 Try “剪出访谈里最有用的建议，保留例子，15 秒内，加字幕” with a local file. The installed `create-and-edit-video-with-framx` skill covers ordinary video requests. `framx` covers explicit requests, the editor and project controls. Your host decides when to load a skill. In Codex use `$framx` to specify the route. If a session predates installation, the [CLI](agent-workflow.md) works immediately.
 
-In the source checkout, Codex can discover both skills from `.agents/skills`. If an older installation offers the same name, pick the entry from the checkout or invoke `$create-and-edit-video-with-framx` for an edit. To use framx from any folder, run `uv run framx init --harness codex --dry-run` in the checkout to inspect the changes. Run it without `--dry-run` to apply them. This also makes updated shared skills available if a registered plugin still carries the earlier single skill. It leaves the plugin cache alone.
+In the source checkout, Codex can discover both skills from `.agents/skills`. If an older installation offers the same name, pick the entry from the checkout or invoke `$create-and-edit-video-with-framx` for an edit. To use framx from any folder, run `uv run framx init --harness codex --dry-run` in the checkout to inspect the changes. Run it without `--dry-run` to apply them. Codex reads the shared skills beside the ones in a registered plugin. `init` updates the shared ones and tells you which command updates a plugin that differs. It leaves the plugin cache alone.
 
 Check `uv run framx doctor --json` for the launcher and `chat_editing`. A working local launcher and the skills or tools in an already open chat can differ. Start a new chat to refresh them. [Check discovery without starting a model turn](../eval/README.md#check-the-chat-workflow).
 
@@ -92,6 +92,8 @@ codex plugin add framx@framx
 ```
 
 Ask Codex to cut a video or open the framx app. Skill selection depends on the host and the request.
+
+A plugin has its own copy of the editing instructions, so update it when you update framx. In Claude Code, run `claude plugin marketplace update framx` and then `claude plugin update framx@framx`. In Codex, run `codex plugin marketplace upgrade framx`, or `codex plugin add framx@framx` if you added the marketplace from a local folder. `framx doctor` warns you when the plugin in Codex differs from framx.
 
 ### Manual MCP configuration
 

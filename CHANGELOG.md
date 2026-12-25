@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.6 (2026-12-24)
+
+- **Setup.** After an update, Codex could go on reading older instructions for framx, while `framx init` and `framx doctor` reported that everything was fine. `framx init` now updates the shared copy in every case. If framx's plugin in Codex has other instructions, both commands say so and show the command that updates it.
+
 ## 0.10.5 (2026-12-24)
 
 - **Name plates.** A name plate or a caption that is part of the footage stays whole when a single shot becomes vertical or square. The crop could cut it in two before. Whole films already kept theirs.

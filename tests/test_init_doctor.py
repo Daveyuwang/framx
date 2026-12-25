@@ -117,8 +117,32 @@ class TestInit(IsolatedTestCase):
         self.assertEqual(config.read_text(), text)
         self.assertEqual(legacy.read_text(), "legacy guide")
         again = init.run(["codex"])["harnesses"][0]
-        self.assertEqual(again["status"], "already")
-        self.assertFalse(again["changed"])
+        self.assertEqual((again["status"], again["changed"]), ("manual", []))  # the plugin's own copy is still the old one
+        self.assertIn("plugin add framx@framx`", " ".join(again["notes"]))
+        check = next(c for c in doctor.harnesses() if c["name"] == "harness codex")
+        self.assertIsNone(check["ok"])
+        self.assertIn("plugin add framx@framx`", check["detail"])
+
+    def test_every_copy_of_the_instructions_that_codex_reads_is_compared(self):
+        config = self.home / ".codex" / "config.toml"
+        config.parent.mkdir(exist_ok=True)
+        config.write_text('[marketplaces.framx]\nsource_type = "git"\n\n[plugins."framx@framx"]\nenabled = true\n')
+        cache, shared = config.parent / "plugins/cache/framx/framx/1.2.3/skills", self.home / ".agents" / "skills"
+        skill.install(cache, "codex")
+        skill.install(shared)
+        guide = "framx/references/timelines.md"  # the entry for video requests is the same in both versions
+        (shared / guide).write_text("an older guide")
+        done = init.run(["codex"])["harnesses"][0]
+        self.assertEqual((done["status"], done["changed"]), ("updated", [str(shared / guide)]))
+        self.assertEqual((shared / guide).read_text(), skill.reference("timelines"))
+        self.assertEqual(init.run(["codex"])["harnesses"][0]["status"], "already")
+
+        (cache / guide).write_text("an older guide")
+        left = init.run(["codex"])["harnesses"][0]
+        self.assertEqual((left["status"], left["changed"]), ("manual", []))
+        self.assertIn("(1.2.3)", " ".join(left["notes"]))
+        self.assertIn("plugin marketplace upgrade framx`", " ".join(left["notes"]))
+        self.assertEqual((cache / guide).read_text(), "an older guide")  # the cache is Codex's to write
 
     def test_shell_drift_never_runs_an_unrelated_binary_or_suggests_it_for_setup(self):
         other = self.home / "bin" / "framx"
