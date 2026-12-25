@@ -11,7 +11,7 @@ from unittest import mock
 
 import numpy as np
 
-from framx import media, ocr, partial, recut, render, review, revision, timeline
+from framx import captioning, media, ocr, partial, recut, render, review, revision, timeline
 from tests.helpers import SessionTestCase, make_index, make_music, make_video, sample_words
 
 
@@ -333,6 +333,16 @@ class UpdateTests(SessionTestCase):
         self.paint("blue")
         os.utime(self.logo, ns=(was.st_atime_ns, was.st_mtime_ns))  # Finder keeps the date of the file it puts there
         self.assertIsNone(self.after(first, "after.mp4", audio=self.music)["reused"])
+
+    def test_an_edit_from_before_captions_broke_by_phrase_keeps_its_picture(self):
+        for captions in (True, False):
+            with self.subTest(captions=captions):
+                with mock.patch.object(captioning, "by_phrase", return_value=False):
+                    first = self.before(f"{captions}.mp4", captions=captions)
+                path = render.record_path(first["output"])
+                record = json.loads(path.read_text())
+                self.assertNotIn("phrased", record["timeline"])  # framx 0.10 did not know it
+                self.assertEqual(self.after(first, f"{captions}-music.mp4", audio=self.music)["reused"], "picture")
 
     def test_captions_stay_as_the_picture_shows_them(self):
         first = self.before()

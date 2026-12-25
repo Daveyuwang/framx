@@ -348,7 +348,9 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
     remove drops them. Or use quotes, selection={"transcript":"ID","sentences":[3,6]} or base+version
     with replace. Use timeline for multiple sources. size WxH, 9:16, 16:9, 1:1 or 4:5.
     max_bytes caps the file. sidecars=none for movie only. dry_run plans. preview_times picks 1–6 output
-    times even in a plan. Auto checks media, sound and written cues. Full adds a slow editorial review. Inspect pictures."""
+    times even in a plan. Auto checks media, sound and written cues. Full adds a slow editorial review. Inspect pictures.
+    add_text={text,position,size,color,background,start,end,fade}. overlays={image or source,box:[left,top,width,height],start,end,fade,opacity}.
+    audio={source,under,duck,fade_in,fade_out}. caption_style={preset,size,position}."""
     from . import headless
     for field, path in (("output", output), ("video", video), ("base", base)):
         if path is not None and not Path(path).is_absolute():

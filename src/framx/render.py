@@ -2208,7 +2208,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         result["audition"] = audition_info
     had_srt = not private_record and previous_srt(out, prev, bool(lines))
     # every word as it plays, for captions the agent writes itself (caption_file); a proposal's is published with it
-    grouped = captioned[0] if n["captions"] is not False else captioning.caption_cues(n, speech, grouped=True, cancel=cancel)[0]
+    grouped = captioned[0] if n["captions"] is not False else \
+        captioning.caption_cues({**n, "phrased": captioning.by_phrase(n, before)}, speech, grouped=True, cancel=cancel)[0]
     for track in n.get("subtitle_tracks") or []:
         if track.get("source") == subtitle_tracks.SPEECH:
             track["lines"] = [list(line) for line in captioning.plain(grouped)]

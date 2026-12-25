@@ -801,14 +801,16 @@ def placed(segments: list) -> list[tuple[int, float, float, dict]]:
     return out
 
 
-def caption_rows(segments: list, max_chars=42, rows=1, keywords=(), written=False) -> list[tuple[float, float, list]]:
+def caption_rows(segments: list, max_chars=42, rows=1, keywords=(), written=False, phrased=False) -> list[tuple[float, float, list]]:
     """Caption cues in output time, each as (start, end, rows): a row is its words as (start, end, text, key) in
     output time, key when the word is one of `keywords`. A segment is (words, start, end, at, speed), as placed()
     takes; words in another language are left out. Cues break at sentence ends and pauses over 0.6 s; what lies
     between is split into captions of up to `rows` even rows of at most max_chars (cues_of). A cue stays up through
     a short pause until the next cue of its segment, so a slow speaker's lines do not blink off between phrases,
     and it never runs past its segment. A `written` segment is a line of the user's (caption_presets.time_lines): it
-    keeps its times, its punctuation and, where they fit, its own rows, and is split only when it does not fit."""
+    keeps its times, its punctuation and, where they fit, its own rows, and is split only when it does not fit. `phrased`
+    breaks English between phrases (phrases.py)."""
+    from . import phrases as phrasing
     phrases, by = [], {}  # (words, end of their segment in output time, segment number)
     pauses, ends, breaks_at = set(), set(), set()
     for k, ws, we, w in placed(segments):
@@ -835,6 +837,8 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=(), written=Fals
             close()
     tight = [n for n, (cur, _, _) in enumerate(phrases) if TIGHT.search(join(w[2] for w in cur))]
     bounds = dict(zip(tight, word_bounds([join(w[2] for w in phrases[n][0]) for n in tight])))
+    spaced = [n for n in range(len(phrases)) if n not in set(tight)] if phrased else []
+    kinds = dict(zip(spaced, phrasing.classes(tuple(join(w[2] for w in phrases[n][0]) for n in spaced)) or ()))
     cues = []
     for n, (cur, stop, k) in enumerate(phrases):
         marks, inside = keyed([w[2] for w in cur], keywords, bounds.get(n))
@@ -853,7 +857,9 @@ def caption_rows(segments: list, max_chars=42, rows=1, keywords=(), written=Fals
         cuts = [i for i in range(1, len(cur)) if (k, cur[i-1][0]) in ends and glued[i] < INSIDE]
         for a, b in zip([0, *cuts], [*cuts, len(cur)]):
             short = [i-a for i in breaks if a < i < b]
-            cues.extend((cue, stop, k) for cue in cues_of(marked[a:b], max_chars, glued[a:b], rows, short))
+            whole = {i - a for i in range(a + 1, b) if glued[i] >= INSIDE}
+            parted = kinds.get(n) and phrasing.captions(marked[a:b], max_chars, [0, *phrasing.costs(cur, kinds[n])[a + 1:b]], whole, rows)
+            cues.extend((cue, stop, k) for cue in parted or cues_of(marked[a:b], max_chars, glued[a:b], rows, short))
     cues.sort(key=lambda item: (item[0][0][0][0], item[2]))
     out = []
     for n, (cue, stop, k) in enumerate(cues):

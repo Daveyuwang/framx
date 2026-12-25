@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import caption_presets, edit, sound, spoken_words, timeline
+from . import caption_presets, edit, sound, spoken_words, subtitle_tracks, timeline
 from .media import fitted_size, font as font_widths, opening, probe
 
 FONTS = "/System/Library/Fonts/Supplemental"  # Arial is here on every macOS install
@@ -458,16 +458,21 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
         # Keep small counters open on a phone. A soft offset shadow carries the
         # contrast beyond the thin, opaque edge without swallowing the strokes.
         back = ass_colour(o["background"]) if boxed else "&H75000000"
-        styles.append(style(f"T{k}", size, ass_colour(o["color"]), o["bold"], size * .35 if boxed else max(1, size * .029),
-                            back, 3 if boxed else 1, 5, 0, shadow=0 if boxed else size * .038,
+        rows = title_rows(o, n)
+        block = boxed and len(rows) > 1  # one box behind all rows. Style 3 draws one for each, as wide as that row
+        styles.append(style(f"T{k}", size, ass_colour(o["color"]), o["bold"], 0 if block else size * .35 if boxed else max(1, size * .029),
+                            back, 4 if block else 3 if boxed else 1, 5, 0, shadow=size * .35 if block else 0 if boxed else size * .038,
                             line=back if boxed else "&H00000000"))
         x, align = text_anchor(o)
         y = text_y(o, n, box)
         intro, outro = (round(sec * 1000) for sec in timeline.overlay_fades(o))
         tags = f"\\an{align}\\pos({round(x * w)},{round(y * h)})" + (f"\\fad({intro},{outro})" if intro or outro else "") \
             + (f"\\alpha&H{round(255 * (1 - o['opacity'])):02X}&" if o["opacity"] < 1 else "")
+        if block and (intro or outro):  # libass leaves this box out of \fad
+            clear, long = f"{round(255 * (1 - o['opacity'])):02X}" if o["opacity"] < 1 else back[2:4], round(1000 * (o["end"] - o["start"]))
+            tags += (rf"\4a&HFF&\t(0,{intro},\4a&H{clear}&)" if intro else "") + (rf"\t({long - outro},{long},\4a&HFF&)" if outro else "")
         events.append(f"Dialogue: 2,{stamp(o['start'])},{stamp(o['end'])},T{k},,0,0,0,,{{{tags}}}"
-                      + ass_text("\n".join(title_rows(o, n))))
+                      + ass_text("\n".join(rows)))
     if not events:
         return None
     return "\n".join(["[Script Info]", "ScriptType: v4.00+", RGB, f"PlayResX: {w}", f"PlayResY: {h}", "WrapStyle: 0",
@@ -524,24 +529,40 @@ def caption_cues(n, speech, grouped=False, cancel=None) -> tuple[list, dict]:
         if not timeline.by_word(n):
             return [], look
         segments = [(words, words[0]["s"], words[-1]["e"], words[0]["s"], 1) for words in spoken_words.written_words(n, n["subtitles"])]
-        return edit.caption_rows(segments, look["max_chars"], rows=2, keywords=look["keywords"], written=True), look
+        return edit.caption_rows(segments, look["max_chars"], rows=2, keywords=look["keywords"], written=True,
+                                 phrased=n.get("phrased", False)), look
     if n.get("caption_words"):
         segments = [(n["caption_words"], 0, n["duration"], 0, 1)]
     else:
         segments = [(_caption_words(idx, a, b, speed, cancel), a, b, at, speed)
                     for _, _, idx, a, b, at, speed in spoken_words.played_through(speech, n)]
-    cues = edit.caption_rows(segments, look["max_chars"], rows=2, keywords=look["keywords"])
+    cues = edit.caption_rows(segments, look["max_chars"], rows=2, keywords=look["keywords"], phrased=n.get("phrased", False))
     # The last requested out-point can round down to a whole video frame. A sidecar must
     # finish inside the delivered movie, including at fractional frame rates.
     end = _last_ms(n)
     return [(s, min(e, end), rows) for s, e, rows in cues if s < end], look
 
 
+def _tracks_speech(n) -> bool:
+    return any(track.get("source") == subtitle_tracks.SPEECH for track in n.get("subtitle_tracks") or [])
+
+
+def by_phrase(n, before) -> bool:
+    """Whether English captions break between phrases (phrases.py). An edit that framx saved before it knew how keeps the lines its
+    user has seen, until the size or the look of its captions changes."""
+    was = before and before["timeline"]
+    return not (was and (before.get("cues") or _tracks_speech(was)) and not was.get("phrased")
+                and all(was.get(key) == n[key] for key in ("size", "caption_style")))
+
+
 def placed_captions(n, speech, before=None, report=None, cancel=None) -> tuple[list, dict]:
     """_caption_cues, and where the lines go that would cover text in the picture (n["caption_places"]). A movie saved before framx
     looked for such text keeps its captions in their place."""
     from . import screen_text
-    cues, look = caption_cues(n, speech, cancel=cancel)
+    phrased = by_phrase(n, before)
+    cues, look = caption_cues({**n, "phrased": phrased}, speech, cancel=cancel)
+    if phrased and (cues or _tracks_speech(n)):
+        n["phrased"] = True  # kept with the edit, for by_phrase
     was = before and before["timeline"]
     if (cues or n["subtitles"]) and not (was and "caption_places" not in was and (before.get("cues") or was.get("subtitles"))
                                          and all(was.get(key) == n[key] for key in ("size", "caption_style"))):

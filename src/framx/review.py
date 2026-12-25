@@ -964,6 +964,7 @@ def layout(out: str, body: dict, cancel=None) -> dict:
     n = timeline.normalize(tl)
     speech = spoken_words.speech_of(n) if n["captions"] is not False else []
     spoken_words.respell(speech, body.get("fixes") or [])
+    n["phrased"] = captioning.by_phrase(n, rec)
     cues, look = captioning.caption_cues(n, speech, cancel=cancel)
     block = captioning.caption_box(n, look, look["rows"]) if cues or n["subtitles"] else None
     overlays = []

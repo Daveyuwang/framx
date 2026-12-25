@@ -33,6 +33,11 @@ with tempfile.TemporaryDirectory() as root:
     still = Path(root)/"Still.mp4"
     headless.edit_video(still, timeline={"size":"640x360","video":[{"image":root+"/clear-30.png","duration":3,"background":"#803020","look":{"brightness":.1,"saturation":.5}}],"captions":False,
         "overlays":[{"image":root+"/solid-10.png","box":[.1,.1,.4,.4],"start":0,"end":3,"blend":"multiply"}]})
+    plates = Path(root)/"Plates.mp4"
+    headless.edit_video(plates, timeline={"size":"640x360","video":[{"image":root+"/grey.png","duration":3}],"captions":False,"overlays":[
+        {"text":"Ada Lovelace, Countess\\nAnalyst","position":"bottom-left","size":.09,"background":"#0F2A3FE6","start":0,"end":3},
+        {"text":"One\\nlonger second line","position":"center","size":.1,"background":"#F4EEDCE6","color":"#101620","start":0,"end":3},
+        {"text":"海边散步和日落\\n周日","position":"top-right","size":.09,"background":"#101620C8","start":0,"end":3}]})
     for k in range(100): # each picture names its number in seven dark or light fields
         bars = Image.new("L",(640,360),90)
         for b in range(7): bars.paste(235 if k>>b & 1 else 20,(40+80*b,120,120+80*b,240))
@@ -59,14 +64,14 @@ with tempfile.TemporaryDirectory() as root:
     headless.edit_video(fast, timeline={"fps":30,"captions":False,"video":[{"source":src,"in":1,"out":6,"speed":2}],
         "overlays":[{"source":src,"in":3,"box":[.6,.6,.4,.4],"start":.4,"end":2.4,"mute":True}]})
     server = app.App()
-    print(json.dumps([server.clip_url(path) for path in (photo,frames,still,cuts,moves,tall,mixes,fast)]))
+    print(json.dumps([server.clip_url(path) for path in (photo,frames,still,plates,cuts,moves,tall,mixes,fast)]))
     sys.stdin.read()
     server.server.shutdown()
 `], {stdio:["pipe","pipe","inherit"]});
 
 (async () => {
   const [raw] = await Promise.race([once(app.stdout,"data"),once(app,"exit").then(()=>{throw Error("App exited");})]);
-  const [photo, frames, still, cuts, moves, tall, mixes, fast] = JSON.parse(raw.toString());
+  const [photo, frames, still, plates, cuts, moves, tall, mixes, fast] = JSON.parse(raw.toString());
   const browser = await chromium.launch({channel:"chrome"});
   const errors = [];
   try {
@@ -86,6 +91,7 @@ with tempfile.TemporaryDirectory() as root:
       photo, // as light as in the movie, with the same words over it
       frames, // numbered pictures as a shot and over it, transparent ones too
       still, // a transparent picture over its background, with a look of its own, and one that darkens it
+      plates, // titles of two lines, each on one box
     })) {
       await page.goto(link);
       await page.locator(".tracks").waitFor();

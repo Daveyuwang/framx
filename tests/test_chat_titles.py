@@ -27,6 +27,26 @@ class TestChatTitles(IsolatedTestCase):
         self.out = self.root / "First.mp4"
         self.black = {"video": [{"color": "#000000", "duration": 2}], "size": "640x360"}
 
+    def test_a_title_of_two_lines_stands_on_one_box_that_fades_with_it(self):
+        def levels(text):
+            out = self.root / f"{len(text)}.mp4"
+            headless.edit_video(str(out), timeline={"video": [{"color": "#808080", "duration": 3}], "size": "640x360", "fps": 25,
+                                                    "overlays": [{"text": text, "position": "center", "size": .12, "background": "#000000C8",
+                                                                  "start": .4, "end": 2.4, "fade": [.4, .6]}]}, sidecars="none", check="media")
+            p = media.capture([media.ffmpeg(), "-v", "error", "-i", str(out), "-pix_fmt", "gray", "-f", "rawvideo", "-"], check=True)
+            return np.frombuffer(p.stdout, np.uint8).reshape(-1, 360, 640).astype(int)
+        two = levels("WWWWWW\nW")
+        y, x = np.where(abs(two[35] - two[0]) > 20)
+        box = two[:, y.min() + 3:y.max() - 2, x.min() + 3:x.max() - 2]
+        tall, wide = box.shape[1:]
+        self.assertLess(box[35, -tall // 3:, -wide // 4:].max(), 60)  # beside the short line too
+        shade = box[:, -8:, -8:].mean((1, 2))  # a corner without letters
+        one = levels("WWWWWW")
+        y, x = np.where(abs(one[35] - one[0]) > 20)
+        alone = one[:, y.min() + 3:y.min() + 9, x.min() + 3:x.min() + 9].mean((1, 2))
+        self.assertLess(abs(shade - alone).max(), 8)  # as the box of a single line fades
+        self.assertTrue(shade[9] > shade[14] > shade[19] + 20)
+
     def test_transparent_label_keeps_contrast_on_a_bright_picture(self):
         def script(bg):
             overlay = {"text":"Open", "position":"top", "size":36, "background":bg}

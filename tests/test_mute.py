@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from framx import capcheck, export, headless, review, sound, timeline
+from framx import capcheck, captioning, export, headless, review, sound, timeline
 from tests.helpers import SessionTestCase, make_index, make_music, make_recording
 
 
@@ -103,7 +103,8 @@ class TestMute(SessionTestCase):
             self.assertGreater(np.abs(was - bed)[inside].max(), .05)
 
     def test_a_full_check_takes_the_silence_and_the_words_still_in_the_captions_as_meant(self):
-        movie = self.edit("shown.mp4", video=str(self.talk), captions=True, cuts=[[.48, 9.68]], mute=["big shot", [5.5, 7.6]])[0]["output"]
+        with patch.object(captioning, "by_phrase", return_value=False):  # half of the first caption's words can still be heard
+            movie = self.edit("shown.mp4", video=str(self.talk), captions=True, cuts=[[.48, 9.68]], mute=["big shot", [5.5, 7.6]])[0]["output"]
         # What is left of "big shot" sounds like a b to both listeners.
         heard = [{**w, "w": "b" if w["w"].lower() == "big" else w["w"]} for w in words("the big shot said that the Big Shot", start=.02) if w["w"].lower() != "shot"]
         kinds = lambda: {f["kind"] for f in capcheck.check_video(movie, use_cloud=False)["findings"]}
