@@ -2,10 +2,12 @@
 the finding names."""
 import json
 import subprocess
+from unittest import mock
 
 import numpy as np
+from PIL import Image, ImageDraw, ImageFont
 
-from framx import crop_checks, lessons, media, render
+from framx import crop_checks, follow, lessons, media, render, timeline
 from framx.crop_checks import cut_findings, half_window
 from tests.helpers import IsolatedTestCase, make_video
 
@@ -129,6 +131,26 @@ class TestCropChecks(IsolatedTestCase):
         self.assertIn('that clip\'s own "filters" crop its picture: move their crop toward the left, or take the crop out '
                       'of "filters" and give the clip "focus": "follow"', cut["detail"])
         self.assertEqual(lessons.kind(cut["detail"]), "subject_cut")
+
+    def test_a_person_in_an_app_on_a_recorded_screen_is_no_subject(self):
+        seen = lambda left: mock.patch.object(follow, "subjects", return_value=[{"faces": [[left, 0.3, 0.2, 0.3]]}] * 4)
+        for name, lines, cuts in (("an app's window", 24, 0), ("a room with a sign", 3, 1)):
+            picture = Image.new("RGB", (1280, 720), (24, 24, 28))
+            draw = ImageDraw.Draw(picture)
+            for k in range(lines):
+                draw.text((60 + 640 * (k % 2), 30 + 27 * k), f"Open recent project number {k}", (230, 230, 230),
+                          ImageFont.load_default(18))
+            page, movie = self.media_dir / f"{lines}.png", self.media_dir / f"{lines}.mp4"
+            picture.save(page)
+            subprocess.run([media.ffmpeg(), "-v", "error", "-loop", "1", "-i", str(page), "-t", "2", "-r", "30",
+                            "-pix_fmt", "yuv420p", str(movie)], check=True)
+            edit = lambda clip: timeline.normalize({"size": "1280x720", "fps": 30, "video": [clip]})
+            moved = edit({"image": str(page), "duration": 2, "camera": {"from": [0.3, 0.4, 2], "to": [0.3, 0.4, 2]}})
+            cropped = edit({"source": str(movie), "in": 0, "out": 2, "mute": True, "filters": "crop=640:360:0:100"})
+            with self.subTest(name, by="camera"), seen(0.45):  # across the right edge of the camera's window
+                self.assertEqual(len(crop_checks.camera_problems(moved)), cuts)
+            with self.subTest(name, by="filters"), seen(0.8):  # at the right edge of the rendered picture
+                self.assertEqual(len(crop_checks.framing(movie, {"timeline": cropped})), cuts)
 
     def test_a_filtered_crop_that_cuts_both_sides_needs_widening(self):
         issue, = cut_findings(1, [(0, "left"), (0.5, "right")], 1, False, cropped=True, fit="pad")

@@ -6,7 +6,7 @@ from fractions import Fraction
 from functools import partial
 from pathlib import Path
 
-from . import sequence, timeline
+from . import ocr, sequence, timeline
 from .captioning import caption_box, caption_look, spoken_cjk
 from .checks import finding
 from .media import check_cancel, filtered_size, probe
@@ -124,6 +124,20 @@ def window_side(row: dict, box) -> str | None:
     return cut_side(inside) or rows_side(row.get("faces", []), box)
 
 
+SCREEN_LINES = 20  # lines of small text in one picture: an app's window has 60 or more, a talk, a match or a film 12 at most
+
+
+def of_screen(path, t: float, cancel=None) -> bool:
+    """Whether the picture at `t` of a file is a recording of a computer screen, by the small text all over it (at most
+    3.5% of its height). A person there is in a picture that the screen shows, such as an app's player, and a move onto a
+    control next to it cuts them by design. The file is read without the clip's own filters, which may show a part of it."""
+    try:
+        frames = ocr.ocr_lines(Path(path), "zh", 0, cancel, start=max(0.0, t), length=0.04, rate=25)  # Chinese and English
+    except (OSError, RuntimeError):
+        return False
+    return any(sum(x["conf"] >= 0.5 and x["box"][3] <= 0.035 for x in lines) >= SCREEN_LINES for lines in frames)
+
+
 CAMERA_MOMENTS = {"start": "where the camera starts", "move": "where its move starts", "landing": "where it lands",
                   "end": "at the clip's end"}
 
@@ -132,7 +146,7 @@ def camera_looks(c: dict, fps: Fraction, cancel=None) -> list[tuple[str, int, di
     """(moment, the clip's frame, what Apple Vision finds in the picture shown there) for a camera clip, one look at
     each of its first frame, the frame its move starts from, the one it lands on and its last frame (CAMERA_MOMENTS),
     in the picture its own filters make; a camera that holds one window, at its first and last frame. The looks are
-    cached, so a dry run and check_video share them."""
+    cached, so a dry run and check_video share them. In a recording of a screen (of_screen) nobody counts."""
     from . import follow
     (a, b), windows = c["camera"]["frames"], c["camera"]["windows"]
     moments = {}  # a camera that holds one window is looked at where it starts and at the clip's end
@@ -141,7 +155,7 @@ def camera_looks(c: dict, fps: Fraction, cancel=None) -> list[tuple[str, int, di
         moments.setdefault(f, name)
     # each look is at one moment, and at a frame of a sequence as it was recorded
     own = follow.own({**c, "speed": 1, "reverse": False, "stabilize": None if c["kind"] == "sequence" else c.get("stabilize")})
-    out = []
+    out, screen = [], None
     for f, name in moments.items():
         j = c["frames"] - 1 - f if c.get("reverse") else f  # the frame playing forward shows, as render.last_frame has it
         if c["kind"] == "image":
@@ -160,7 +174,9 @@ def camera_looks(c: dict, fps: Fraction, cancel=None) -> list[tuple[str, int, di
             rows = follow.subjects(path, max(0.0, t - 0.5), max(0.0, t - 0.5) + 0.04, every=0.04, own=own, cancel=cancel)
         if rows:
             out.append((name, f, rows[0]))
-    return out
+            if screen is None and window_side(rows[0], timeline.camera_at(c, f)):
+                screen = of_screen(path, t, cancel)
+    return [(name, f, {**row, "people": [], "faces": []}) for name, f, row in out] if screen else out
 
 
 def camera_cuts(c: dict, looks: list, fps: Fraction) -> list[dict]:
@@ -210,7 +226,7 @@ def framing(video: Path, rec: dict | None, cancel=None) -> list[dict]:
     Each crop of a split is looked at as a picture of its own. It looks twice a second, and four times in a clip shorter
     than two seconds, so a cut seen in two looks in a row counts in a quick cut too. A clip with a camera is looked at
     in the source on all four edges of its windows, where the camera starts, where its move starts, where it lands and
-    at its end (camera_looks)."""
+    at its end (camera_looks). A recording of a screen (of_screen) has no subject to cut."""
     n = rec and rec.get("timeline")
     if not n:
         return []
@@ -295,8 +311,10 @@ def framing(video: Path, rec: dict | None, cancel=None) -> list[dict]:
             hits = followed_cut(c, fps, region, cancel)
         else:  # the part of the source shown, whose rows the crop or zoom trims
             hits = rows_cut(c, fps, every, how, cancel=cancel)
-        out += cut_findings(k, hits, b, c.get("focus") == "follow", half, least=2 * every,
-                            zooms=bool(c.get("zoom")), cropped=cropped, fit=c["fit"])
+        found = cut_findings(k, hits, b, c.get("focus") == "follow", half, least=2 * every,
+                             zooms=bool(c.get("zoom")), cropped=cropped, fit=c["fit"])
+        if found and not of_screen(c["source"], (c["in"] + c["out"]) / 2, cancel):
+            out += found
     return out[:12]
 
 

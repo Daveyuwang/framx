@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Screen recordings.** A zoom onto a control in a recorded app no longer counts as cutting off a person who shows in the app's own player. The check held back finished product demos for it.
+
 ## 0.11.0 (2026-12-25)
 
 - **Captions.** English captions break between phrases, such as after a comma or before “and” and “who”. They seldom part “the” from its noun or “we” from its verb now. In 600 sentences from real talks, interviews and commentary, 12% of the captions in a vertical video ended inside a phrase, down from 25%. In a wide video it was 3%, down from 17%. An edit that you saved earlier keeps its lines until you change its size or caption style.
