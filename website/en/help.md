@@ -1,36 +1,44 @@
 # Troubleshooting
 
-Start with the symptom you see. Keep the original footage and the latest saved cut while you check the problem.
+Find the symptom. Your footage and saved cuts stay safe while you look.
 
-## framx won’t start {#start}
+## The shell cannot find framx {#start}
 
-If the shell reports `command not found` after installation, run `uv tool update-shell`, then open a new terminal. Check the version and local dependencies.
+Run `uv tool update-shell` and open a new terminal. Then check the installation.
 
 ```bash
 framx --version
 framx doctor
 ```
 
-If the developer tools are missing, run `xcode-select --install`. The first speech index needs room for a model of about 1.6 GB.
+`framx doctor` names what is missing and how to fix it. If it asks for developer tools, run `xcode-select --install`.
 
-## The agent is missing {#agent}
+## The agent is missing or cannot start {#agent}
 
-Sign in through the agent’s CLI, run `framx init` and open a new conversation. Choose **Check again** in **Settings → Agents**. Verify the path in **Connection details**. If the model is unavailable, try **Auto** in a new run. [Agent setup](../agents/).
+1. Sign in through the agent’s own command line.
+2. Run `framx init` and start a new chat.
+3. In the app, open **Settings → Agents** and choose **Check again**.
+
+If a model is unavailable, set it to **Auto**. [Connect an agent](../agents/)
+
+## Codex still follows old instructions {#update}
+
+Codex reads the instructions from two places. After an update, `framx init` refreshes one and prints the command for the other, if it is needed. Start a new chat afterwards.
 
 ## Open in editor does nothing {#browser}
 
-Choose **Open in browser** or copy the address into a browser on the same Mac. Keep the link private. It contains a session key. If the session expired, run `framx app` and reopen the clip in **Library**. To open a render directly, replace the path below with your file.
+Choose **Open in browser**, or copy the address into a browser on the same Mac. The address holds a private key, so do not share it. If it has expired, open the movie again.
 
 ```bash
 framx review "/path/to/clip.mp4"
 ```
 
-If the browser opens a second tab, it shows the same unsaved changes. Continue in one of them.
+Two tabs with the same cut show the same unsaved changes. Continue in either one.
 
-## A revision can’t be accepted {#blocked}
+## A change cannot be accepted {#blocked}
 
-Look for a failed or unverified protection. If the mix changed during a picture edit, use **Request a repair** and name the first moment that sounds different. Compare the repaired version before accepting. [How protections work](../review/#protect).
+Something you protected has changed, or framx could not tell. Choose **Request a repair** and name the first moment that sounds or looks different. [Protect what is right](../review/#protect)
 
 ## A clip is offline after export {#offline}
 
-Check the original file paths, including external drives. Keep the project’s stills and image sequences beside the timeline. Relink missing media in your editor, then [check the import](../export/#check).
+The project points to your original files. Reconnect the drive or move the files back, then relink them in your editor.

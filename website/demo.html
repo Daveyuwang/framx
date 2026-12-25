@@ -1,0 +1,31 @@
+{# Two real deliveries of one project: docs/examples/afterglow.mp4 and drift.mp4. #}
+<section class="demo" aria-label="{{ tr('One edit and its revision','一次剪辑和一次修改') }}">
+  <div class="asks" role="radiogroup" aria-label="{{ tr('Requests','需求') }}">
+    {% for slug, name, request in [
+      ('afterglow', 'Afterglow.mp4', tr('Cut from the blue jellyfish to the gold one on the beat of Tide.wav, with “Afterglow” on the second shot.', '跟着 Tide.wav 的节拍，从蓝色水母切到金色水母，在第二个镜头加上「Afterglow」。')),
+      ('drift', 'Drift.mp4', tr('Change only the title in Afterglow.mp4 to “Drift” and keep the mix untouched.', '只把 Afterglow.mp4 的标题改成「Drift」，声音别动。'))
+    ] %}
+    <label><input type="radio" name="cut" value="{{ slug }}"{% if loop.first %} checked{% endif %}>
+      <span class="request">{{ request }}</span><span class="file">{{ icon("play") }}{{ name }}</span></label>
+    {% endfor %}
+    <p class="verdict" aria-live="polite">
+      <span data-for="afterglow">{{ tr("Two shots, a title and music, each on its own track.", "两个镜头、标题和配乐，各占一条轨道。") }}</span>
+      <span data-for="drift">{{ tr("Only the title changed. The sound is identical, byte for byte.", "只有标题变了。声音逐字节相同。") }}</span>
+    </p>
+  </div>
+  <div class="stage">
+    {% for slug in ('afterglow', 'drift') %}
+    <video data-cut="{{ slug }}" playsinline preload="none" poster="{{ prefix }}examples/{{ slug }}.jpg" src="{{ prefix }}examples/{{ slug }}.mp4"
+      aria-label="{{ slug|title }}"{% if not loop.first %} hidden{% endif %}></video>
+    {% endfor %}
+    <button class="play" aria-label="{{ tr('Play','播放') }}">{{ icon("play") }}{{ icon("pause") }}</button>
+  </div>
+  <div class="tracks">
+    <output aria-live="off">0:04.5</output>
+    <div class="ruler" aria-hidden="true">{% for s in range(7) %}<i>{{ s }}s</i>{% endfor %}</div>
+    <b aria-hidden="true">V1</b><div class="track video" aria-hidden="true"><span>{{ tr("1 Blue jellyfish","1 蓝色水母") }}</span><span>{{ tr("2 Gold jellyfish","2 金色水母") }}</span></div>
+    <b aria-hidden="true">T1</b><div class="track title" aria-hidden="true"><span data-for="afterglow">Afterglow</span><span data-for="drift">Drift</span></div>
+    <b aria-hidden="true">M1</b><div class="track music" aria-hidden="true"><svg viewBox="0 0 600 32" preserveAspectRatio="none"><path d="M2 2v28M6 3v26M10 4v24M14 5v22M18 5v22M22 4v24M26 5v22M30 6v20M34 6v20M38 4v24M42 3v26M46 6v20M50 6v20M54 6v20M58 4v24M62 6v20M66 7v18M70 8v16M74 8v16M78 7v18M82 8v16M86 8v16M90 8v16M94 9v14M98 8v16M102 9v14M106 10v12M110 9v14M114 7v18M118 8v16M122 9v14M126 9v14M130 8v16M134 8v16M138 9v14M142 9v14M146 10v12M150 6v20M154 5v22M158 7v18M162 8v16M166 8v16M170 9v14M174 9v14M178 10v12M182 10v12M186 10v12M190 11v10M194 11v10M198 11v10M202 11v10M206 10v12M210 12v8M214 11v10M218 12v8M222 12v8M226 6v20M230 6v20M234 9v14M238 11v10M242 11v10M246 12v8M250 12v8M254 12v8M258 12v8M262 12v8M266 11v10M270 12v8M274 12v8M278 12v8M282 11v10M286 12v8M290 12v8M294 12v8M298 13v6M302 3v26M306 3v26M310 3v26M314 5v22M318 4v24M322 4v24M326 5v22M330 5v22M334 5v22M338 5v22M342 4v24M346 5v22M350 4v24M354 3v26M358 4v24M362 4v24M366 5v22M370 5v22M374 2v28M378 5v22M382 3v26M386 7v18M390 6v20M394 6v20M398 8v16M402 8v16M406 8v16M410 9v14M414 8v16M418 8v16M422 8v16M426 9v14M430 9v14M434 7v18M438 9v14M442 9v14M446 9v14M450 3v26M454 4v24M458 7v18M462 8v16M466 8v16M470 9v14M474 10v12M478 9v14M482 10v12M486 10v12M490 9v14M494 9v14M498 10v12M502 10v12M506 10v12M510 10v12M514 11v10M518 10v12M522 12v8M526 5v22M530 7v18M534 10v12M538 11v10M542 12v8M546 12v8M550 12v8M554 13v6M558 13v6M562 13v6M566 14v4M570 14v4M574 14v4M578 15v2M582 15v2M586 15v2M590 15v2M594 15v2M598 15v2"/></svg><span>Tide.wav</span></div>
+    <div class="scrub"><i class="playhead" aria-hidden="true"></i><input type="range" min="0" max="6" step="0.04" value="4.5" aria-label="{{ tr('Position in seconds','播放位置（秒）') }}"></div>
+  </div>
+</section>

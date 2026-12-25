@@ -1,40 +1,41 @@
 # Connect an agent
 
-The app uses the sign-in of Claude Code, Codex, OpenCode or DeepSeek Harness on your Mac. Sign in from the agent’s own command line first.
+framx works with Claude Code, Codex, OpenCode, Antigravity and DeepSeek Harness. Sign in to the agent in its own app or command line first.
 
-## Check the connection {#connect}
+## Connect and check {#connect}
 
 ```bash
-framx init --dry-run
-framx init --harness codex
+framx init
 framx doctor
 ```
 
-Replace `codex` with `claude`, `opencode` or `dsh` to register just that agent. To register every supported client installed on this Mac, omit `--harness codex`. Start a new session after registration.
+`framx init` registers framx with every agent it finds. To choose one, add `--harness codex`, `claude`, `opencode`, `antigravity` or `dsh`. For another MCP client, `framx init --harness generic --json` prints the entry to add.
 
-In chat, try asking for an edit in your own words. Codex can discover the task skill `create-and-edit-video-with-framx`. Use `$framx` to choose it explicitly. If an older session lacks the tools, check `chat_editing` in `framx doctor --json` and open a new session. The check covers the local launcher. Your host controls skill selection.
+Start a new chat afterwards. Ask for an edit in your own words, or start with `$framx` in Codex to choose framx yourself.
 
-In **Settings → Agents**, click **Check again**. Expand a row and open **Connection details** to verify the account, executable and model ID. For another MCP client, use `framx init --harness generic --json` to print the configuration.
+If the tools are missing, `framx doctor` says what to fix. In the app, open **Settings → Agents**, choose **Check again** and expand **Connection details** to see the account and the program in use.
 
-## Pick a model and effort {#model}
+## Choose a model and effort {#model}
 
-1. Open **Settings → Agents** and expand an agent under **Agent status**.
-2. Select a preset. For a new model, choose **Add model…**, enter its exact ID and select **Add and use**. OpenCode expects `provider/model`.
-3. Choose a **Reasoning effort** supported by the model. Claude Code and Codex default to `xhigh`. With **Auto**, the agent decides the effort.
+These settings apply to runs that you start in the app. A chat keeps its own model.
 
-For **Model**, **Auto** uses the opening session’s model if available, then the agent’s own configuration. New runs use your changes. Existing conversations keep their choices. Your provider checks model access at launch.
+1. Open **Settings → Agents** and expand an agent.
+2. Choose a **Model**. If yours is not listed, choose **Add model…** and enter its exact ID. OpenCode expects `provider/model`.
+3. Choose a **Reasoning effort**. Claude Code and Codex start at `xhigh`.
 
-## Inspect settings from a terminal {#settings}
+**Auto** takes the model of the chat that opened the app, then the agent’s own setting. Changes apply to new runs.
 
-The first command lists choices. The second restores automatic model and effort selection for new Codex runs.
+## Do the same from a terminal {#settings}
 
 ```bash
 framx settings --agent codex --choices
 framx settings --agent codex --model auto --effort auto
 ```
 
-An agent can also use the `settings` MCP tool from the parent conversation. Editing runs cannot change these settings.
+The first command lists the choices, the second goes back to automatic.
 
-## Set tool access {#access}
+## Decide what the agent may do {#access}
 
-Under **Tool access**, **Full access** lets unattended runs use the shell, downloads and connected tools without approval. With **Agent permissions**, the agent’s own policy applies. Actions that require approval are blocked during an unattended run. Check [what leaves your Mac](../privacy/) before using private footage.
+Under **Tool access**, **Agent permissions** follows the agent’s own rules. A run in the app has nobody to ask, so any step that needs approval is blocked. **Full access** lets a run use the shell, downloads and connected tools without asking.
+
+Before you use private footage, read [what leaves your Mac](../privacy/).

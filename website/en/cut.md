@@ -1,35 +1,59 @@
 # Cut a recording
 
-Choose the part of the recording that should drive the edit. A talk needs clear sentences. A montage needs a sequence of shots.
+A talk is cut by its sentences, other footage by its shots.
 
-## Cut by speech {#speech}
+## Cut a talk {#speech}
 
-In **New clip**, select your file and **What is said**. Name the point to keep and give an example of a good opening line. Set **How many clips** to request up to five candidates from different passages.
+Say which point to keep and how it should open.
 
-In the editor, click a word to trim, omit, mute or correct it. To restore a sentence, open **Source transcript**, listen from its timestamp and select **+**. Press **Preview changes** before **Save and render**. Saving updates the same movie.
+> Keep the story about the first customer, start on “We had three dollars”, and stop before the questions. Add captions.
 
-Captions keep clear of text that is already in the picture, such as a name or a score. To put them all in one place, drag them on the picture.
+Your agent can also clean up the recording.
+
+| Ask for | What happens |
+| --- | --- |
+| “Cut every um and uh.” | framx listens for them, also where the transcript leaves them out, and checks each cut. English only so far. |
+| “Keep the second take of the intro.” | The other take goes. The rest stays in order. |
+| “Shorten the long pauses.” | Pauses longer than the limit you give are trimmed. |
+| “Mute the client’s name.” | The words go silent. Picture and timing stay. |
+
+In Studio, click a word to trim, omit, mute or correct it. To bring back a sentence, open **Source transcript** and choose **+** beside it.
+
+Captions keep clear of names and scores that are already in the picture. To give them one fixed place, drag them there.
+
+## Cut without an agent {#quick}
+
+1. In **New clip**, choose a file and open **Quick cut**.
+2. Set the start and end with I and O, split with S, and move ranges up or down.
+3. Choose **Create cut**. The recording stays untouched and the cut opens in Studio.
+
+To choose by sentence, open **Select by text**. Search for a phrase, choose **+** to keep a line, or Shift-click to take everything up to it. **Play selection** lets you hear the joins, and **Use selection** brings the lines back to Quick cut. Switch **Keep** to **Remove** to cut out a retake instead.
 
 ## Cut to music {#music}
 
-Select **The pictures** for footage without a talk. Use **Add music…** and tell the agent which visual event should land on a beat.
+Name the moment that should land on a beat.
 
-> Open on the empty court. Cut to the serve on the downbeat. Hold the wide shot long enough to see where the ball lands.
+> Open on the empty court. Cut to the serve on the downbeat. Hold the wide shot until the ball lands.
 
-In the editor, line up the start of the shot with a beat marker. Play through the cut to check the timing. Select a clip to adjust its timing, crop or speed. When you slow one down, check **Smooth motion** so that it moves in every frame. Use **Add footage…** for another angle.
+In Studio, beat markers appear on the timeline and **Snap** pulls edges to them. When you slow a shot down, check **Smooth motion** so that it moves in every frame.
+
+To borrow a rhythm, give your agent a finished film and ask it to cut your clips the same way.
 
 ## Blur faces and private details {#blur}
 
-Select a clip and open **Inspector → Blur**. **Blur faces** hides every face framx finds in it, and **Apply to all clips** does the same everywhere. To cover an address or a key on screen, choose **Add area** and drag the box over it. Set **Start** and **End** if it only shows for a moment.
+> Blur every face, and the address in the top right from 3 to 8 seconds.
 
-The blur stays in place when you cut, crop or zoom later. Tiny, blurred or turned faces can be missed, so watch the video before you share it.
+In Studio, select a clip and open **Inspector → Blur**. **Blur faces** follows every face it finds, and **Apply to all clips** covers the whole video. **Add area** gives you a box to place over an address or a key.
 
-## Navigate the timeline {#keys}
+The blur stays in place when you cut, crop or zoom later. framx can miss a face that is tiny, blurred or turned away, so watch the video before you share it.
+
+## Move around the timeline {#keys}
 
 | Key | Action |
 | --- | --- |
-| `[` or `]` | Jump to the previous or next cut. |
-| `F` | Focus on the picture and timeline. |
-| `Escape` | Bring the panels back. |
-
-To change several shots together, [request a revision](../review/#protect) in **Assistant**.
+| Space | Play or pause. |
+| Left and Right | Move by one second. Add Shift for one frame. |
+| `[` and `]` | Go to the previous or next cut. |
+| `S` | Split at the playhead. |
+| `M` | [Mark a detail](../review/#notes) for your agent. |
+| `F` | Show only the picture and the timeline. Escape brings the panels back. |

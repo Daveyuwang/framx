@@ -1,22 +1,17 @@
 # Timeline JSON
 
-Describe a complete edit in one JSON file. Try a title card first, then add footage, overlays and sound.
+A timeline describes a whole edit in one file. Start with a title card, then add footage, labels and sound.
 
-## Render a two-second card {#first}
+## Render a card {#first}
 
-Save this as `edit.json`. It needs no media files or model calls.
+Save this as `edit.json`. It needs no footage.
 
 ```json
 {
   "size": "1280x720",
   "fps": 30,
-  "captions": false,
   "video": [
-    {
-      "title": ["The first light"],
-      "duration": 2,
-      "background": "#17354B"
-    }
+    {"title": ["The first light"], "duration": 2, "background": "#17354B"}
   ]
 }
 ```
@@ -26,11 +21,11 @@ framx timeline edit.json card.mp4 --dry-run
 framx timeline edit.json card.mp4
 ```
 
-The first command reports the timing. The second writes 60 frames to `card.mp4`. For MCP, pass the JSON object as `timeline` to `render`.
+The dry run shows what will play when. The second command writes the movie. In MCP, pass the same object as `timeline` to `edit_video`.
 
-## Create a motion title {#motion}
+## Set the title in motion {#motion}
 
-Replace the first item in `video` with this object. Use the same render command with a new output name. Pick a solid colour and keep the headline short.
+Use this as the item in `video`.
 
 ```json
 {
@@ -41,28 +36,25 @@ Replace the first item in `video` with this object. Use the same render command 
 }
 ```
 
-Use `orbit` for turning rings, `wave` for a field of moving lines, or `stack` for rotating layers. The layout adapts to the output shape. Edit the title in **Shots**. Project export includes ProRes clips with the design settings in OTIO.
+`orbit` turns rings, `wave` moves a field of lines and `stack` rotates layers. The layout adapts to the shape of the video, and the words stay editable in Studio.
 
-## Read the two clocks {#time}
+## Mind the two clocks {#time}
 
-| Field | Time base |
+| Field | Counts from |
 | --- | --- |
-| `video[].in` and `out` | Seconds in the source file. Clips play in array order. |
-| `overlays[].start` and `end` | Seconds from the beginning of the finished movie. |
-| `audio[].in` | Where to start reading the audio file. |
-| `audio[].start` | Where to place the sound in the movie. |
+| `video[].in` and `out` | The start of the source file |
+| `audio[].in` | The start of the sound file |
+| `overlays[].start` and `end` | The start of the finished movie |
+| `audio[].start` | The start of the finished movie |
 
-If a clip starts at source second 62 and plays first at normal speed, a label starting at output second 1 appears over source second 63.
+If the first clip starts at source second 62, a label with `"start": 1` appears over source second 63.
 
 ## Add a shot and a label {#layers}
-
-Replace the source path with a real recording at least 70 seconds long. This example takes eight seconds of footage and shows a label from seconds 1 to 3 of the result.
 
 ```json
 {
   "size": "1920x1080",
   "fps": 30,
-  "captions": false,
   "video": [
     {"source": "/videos/talk.mp4", "in": 62, "out": 70}
   ],
@@ -72,11 +64,11 @@ Replace the source path with a real recording at least 70 seconds long. This exa
 }
 ```
 
-To place a picture precisely, `region` selects a part of its source. The overlay’s `box` places it on the output. Both use `[left, top, width, height]` as fractions from the top left. A clip can also use `region`. Filters apply before this crop. Preview the result at the intended size.
+`region` chooses a part of a picture, and `box` places a layer in the movie. Both are left, top, width and height as fractions, from the top left.
 
-## Mix speech and music {#audio}
+## Put music under the voice {#audio}
 
-Add an `audio` array at the top level. To keep music under speech, set `under` to the number of decibels below the voice and enable `duck`. Use fades at the ends and listen through the joins.
+Add `audio` beside `video`.
 
 ```json
 {
@@ -85,3 +77,7 @@ Add an `audio` array at the top level. To keep music under speech, set `under` t
   ]
 }
 ```
+
+`under` keeps the music that many decibels below the voice. `duck` lets it rise when nobody speaks.
+
+[Every field](https://github.com/Daveyuwang/framx/blob/main/docs/timelines.md) covers camera moves, J and L cuts, captions, image sequences and more.

@@ -11,6 +11,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="description" content="{{ page.desc }}">
+<meta property="og:title" content="{{ page.title if not home else 'framx' }}">
+<meta property="og:description" content="{{ page.desc }}">
+<meta property="og:image" content="https://daveyuwang.github.io/framx/assets/editor.png">
+<meta name="twitter:card" content="summary_large_image">
 <title>{% if not home %}{{ page.title }} | {% endif %}{{ site }}</title>
 {% for code in ['en','zh'] %}
 <link rel="alternate" hreflang="{{ code }}" href="{{ prefix }}{{ code }}/{% if not home %}{{ page.slug }}/{% endif %}">
@@ -42,14 +46,14 @@ try {
     <button id="theme" aria-label="{{ tr('Dark mode','深色模式') }}">{{ icon("moon") }}{{ icon("sun") }}</button>
     <a href="{{ repo }}" class="github">GitHub {{ icon("out") }}</a>
   </div>
-</div></header>
+</div><i class="playhead" aria-hidden="true"></i></header>
 <div class="layout">
   <aside id="rail">
     <nav id="nav" aria-label="{{ menu }}">
       {% for label, keys in groups %}
       <div class="group">{{ label }}</div>
       {% for key in keys %}
-      <a href="{{ url(key) }}"{% if key==page.slug %} aria-current="page"{% endif %}>{{ icon(key) }}{{ pages[key].title }}</a>
+      <a href="{{ url(key) }}"{% if key==page.slug %} aria-current="page"{% endif %}>{{ pages[key].title }}</a>
       {% endfor %}
       {% endfor %}
       <div class="source"><a href="{{ repo }}">GitHub {{ icon("out") }}</a><span>v{{ version }}</span></div>
@@ -60,7 +64,6 @@ try {
     {% include "home.html" %}
   {% else %}
     <article class="{{ page.slug }}">
-      <p class="category">{{ group }}</p>
       <h1>{{ page.title }}</h1>
       <p class="summary">{{ page.desc }}</p>
       <details class="contents">
@@ -101,7 +104,7 @@ try {
   <div class="shortcuts" aria-hidden="true"><kbd>↑ ↓</kbd>{{ tr("Navigate","选择") }}<kbd>↵</kbd>{{ tr("Open","打开") }}<kbd>Esc</kbd>{{ tr("Close","关闭") }}</div>
 </dialog>
 <template id="copy">{{ icon("copy") }}{{ icon("check") }}</template>
-<template id="terminal">{{ icon("commands") }}</template>
-<template id="json">{{ icon("timeline") }}</template>
+<template id="player">{{ icon("play") }}</template>
+<template id="ask">{{ icon("ask") }}</template>
 </body>
 </html>

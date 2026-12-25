@@ -2,10 +2,17 @@ const $ = selector => document.querySelector(selector);
 const html = document.documentElement;
 const tr = (en, zh) => html.lang === "en" ? en : zh;
 const examples = document.querySelectorAll(".examples video");
+const stopOthers = video => { for (const v of document.querySelectorAll("video")) if (v !== video && !v.paused) v.pause(); };
 for (const video of examples) {
-  video.addEventListener("play", () => {
-    for (const other of examples) if (other !== video && !other.paused) other.pause();
-  });
+  // The poster stays clear until someone plays the clip. Without JavaScript the browser's own controls are there.
+  const play = document.createElement("button");
+  play.className = "play";
+  play.append($("#player").content.cloneNode(true));
+  play.setAttribute("aria-label", tr("Play ","播放：") + document.getElementById(video.getAttribute("aria-labelledby")).firstChild.data.trim());
+  play.onclick = () => { video.controls = true; play.remove(); video.play(); video.focus(); };
+  video.controls = false;
+  video.after(play);
+  video.addEventListener("play", () => stopOthers(video));
 }
 const theme = $("#theme");
 const system = matchMedia("(prefers-color-scheme: dark)");
@@ -180,40 +187,42 @@ document.addEventListener("keydown", e => {
   }
 });
 
-for (const code of document.querySelectorAll("pre > code")) {
-  const box = document.createElement("div");
-  box.className = "code";
-  const pre = code.parentElement;
-  pre.before(box);
-  const copy = document.createElement("button");
-  const label = tr("Copy code","复制代码");
+function copyButton(text, label, box) {
+  const tools = document.createElement("div"), copy = document.createElement("button"), status = document.createElement("span");
+  tools.className = "copy";
   copy.setAttribute("aria-label", label);
   copy.title = label;
   copy.append($("#copy").content.cloneNode(true));
-  const status = document.createElement("span");
   status.setAttribute("role","status");
   let timer;
   copy.onclick = async () => {
     try {
-      await navigator.clipboard.writeText(code.textContent.trimEnd());
+      await navigator.clipboard.writeText(text());
       copy.classList.add("done");
       status.textContent = tr("Copied","已复制");
     } catch {
-      const range = document.createRange();
-      range.selectNodeContents(code);
-      getSelection().removeAllRanges();
-      getSelection().addRange(range);
+      getSelection().selectAllChildren(box.querySelector("code,p"));
       status.textContent = tr("Select Copy","请手动复制");
     }
     clearTimeout(timer);
     timer = setTimeout(() => { copy.classList.remove("done"); status.textContent = ""; }, 1800);
   };
-  const bar = document.createElement("div");
-  bar.className = "code-bar";
-  const shell = code.classList.contains("language-bash");
-  bar.append($(shell ? "#terminal" : "#json").content.cloneNode(true),
-    shell ? tr("Terminal", "终端") : "JSON", status, copy);
-  box.append(bar, pre);
+  tools.append(status, copy);
+  box.append(tools);
+}
+for (const code of document.querySelectorAll("pre > code")) {
+  const box = document.createElement("div");
+  box.className = "code";
+  code.parentElement.before(box);
+  box.append(code.parentElement);
+  copyButton(() => code.textContent.trimEnd(), tr("Copy code","复制代码"), box);
+}
+// A quoted passage in the guides is something to say to your agent.
+for (const ask of document.querySelectorAll("article blockquote")) {
+  const words = ask.textContent.trim();
+  ask.className = "ask";
+  ask.prepend($("#ask").content.cloneNode(true));
+  copyButton(() => words, tr("Copy request","复制这句话"), ask);
 }
 const headings = [...document.querySelectorAll("article h2")];
 if (headings.length) {
@@ -252,45 +261,48 @@ if (headings.length) {
   track();
 }
 
-const player = $(".player");
-if (player) {
-  const canvas = $("canvas"), ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#9bc9af";
-  for (let x=0;x<900;x+=5) {
-    const h = 2 + Math.abs(Math.sin(x*.022)*Math.cos(x*.005)) * (7+13*Math.abs(Math.sin(x*12.7)));
-    ctx.fillRect(x,22-h,3,2*h);
-  }
-  const seek = $("#seek"), button = $("#play");
-  let start, frame;
+const demo = $(".demo");
+if (demo) {
+  const cuts = Object.fromEntries([...demo.querySelectorAll("video")].map(v => [v.dataset.cut, v]));
+  const seek = demo.querySelector("input[type=range]"), button = demo.querySelector(".play"), clock = demo.querySelector("output");
+  let video = cuts.afterglow, frame;
   function draw(t) {
-    const p = t / 12;
-    player.style.setProperty("--progress", 100*p+"%");
-    player.style.setProperty("--dusk", Math.max(0, 1.65*p-.65));
-    $("#sail").setAttribute("transform", "translate("+(190+330*p)+" 209)");
-    $("#disk").setAttribute("cy", 56+90*p);
-    $("output").textContent = "00:"+String(Math.floor(t)).padStart(2,"0");
-  }
-  function stop() {
-    cancelAnimationFrame(frame);
-    frame = null;
-    button.classList.remove("playing");
-    button.setAttribute("aria-label", tr("Play illustration","播放示意动画"));
-  }
-  function tick(now) {
-    const t = Math.min(12, (now-start)/1000);
+    demo.style.setProperty("--at", 100 * t / 6 + "%");
+    clock.textContent = "0:0" + t.toFixed(1);
     seek.value = t;
-    draw(t);
-    if (t >= 12) stop();
-    else frame = requestAnimationFrame(tick);
   }
-  button.onclick = () => {
-    if (frame) return stop();
-    start = performance.now() - (seek.valueAsNumber >= 12 ? 0 : seek.valueAsNumber*1000);
-    button.classList.add("playing");
-    button.setAttribute("aria-label", tr("Pause illustration","暂停示意动画"));
-    frame = requestAnimationFrame(tick);
-  };
-  seek.oninput = () => { stop(); draw(seek.valueAsNumber); };
-  document.addEventListener("visibilitychange", () => { if (document.hidden) stop(); });
-  draw(seek.valueAsNumber);
+  function follow() {
+    draw(Math.min(6, video.currentTime));
+    frame = video.paused ? null : requestAnimationFrame(follow);
+  }
+  function mark() {
+    button.classList.toggle("playing", !video.paused);
+    button.setAttribute("aria-label", video.paused ? tr("Play","播放") : tr("Pause","暂停"));
+  }
+  function start(from) {
+    stopOthers(video);
+    video.currentTime = from;
+    video.play();
+  }
+  for (const v of Object.values(cuts)) {
+    v.onplay = () => { cancelAnimationFrame(frame); follow(); mark(); };
+    v.onpause = mark;
+    v.onclick = () => button.click();
+  }
+  // The poster shows 4.5 seconds, so the first press starts the cut from the top.
+  button.onclick = () => video.paused ? start(video.currentTime && !video.ended ? video.currentTime : 0) : video.pause();
+  seek.oninput = () => { video.pause(); video.currentTime = seek.value; draw(+seek.value); };
+  for (const choice of demo.querySelectorAll("[name=cut]")) {
+    choice.onchange = () => {
+      const old = video, playing = !old.paused, seen = old.currentTime;
+      old.pause();
+      video = cuts[choice.value];
+      demo.dataset.cut = choice.value;
+      for (const v of Object.values(cuts)) v.hidden = v !== video;
+      if (playing) start(seen);
+      else if (seen) video.currentTime = seen;
+      mark();
+    };
+    if (choice.checked) demo.dataset.cut = choice.value;
+  }
 }

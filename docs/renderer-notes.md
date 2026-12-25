@@ -112,6 +112,16 @@ The first-image clock stopped when a tool returned an image showing “Revised e
 
 In this pair, the agent with the extra reminder saw the revision 59.714 s earlier and finished 15.367 s later. The standard run retried QC on the delivery file alone. The reminder run indexed the source and repeated QC with it. Each brief ran once, and the agents chose different QC steps, so the timings describe these two sessions only.
 
+## Comparing two deliveries
+
+`framx diff` works on decoded pictures and sound, so it needs no index or render record.
+
+- **Picture.** Frames are compared on a grid of RGB tiles. A picture that must stay fails on a visible change. Decoded checksums that differ without a visible change give `unknown`.
+- **Sound.** The stereo mix is compared in blocks of 20 ms. With AAC on the same clock, a weak isolated difference needs a change beside it on the same channel, or a clean change of gain. After a trim moves the AAC frames, or when another encoder made one of the files, small differences need support over 200 ms. A large change counts in a single block. A steady delay of up to half a second is reported on its own, and so is a new level of the whole mix.
+- **Moved details.** `move_region` uses [OpenCV template matching](https://docs.opencv.org/4.x/df/dfb/group__imgproc__object.html) on grayscale frames. The patch needs 12 pixels on each side and a standard deviation of 6. A correlation below 0.96, or a second peak within 0.05 outside two pixels, gives `unknown`. A move of at least one pixel never passes with no shift. One call takes up to eight checks, on movies of the same size and constant frame rate.
+- **Highlights.** The report picks up to three changes and shows at most 2.5 seconds of each side. Hints in `--focus topics.json` choose them, as in `[{"track":"mix","at":3.25,"label":"Room sound"}]`.
+- **Reuse.** When framx renders again, it can copy the stream that did not change. It checks the digest of the earlier file and the identity of every source first. Adopted files, drafts and old records without a digest are encoded again.
+
 ## DaVinci Resolve import
 
 DaVinci Resolve 21.2.1 (free, macOS) imported two FCPXML 1.9 and two OTIO timelines from framx. The larger edit was 640 × 480 at 30 fps. Both imports produced a 233-frame timeline. Ten frames from Resolve’s H.264 exports were compared with the same frames of the framx render. A and B below are numbers burned into the two source videos. These renders used the 0.4.3 exports with the SRT kept separate.

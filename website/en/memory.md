@@ -1,27 +1,25 @@
 # Memory
 
-Your reviews help the agent learn which edits to repeat. Open Memory to check what it learned and which recordings support a rule.
+framx learns how you like your videos from the edits you make. You can see why, and change it.
 
 ## Teach by editing {#learn}
 
-Use the same purpose for related clips, such as “Interviews”. If you cut the greeting from two different interviews, ask your agent to remember how you open them.
+Give related clips the same purpose, such as “Interviews”. If you cut the greeting from two different interviews, your agent can learn to open on the main point.
 
-The agent can [review your edits and save a rule](../commands/#automate) with `learn_rules`. A scan alone previews possible rules. To enter one yourself, choose **Add rule**.
+A rule from one recording waits in **Suggestions**. It moves to **Saved** when a second recording supports it, or when you choose **Keep**. To write a rule yourself, choose **Add rule**.
 
-A rule inferred from one recording stays in **Suggestions**. It moves to **Saved** when the agent links a second source or you choose **Keep**. Saving the same recording twice counts once.
+Settings work the same way. When at least two videos agree on captions, loudness or a closing fade, framx suggests it. Once you keep it, your next first version starts with it.
 
-## Inspect the evidence {#evidence}
+## See the evidence {#evidence}
 
-Expand the review count beside a learned rule to see the source clips. In **Suggestions**, inspect a proposed rule before you keep it. Choose **Dismiss** to hide it. If the supporting evidence still applies, you can restore it under **Dismissed**.
-
-For a setting such as caption style, each source contributes its latest choice. A suggestion needs at least two matching sources and a strict majority among those that changed the setting. Once you keep a setting, such as captions, loudness or a closing fade, the first version of your next video starts with it.
+Expand the review count beside a rule to see the clips behind it. **Dismiss** hides a suggestion, and **Dismissed** brings it back.
 
 ## Pause or change a rule {#manage}
 
-In **Saved**, filter by purpose and pause the rule. Resume it later or edit the instruction. Changing the text or purpose clears that rule’s supporting reviews. Forgetting a preference leaves the review log intact.
+In **Saved**, pause a rule, resume it or edit its words. A new wording or purpose clears the clips behind it.
 
-In **New clip**, enter the purpose and expand the saved rules to see the confirmed instructions in the brief. The agent can look up inferred preferences separately. Your current request takes priority.
+Before a run, **New clip** shows which rules apply to the purpose you typed. What you ask for now always comes first.
 
 ## Keep an example {#reference}
 
-In the editor, open **Settings → Use as reference** on a saved cut. Add a reason such as “Leave one beat after the question”. If the film is cut to music, framx also keeps its tempo and the length of each shot in beats, and your agent can cut the next video in the same rhythm. Find it again in **Memory → References**. **Activity** lists recent reviews and recurring issues.
+Open a cut you like and choose **Inspector → For next time → Use as reference**. Say what is good about it, such as “Leave one beat after the question”. If the film is cut to music, framx also keeps its rhythm.
