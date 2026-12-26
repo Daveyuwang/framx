@@ -30,6 +30,78 @@ class TestVersions(IsolatedTestCase):
         return versions.deliver_versions(self.out, self.dir, sizes or ["180x320", "240x240"],
                                          version=self.version, **kwargs)
 
+    def test_one_wording_change_keeps_each_saved_composition_and_mix(self):
+        master, tall = self.root / "Wide.mp4", self.root / "Tall.mp4"
+        headless.edit_video(master, video=self.out, size="640x360", sidecars="none",
+                            add_text={"text": "River walk", "position": "top-left"})
+        headless.edit_video(tall, video=master, size="180x320", fit="pad",
+                            layout={"overlays": {"0": {"position": [.55, .62]}}}, sidecars="none")
+        old = [p.read_bytes() for p in (master, tall)]
+        spec = {"old": "River", "new": "Forest", "versions": {"180x320": str(tall)}}
+        call = subprocess.run([sys.executable, "-m", "framx", "deliver-versions", str(master), str(self.dir),
+                               "--size", "640x360", "--size", "180x320", "--sync-text", json.dumps(spec),
+                               "--sidecars", "none", "--json"], text=True, capture_output=True, timeout=90)
+        self.assertEqual(call.returncode, 0, call.stderr + call.stdout[:500])
+        result = json.loads(call.stdout)
+        self.assertEqual(len(result["versions"]), 2)
+        for src, made in zip((master, tall), result["versions"]):
+            self.assertTrue(made["same_audio_packets"])
+            saved = review.record(made["output"])
+            self.assertEqual(saved["revision"]["base"]["output"], str(src.resolve()))
+            before, after = (review.record(p)["request"] for p in (src, made["output"]))
+            self.assertEqual(after["overlays"][0], {**before["overlays"][0], "text": "Forest walk"})
+            self.assertEqual(after["video"], before["video"])
+        self.assertEqual([p.read_bytes() for p in (master, tall)], old)
+
+        different = self.root / "Custom.mp4"
+        headless.edit_video(different, video=tall, replace_text=["walk", "trip"], sidecars="none")
+        spec["versions"]["180x320"] = str(different)
+        target = self.root / "Stale"
+        with self.assertRaisesRegex(ValueError, "Custom.mp4.*different wording"):
+            versions.deliver_versions(master, target, ["640x360", "180x320"], sync_text=spec)
+        self.assertFalse(target.exists())
+
+    def test_sync_allows_a_line_wrap_in_chinese_but_stops_for_drafts_and_repeated_words(self):
+        from framx import drafts
+        master, tall = self.root / "Wide.mp4", self.root / "Tall.mp4"
+        phrase = "海洋研究院助理研究员李强"
+        headless.edit_video(master, video=self.out, size="640x360", sidecars="none", check="media",
+                            add_text={"text": phrase, "position": "top-left"})
+        headless.edit_video(tall, video=master, size="180x320", sidecars="none", check="media",
+                            replace_text=[phrase, "海洋研究院\n助理研究员李强"])
+        spec = {"old": "李强", "new": "李洋", "versions": {"180x320": str(tall)}}
+        saved = review.record(tall)
+        self.assertEqual(saved["request"]["overlays"][0]["text"], "海洋研究院\n助理研究员李强")
+        drafts.keep(saved, drafts.timeline_id(saved), {"changed": True})
+        with self.assertRaisesRegex(ValueError, "Tall.mp4.*unsaved"):
+            versions.deliver_versions(master, self.dir, ["640x360", "180x320"], sync_text=spec)
+        self.assertFalse(self.dir.exists())
+        drafts.keep(saved, drafts.timeline_id(saved), None)
+        result = versions.deliver_versions(master, self.dir, ["640x360", "180x320"], sync_text=spec, sidecars="none")
+        for row, expected in zip(result["versions"], ("海洋研究院助理研究员李洋", "海洋研究院\n助理研究员李洋"), strict=True):
+            self.assertEqual(review.record(row["output"])["request"]["overlays"][0]["text"], expected)
+        with self.assertRaisesRegex(ValueError, "Multiple matches"):
+            headless._rewrite({"overlays": [{"text": "Two lines"}, {"text": "Two\nlines"}]}, ["Two lines", "One"])
+
+    def test_mcp_sync_revises_the_requested_caption_and_requires_exact_matches(self):
+        from framx import server
+        from mcp import Client
+
+        master = self.root / "Words.mp4"
+        headless.edit_video(master, video=self.out, sidecars="none", check="media",
+                            subtitles=[{"start": .1, "end": 1.3, "text": "Good day"}])
+        async def run():
+            async with Client(server.mcp) as client:
+                return await client.call_tool("deliver_versions", {"video": str(master), "directory": str(self.dir),
+                    "sizes": ["240x240"], "sync_text": {"old": "day", "new": "morning"}, "pictures": False,
+                    "sidecars": "none", "check": "media"})
+        res = asyncio.run(run())
+        self.assertFalse(res.is_error, res.content[0])
+        saved = review.record(res.structured_content["versions"][0]["output"])
+        self.assertEqual(saved["request"]["subtitles"][0]["text"], "Good morning")
+        with self.assertRaisesRegex(ValueError, "No exact match"):
+            versions.deliver_versions(master, self.root / "More", ["240x240"], sync_text={"old": "bad", "new": "new"})
+
     def test_editable_variants_share_original_sources_and_preserve_the_mix(self):
         before = self.out.read_bytes()
         plan = self.create(dry_run=True, fit="blur")

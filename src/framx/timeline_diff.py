@@ -15,7 +15,7 @@ from . import edit, media, subtitle_tracks, timeline
 TRACKS = ("video", "overlays", "audio", "subtitles")
 FILE = ("source", "image", "sequence")
 # Not settings of the movie. The purpose says who it is for.
-APART = (*TRACKS, "caption_words", "subtitle_tracks", "purpose", "crop_paths", "framed")
+APART = (*TRACKS, "caption_words", "subtitle_tracks", "purpose", *timeline.KEPT)
 SHOWN = 12  # rows that travel with a reply and a saved revision
 NEAR = 6e-4  # what rounding to three decimals can move a time or a fraction of the frame
 
@@ -38,6 +38,12 @@ def changes(before: dict, after: dict) -> list[dict]:
 
 def listed(rows: list[dict]) -> dict:
     """The rows that travel with a reply, and how many there are."""
+    if len(rows) > SHOWN:
+        # After a cut, dozens of shifted start and end times can bury a user's
+        # correction. Keep all rows for undo, but show the other changes first.
+        def timing(row):
+            return bool(re.fullmatch(r"/(overlays|audio|subtitles)/\d+/(start|end)", row["path"]))
+        rows = sorted(rows, key=timing)
     return {"edits": rows[:SHOWN], "total_edits": len(rows)}
 
 

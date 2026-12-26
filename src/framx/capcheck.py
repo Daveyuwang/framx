@@ -720,25 +720,31 @@ def verify_written(video: Path, version: str, cancel=None, same=()):
         seen = np.ones(n["frames"], dtype=bool)
         for first, end, _ in same:
             seen[first:end] = any(first <= sample[i] < end for i in left)
-        with tempfile.TemporaryDirectory() as tmp:
-            r = capture([ffmpeg(), "-nostdin", "-v", "error", "-xerror", *leave_out(seen, fps), "-i", str(video), "-map", "0:v:0",
-                         "-vf", f"select={choose},crop=iw:ih*{1-top:.4f}:0:ih*{top:.4f}",
-                         "-fps_mode", "passthrough", "-frames:v", str(len(left)), f"{tmp}/f%05d.png"], cancel=cancel)
-            paths = sorted(Path(tmp).glob("f*.png"))
-            if r.returncode or len(paths) != len(left):
-                return None
-            frames = ocr.recognize(paths, language, readings, cancel)
-            unread = [left[k] for k in _unread_rows(paths, frames, [cues[i] for i in left], top, rec, language, readings, cancel)]
-        if len(unread) <= 4:
-            unread = [i for i in unread if not _read_elsewhere(video, cues[i], top, rec, language, readings, cancel)]
-        lines.update(zip(left, frames))
+        # Decoding the audio does not depend on the frame samples or OCR.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            audio = pool.submit(sound_problems, video, rec, cancel)
+            with tempfile.TemporaryDirectory() as tmp:
+                r = capture([ffmpeg(), "-nostdin", "-v", "error", "-xerror", *leave_out(seen, fps), "-i", str(video), "-map", "0:v:0",
+                             "-vf", f"select={choose},crop=iw:ih*{1-top:.4f}:0:ih*{top:.4f}",
+                             "-fps_mode", "passthrough", "-frames:v", str(len(left)), f"{tmp}/f%05d.png"], cancel=cancel)
+                paths = sorted(Path(tmp).glob("f*.png"))
+                if r.returncode or len(paths) != len(left):
+                    return None
+                frames = ocr.recognize(paths, language, readings, cancel)
+                unread = [left[k] for k in _unread_rows(paths, frames, [cues[i] for i in left], top, rec, language, readings, cancel)]
+            if len(unread) <= 4:
+                unread = [i for i in unread if not _read_elsewhere(video, cues[i], top, rec, language, readings, cancel)]
+            lines.update(zip(left, frames))
+            sound_findings = audio.result()
+    else:
+        sound_findings = sound_problems(video, rec, cancel)
     movie = rec.get("movie_hash") or _movie_hash(video)
     readings.current.update({recognition.frame_key(reader, movie, sample[i], top): rows for i, rows in lines.items()})
     readings.save()
     problems = [finding("Check this subtitle", f"OCR could not read the written line at {cues[i][0]:g}–{cues[i][1]:g} s. Look at "
                         f"the frame at {float(sample[i] / fps):.2f} s.", cues[i][0], cues[i][1], kind="caption_unread",
                         unread="line")
-                for i in unread[:5]] + sound_problems(video, rec, cancel)
+                for i in unread[:5]] + sound_findings
     read = f"all {len(cues)}" if not unread else f"{len(cues) - len(unread)} of {len(cues)}"
     return {"scope":"subtitles", "read":len(cues) - len(unread), "frames":sample, **({"findings": problems} if problems else {}),
             "notice":f"Decoded streams. OCR matched {read} written cues. "

@@ -88,6 +88,8 @@ def _edit_commands(sub):
     versions.add_argument("--fit", **_option("fit"), default="auto")
     versions.add_argument("--max-bytes", type=int, help="hard byte limit for each movie, excluding sidecars")
     versions.add_argument("--layouts", help="per-size shot and overlay framing as JSON or a file")
+    versions.add_argument("--sync-text", help='change one title or caption across saved edits, e.g. '
+                          '{"old":"Day one","new":"Day two","versions":{"9:16":"Phone.mp4"}}')
     versions.add_argument("--preview", "--sheet", type=Path,
                           help="new JPEG or auto for draft frames (--dry-run --at) or final frames (--sidecars none)")
     _preview_times(versions)
@@ -575,6 +577,7 @@ def main():
 
             saved = []
             result = versions.deliver_versions(a.video, a.directory, a.sizes, version=a.version, fit=a.fit,
+                                               sync_text=_argument(a.sync_text, "sync_text"),
                                                layouts=_argument(a.layouts, "layouts"), preview_times=a.preview_times,
                                                max_bytes=a.max_bytes, sidecars=a.sidecars, preview=save_preview if a.preview else None,
                                                check=a.check, dry_run=a.dry_run, report=_edit_progress(a))

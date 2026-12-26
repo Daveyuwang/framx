@@ -6,7 +6,7 @@ still has an old value has lost the change.
 """
 import json
 
-from . import render, timeline, timeline_diff
+from . import drafts, render, timeline, timeline_diff
 
 SAME_MOVIE = .5  # of the picture. A separate cut of the same recording shares less
 
@@ -16,6 +16,16 @@ def made(rec: dict) -> dict | None:
     first = next(_versions(rec), None) if _edited(rec) else None
     rows = timeline_diff.changes(first, rec) if first else []
     return _report(rec, rows) if rows else None
+
+
+def conflict(rec, request, n):
+    """Only a known base gives a rewrite enough evidence to stop a rollback. Unrelated cuts may share footage."""
+    saved = rec if _edited(rec) else drafts.last_studio_save(rec)
+    if saved:
+        settled = [] if saved is rec else _undone(saved, rec)
+        rows = _undone(saved, {"request": request, "timeline": n})
+        if lost := [row for row in rows if row not in settled]:
+            return _report(saved, lost)
 
 
 def lost(request: dict, n: dict) -> dict | None:

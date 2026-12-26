@@ -40,7 +40,7 @@ framx call prepare_edit --video "$PWD/talk.mp4" --mode shots --no-pictures
 | MCP tool | Use |
 | --- | --- |
 | `edit_video` | Make a movie from times, words, a timeline or a saved edit. |
-| `deliver_versions` | Make [several sizes](agent-workflow.md#deliver-several-sizes) of one edit. |
+| `deliver_versions` | Make [several sizes](agent-workflow.md#deliver-several-sizes) of one edit. Use `sync_text` to change wording across saved layouts. |
 | `diff_video` | [Compare two movies](#compare-two-deliveries), with rules if you like. |
 | `check_video` | Check captions, cut edges, framing and sound of a finished movie. |
 | `plan_cuts` | Move cuts clear of words and fit a length. In the terminal: `framx plan`. |

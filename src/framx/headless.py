@@ -457,6 +457,8 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
             result["revision"] = pair
         if not offset and (changed := hand_edits.made(rec)):
             result["hand_edits"] = changed
+        elif not offset and (earlier := drafts.last_studio_save(rec)) and (changed := hand_edits.made(earlier)):
+            result["earlier_studio_edits"] = changed
         if not offset and (unsaved := review.unsaved(rec)):
             result["unsaved"] = unsaved
         if marks is not None:
@@ -589,16 +591,15 @@ def _rewrite(request, change):
     if old.strip() == new.strip():
         raise ValueError("Use different wording for replace_text.")
     written = [(p, text) for _, _, p, text in timeline.text_fields(request)] + list(subs.words(request))
-    over_lines = "\n?".join(r"\s" if c.isspace() else re.escape(c) for c in old)  # framx can have broken a title in two
-    for words in (re.escape(old), over_lines):
-        if matches := [(p, text) for p, text in written if re.search(words, text)]:
-            break
-    else:
+    # A title can wrap in one size only. Count wrapped and unwrapped occurrences together.
+    words = re.compile("\n?".join(r"\s" if c.isspace() else re.escape(c) for c in old))
+    matches = [(p, text) for p, text in written if words.search(text)]
+    if not matches:
         raise ValueError("No exact match in editable titles, labels or written subtitles. "
                          "Inspect the saved text with prepare_edit. Words baked into footage cannot be replaced.")
     path, text = matches[0]
-    start, end = re.search(words, text).span()
-    if len(matches) != 1 or re.search(words, text[start + 1:]):
+    start, end = words.search(text).span()
+    if len(matches) != 1 or words.search(text, start + 1):
         raise ValueError(f"Multiple matches, at {', '.join(p for p, _ in matches[:4])}{', …' if len(matches) > 4 else ''}. "
                          "Specify more of the line or use prepare_edit and replace by path.")
     changed = text[:start] + new + text[end:]
@@ -1538,7 +1539,7 @@ def _next_edit(result):
 
 def _change_list(result, noun="change", whence=""):
     count, rows = result["total_edits"], result["edits"]
-    more = f", first {len(rows)} shown" if count > len(rows) else ""
+    more = f", {len(rows)} shown" if count > len(rows) else ""
     return "\n".join([f"{count or 'No'} {noun}{'' if count == 1 else 's'}{whence}{more}.", *timeline_diff.as_text(rows)])
 
 
@@ -1574,6 +1575,9 @@ def summary(result, *, mcp=False):
             lines.append(result["origin"])
         if saved := result.get("hand_edits"):
             lines.append(f"The user changed this movie in Studio, {_change_list(saved)}")
+        if earlier := result.get("earlier_studio_edits"):
+            lines.append(f"Earlier Studio save of {Path(earlier['video']).name}, {_change_list(earlier)}\n"
+                         "Those paths refer to the earlier edit. Use the current timeline below for new changes.")
         if waiting := result.get("unsaved"):
             lines.append(_unsaved_text(waiting, "The saved movie does not have them", mcp))
         if edit := result.get("editable"):

@@ -979,17 +979,24 @@ async def deliver_versions(video: str, directory: str, sizes: list[str], ctx: Co
                            fit: contract.Fit = "auto", dry_run: bool = False,
                            check: contract.Check = "auto", pictures: bool = True,
                            sidecars: contract.Sidecars = "all",
-                           layouts: dict | None = None, preview_times: list[float] | None = None) -> CallToolResult:
+                           layouts: dict | None = None, preview_times: list[float] | None = None,
+                           sync_text: dict | None = None) -> CallToolResult:
     """Export 1–6 sizes like ["9:16","1:1"] to a new folder. Reopens saved layers. Auto can stack chart
     columns. Pad and blur preserve every edge. Each movie gets frame, duration, mix and layout checks.
     Use sidecars=none for movies only. preview_times selects 1–6 seconds, up to 20 cells total. dry_run
-    previews without export. layouts={"9:16":{"video":{"0":{"focus":[0.6,0.5]}}}} requires version."""
+    previews without export. layouts={"9:16":{"video":{"0":{"focus":[0.6,0.5]}}}} requires version.
+    sync_text={"old":"May","new":"June","versions":{"9:16":"/Phone.mp4"}} edits a unique title or
+    written cue across sizes, keeping each saved layout. Omitted sizes use the master."""
     from . import versions
     if not Path(video).is_absolute() or not Path(directory).is_absolute():
         raise ValueError("Give absolute paths for the saved movie and the new directory.")
+    existing = sync_text.get("versions") if isinstance(sync_text, dict) else None
+    if isinstance(existing, dict) and any(not isinstance(p, str) or not Path(p).is_absolute() for p in existing.values()):
+        raise ValueError("Give absolute paths for the saved movies in sync_text.versions.")
     drafts = []
     result = await stoppable(
         versions.deliver_versions, video, directory, sizes, version=version, fit=fit, dry_run=dry_run, check=check,
+        sync_text=sync_text,
         max_bytes=max_bytes, layouts=layouts, sidecars=sidecars, preview_times=preview_times, preview=drafts.append if pictures else None,
         report=progress(ctx))
     content = [TextContent(type="text", text=versions.summary(result, mcp=True))]
