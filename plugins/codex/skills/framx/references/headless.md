@@ -26,6 +26,8 @@ For several sizes, `deliver_versions` takes a saved edit or plain video. It reop
 
 To change wording across existing sizes, pass `sizes=["16:9","9:16"]` and `sync_text={"old":"May","new":"June","versions":{"9:16":"/Phone.mp4"}}` to `deliver_versions` with the wide MP4. Include every customised size under `versions`. Omitted ones use the master. Choose a unique phrase, the exact saved canvas sizes and a new directory. Save Studio drafts first. Keep the same timing and leave `layouts` and `fit` out. Each saved version keeps its own mix and placement.
 
+For another framx library, use `framx backup MOVIE NEW_FOLDER` on the saved edit and `framx restore BACKUP NEW_FOLDER` at the destination. Preview both with `--dry-run`. Add `--also MOVIE` for another size. Full recordings and transcripts can contain material outside the cut. With `--no-media` the transcripts still travel and restore needs `--media FOLDER`. Continue from the restored movie with `prepare_edit`.
+
 If footage moved, check `framx relink MOVIE FOLDER --dry-run` and omit `--dry-run` only when the exact matches look right. For older projects run `framx relink MOVIE --remember` while the originals are still available.
 
 For `edit_video` and `deliver_versions`, use `sidecars="none"` for just the movies, `"srt"` to include matching subtitles, or `"all"` for word times and the multi-size report. The `edit_video` MCP tool defaults to `"srt"`. The CLI and `deliver_versions` default to `"all"`. The CLI flag is `--sidecars`. Each movie remains editable in the library. A renamed, moved or copied export reopens with `renamed=true` on this Mac while its bytes are unchanged. If ffmpeg changed only its sound or subtitle tracks, the reply names the edit to continue. A file encoded again has no link to it.

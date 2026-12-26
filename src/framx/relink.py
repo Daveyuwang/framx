@@ -103,8 +103,10 @@ def recording(n, previous, cancel, skip):
             raise ValueError(f"{path} changed during rendering. Try again once it stops changing.")
 
 
-def _matches(folder, missing, movie):
+def _matches(folder, missing, movie, *, cancel=None, exclude=None):
     """Look below one folder, never follow symlinks or select the finished movie as its own source."""
+    if not missing:
+        return {}
     by_size = {}
     for entry in missing.values():
         by_size.setdefault(entry["stamp"][2], set()).add(entry["sha256"])
@@ -113,25 +115,33 @@ def _matches(folder, missing, movie):
     def fail(error):
         raise error
 
-    for base, _, names in os.walk(folder, onerror=fail):
+    for base, folders, names in os.walk(folder, onerror=fail):
+        if exclude and Path(base) == exclude.parent and exclude.name in folders:
+            folders.remove(exclude.name)
         for name in names:
+            media.check_cancel(cancel)
             path = Path(base) / name
             if path == movie or path.is_symlink() or not path.is_file():
                 continue
             stamp = render._stamp(str(path))
             if not stamp or stamp[2] not in by_size:
                 continue
-            digest = _hash(path)
+            digest = _hash(path, cancel)
+            if render._stamp(str(path)) != stamp:
+                raise ValueError(f"{path} changed while reading it. Try again.")
             if digest in by_size[stamp[2]]:
                 matches.setdefault(digest, []).append((str(path), stamp))
-    changes = {}
+    changes, problems = {}, []
     for src, entry in missing.items():
         found = matches.get(entry["sha256"], [])
         if not found:
-            raise ValueError(f"No byte-for-byte match for {src} in {folder}. Check the folder or restore the original.")
-        if len(found) > 1:
-            raise ValueError(f"More than one match for {src}: {found[0][0]} and {found[1][0]}. Choose a narrower folder.")
-        changes[src] = found[0]
+            problems.append(f"No byte-for-byte match for {src} in {folder}. Check the folder or restore the original.")
+        elif len(found) > 1:
+            problems.append(f"More than one match for {src}: {found[0][0]} and {found[1][0]}. Choose a narrower folder.")
+        else:
+            changes[src] = found[0]
+    if problems:
+        raise ValueError("\n".join(problems))
     return changes
 
 
@@ -178,6 +188,8 @@ def _rewrite_version(row, changes, files):
                for key, value in row.items()}
     if row.get("source") in use:
         revised["source"] = use[row["source"]]
+    if row.get("corrected"):
+        revised["corrected"] = [[use.get(path, path), *rest] for path, *rest in row["corrected"]]
     if row.get("settings") and row.get("timeline"):
         revised["settings"] = {**row["settings"], **render.media_labels(revised["timeline"])}
     revised["source_files"] = {

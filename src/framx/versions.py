@@ -180,8 +180,8 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
     def guard():
         for path, saved, verify in guards:
             verify()
-            if edits and drafts.of(saved):
-                raise ValueError(f"{path.name} has unsaved changes in Studio. Save or review them before syncing.")
+            if edits and (pending := drafts.pending_movie(saved)):
+                raise ValueError(f"{Path(pending).name} has unsaved changes in Studio. Save or review them before syncing.")
 
     guard()
     renderings = []

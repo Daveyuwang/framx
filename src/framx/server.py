@@ -1008,6 +1008,25 @@ async def deliver_versions(video: str, directory: str, sizes: list[str], ctx: Co
     return CallToolResult(content=content, structured_content=result, is_error=result["status"] == "error")
 
 
+@tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=False))
+async def backup(movie: str, directory: str, also: list[str] | None = None, no_media: bool = False,
+                 dry_run: bool = False) -> CallToolResult:
+    """Back up one saved framx movie and optional other versions to a new local folder. Includes earlier saves,
+    transcripts and full original files. Use no_media to leave originals on a separate drive. Preview with dry_run."""
+    from . import projects
+    result = await stoppable(projects.backup, movie, directory, also=also or (), no_media=no_media, dry_run=dry_run)
+    return CallToolResult(content=[TextContent(type="text", text=projects.summary("backup", result))], structured_content=result)
+
+
+@tool(annotations=ToolAnnotations(destructiveHint=False, openWorldHint=False))
+async def restore(backup: str, directory: str, media: str | None = None, dry_run: bool = False) -> CallToolResult:
+    """Restore a trusted framx backup into a new local folder and this library. Use media only for backups made
+    without originals. Preview matches with dry_run. Continue from the returned movie with prepare_edit."""
+    from . import projects
+    result = await stoppable(projects.restore, backup, directory, media=media, dry_run=dry_run)
+    return CallToolResult(content=[TextContent(type="text", text=projects.summary("restore", result))], structured_content=result)
+
+
 @tool()
 def export(video: Annotated[str, Field(description="absolute path of a video framx rendered")],
            format: Literal["project", "jianying"] = "project") -> str:

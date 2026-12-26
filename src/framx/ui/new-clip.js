@@ -2,6 +2,7 @@ import { tx } from "./i18n.js";
 import {
   $, ACTIVE, AGENTS, api, facts, go, h, icon, loading, mins, plural, RATIO, secs, shape, SHAPES, toast, topbar,
 } from "./api.js";
+import { restoreBackup } from "./project-backup.js";
 import { clipLibrary } from "./clip-library.js";
 import { briefPrompt, copyForAgent } from "./handoff.js";
 import { motionTitle } from "./motion-title.js";
@@ -26,7 +27,7 @@ export async function home(_, isCurrent = () => true) {
     return compose("description", isCurrent, d, api("agents").catch(() => null), true);
   }
   const page = h("div", { class: "page library-page" });
-  page.append(h("div", { class: "page-head" }, h("h1", {}, tx("ui.library"))));
+  page.append(h("div", { class: "page-head" }, h("h1", {}, tx("ui.library")), restoreBackup()));
   if (d.exports?.length) {
     const section = h("section", { class: "section" }, h("h2", {}, tx("newClip.exportingVersions")),
       h("div", { class: "panel" }, d.exports.map(job => h("a", { class: "runline", href: `#/clip/${job.clip}/export` },

@@ -306,6 +306,17 @@ def main():
     rel.add_argument("--remember", action="store_true", help="record identities for an older edit before moving the files")
     rel.add_argument("--dry-run", action="store_true", help="check matches without changing the saved edit")
     rel.add_argument("--json", action="store_true", help="machine-readable result")
+    backup = sub.add_parser("backup", help="copy a saved framx edit and its originals to a portable folder")
+    backup.add_argument("movie", help="a saved movie in this library")
+    backup.add_argument("--also", action="append", default=[], metavar="MOVIE", help="include another saved version, sharing originals")
+    backup.add_argument("--no-media", action="store_true", help="leave sources out and match them by content at restore time")
+    restore = sub.add_parser("restore", help="restore an editable copy of a framx backup")
+    restore.add_argument("backup", help="folder containing framx.json")
+    restore.add_argument("--media", metavar="FOLDER", help="find the originals of a --no-media backup here")
+    for cmd in (backup, restore):
+        cmd.add_argument("directory", help="new folder to create")
+        cmd.add_argument("--dry-run", action="store_true", help="check files and conflicts before copying")
+        cmd.add_argument("--json", action="store_true", help="machine-readable result")
     diff = sub.add_parser("diff", help="compare the decoded picture and mix of two local deliveries")
     diff.add_argument("before")
     diff.add_argument("after")
@@ -676,6 +687,13 @@ def main():
             from . import relink
             result = relink.relink(a.movie, a.folder, dry_run=a.dry_run, remember=a.remember)
             print(json.dumps(result, indent=2, ensure_ascii=False) if a.json else relink.summary(result))
+        elif a.cmd in ("backup", "restore"):
+            from . import projects
+            if a.cmd == "backup":
+                result = projects.backup(a.movie, a.directory, also=a.also, no_media=a.no_media, dry_run=a.dry_run)
+            else:
+                result = projects.restore(a.backup, a.directory, media=a.media, dry_run=a.dry_run)
+            print(json.dumps(result, indent=2, ensure_ascii=False) if a.json else projects.summary(a.cmd, result))
         elif a.cmd == "diff":
             from . import revision, saved_comparison, verify
             try:
@@ -857,7 +875,7 @@ def main():
             serve(transport=transport, host=a.host, port=a.port, token=a.token, no_auth=a.no_auth,
                   prompt_tool=a.video_prompts, review_tool=a.self_review)
     except (OSError, LookupError, ValueError, RuntimeError) as e:
-        if a.cmd == "call" or (a.cmd in ("prepare-edit", "edit-video", "deliver-versions", "app", "relink") and a.json):
+        if a.cmd == "call" or (a.cmd in ("prepare-edit", "edit-video", "deliver-versions", "app", "relink", "backup", "restore") and a.json):
             print(json.dumps({"status": "error", "command": a.cmd, "error": str(e)}, ensure_ascii=False))
             sys.exit(1)
         sys.exit(f"framx: {e}")

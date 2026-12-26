@@ -130,6 +130,8 @@ framx self-review clip.mp4 --agent codex --out option.mp4 \
 | `video-prompts` | `video_prompts` | 查拍法。MCP 工具要用 `framx mcp --video-prompts` 开启。 |
 | `self-review` | `self_review` | 试改一处画面。MCP 工具要用 `framx mcp --self-review` 开启。 |
 | `export` | `export` | 导出给其他剪辑软件的工程。 |
+| `backup` | `backup` | 把保存过的 framx 工程和原始素材备份到新文件夹。 |
+| `restore` | `restore` | 从备份恢复一份能在当前库里续剪的副本。 |
 | `adopt` | `adopt` | 保留用其他程序做的修改。 |
 | `ask-to-accept` | `ask_to_accept` | 请用户接受一条检查结果。 |
 | `settings` | `settings` | 查看或更改应用设置。 |

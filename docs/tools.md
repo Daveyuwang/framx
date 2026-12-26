@@ -53,6 +53,7 @@ framx call prepare_edit --video "$PWD/talk.mp4" --mode shots --no-pictures
 | `adopt` | Keep a change made in another program, such as a colour grade. The size must stay, and the length within 0.15 s. The next render starts from the timeline again. |
 | `ask_to_accept` | Ask the user to [accept a finding](README.md#leave-a-problem-as-it-is), with a reason. |
 | `export` | Write [a project for another editor](README.md#export-to-another-editor). |
+| `backup`, `restore` | [Move an editable project](#back-up-and-restore-a-project) between framx libraries. |
 
 ### Review and remember
 
@@ -73,6 +74,39 @@ framx lessons
 ```
 
 `learn-rules` only shows what it found until you add `--save`. A rule from one source stays tentative, and a second source activates it. Replace `e3` and `e7` with review IDs from the first command. `lessons` lists problems that keep coming back.
+
+## Back up and restore a project
+
+Start on the Mac with the saved edit. Save or discard pending Studio changes first. Give each command a **new** folder in an existing directory. Use `--dry-run` to check the file list, sizes and conflicts before copying. Add `--json` for the paths and manifest digest.
+
+```bash
+framx backup Wide.mp4 "Field trip" --also Phone.mp4 --dry-run
+framx backup Wide.mp4 "Field trip" --also Phone.mp4
+```
+
+Copy the whole **Field trip** folder, including `framx.json`, to the other Mac. There, run the following commands in its parent folder.
+
+```bash
+framx restore "Field trip" "Field trip restored" --dry-run
+framx restore "Field trip" "Field trip restored"
+framx prepare-edit "Field trip restored/Wide.mp4" --mode timeline
+```
+
+The selected movies keep their bytes and names. Repeat `--also` to add more versions. Shared sources travel once. The backup includes the saved timelines, earlier saves and the exact earlier movies used in comparisons. Keep those movies available when backing up. Other cuts in your library, preferences, review logs, models and unrelated footage stay behind. Keep separate copies of delivery files such as exported SRT and `.words.json` files.
+
+**Before sharing**, check the list. A source file travels in full, even for a one-second cut. A recording's transcript and corrections can include words outside the cut. They travel even when you leave out the originals. Restore only backups you trust. SHA-256 checks detect changed files and metadata, but cannot identify the sender.
+
+### Keep the originals on another drive
+
+```bash
+framx backup Wide.mp4 "Travel light" --no-media
+framx restore "Travel light" "New edit" --media "/Volumes/Work/Footage" --dry-run
+framx restore "Travel light" "New edit" --media "/Volumes/Work/Footage"
+```
+
+framx searches the folder and its subfolders for exactly one byte-for-byte match per original. Renames are fine. For duplicates, choose a narrower folder. These files stay in place, so keep the drive connected. A full restore instead copies the originals into the new project. You can put the backup away after either kind of restore.
+
+Use saved MP4, MOV or M4V edits with ordinary video, audio, images, `.cube` tables and `.ass` scripts. For an older edit missing fingerprints, run `framx relink MOVIE --remember` while the originals are available. Linked shot projects, numbered image sequences, alternative takes, custom filters and edits adopted from another program need a new cut using ordinary files first.
 
 ## Reconnect moved originals
 

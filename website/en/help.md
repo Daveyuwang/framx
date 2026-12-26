@@ -39,6 +39,10 @@ Two tabs with the same cut show the same unsaved changes. Continue in either one
 
 Something you protected has changed, or framx could not tell. Choose **Request a repair** and name the first moment that sounds or looks different. [Protect what is right](../review/#protect)
 
+## The other Mac opens my movie without its timeline {#restore}
+
+On the original Mac, [back up the saved edit](../export/#backup). Copy the entire folder and choose **Restore backup…** on Home. An MP4 by itself cannot bring the saved edit into an empty library.
+
 ## I moved my original files {#relink}
 
 On the Mac with the saved edit, give framx the finished movie and the new folder. Preview the matches, then reconnect the files and reopen the movie in Studio.

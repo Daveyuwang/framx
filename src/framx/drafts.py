@@ -133,6 +133,16 @@ def of(rec: dict) -> dict:
     return _stored(rec).get(timeline_id(rec)) or {} if _folder(rec).is_dir() else {}
 
 
+def pending_movie(rec: dict) -> str | None:
+    """Name the movie with changes Studio would offer on opening this version."""
+    if of(rec):
+        return rec["output"]
+    if pending := waiting(rec):
+        return pending[0]["output"]
+    if (old := rec.get("renamed")) and not Path(old).exists() and of({**rec, "output": old}):
+        return old
+
+
 def follow(old: str, rec: dict):
     """A renamed movie takes its drafts along, also to the name of an earlier one. A copy leaves them with the original."""
     if not Path(old).exists():

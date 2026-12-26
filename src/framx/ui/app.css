@@ -221,6 +221,13 @@ label.field { display: grid; gap: 6px; }
 .start-here h1 { font-size: 36px; line-height: 1.15; letter-spacing: -.045em; }
 .start-here > p.muted { font-size: 15px; margin: 10px 0 24px; }
 .starter .field-row button { height: 36px; }
+.project-transfer { display: grid; gap: 8px; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.project-transfer summary { cursor: pointer; color: var(--accent-text); }
+.project-transfer ul { margin: 6px 0; padding-left: 18px; }
+.project-transfer [role=alert] { white-space: pre-line; color: var(--red); }
+.start-here .project-transfer { margin-top: 12px; }
+.library-page .project-transfer { margin-left: auto; }
+.sec .project-transfer { border-bottom: 1px solid var(--line); padding-bottom: 16px; }
 .starters { display: flex; flex-wrap: wrap; gap: 6px; min-height: 30px; align-content: flex-start; }
 .starters button { font-weight: 450; color: var(--muted); border-radius: var(--r-pill); height: 30px; background: transparent; }
 .starters button:hover { color: var(--ink); }

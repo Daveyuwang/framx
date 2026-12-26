@@ -342,7 +342,8 @@ class TestAgentBench(unittest.TestCase):
         self.assertEqual(sorted(v["run"] for v in key.values()), [f"{task}-bare", f"{task}-framx"])
         for name in key:
             self.assertRegex(name, r"^[0-9a-f]{12}\.mp4$")
-            tags = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(self.out / "judge/clips" / name)],
+            # FFmpeg echoes the input path. A parent directory named framx would look like a leaked tag.
+            tags = subprocess.run([ffmpeg(), "-hide_banner", "-i", name], cwd=self.out / "judge/clips",
                                   capture_output=True, text=True).stderr
             self.assertNotRegex(tags, r"framx|bare|title|Lavf|edit")
             self.assertRegex(tags, r"yuv420p\(tv, bt709[,)]")  # primaries, transfer and matrix all BT.709

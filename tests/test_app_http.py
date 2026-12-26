@@ -492,6 +492,83 @@ class TestAppHTTP(IsolatedTestCase):
         with urllib.request.urlopen(req, timeout=REQUEST) as r:
             return r.status, json.loads(r.read())
 
+    def test_backups_require_a_picker_preview_and_match_the_confirmed_version(self):
+        src = make_video(self.media_dir / "Speech.mp4", size="320x180")
+        movie = (self.root / "Day.mp4").resolve()
+        render.render_timeline({"video": [{"source": str(src), "out": 1}]}, movie)
+        version = str(movie.stat().st_mtime_ns)
+        target = movie.parent / "Day backup"
+        path = f"/api/clips/{runs.uid(movie)}/backup"
+        request = {"version": version, "directory": str(self.root / "Ignored")}
+        with mock.patch("framx.app_projects.choose", return_value=None) as choose:
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post_json(path, {"version": "yesterday"})
+            choose.assert_not_called()
+            self.assertEqual(self.post_json(path, request)[1], {})
+            self.assertEqual(self.post_json("/api/restore", request)[1], {})
+        with mock.patch("framx.app_projects.choose", return_value=movie.parent):
+            preview = self.post_json(path, request)[1]
+            self.assertFalse(target.exists())
+            self.assertEqual(preview["directory"], str(target))
+            self.assertTrue(preview["dry_run"])
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post_json("/api/transfer", {"token": "made up", **request})
+            made = self.post_json("/api/transfer", {"token": preview["token"], **request})[1]
+            self.assertFalse(made["dry_run"])
+            self.assertTrue(self.app.transfers.can_reveal(target))
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post_json("/api/transfer", preview)
+        self.assertFalse(Path(request["directory"]).exists())
+        self.assertEqual((target / movie.name).read_bytes(), movie.read_bytes())
+        with mock.patch("framx.app_projects.choose", side_effect=[target, movie.parent]):
+            restore = self.post_json("/api/restore", {})[1]
+        folder = Path(restore["directory"])
+        self.assertFalse(folder.exists())
+        done = self.post_json("/api/transfer", restore)[1]
+        self.assertEqual(Path(self.get_json("/api/clips/" + done["id"])[1]["clips"][0]["source"]).name, src.name)
+        self.assertTrue(Path(review.record(done["movie"])["source"]).is_relative_to(folder))
+
+    def test_confirm_does_not_backup_a_different_movie_or_write_over_a_new_folder(self):
+        src = make_video(self.media_dir / "Test.mp4", size="320x180")
+        movie = (self.root / "Test.mp4").resolve()
+        path = f"/api/clips/{runs.uid(movie)}/backup"
+
+        def preview():
+            return self.post_json(path, {"version": str(movie.stat().st_mtime_ns), "include_media": False})[1]
+
+        with mock.patch("framx.app_projects.choose", return_value=movie.parent):
+            render.render_timeline({"video": [{"source": str(src), "out": 1}]}, movie)
+            plan = preview()
+            self.assertFalse(plan["include_media"])
+            render.render_timeline({"video": [{"source": str(src), "out": 2}]}, movie)
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                self.post_json("/api/transfer", plan)
+            self.assertIn("changed", json.loads(error.exception.read())["error"])
+            self.assertFalse(Path(plan["directory"]).exists())
+            plan = preview()
+            target = Path(plan["directory"])
+            target.mkdir()
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post_json("/api/transfer", plan)
+            self.assertEqual(list(target.iterdir()), [])
+
+    def test_restore_pins_the_previewed_locations_even_if_the_new_bytes_match(self):
+        src = make_video(self.media_dir / "Test.mp4", size="320x180")
+        movie = (self.root / "Test.mp4").resolve()
+        render.render_timeline({"video": [{"source": str(src), "out": 1}]}, movie)
+        parent = self.root.resolve()
+        with mock.patch("framx.app_projects.choose", return_value=parent):
+            plan = self.post_json(f"/api/clips/{runs.uid(movie)}/backup",
+                                  {"version": str(movie.stat().st_mtime_ns), "include_media": False})[1]
+            backup = Path(self.post_json("/api/transfer", plan)[1]["directory"])
+        with mock.patch("framx.app_projects.choose", side_effect=[backup, src.parent.resolve(), parent]):
+            plan = self.post_json("/api/restore", {})[1]
+        src.rename(src.with_name("Moved.mp4"))
+        with self.assertRaises(urllib.error.HTTPError) as error:
+            self.post_json("/api/transfer", plan)
+        self.assertIn("moved", json.loads(error.exception.read())["error"])
+        self.assertFalse(Path(plan["directory"]).exists())
+
     def test_first_cut_requires_an_explicit_one_shot_handoff(self):
         body = dict(agent="codex", want="A winter opener", length=6)
         with mock.patch.object(runs, "start") as start:

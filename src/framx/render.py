@@ -1601,7 +1601,7 @@ def _movies() -> Path:
     return folder
 
 
-def remember_movie(rec, data, folder=None):
+def remember_movie(rec, data, folder=None, *, keep_existing=False):
     """File a published movie's record under its length, so a renamed, moved or copied file can find its edit."""
     if not data.get("output") or rec != record_path(data["output"]):
         return
@@ -1617,7 +1617,9 @@ def remember_movie(rec, data, folder=None):
             if not data.get("movie_hash"):
                 kept["movie_hash"] = _movie_hash(output)
                 write_json(rec, {**data, "movie_hash": kept["movie_hash"]})
-            write_json((folder or _movies()) / f"{stat.st_size}-{kept['movie_hash'][:16]}.json", kept)
+            filed = (folder or _movies()) / f"{stat.st_size}-{kept['movie_hash'][:16]}.json"
+            if not keep_existing or not filed.exists():
+                write_json(filed, kept)
     except OSError:
         pass  # Auxiliary cache failure must not roll back the movie or its history.
 
@@ -1900,6 +1902,9 @@ def unedited(rec: dict, n: dict, cues: list, events: list) -> list[str]:
     def touched(value):
         if isinstance(value, (dict, list)):
             return any(map(touched, value.values() if isinstance(value, dict) else value))
+        # A verified copy on another drive has a new change time even when its bytes are identical.
+        if isinstance(value, str) and (known := rec.get("source_files", {}).get(value)):
+            return _stamp(value) != known["stamp"]
         return bool(stamp := _stamp(value)) and stamp[-1] / 1e9 > rec["rendered_at"] - rec["took"]
 
     def picture(tl):

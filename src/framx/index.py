@@ -1230,7 +1230,10 @@ def summary(meta: dict) -> str:
     if meta["unsure_words"]:
         lines.append(f"{meta['unsure_words']} words Whisper was unsure of are marked (?) in the transcript")
     c = meta["cloud"]
-    if c["used"]:
+    if c.get("restored"):
+        lines.append("restored transcript, originally checked in the cloud" if c["used"]
+                     else "restored transcript, no cloud check recorded")
+    elif c["used"]:
         lines.append(f"cloud check with {c['model']} at {c['host']}: {c['disagreements']} disagreements between the two "
                      f"local transcriptions; {c['clips']} clips, {c['seconds_sent']:.0f} s of audio "
                      f"({c['share_of_source']:.1%} of the video) sent; {c['cloud_words']} words taken from the cloud")
