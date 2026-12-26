@@ -148,7 +148,7 @@ def _edit_commands(sub):
 
     project = make.add_argument_group("Build or revise a timeline")
     project.add_argument("--timeline", metavar="JSON", help="complete timeline")
-    project.add_argument("--panels", metavar="JSON", help='split screen with clips, layout and sound index, '
+    project.add_argument("--panels", metavar="JSON", help='split screen with video ranges or a slide ({"image":"slide.png"}), layout and sound index, '
                          'or --video pair.mp4 --panels \'{"order":[1,0]}\' to swap views')
     project.add_argument("--base", metavar="FILE", help="revise saved tracks with --version")
     project.add_argument("--version", metavar="ID", help="from prepare-edit")
@@ -169,7 +169,7 @@ def _edit_commands(sub):
     picture.add_argument("--fit", **_option("fit"), help="how the picture fills a new shape. auto frames each shot on its own")
     picture.add_argument("--layout", metavar="JSON", help='per shot, e.g. {"video":{"0":{"focus":[0.7,0.5]}}}')
     picture.add_argument("--add-text", metavar="JSON", help='{"text":"Go","position":"top-left","end":3}, '
-                         '{"text":"Fin","shot":"last"} or a list')
+                         '{"text":"Ada\\nAnalyst","style":"lower-third","shot":"last"} or a list')
     picture.add_argument("--overlays", metavar="JSON", help="append image, text or video layers in output seconds")
     picture.add_argument("--audio", metavar="JSON", help="add music, voice or effects, or set replace=true in a single layer to replace the mix")
     picture.add_argument("--captions", action=argparse.BooleanOptionalAction, help="speech captions, on for quotes and selections")

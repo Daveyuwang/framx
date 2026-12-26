@@ -109,6 +109,12 @@ with tempfile.TemporaryDirectory() as root:
     await follow.waitFor();
     await preview();
     assert.ok(await follow.isChecked());
+    await button("Bars").tap();
+    await preview();
+    assert.ok(await follow.isChecked());
+    await capture("motion-bars-320");
+    await button("Wave").tap();
+    await preview();
     const picture = await page.locator(".motion-picture").boundingBox();
     const check = await follow.boundingBox();
     assert.ok(picture.y >= 0 && check.y + check.height < (await button("Create clip").boundingBox()).y);

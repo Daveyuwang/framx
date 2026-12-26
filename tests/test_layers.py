@@ -11,7 +11,7 @@ from unittest import mock
 import numpy as np
 from PIL import Image, ImageDraw
 
-from framx import captioning, export, framing, layers, media, render, review, review_frames, timeline
+from framx import captioning, export, framing, headless, layers, media, panels, render, review, review_frames, timeline
 from tests.helpers import SessionTestCase, make_index, make_video
 
 
@@ -42,6 +42,66 @@ class LayersTest(SessionTestCase):
         """[left, top, right, bottom] of a box, in pixels of the frame."""
         x, y, w, h = overlay["box"]
         return [round(v) for v in (x * size[0], y * size[1], (x + w) * size[0], (y + h) * size[1])]
+
+    def test_lower_third_fits_both_rows_and_keeps_the_role_editable(self):
+        plate = {"text": "Naomi Reyes\nSenior marine biologist", "style": "lower-third"}
+        path = self.root / "Name.mp4"
+        headless.edit_video(path, video=self.shot, add_text=plate, check="media", sidecars="none")
+        [view] = review.state(str(path))["overlays"]
+        self.assertEqual((view["style"], view["position"], view["bold"]), ("lower-third", "bottom-left", True))
+        self.assertLess(view["role_scale"], 1)
+        self.assertEqual(headless.prepare_edit(path)["timeline"]["overlays"][0]["text"], plate["text"])
+        changed = self.root / "Credit.mp4"
+        headless.edit_video(changed, video=path, replace_text=["Senior marine biologist", "Field producer"], check="media", sidecars="none")
+        [revised] = review.state(str(changed))["overlays"]
+        self.assertEqual((revised["text"], revised["style"]), ("Naomi Reyes\nField producer", "lower-third"))
+        for size in ("640x360", "360x640", "360x360"):
+            sub = [{"start": 0, "end": 2, "text": "What we heard."}]
+            n = timeline.normalize(self.reshaped(plate, size=size, subtitles=sub))
+            [title] = n["overlays"]
+            self.assertEqual(title["position"], "bottom-left")
+            self.assertEqual(captioning.title_rows(title, n), plate["text"].splitlines())
+            look = captioning.caption_look(n)
+            box = captioning.caption_box(n, look, look["rows"])
+            y = captioning.text_y(title, n, box)
+            bounds = review_frames.title_bounds(n, title, None)
+            self.assertTrue(review_frames.fits_at(n, bounds, (captioning.text_anchor(title)[0], y)))
+            self.assertLess(y + bounds[-1]/n["size"][1], box[0])
+            self.assertIn(r"\b0}Senior marine biologist", captioning.script(n, []))
+        name = "Ramona Elizabeth Castro Fernández"
+        [only] = self.laid({**plate, "text": name})
+        self.assertEqual(only["text"], name)
+        phone = timeline.normalize({"size": "360x640", "video": [{"source": self.shot}],
+                                    "overlays": [{**plate, "text": "Lee\nHost", "size": .4}]})
+        self.assertIsNotNone(review_frames.title_bounds(phone, phone["overlays"][0], None))
+        for bad in ({"text": " "}, {"style": "low-third"}):
+            with self.assertRaisesRegex(ValueError, "lower-third"):
+                timeline.normalize({"video": [{"source": self.shot}], "overlays": [{**plate, **bad}]})
+
+    def test_phone_name_stays_on_the_speaker_above_feed_controls(self):
+        clips = [{"image": self.plate}, {"source": self.shot, "in": 0, "out": 2}]
+        wide = panels.compose({"clips": clips, "sound": None}, "640x360", 24, None)
+        wide["overlays"].append({"text": "Ada Lovelace\nAnalyst", "panel": 1, "style": "lower-third"})
+        for written in ([], [{"start": .1, "end": 1.8, "text": "We started with\nthe first signal."}]):
+            request = {**wide, "subtitles": written}
+            panels.reflow(request)
+            saved = {"request": request, "timeline": timeline.normalize(request), "caption_box": None, "cues": []}
+            phone = framing.in_size(saved, "360x640", "auto")
+            for layout in (phone, panels.arrange(phone, {"order": [1, 0]})):
+                n = timeline.normalize(layout)
+                _, speaker, name = n["overlays"]
+                self.assertEqual(name["panel_box"], speaker["box"])
+                _, top, _, height = name["panel_box"]
+                look = captioning.caption_look(n)
+                box = captioning.caption_box(n, look, look["rows"]) if written else None
+                y = captioning.text_y(name, n, box)
+                _, above, _, below = review_frames.title_bounds(n, name, None)
+                self.assertGreater(y + above/640, top)
+                self.assertLess(y + below/640, min(top + height, .74))
+                if top:
+                    self.assertLess(y + below/640, top + .25*height)
+                if box:
+                    self.assertTrue(y + below/640 < box[0] or y + above/640 > box[1])
 
     def test_marks_keep_their_size_and_their_margins(self):
         logo, plate = {"image": self.plate, "box": [.8, .05, .15, .08]}, {"image": self.plate, "box": [.05, .75, .3125, 60/360]}

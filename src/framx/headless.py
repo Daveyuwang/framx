@@ -886,10 +886,13 @@ def _with_text(request, text, *, auto_style=True, look=None):
             item["start"], item["end"] = spans[shot]
     timeline.check_edit_fields({"overlays": items})
     # Preserve indices of all existing titles, images and cutaways, including on revisions.
-    titles = [{"position": "center", **({} if "last" in o else {"start": 0, "end": None}), **o} for o in items]
+    titles = [{"position": "bottom-left" if o.get("style") == "lower-third" else "center",
+               **({} if "last" in o else {"start": 0, "end": None}), **o} for o in items]
     # Materialize defaults only at creation. Corner labels need contrast against
     # moving scenery. A pre-existing title or explicit styling always wins.
     for title in titles:
+        if title.get("style") == "lower-third":
+            continue
         pos, corner = title.get("position"), timeline.is_label(title)
         if "panel" in title and "color" not in title:
             title.setdefault("background", "#101620B8")
@@ -1328,6 +1331,9 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if "captions" in kept:
         del request["captions"]  # chosen early for the transcripts. Applied and named here with the others
     request, applied = render.with_defaults(request, kept)
+    if request.get("auto_panels"):
+        from .panels import reflow
+        reflow(request)
     if title_look and request["overlays"] != plain["overlays"]:
         applied["title_style"] = title_look
     if video and not previous and not music_bed and not request.get("voice_clean"):

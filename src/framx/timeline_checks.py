@@ -202,12 +202,11 @@ def caption_place(n: dict, cues: list, look: dict) -> list[dict]:
                            over[0][0], over[-1][1], kind="covers_captions", track="captions", by="picture"))
     top, usual = captioning.caption_box(n, look, captioning.rows_high(n, look, cues))
     box, high = captioning.caption_box(n, look, look["rows"]), usual - top
-    unit = min(w, h)
     for k, o in enumerate(n["overlays"], 1):
         if o["kind"] == "waveform":
             top, bottom = o["box"][1], o["box"][1] + o["box"][3]
         elif o["kind"] == "text":
-            half = unit * o["size"] * 0.6 * len(captioning.title_rows(o, n)) / h
+            half = captioning.text_half_height(o, n)
             top, bottom = captioning.text_y(o, n, box) - half, captioning.text_y(o, n, box) + half
         else:
             continue

@@ -52,12 +52,12 @@ def discover(brief: str = "", *, examples: bool = True, rules=()) -> dict:
         tools.append({"name": name, "use": use, "status": state, "evidence": evidence, "check": check})
 
     if not query or any(s in query for s in ("motion", "title", "type", "poster", "invite", "invitation", "event",
-                                             "ripple", "waveform", "spectrum", "audio reactive", "audio-reactive", "visualizer",
+                                             "ripple", "waveform", "spectrum", "podcast", "播客", "audio reactive", "audio-reactive", "visualizer",
                                              "片头", "片花", "标题", "动效", "动态图形", "海报", "邀请", "水波", "声波", "音频可视化", "律动")):
         add("edit_video", "editable animated titles", "available",
             'timeline.video clip with title lines, duration, background and motion={"style":"…","accent":"#RRGGBB"}',
             'Choose marquee for a skyline, ripple for water, orbit or stack. For a waveform driven by the actual audio, '
-            'set motion.style="wave", motion.sync="mix" and timeline.audio=[{"source":"/music.wav"}]. '
+            'set motion.style="wave" or "bars" (podcast with progress), motion.sync="mix" and timeline.audio=[{"source":"/music.wav"}]. '
             'Reuse the MP4 with replace_text or size to change the words or recompose the layout.')
     try:
         ffmpeg = media.ffmpeg()

@@ -14,7 +14,7 @@ In the app, choose **New clip → Start from a description**. New scenes are 12 
 
 Choose **New clip → Start from a description → Motion title** and type a headline. **Marquee** suits a show opening, **Ripple** a quiet card. framx renders it on your Mac without an agent.
 
-To animate a recording, choose **Wave**, then **Add audio…**. The lines move with the sound, for up to 60 seconds.
+Choose **Bars** for a podcast excerpt with a timer and progress bar, or **Wave** for a continuous line. Select **Add audio…** to follow the recording for up to 60 seconds.
 
 The words stay editable. Select the title in **Shots** and choose **Edit motion title**, or ask your agent to change only the date.
 

@@ -945,6 +945,9 @@ def laid_out(rec: dict, tl: dict, body: dict, cancel=None) -> dict:
     size = tl["size"]
     shape = "x".join(map(str, timeline.normalize(tl)["size"])) if size == "source" else size
     if not auto_frame.reshapes(shape, rec):
+        if tl.get("auto_panels"):
+            from . import panels
+            panels.reflow(tl, shape)
         return tl
     before = {**tl, **{key: rec["request"].get(key) for key in ("fit", "caption_style")},
               "size": "x".join(map(str, rec["timeline"]["size"]))}  # the draft in the saved shape
@@ -1022,6 +1025,7 @@ def _caption_look(n: dict, look: dict) -> dict:
 def _text_place(o: dict, n: dict, block: list | None) -> dict:
     rows = "\n".join(captioning.title_rows(o, n))
     return {"position": o["position"], "anchor": [captioning.text_anchor(o)[0], captioning.text_y(o, n, block)],
+            **({"style": "lower-third", "role_scale": captioning.ROLE_SCALE} if o.get("style") == "lower-third" else {}),
             "text_size": captioning.text_pixels(o, n) / min(n["size"]), **({"rows": rows} if rows != o["text"] else {})}
 
 

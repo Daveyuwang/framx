@@ -21,6 +21,7 @@ export function motionTitle({ clip, size, onSave, hasMix, previewMix, isCurrent 
     ["stack", tx("motionTitle.stack"), "#d8fa40", "#112c26"],
     ["marquee", tx("motionTitle.marquee"), "#ffc665", "#101932"],
     ["ripple", tx("motionTitle.ripple"), "#bcefe7", "#062928"],
+    ["bars", tx("motionTitle.bars"), "#bff65a", "#121823"],
   ];
   let style = card?.style || "orbit", custom = !!card;
   const colour = (name, value) => h("input", { type: "color", "aria-label": name, value,
@@ -54,10 +55,11 @@ export function motionTitle({ clip, size, onSave, hasMix, previewMix, isCurrent 
   const fileRow = h("div", { class: "motion-audio" }, icon("music"), h("div", {}, fileName, fileLength), remove);
   const soundtrack = h("fieldset", { class: "motion-sound", "aria-label": tx("motionTitle.soundtrack") }, addSound, fileRow, followRow);
   function showSound() {
-    soundtrack.hidden = !fresh && (style !== "wave" || !hasMix);
+    const reactive = style === "wave" || style === "bars";
+    soundtrack.hidden = !fresh && (!reactive || !hasMix);
     addSound.hidden = !fresh || !!sound;
     fileRow.hidden = !sound;
-    followRow.hidden = style !== "wave" || (fresh ? !sound : !hasMix);
+    followRow.hidden = !reactive || (fresh ? !sound : !hasMix);
     if (sound) {
       fileName.textContent = fileName.title = sound.name;
       fileLength.textContent = Math.min(length.valueAsNumber || 0, sound.duration).toFixed(2)

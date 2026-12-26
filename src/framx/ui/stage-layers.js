@@ -46,10 +46,18 @@ function applyLayer(st, d, item, patch) {
 function drawTitle(node, item, patch) {
   const { row, original, edge } = item;
   const { xy:[x,y], align } = titlePoint(patch?.position ? patch : row, original);
-  const size = patch?.size ?? (row.size === original?.size && original?.text_size || row.size || .06);
+  const plate = row.style === "lower-third";
+  const changed = plate && (row.text !== original?.text || row.size !== original?.size || patch?.size != null);
+  const size = patch?.size ?? (!changed && row.size === original?.size && original?.text_size || row.size || .06);
   const face = TIGHT.test(row.text) && !/\w/.test(row.text) ? "PingFang SC" : "Arial"; // the font whose lines it has
   const content = node.firstElementChild;
-  content.replaceChildren(h("span",{},drawn(original?.rows && original.text === row.text && size === original.text_size ? original.rows : row.text)));
+  const words = drawn(original?.rows && original.text === row.text && size === original.text_size ? original.rows : row.text);
+  if (plate && words.includes("\n")) {
+    const [name, ...lines] = words.split("\n");
+    const role = h("span", {}, lines.join("\n"));
+    Object.assign(role.style, { display:"block", fontWeight:"normal", fontSize:row.role_scale+"em" });
+    content.replaceChildren(h("span",{},name), role);
+  } else content.replaceChildren(h("span",{},words));
   content.style.background = shown(row.background) || "";
   node.style.setProperty("--pad",row.background ? .35 : 0);
   node.style.setProperty("--em",em(face));
@@ -62,7 +70,19 @@ function drawTitle(node, item, patch) {
     fontWeight:row.bold === false ? "normal":"bold", color:shown(row.color) || "white",
   });
   node.classList.remove("block");
-  if (row.background) node.classList.toggle("block",content.getClientRects().length > 1); // inline text has a rectangle per row
+  if (row.background) node.classList.toggle("block",content.childElementCount > 1 || content.getClientRects().length > 1);
+  if (changed) {
+    // The saved fit belongs to the old words. Keep each new row together while typing.
+    const { clientWidth:w, clientHeight:h } = node.parentElement;
+    const lines = 1 + row.role_scale * (words.split("\n").length - 1);
+    const paddingLimit = row.background && align !== .5 ? .04*w/.35 : Infinity;
+    const scale = Math.min(1, .86*w/node.offsetWidth, Math.min(paddingLimit, .18*h/lines)/(size*edge));
+    if (scale < 1) node.style.fontSize = (scale*size*edge*em(face))+"px";
+    if (!patch?.position && typeof row.position === "string" && row.position.startsWith("bottom")) {
+      const bottom = h >= 1.6*w ? .74 : .96;
+      node.style.top = pc(Math.min(y, bottom - node.offsetHeight/(2*h)));
+    }
+  }
 }
 function drawCaption(node, item, patch) {
   const { style, edge, size } = item, face = style.font || "Arial";

@@ -27,6 +27,41 @@ async function drag(page, target, dx, dy, touch) {
     await page.mouse.up();
   }
 }
+async function lowerThird(browser) {
+  const page = await browser.newPage({viewport:{width:1440,height:900},locale:"en-US",reducedMotion:"reduce"});
+  page.setDefaultTimeout(9000);
+  try {
+    const {url} = await request("plate");
+    await page.goto(url);
+    const title = page.locator('.stage-layer[data-kind="title"]');
+    await title.click();
+    const field = page.locator('textarea[data-field="overlay"]');
+    assert.equal(await field.inputValue(),"Maya Chen\nProducer");
+    await field.fill("Maya Chen\nSenior researcher, Pacific Marine Institute");
+    await page.locator(".composed [data-kind=title]").waitFor();
+    assert.ok(await title.evaluate(n => n.offsetWidth < .9*n.parentElement.clientWidth));
+    const text = "Maya Chen\nField producer";
+    await field.fill(text);
+    const rows = page.locator('.composed [data-kind="title"] .layer-content span');
+    await rows.last().waitFor();
+    assert.deepEqual(await rows.allTextContents(),text.split("\n"));
+    const [name,role] = await rows.evaluateAll(items=>items.map(item=>{
+      const {fontWeight,fontSize} = getComputedStyle(item);
+      return [+fontWeight,parseFloat(fontSize),item.getBoundingClientRect().y];
+    }));
+    assert.ok(name[0]>role[0] && name[1]>role[1] && name[2]<role[2]);
+    if(process.env.FRAMX_TEST_CAPTURE) await page.screenshot({path:process.env.FRAMX_TEST_CAPTURE+"/lower-third.png"});
+    const saved = page.waitForResponse(r=>r.url().endsWith("/save"));
+    await page.getByRole("button",{name:"Save and render",exact:true}).click();
+    assert.ok((await saved).ok());
+    const disk = await request("edit");
+    assert.equal(disk.title.text,text);
+    assert.equal(disk.title.style,"lower-third");
+    await page.reload();
+    await title.click();
+    assert.equal(await field.inputValue(),text);
+  } finally { await page.close(); }
+}
 async function workflow(browser,width,colorScheme,zh) {
   const mobile=width===390;
   const context=await browser.newContext({viewport:{width,height:900},colorScheme,hasTouch:mobile,isMobile:mobile,
@@ -264,6 +299,7 @@ async function workflow(browser,width,colorScheme,zh) {
 (async()=>{
   const browser=await chromium.launch({channel:"chrome",args:["--disable-audio-output"]});
   try {
+    await lowerThird(browser);
     for(const zh of [true,false]) for(const width of [1440,390,900])
       for(const scheme of ["dark","light"]) await workflow(browser,width,scheme,zh);
   } finally { await browser.close(); }

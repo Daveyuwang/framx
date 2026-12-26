@@ -56,6 +56,9 @@ with tempfile.TemporaryDirectory() as root:
                 follow.subjects = lambda video, start, end, **_: [{"text": [.2, .8]}] * round((end - start) * follow.FPS)
             if req not in paths:
                 plan = stage if req.startswith("stage") else long if req=="long" else hour if req=="hour" else short
+                if req == "plate":
+                    plan = copy.deepcopy(stage)
+                    plan["overlays"][0] = dict(text="Maya Chen\\nProducer",style="lower-third",start=0,end=2.5)
                 render.render_timeline(plan, str(out), use_defaults=False)
                 before = base / "before.mp4"
                 if plan is stage:
