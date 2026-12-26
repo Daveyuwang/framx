@@ -6,7 +6,7 @@ import { checkFraming } from "./framing.js";
 
 const RATIOS = ["9:16", "4:5", "1:1", "16:9"];
 
-export function createVersionExport() {
+export function createVersionExport(pause) {
   const node = h("div", { class: "version-export" });
   let clip, pending, message, job, timer, epoch = 0, blocked = "";
   let selected = new Set(), fit = "auto", layouts = {}, dialog, limit = "", full = false;
@@ -89,6 +89,7 @@ export function createVersionExport() {
     }
     summary();
     const check = h("button", {type:"button", disabled: !!blocked || !selected.size, onclick: () => {
+      pause();
       const saved = clip;
       dialog = checkFraming({clip:saved, ratios:[...selected], fit, layouts,
         isCurrent:()=>!blocked && clip.id === saved.id && clip.version === saved.version,
@@ -115,10 +116,11 @@ export function createVersionExport() {
       if (last.status === "partial") {
         const rest = last.pending.map(s => RATIO[s] || s).join(", ");
         children.push(h("p", { class:"hint", role:"status" }, tx("versions.stillToExport") + rest));
-      } else if (last.status === "needs_review") {
+      } else if (last.status === "needs_review" &&
+          (last.notes?.length || last.versions.some(row=>!row.stale && row.status === "needs_review"))) {
         children.push(h("p", { class:"hint", role:"status" }, tx("versions.someVersionsNeedReviewOpenThem")));
       }
-      const done = reviewVersions(last, current=>{dialog=current;});
+      const done = reviewVersions(last, current=>{ pause(); dialog=current; });
       done.append(...(last.notes || []).map(s => h("p", { class:"hint", lang:"en" }, s)),
         h("button", {class:"quiet small", onclick:()=>api("reveal", {path:last.versions[0].output})
           .catch(e=>toast(e.message,true))}, icon("folder"), tx("versions.showVersionsInFinder")));

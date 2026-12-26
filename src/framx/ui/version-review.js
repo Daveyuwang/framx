@@ -39,7 +39,13 @@ function details(row) {
 }
 
 export function reviewVersions(result, opened) {
-  const { versions:rows, review_points:points = [], finding_points:reports = [] } = result;
+  const { versions:rows, review_points:saved = [], finding_points:reports = [] } = result;
+  const points = saved.filter(p=>p.row == null || !rows[p.row].stale);
+  // A revised file's finding no longer applies. Other sizes can still show the same moment.
+  if (!points.length && saved.length) {
+    const {frame, at, targets} = saved[0];
+    points.push({frame, at, targets, reason:"sample"});
+  }
   const node = h("div", {class:"versions-done"});
   const list = h("div", {class:"review-issues"});
   for (const [i, row] of rows.entries()) {
@@ -55,8 +61,7 @@ export function reviewVersions(result, opened) {
     }
   }
   const available = rows.some(row=>!row.stale);
-  const initial = points.find(p=>p.row == null || !rows[p.row].stale) || points[0];
-  const compact = available && initial && view(initial);
+  const compact = available && points.length && view(points[0]);
   if (compact) node.append(compact.node);
   if (list.childElementCount) node.append(h("details", {class:"review-report"},
     h("summary", {}, tx("versions.allFindings", list.childElementCount)), list));
@@ -70,7 +75,7 @@ export function reviewVersions(result, opened) {
       onkeydown:e=>e.stopPropagation(), onclose() {
         large.stop();
         dialog.remove();
-        compact?.choose(large.current());
+        if (compact && node.isConnected && compact.current() !== large.current()) compact.choose(large.current());
       }}, h("div", {class:"framing-head"}, h("h2", {}, name),
         h("button", {class:"quiet small", onclick:()=>dialog.close()}, tx("ui.close"))), large.node);
     document.body.append(dialog);
@@ -93,8 +98,7 @@ export function reviewVersions(result, opened) {
       large ? h("div", {class:"inline"}, tabs, play) : tabs, pictures, notice);
     const previews = [];
     const buttons = points.map(p=>{
-      const disabled = p.row != null && rows[p.row].stale;
-      const btn = h("button", {type:"button", class:"num", disabled, title:stamp(p.at),
+      const btn = h("button", {type:"button", class:"num", title:stamp(p.at) + tx("frameNotes.frame") + p.frame,
         onclick:()=>choose(p)}, clock(p.at));
       tabs.append(btn);
       return btn;
@@ -120,8 +124,9 @@ export function reviewVersions(result, opened) {
         if (video) previews.push({video, image, row});
         const target = p.targets[i] || {kind:"frame",index:0};
         const href = `#/clip/${row.id}/review-${p.frame}-${row.version}-${target.kind}-${target.index}`;
-        pictures.append(h("a", {class:"review-still", href,
-          onclick:()=>node.closest("dialog")?.close(), "aria-label":tx("versions.openAt", title, stamp(p.at))},
+        const label = tx("versions.openAt", title, stamp(p.at)) + tx("frameNotes.frame") + p.frame;
+        pictures.append(h("a", {class:"review-still", href, title:label,
+          onclick:()=>node.closest("dialog")?.close(), "aria-label":label},
           h("span", {}, image, video), title));
       }
     }

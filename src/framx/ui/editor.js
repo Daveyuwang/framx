@@ -69,7 +69,10 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   const shell = h("div", { class: "editor" }, el.script, el.stage, sourceMonitor, el.side, el.timeline, mtabs);
   $("view").replaceChildren(shell);
   const draftPreview = createDraftPreview(shell, (...args) => studio.viewer.editAtPlayhead(...args));
-  const versionExport = createVersionExport();
+  const versionExport = createVersionExport(() => {
+    studio.stage.pause();
+    studio.script.stopListening();
+  });
   const proposal = createProposal(shell, (result, firstCut) => {
     const st = result.state;
     server.clip = st;

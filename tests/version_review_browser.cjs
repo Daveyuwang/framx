@@ -58,8 +58,12 @@ with tempfile.TemporaryDirectory() as root:
     assert.match(await page.locator(".review-reason").textContent(),/left/);
     await page.locator(".review-report summary").click();
     assert.equal(await page.locator(".review-issues > div").count(),2);
+    const player = page.locator(".stage .screen > video");
+    await player.evaluate(v=>{ v.muted = true; return v.play(); });
     await page.locator(".review-issues button").press("Enter");
     const modal = page.locator(".review-dialog");
+    await modal.waitFor();
+    assert.ok(await player.evaluate(v=>v.paused), "the editor must not play through a comparison");
     await modal.locator(".review-still").first().press("Enter");
     await bar.waitFor();
     await at(crop.frame);
@@ -75,6 +79,7 @@ with tempfile.TemporaryDirectory() as root:
     await still.first().click();
     await at(plate.frame);
     await page.locator('[data-track-overlay="0"].selected').waitFor();
+    assert.ok((await bar.locator("button").first().getAttribute("title")).includes("Frame "+plate.frame));
     const targetURL = page.url();
     const position = page.locator('[data-overlay="0"] .layer-position select');
     assert.equal(await position.inputValue(),"bottom-left");
@@ -108,12 +113,16 @@ with tempfile.TemporaryDirectory() as root:
     await page.goBack();
     await page.locator(".versions-done").waitFor();
     assert.equal(await still.count(),1);
+    assert.equal(await tabs.count(),2);
+    assert.equal(await page.locator(".review-report").count(),0);
+    assert.doesNotMatch(await page.locator(".review-reason").textContent(),/left/);
     await page.goto(targetURL);
     await page.locator(".review-conflict").waitFor();
     assert.equal(await page.locator(".review-pin button").count(),0);
     assert.equal(await page.locator('[data-track-overlay="0"].selected').count(),0);
     await page.goto(url);
-    await tabs.nth(1).click();
+    await tabs.first().waitFor();
+    assert.equal(await page.locator(".review-reason").textContent(),"Name plate");
     await still.first().click();
     await at(plate.frame);
     await page.locator('[data-track-overlay="0"].selected').waitFor();

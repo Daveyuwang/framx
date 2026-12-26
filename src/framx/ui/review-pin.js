@@ -82,7 +82,8 @@ export function createReviewPin(context, studio) {
         + " to inspect this exact output frame." + target + " Leave the other sizes untouched. Ask me what to change before editing.");
     }, st.library);
     handoff.control.className = "quiet small";
-    jump = h("button", {type:"button", class:"quiet small num", onclick:seek, title:tx("versions.backToFrame")},
+    jump = h("button", {type:"button", class:"quiet small num", onclick:seek,
+      title:tx("versions.backToFrame") + tx("frameNotes.frame") + mark.frame},
       icon("mark"), mark.size, "  ", stamp(time()));
     compare = h("button", {type:"button",class:"small",onclick:showPair}, tx("compare.compareFrames"));
     node.hidden = false;
