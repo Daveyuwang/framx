@@ -32,7 +32,7 @@ UI_MODULES = """
     editor-assets editor-blur editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
     editor-stage stage-geometry stage-layers stage-media
     editor-timeline editor-utils editor-viewer follow-shots frame-notes framing handoff kept-draft live-layout memory motion-title
-    new-clip problems project-backup proposal quick-cut settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
+    new-clip problems project-backup proposal quick-cut settings speech start storyboard subtitles timeline timeline-edit version-review versions video-prompts
 """.split()
 ASSETS = {
     **{f"/{name}.js": "text/javascript; charset=utf-8" for name in UI_MODULES},
@@ -223,16 +223,16 @@ def sentence_audio(path: str, number: int) -> bytes:
     return buffer.getvalue()
 
 
-def thumb(path: str, t: float) -> bytes:
+def thumb(path: str, t: float, width: int = 480) -> bytes:
     """A small picture of a video, cached by the file's path, size and time."""
     from .media import frames
     p = Path(path)
     st = p.stat()
-    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{t:.6f}|hold".encode()).hexdigest()[:16]
+    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}|{t:.6f}|{width}|hold".encode()).hexdigest()[:16]
     cached = storage.cache_dir() / "thumbs" / f"{key}.jpg"
     if not cached.exists():
         cached.parent.mkdir(parents=True, exist_ok=True)
-        picture = frames(p, [t], 480)[0][1]
+        picture = frames(p, [t], width)[0][1]
         with tempfile.TemporaryDirectory(dir=cached.parent) as folder:
             temp = Path(folder) / cached.name
             temp.write_bytes(picture)
@@ -914,6 +914,19 @@ def handler(app: App):
                     return self.send_json(data)
                 if sub == "video":
                     return self.file(c["output"], proof=query.get("proof", [None])[0], version=query.get("version", [None])[0])
+                if sub == "thumb" and "frame" in query:
+                    from . import delivery, timeline
+                    path = Path(c["output"])
+                    version = delivery.version(path, query.get("version", [""])[0])
+                    rec = review.record(path)
+                    n = rec["timeline"]
+                    frame = int(query["frame"][0])
+                    if str(rec["mtime"]) != version or not 0 <= frame < n["frames"]:
+                        raise ValueError("Reopen the saved clip to choose a frame.")
+                    t = float((frame + .5) / timeline.rate(n))
+                    image = thumb(str(path), t, min(960, n["size"][0]))
+                    delivery.version(path, version)
+                    return self.reply(200, image, "image/jpeg")
                 if sub == "thumb":  # the rendered video at a time, by default near its start
                     t = float(query["t"][0]) if query.get("t") else min(1.5, c["duration"] / 2)
                     return self.reply(200, thumb(c["output"], min(t, max(0.0, c["duration"] - 0.05))), "image/jpeg")
