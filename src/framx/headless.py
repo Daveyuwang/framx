@@ -41,7 +41,7 @@ def _saved(path, version, *, allow_adopted=False):
 
 def revision_guard(path, rec):
     """The saved plan depends on the original assets, not just the flat export."""
-    from .picture_checks import changed_since
+    from .picture_checks import changed_input, changed_since
     verified = None
     when = rec.get("rendered_at", rec["mtime"] / 1e9)
 
@@ -55,15 +55,15 @@ def revision_guard(path, rec):
             if rec["movie_hash"] != render._movie_hash(path):
                 raise ValueError(f"{path.name} changed. Read the movie as a new source.")
             verified = identity
-        changed = changed_since(rec["timeline"], when)
+        changed = changed_since(rec["timeline"], when, rec.get("source_files"))
         for row in rec["timeline"].get("audio", []):
             src = Path(row["source"])
-            if not src.is_file() or src.stat().st_mtime > when:
+            if changed_input(src, when, rec.get("source_files")):
                 changed = src.name
                 break
         if changed:
-            raise ValueError(f"{changed} changed or moved after this render. Restore the asset, or inspect it "
-                             "before supplying a complete new timeline.")
+            raise ValueError(f"{changed} changed or moved after this render. Restore the asset or run "
+                             "framx relink MOVIE FOLDER to find unchanged originals.")
     return check
 
 

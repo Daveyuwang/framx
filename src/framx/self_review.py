@@ -300,7 +300,8 @@ def run(proposal, n, *, feedback_only=False):
     if proposal.saved:
         from .picture_checks import changed_since
         rec = proposal._before_record
-        if (changed_since(n, rec.get("rendered_at", 0)) or rec.get("movie_hash") != render._movie_hash(proposal.before)
+        if (changed_since(n, rec.get("rendered_at", 0), rec.get("source_files"))
+                or rec.get("movie_hash") != render._movie_hash(proposal.before)
                 or (rec["timeline"]["frames"], rec["timeline"]["fps"]) != (n["frames"], n["fps"])):
             raise ValueError("The material no longer matches this cut. Render a fresh MP4 before visual review.")
     if feedback_only:

@@ -14,6 +14,7 @@ import threading
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from fractions import Fraction
 from pathlib import Path
 
@@ -23,8 +24,8 @@ from . import (__version__, caption_presets, edit, file_size, grade as colour_gr
                sound, stabilize, taste, timeline, usage)
 from .edit import index_of
 from .storage import cache_dir, link, locked, read_json, record_path, write_json
-from .media import (alone, attempts, bt709, ffmpeg, filtered_size, fitted_size, held_frame, named, photo, picture_input, plain, plays,
-                    probe, sdr, square, video_input)
+from .media import (alone, attempts, bt709, check_cancel, ffmpeg, filtered_size, fitted_size, held_frame, named, photo,
+                    picture_input, plain, plays, probe, sdr, square, video_input)
 from . import auto_frame, captioning, film, follow, footage, hide, screen_text, smooth, spoken_words, subtitle_tracks, timeline_checks
 
 
@@ -1206,6 +1207,8 @@ def _snapshot(rec: dict, seq: int) -> dict:
             "duration": round(float(tl["duration"]), 2),
             "size": st.get("size") or f"{tl['size'][0]}x{tl['size'][1]}",
             "clips": len(tl.get("video") or []), "request": rec["request"], "outside": rec.get("outside")}
+    if rec.get("source_files"):
+        snap["source_files"] = rec["source_files"]
     sequences = []
     for track, layer, item in (
         *((f"video clip {i + 1}", "video", c) for i, c in enumerate(tl.get("video") or ())),
@@ -1557,19 +1560,24 @@ def draft_sheet(n, captioned, indices, report, cancel):
         return media.grid(cells, cols=min(3, len(indices)), row_height=320, cancel=cancel)
 
 
+def media_labels(n):
+    """File names shown in the review, including those that follow a relink."""
+    own = n.get("caption_file")
+    return {"caption_file": own and Path(own["path"]).name,
+            "clips": [timeline.name_of(c) for c in n["video"]],
+            "transitions": [f"{c['transition']['type']} {c['transition']['frames'] / float(timeline.rate(n)):.2f} s into "
+                            f"{timeline.name_of(c).split(' [')[0]}" for c in n["video"] if c["transition"]],  # by file: trims and moves leave it
+            "sound": [Path(a["source"]).name for a in n["audio"]]}
+
+
 def review_settings(tl, n, captions, music):
     simple = timeline.cuts_of(n)
     card = n["video"][-1] if n["video"][-1]["kind"] == "title" else None  # an end card is a title that closes the video
     w, h = n["size"]
-    own = n.get("caption_file")
-    return {"cuts": simple[1] if simple else None, "captions": captions, "caption_file": own and Path(own["path"]).name,
+    return {"cuts": simple[1] if simple else None, "captions": captions, **media_labels(n),
             "size": f"{w}x{h}",
             "fit": "auto" if tl.get("fit") == "auto" else n["video"][0]["fit"], "focus": tl.get("focus"), "end_card": card["title"] if card else [],
             "length": tl.get("length"), "purpose": n["purpose"], "music": music,
-            "clips": [timeline.name_of(c) for c in n["video"]],
-            "transitions": [f"{c['transition']['type']} {c['transition']['frames'] / float(timeline.rate(n)):.2f} s into "
-                            f"{timeline.name_of(c).split(' [')[0]}" for c in n["video"] if c["transition"]],  # by file: trims and moves leave it
-            "sound": [Path(a["source"]).name for a in n["audio"]],
             "text": [o["text"] for o in n["overlays"] if o["kind"] == "text"],  # what review compares against
             "text_looks": [{**{k: o[k] for k in timeline.TITLE_KEYS}, "background": o["background"] or "none",
                             **({"size": None} if timeline.is_label(o) or "panel" in o else {})}
@@ -2047,6 +2055,18 @@ def _reshaped(n: dict, tl: dict, before: dict | None) -> list[str]:
                    if path in was and "stored" in c and "setsar" not in (raw.get("filters") or "")})
 
 
+@contextmanager
+def _staged_movie(out, words, cancel):
+    """Keep the previous movie until encoding, subtitle muxing and source checks have all succeeded."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".framx-", dir=out.parent) as folder:
+        pending = Path(folder) / out.name
+        yield pending
+        check_cancel(cancel)
+        write_json(out.with_suffix(".words.json"), words)
+        pending.replace(out)
+
+
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
                     private_record: Path | None = None, fixes=(), report=lambda frac, msg: None,
                     cancel: threading.Event | None = None, preview_frames=None, *, reuse_from=None, title_regions=(), source_mix=None,
@@ -2216,8 +2236,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     for track in n.get("subtitle_tracks") or []:
         if track.get("source") == subtitle_tracks.SPEECH:
             track["lines"] = [list(line) for line in captioning.plain(grouped)]
-    words, path = captioning.words_of(out, n, played, grouped), out.with_name(out.stem + ".words.json")
-    write_json(path, words)
+    words, path = captioning.words_of(out, n, played, grouped), out.with_suffix(".words.json")
     result["words"] = {"path": str(path), "words": len(words["words"]), "captions": len(words["cues"])}
     layout = frame_layout(n, captioned)
     if file_limit:
@@ -2260,6 +2279,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
             raise ValueError("codec copy needs one range of a constant-rate H.264 MP4 at its original size, saved as MP4. "
                              "Omit codec to re-encode with these changes.")
     if dry_run:
+        write_json(path, words)
         usage.note("render", mode="dry_run", frames=n["frames"], changed=(result["changed"] or {}).get("frames"), seconds=round(time.monotonic() - began, 2))
         return result
     rec = private_record or record_path(out)
@@ -2301,61 +2321,61 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     if require_copy and reused not in ("picture", "movie") and not packet_source:
         raise ValueError("The source changed before copying. Check the latest edit.")
     held = [track for track in baseline["timeline"].get("subtitle_tracks") or [] if track["lines"]] if reused == "movie" else []
-    # An earlier movie at this path stays until the new one has its subtitle tracks.
-    bare = out.with_name(f".{out.stem}.bare{out.suffix}") if tracks != held and not draft else out
-    if reused == "movie":
-        shutil.copyfile(source, bare)
-        if _movie_hash(bare) != baseline["movie_hash"]:
-            raise ValueError("The earlier export changed during copying. Reopen it before editing.")
-        if file_limit:
-            file_limit["original_bytes"] = bare.stat().st_size
-        stats = baseline["sound"]
-    else:
-        copy_from = packet_source[2] if packet_source else None
-        if copy_from is not None:
-            # A trim keeps the original sound packets as well, unless the edit asks for another mix.
-            span = float(copy_from / fps), float(n["frames"] / fps)
-            if not reuse_from:
-                source_mix = sound.original_aac(n, cancel=cancel, part=True)
-            elif excerpt["sound"] and probe(source)["audio"]:
-                source_mix = sound.copied(source, *span, cancel=cancel)
-            result["copied_span"] = span
-        copy_picture = source if reused == "picture" else packet_source[0] if packet_source else None
-
-        def ahead(work, says) -> bool:
-            """Do what the picture needs before it is encoded, and leave the encode the rest of the progress."""
-            nonlocal report
-            rest = report
-            if copy_picture or not work(n, lambda share: rest(.04 + .36 * share, says), cancel):
-                return False
-            report = lambda frac, msg: rest(.4 + .6 * frac, msg)
-            return True
-        ahead(smooth.prepare, "drawing slow motion")
-        if ahead(hide.find, "looking for faces"):
-            notes += hide.told(n, before and before.get("timeline"), cancel)
-        copy_mix = (source, baseline["sound"]) if same_mix else source_mix
-        some = None
-        if not (copy_picture or file_limit or title_regions or n.get("codec")) and out.suffix.lower() == ".mp4":
-            from . import partial
-            kept = (not draft and baseline and not (baseline.get("outside") or baseline.get("patched_title"))
-                    and Path(source).is_file() and baseline.get("movie_hash") == _movie_hash(source))
-            write = functools.partial(_encode, n, captioned=captioned, draft=draft, cancel=cancel, edit_points=edit_points)
-            some = partial.encode(n, layout, baseline if kept else None, source, bare, write, sound=copy_mix, report=report, cancel=cancel)
-        if some:
-            stats, copied, encoded = some
-            if encoded < n["frames"]:
-                result["encoded"] = encoded
-            if copied:
-                result.update(copied_ranges=copied, copied_frames=max(copied, key=lambda span: span[1] - span[0]))
-        else:
-            stats = _encode(n, bare, captioned, draft, report=report, cancel=cancel, copy_picture=copy_picture,
-                            copy_mix=copy_mix, copy_from=copy_from, title_regions=title_regions, file_limit=file_limit,
-                            edit_points=edit_points, size_reference=size_reference)
-    if bare != out:
-        report(0.98, "Adding the subtitle tracks")
-        subtitle_tracks.write(bare, out, tracks, cancel)
+    from . import relink
+    with _staged_movie(out, words, cancel) as bare, relink.recording(n, before, cancel, draft) as source_files:
         if reused == "movie":
-            result["reused"] = "streams"
+            shutil.copyfile(source, bare)
+            if _movie_hash(bare) != baseline["movie_hash"]:
+                raise ValueError("The earlier export changed during copying. Reopen it before editing.")
+            if file_limit:
+                file_limit["original_bytes"] = bare.stat().st_size
+            stats = baseline["sound"]
+        else:
+            copy_from = packet_source[2] if packet_source else None
+            if copy_from is not None:
+                # A trim keeps the original sound packets as well, unless the edit asks for another mix.
+                span = float(copy_from / fps), float(n["frames"] / fps)
+                if not reuse_from:
+                    source_mix = sound.original_aac(n, cancel=cancel, part=True)
+                elif excerpt["sound"] and probe(source)["audio"]:
+                    source_mix = sound.copied(source, *span, cancel=cancel)
+                result["copied_span"] = span
+            copy_picture = source if reused == "picture" else packet_source[0] if packet_source else None
+
+            def ahead(work, says) -> bool:
+                """Do what the picture needs before it is encoded, and leave the encode the rest of the progress."""
+                nonlocal report
+                rest = report
+                if copy_picture or not work(n, lambda share: rest(.04 + .36 * share, says), cancel):
+                    return False
+                report = lambda frac, msg: rest(.4 + .6 * frac, msg)
+                return True
+            ahead(smooth.prepare, "drawing slow motion")
+            if ahead(hide.find, "looking for faces"):
+                notes += hide.told(n, before and before.get("timeline"), cancel)
+            copy_mix = (source, baseline["sound"]) if same_mix else source_mix
+            some = None
+            if not (copy_picture or file_limit or title_regions or n.get("codec")) and out.suffix.lower() == ".mp4":
+                from . import partial
+                kept = (not draft and baseline and not (baseline.get("outside") or baseline.get("patched_title"))
+                        and Path(source).is_file() and baseline.get("movie_hash") == _movie_hash(source))
+                write = functools.partial(_encode, n, captioned=captioned, draft=draft, cancel=cancel, edit_points=edit_points)
+                some = partial.encode(n, layout, baseline if kept else None, source, bare, write, sound=copy_mix, report=report, cancel=cancel)
+            if some:
+                stats, copied, encoded = some
+                if encoded < n["frames"]:
+                    result["encoded"] = encoded
+                if copied:
+                    result.update(copied_ranges=copied, copied_frames=max(copied, key=lambda span: span[1] - span[0]))
+            else:
+                stats = _encode(n, bare, captioned, draft, report=report, cancel=cancel, copy_picture=copy_picture,
+                                copy_mix=copy_mix, copy_from=copy_from, title_regions=title_regions, file_limit=file_limit,
+                                edit_points=edit_points, size_reference=size_reference)
+        if tracks != held and not draft:
+            report(0.98, "Adding the subtitle tracks")
+            subtitle_tracks.write(bare, bare, tracks, cancel)
+            if reused == "movie":
+                result["reused"] = "streams"
     if packet_source or (require_copy and reused == "picture"):
         from . import smart_copy
         expected = packet_source[1] if packet_source else smart_copy.packets(source, n, cancel)
@@ -2390,6 +2410,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     replaced = save_record(rec, {
         "output": str(out), "mtime": out.stat().st_mtime_ns, "rendered_at": time.time(), "by": by, "framx": __version__,
         "source": first, "timeline": n, "request": tl, "cues": drawn,
+        **({"source_files": source_files} if source_files else {}),
         **({"corrected": result["corrected"]} if result["corrected"] else {}),
         **({"word_events": pops} if pops and cues else {}),
         **({"written": written} if written else {}),  # what shows at a time of the written lines

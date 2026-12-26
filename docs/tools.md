@@ -74,6 +74,21 @@ framx lessons
 
 `learn-rules` only shows what it found until you add `--save`. A rule from one source stays tentative, and a second source activates it. Replace `e3` and `e7` with review IDs from the first command. `lessons` lists problems that keep coming back.
 
+## Reconnect moved originals
+
+If you moved or renamed source files, give the terminal the exported movie and the folder where the originals now live. Run this on the Mac with the saved edit.
+
+```bash
+framx relink "Talk cut.mp4" "/Volumes/Work/Recordings" --dry-run
+framx relink "Talk cut.mp4" "/Volumes/Work/Recordings"
+```
+
+The first command previews the matches. The second updates the local edit, its matching versions, drafts and transcripts. Reopen the movie in Studio or continue it in chat. The movie and source files stay untouched. Add `--json` to either command for a machine-readable result.
+
+framx searches subfolders and checks the bytes of each missing video, audio file, still image, background, overlay, `.cube` table and `.ass` script. File names and dates can change. If any original is missing, has changed in place or matches several copies, the edit stays as it was. Pick a narrower folder for duplicates. Restore numbered frame sequences and linked shot projects at their original paths.
+
+Full exports now save source fingerprints automatically. For an older edit, confirm the originals are still in place and run `framx relink "Talk cut.mp4" --remember` **before** moving them. If you already moved them, put them back first.
+
 ## Cut in single steps
 
 `edit-video` does all of this in one call. The steps help when you want to look in between.

@@ -298,6 +298,12 @@ def main():
     ins = sub.add_parser("inspect", help="show a movie's streams, duration and render record status")
     ins.add_argument("video")
     ins.add_argument("--json", action="store_true")
+    rel = sub.add_parser("relink", help="reconnect a saved edit to unchanged originals that moved")
+    rel.add_argument("movie", help="movie exported by framx")
+    rel.add_argument("folder", nargs="?", help="search this folder and its subfolders for missing originals")
+    rel.add_argument("--remember", action="store_true", help="record identities for an older edit before moving the files")
+    rel.add_argument("--dry-run", action="store_true", help="check matches without changing the saved edit")
+    rel.add_argument("--json", action="store_true", help="machine-readable result")
     diff = sub.add_parser("diff", help="compare the decoded picture and mix of two local deliveries")
     diff.add_argument("before")
     diff.add_argument("after")
@@ -663,6 +669,10 @@ def main():
             print(json.dumps(info, indent=1) if a.json else
                   f"{info['duration_s']:g} s, {info['width']}x{info['height']}, {info['fps']} fps, {info['format']}\n"
                   f"Render record {info['record']}. Comparison covers {info['scope']}.")
+        elif a.cmd == "relink":
+            from . import relink
+            result = relink.relink(a.movie, a.folder, dry_run=a.dry_run, remember=a.remember)
+            print(json.dumps(result, indent=2, ensure_ascii=False) if a.json else relink.summary(result))
         elif a.cmd == "diff":
             from . import revision, saved_comparison, verify
             try:
@@ -844,7 +854,7 @@ def main():
             serve(transport=transport, host=a.host, port=a.port, token=a.token, no_auth=a.no_auth,
                   prompt_tool=a.video_prompts, review_tool=a.self_review)
     except (OSError, LookupError, ValueError, RuntimeError) as e:
-        if a.cmd == "call" or (a.cmd in ("prepare-edit", "edit-video", "deliver-versions", "app") and a.json):
+        if a.cmd == "call" or (a.cmd in ("prepare-edit", "edit-video", "deliver-versions", "app", "relink") and a.json):
             print(json.dumps({"status": "error", "command": a.cmd, "error": str(e)}, ensure_ascii=False))
             sys.exit(1)
         sys.exit(f"framx: {e}")

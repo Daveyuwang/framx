@@ -51,7 +51,12 @@ def index_dir(video) -> Path:
     """Where the index of a file lives, keyed by its path, size and modification time."""
     p = Path(video).expanduser().resolve()
     st = p.stat()
-    key = hashlib.sha1(f"{p}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:10]
+    return index_at(p, st.st_size, st.st_mtime_ns)
+
+
+def index_at(p: Path, size: int, mtime: int) -> Path:
+    """Find the index even after the recording has moved, using its saved identity."""
+    key = hashlib.sha1(f"{p}|{size}|{mtime}".encode()).hexdigest()[:10]
     return cache_dir() / "index" / f"{re.sub(r'[^A-Za-z0-9._-]+', '-', p.stem)[:40]}-{key}"
 
 
