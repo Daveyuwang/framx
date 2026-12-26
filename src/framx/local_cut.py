@@ -81,7 +81,7 @@ def title_plan(body, *, preview=False, soundtrack=None):
             raise ValueError(f"Shorten the title to {info['duration']:.2f} s or choose a longer soundtrack.")
         tl.update(audio=[{"source": str(soundtrack), "role": "music"}], loudness=False)
     elif kinetic.reactive(clip):
-        raise ValueError("Choose a soundtrack to animate the wave.")
+        raise ValueError("Choose a soundtrack to animate the title.")
     if preview:
         n = timeline.normalize(tl)
         width, height = n["size"]

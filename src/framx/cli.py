@@ -88,6 +88,8 @@ def _edit_commands(sub):
     versions.add_argument("--fit", **_option("fit"), default="auto")
     versions.add_argument("--max-bytes", type=int, help="hard byte limit for each movie, excluding sidecars")
     versions.add_argument("--layouts", help="per-size shot and overlay framing as JSON or a file")
+    versions.add_argument("--sync-text", help='change one title or caption across saved edits, e.g. '
+                          '{"old":"Day one","new":"Day two","versions":{"9:16":"Phone.mp4"}}')
     versions.add_argument("--preview", "--sheet", type=Path,
                           help="new JPEG or auto for draft frames (--dry-run --at) or final frames (--sidecars none)")
     _preview_times(versions)
@@ -146,7 +148,7 @@ def _edit_commands(sub):
 
     project = make.add_argument_group("Build or revise a timeline")
     project.add_argument("--timeline", metavar="JSON", help="complete timeline")
-    project.add_argument("--panels", metavar="JSON", help='split screen with clips, layout and sound index, '
+    project.add_argument("--panels", metavar="JSON", help='split screen with video ranges or a slide ({"image":"slide.png"}), layout and sound index, '
                          'or --video pair.mp4 --panels \'{"order":[1,0]}\' to swap views')
     project.add_argument("--base", metavar="FILE", help="revise saved tracks with --version")
     project.add_argument("--version", metavar="ID", help="from prepare-edit")
@@ -167,7 +169,7 @@ def _edit_commands(sub):
     picture.add_argument("--fit", **_option("fit"), help="how the picture fills a new shape. auto frames each shot on its own")
     picture.add_argument("--layout", metavar="JSON", help='per shot, e.g. {"video":{"0":{"focus":[0.7,0.5]}}}')
     picture.add_argument("--add-text", metavar="JSON", help='{"text":"Go","position":"top-left","end":3}, '
-                         '{"text":"Fin","shot":"last"} or a list')
+                         '{"text":"Ada\\nAnalyst","style":"lower-third","shot":"last"} or a list')
     picture.add_argument("--overlays", metavar="JSON", help="append image, text or video layers in output seconds")
     picture.add_argument("--audio", metavar="JSON", help="add music, voice or effects, or set replace=true in a single layer to replace the mix")
     picture.add_argument("--captions", action=argparse.BooleanOptionalAction, help="speech captions, on for quotes and selections")
@@ -298,6 +300,12 @@ def main():
     ins = sub.add_parser("inspect", help="show a movie's streams, duration and render record status")
     ins.add_argument("video")
     ins.add_argument("--json", action="store_true")
+    rel = sub.add_parser("relink", help="reconnect a saved edit to unchanged originals that moved")
+    rel.add_argument("movie", help="movie exported by framx")
+    rel.add_argument("folder", nargs="?", help="search this folder and its subfolders for missing originals")
+    rel.add_argument("--remember", action="store_true", help="record identities for an older edit before moving the files")
+    rel.add_argument("--dry-run", action="store_true", help="check matches without changing the saved edit")
+    rel.add_argument("--json", action="store_true", help="machine-readable result")
     diff = sub.add_parser("diff", help="compare the decoded picture and mix of two local deliveries")
     diff.add_argument("before")
     diff.add_argument("after")
@@ -569,6 +577,7 @@ def main():
 
             saved = []
             result = versions.deliver_versions(a.video, a.directory, a.sizes, version=a.version, fit=a.fit,
+                                               sync_text=_argument(a.sync_text, "sync_text"),
                                                layouts=_argument(a.layouts, "layouts"), preview_times=a.preview_times,
                                                max_bytes=a.max_bytes, sidecars=a.sidecars, preview=save_preview if a.preview else None,
                                                check=a.check, dry_run=a.dry_run, report=_edit_progress(a))
@@ -663,6 +672,10 @@ def main():
             print(json.dumps(info, indent=1) if a.json else
                   f"{info['duration_s']:g} s, {info['width']}x{info['height']}, {info['fps']} fps, {info['format']}\n"
                   f"Render record {info['record']}. Comparison covers {info['scope']}.")
+        elif a.cmd == "relink":
+            from . import relink
+            result = relink.relink(a.movie, a.folder, dry_run=a.dry_run, remember=a.remember)
+            print(json.dumps(result, indent=2, ensure_ascii=False) if a.json else relink.summary(result))
         elif a.cmd == "diff":
             from . import revision, saved_comparison, verify
             try:
@@ -844,7 +857,7 @@ def main():
             serve(transport=transport, host=a.host, port=a.port, token=a.token, no_auth=a.no_auth,
                   prompt_tool=a.video_prompts, review_tool=a.self_review)
     except (OSError, LookupError, ValueError, RuntimeError) as e:
-        if a.cmd == "call" or (a.cmd in ("prepare-edit", "edit-video", "deliver-versions", "app") and a.json):
+        if a.cmd == "call" or (a.cmd in ("prepare-edit", "edit-video", "deliver-versions", "app", "relink") and a.json):
             print(json.dumps({"status": "error", "command": a.cmd, "error": str(e)}, ensure_ascii=False))
             sys.exit(1)
         sys.exit(f"framx: {e}")

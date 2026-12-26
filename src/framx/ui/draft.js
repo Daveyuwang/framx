@@ -219,6 +219,8 @@ export function deriveTimeline(st, draft) {
   const total = !dirty || timingIntact
     ? st.duration
     : (speechFitChanged && draft.set.length > 0 ? round3(draft.set.length) : round3(ended / fps));
+  // Everything ends with the video. What starts after it keeps its length, so it can be dragged back.
+  const ending = (start, end) => (start < total ? Math.min(end, total) : end);
   const overlays = draft.overlays
     .map((o, draftOverlayIndex) => ({ o, draftOverlayIndex }))
     .filter(({ o }) => !o.removed && (o.kind !== "text" || o.text.trim()))
@@ -226,7 +228,7 @@ export function deriveTimeline(st, draft) {
       ...o,
       draftOverlayIndex,
       rough: overlayChanged(st, o),
-      end: o.end ?? total,
+      end: ending(o.start, o.end ?? total),
       ...(o.end_offset && o.start === st.overlays[o.i]?.start && o.end === st.overlays[o.i]?.end ?
         { start: Math.max(0, total - o.end_offset), end: total } : {}),
     }));
@@ -234,7 +236,7 @@ export function deriveTimeline(st, draft) {
   // Supplied lines stay on the output clock, separate from transcribed words.
   const subtitles = draft.subtitles.map((line, index) => ({
     ...line, index, rough: subtitleChanged(st, line),
-    problem: subtitleProblem(line, total), end: Math.min(line.end, total),
+    problem: subtitleProblem(line, total), end: ending(line.start, line.end),
   })).filter((line) => !line.removed).sort((a, b) => a.start - b.start);
 
   const audio = draft.audio
@@ -253,7 +255,7 @@ export function deriveTimeline(st, draft) {
       let end;
       if (isNew || on) {
         const available = a.source_duration && !a.loop ? (a.source_duration - (a.in || 0)) / (a.speed || 1) : total;
-        end = Math.min((on ? null : a.end) ?? total, start + available, total);
+        end = ending(start, Math.min((on ? null : a.end) ?? total, start + available));
       } else if (unpinned && !hasRange) {
         const srcDur = a.source_duration ?? orig.source_duration ?? a.anchor?.duration ?? null;
         const rawIn = a.request_in ?? orig.request_in ?? a.anchor?.in ?? a.in ?? 0;
@@ -261,7 +263,7 @@ export function deriveTimeline(st, draft) {
         const dur = srcDur != null ? Math.max(0.05, (srcDur - rawIn) / speed) : 0.5;
         end = a.loop ? total : Math.min(total || dur, start + dur);
       } else {
-        end = Math.min(total || a.end, a.end);
+        end = ending(start, a.end);
       }
       end = Math.max(start, end);
       return {
@@ -452,57 +454,6 @@ function savedTrack(st, a) {
   const late = a.start - was.start - ((a.in || 0) - (was.in || 0)) / speed;
   const from = Math.max(a.start - late, was.start), to = Math.min(a.end - late, was.end);
   return to > from ? { from, to, start: from + late, end: to + late } : null;
-}
-
-// Where the part of the saved movie from a to b plays in the draft, or null when none of it is left.
-// A new order can scatter that part. The piece that begins it counts, with whatever still adjoins it.
-function playsAt(st, draft, segs, a, b) {
-  const pieces = segs.flatMap((seg) => {
-    const was = st.clips[seg.k], row = draft.clips[seg.draftIndex];
-    const lo = Math.max(a, was?.t), hi = Math.min(b, was?.end);
-    if (!(hi - lo > .02)) return [];
-    const [head, pace] = shift(st, row); // a trimmed head takes its moments along
-    const at = (t) => seg.t + Math.max(0, Math.min(seg.d, head + (t - was.t) * pace));
-    return at(hi) - at(lo) > .02 ? [{ start: at(lo), end: at(hi), from: lo }] : [];
-  }).sort((x, y) => x.start - y.start);
-  const runs = [];
-  for (const piece of pieces) {
-    const run = runs.at(-1);
-    if (run && piece.start - run.end < .02) {
-      run.end = Math.max(run.end, piece.end);
-      run.from = Math.min(run.from, piece.from);
-    } else runs.push(piece);
-  }
-  return runs.sort((x, y) => x.from - y.from)[0] || null;
-}
-
-// Titles, pictures, subtitles and effects that no longer sit on the shots they were saved on, with what puts them
-// back. Music, narration and whatever the user placed in this draft keep their output times.
-export function strays(st, draft, { segs, total } = deriveTimeline(st, draft)) {
-  const near = (x, y) => Math.abs(x - y) < .5 / parseFps(st.fps);
-  return ["overlays", "subtitles", "audio"].flatMap((kind) => draft[kind].flatMap((row, index) => {
-    const was = st[kind]?.[row.i];
-    const last = row.placed || was;
-    if (!was || was.start >= st.duration || row.end_offset || row.start !== last.start || row.end !== last.end
-      || Boolean(row.removed) !== Boolean(last.removed)
-      || (kind === "audio" && (row.role !== "effect" || row.pin || was.pin))) return [];
-    const now = playsAt(st, draft, segs, was.start, was.end);
-    if (now ? !row.removed && near(now.start, row.start) && near(now.end, Math.min(row.end, total)) : row.removed) return [];
-    const moving = was.in != null && !was.loop && (kind === "audio" || row.still === false);
-    const to = now ? {
-      start: round3(now.start), end: round3(now.end), removed: false,
-      ...(moving ? { in: round3(was.in + (now.from - was.start) * (was.speed || 1)) } : {}),
-    } : { removed: true };
-    return [{ kind, index, to, late: row.start >= total }];
-  }));
-}
-
-// Put them back in one step, as an agent's recut does. What was on a removed shot leaves and returns with it.
-export function followShots(st, draft) {
-  for (const { kind, index, to } of strays(st, draft)) {
-    const row = Object.assign(draft[kind][index], to);
-    row.placed = { start: row.start, end: row.end, removed: row.removed };
-  }
 }
 
 function resolvePinnedAudio(a, orig, clipPlacements, draftClips, total, timingIntact) {

@@ -763,7 +763,7 @@ def from_cuts(source: str, cuts: list, fps: float, captions=None, size=None, fit
     return tl
 
 
-KEPT = "crop_paths", "framed"  # what framx notes in an edit for itself
+KEPT = "crop_paths", "framed", "auto_panels"  # what framx notes in an edit for itself
 EDIT_FIELDS = {"video", "overlays", "audio", "audition", "size", "fps", "fit", "focus", "background", "snap",
                "filters", "loudness", "voice_clean", "fade_in", "fade_out", "purpose", "story", "length", "captions",
                "caption_file", "caption_words", "caption_style", "subtitles", "subtitle_tracks", "codec", "hide", *KEPT}
@@ -804,7 +804,7 @@ def check_edit_fields(request):
             else:
                 common = {"start", "end", "fade", "opacity"}
                 if "text" in item:
-                    keys = {"text", "position", "size", "font_size", "color", "background", "bold", "last", "panel"}
+                    keys = {"text", "style", "position", "size", "font_size", "color", "background", "bold", "last", "panel"}
                 elif "waveform" in item:
                     keys = {"waveform", "color", "box"}
                 else:
@@ -1008,7 +1008,8 @@ def _text_colour(value, name):
 def _text_size(o, what, edge):
     if "font_size" in o and "size" in o:
         raise ValueError(f"{what}: use size or font_size, not both.")
-    size = num(o.get("font_size", o.get("size", .06)), f"{what} size")
+    default = .08 if o.get("style") == "lower-third" else .06
+    size = num(o.get("font_size", o.get("size", default)), f"{what} size")
     # Pixel requests become relative once so variants keep the same visual hierarchy.
     if size >= 4:
         size /= edge
@@ -1051,7 +1052,7 @@ def is_label(title) -> bool:
 
 def styled(title: dict, look: dict | None) -> dict:
     """A text overlay that says nothing about its look takes the user's."""
-    if not look or {*TITLE_KEYS, "font_size", "panel"} & title.keys():
+    if not look or {*TITLE_KEYS, "font_size", "panel", "style"} & title.keys():
         return title
     return {**title, **{k: v for k, v in look.items() if k != "size" or not is_label(title)}}
 
@@ -1729,12 +1730,18 @@ def normalize(tl: dict) -> dict:
             raise ValueError(f"{what}: blend applies to image, video and sequence overlays")
         if (o.get("text") or o.get("waveform")) and any(key in o for key in ("above_captions", "loop", "speed")):
             raise ValueError(f"{what}: above_captions, loop and speed apply to image, video and sequence overlays")
+        if o.get("style") == "lower-third" and (not isinstance(o.get("text"), str) or not o["text"].strip()):
+            raise ValueError(f"{what}: a lower-third needs a name in text.")
         if o.get("text"):
             if "last" in o:
                 # The public request exposes absolute times for patching. Keep
                 # the authored end anchor on the render record for ripple edits.
                 out["end_offset"] = float(o["last"])
-            pos = o.get("position", "center")
+            if "style" in o:
+                if o["style"] != "lower-third":
+                    raise ValueError(f'{what}: text style must be "lower-third".')
+                out["style"] = o["style"]
+            pos = o.get("position", "bottom-left" if "style" in out else "center")
             if isinstance(pos, str):
                 pos = pos.lower().replace("_", "-").replace(" ", "-")
                 if pos in ("top-center", "bottom-center", "center-center"):
@@ -1745,10 +1752,11 @@ def normalize(tl: dict) -> dict:
                     raise ValueError(f"{what}: position needs {', '.join(TEXT_POSITIONS)} or [x, y] from 0 to 1")
                 pos = [float(pos[0]), float(pos[1])]
             edge = min(w, h)
+            background = o.get("background", "#101926ED" if "style" in out else None)
             out.update(kind="text", text=str(o["text"]).strip(), position=pos,
                        color=_text_colour(o.get("color", "#FFFFFF"), f"{what} color"), bold=bool(o.get("bold", True)),
-                       background=_text_colour(o["background"], f"{what} background") if o.get("background") and
-                       str(o["background"]).lower() not in ("none", "transparent") else None)
+                       background=_text_colour(background, f"{what} background") if background and
+                       str(background).lower() not in ("none", "transparent") else None)
             if "panel" in o:
                 from .panels import detect
                 view, panel = detect(tl), o["panel"]
@@ -2056,7 +2064,7 @@ def normalize(tl: dict) -> dict:
             and not any(not a.get("lost") for a in audio)
             and not any(c["kind"] == "clip" and not c["mute"] for c in video)
             and not any(o["kind"] == "media" and not o["mute"] and not o["still"] for o in overlays)):
-        raise ValueError('A wave with "sync":"mix" needs sound. Add an audio source or omit sync.')
+        raise ValueError('A motion title with "sync":"mix" needs sound. Add an audio source or omit sync.')
     clean = tl.get("voice_clean", False)
     if type(clean) is not bool:
         raise ValueError("Use voice_clean=true for high-pass, denoise, de-ess and compression.")
@@ -2068,6 +2076,10 @@ def normalize(tl: dict) -> dict:
         raise ValueError("Use codec h264, hevc or copy.")
     text = {"captions": tl.get("captions"), "caption_style": caption_style(tl.get("caption_style"), (w, h)),
             "subtitles": subtitles(tl.get("subtitles"), duration)}
+    if tl.get("auto_panels"):
+        from .panels import caption_band
+        if band := caption_band(tl):
+            text["caption_band"] = band
     if text["captions"] is None and "caption_words" not in tl and by_word({**text, "captions": False}):
         text["captions"] = False  # the effect is for the lines the edit gives
     if by_word(text):

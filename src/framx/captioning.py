@@ -127,6 +127,16 @@ def caption_look(n: dict, cjk: bool = False) -> dict:
         # Keep both baselines fixed even while the translation crosses speech boundaries.
         rows += 2
     block = (1.1 * size * rows + 2 * outline) / h
+    if (band := n.get("caption_band")) and not look.get("position"):
+        # Centre the lines inside the actual gap, including in a wide view where the gap is below both panels.
+        # Long written cues can wrap onto extra lines. Preserve the text and any explicit type size.
+        available = band[1] - band[0] - .03
+        if block > available and "size" not in look:
+            size *= available / block
+            outline = size * .09
+            max_chars = max(4, int((w - left - right) / (size * per)))
+            block = available
+        look["position"] = round((sum(band) + block) / 2, 3)
     if (n["video"] and all(c.get("caption_safe") == "lower_third" for c in n["video"])
             and not (n.get("caption_style") or {}).get("position") and block <= .24):
         look["position"] = .70
@@ -292,13 +302,16 @@ def text_anchor(o):
     return left + .5 * width, 5
 
 
-def fitted(text: str, size: float, room: float, latin: float = .475, han: float = .71) -> float:
-    """The size, up to `size` pixels, at which the longest word of a text fits in `room` pixels. libass breaks a row at its spaces only.
+def fitted(text: str, size: float, room: float, latin: float = .475, han: float = .71, *, whole=False) -> float:
+    """The size at which the longest word (or the whole line) fits in `room` pixels, up to `size` pixels.
     `latin` and `han` are how wide a letter and a Chinese character are, as in timeline.CAPTION_FONTS. Those of bold Arial by default."""
     wide = {**dict.fromkeys("ijltfrI.,:;'|!/()[]-", .3), **dict.fromkeys("mwMW@%", .78)}  # in bold Arial, as shares of its size
     each = lambda c: han if edit.width(c) > 1 else (unicodedata.category(c) != "Mn") * wide.get(c, .62 if c.isupper() else .5) * latin / .475
-    longest = max((sum(map(each, word.rstrip("，。、；：！？"))) for word in text.split()), default=0)  # these may stand in the margin
+    longest = sum(map(each, text)) if whole else max((sum(map(each, word.rstrip("，。、；：！？"))) for word in text.split()), default=0)
     return min(size, room / longest) if longest else size
+
+
+ROLE_SCALE = .64
 
 
 def text_pixels(o, n):
@@ -307,7 +320,19 @@ def text_pixels(o, n):
     if "panel_box" in o:
         w *= o["panel_box"][2]
         h *= o["panel_box"][3]
-    elif text_anchor(o)[1] == 5:
+    if o.get("style") == "lower-third":
+        # A line break separates the name from the role. Fit both at the same
+        # scale, without turning the last word of a name into the role.
+        lines = o["text"].splitlines()
+        size = min(size, .18 * h / (1 + ROLE_SCALE * (len(lines) - 1)))
+        if o["background"] and text_anchor(o)[1] != 5:
+            # The text starts 6% in. Leave 2% beyond the box even at the largest requested size.
+            size = min(size, .04 * w / .35)
+        for i, line in enumerate(lines):
+            scale = ROLE_SCALE if i else 1
+            size = fitted(line, size * scale, .81 * w, latin=.52, han=.82, whole=True) / scale
+        return size
+    if "panel_box" not in o and text_anchor(o)[1] == 5:
         return fitted("\n".join(wrapped(o["text"], size, .84 * w)), size, .92 * w)
     # Reserve both margins even on a phone. Allow for capitals, CJK and a backing box.
     lines = o["text"].splitlines() or [""]
@@ -326,7 +351,18 @@ def wrapped(text: str, size: float, room: float) -> list[str]:
 
 
 def title_rows(o: dict, n: dict) -> list[str]:
+    if o.get("style") == "lower-third":
+        return o["text"].splitlines() or [""]
     return wrapped(o["text"], text_pixels(o, n), .84 * n["size"][0])
+
+
+def text_half_height(o: dict, n: dict) -> float:
+    """Vertical clearance on either side of a text's anchor, including its box."""
+    rows = len(title_rows(o, n))
+    half = .6 * rows
+    if o.get("style") == "lower-third":
+        half = .5 * (1 + ROLE_SCALE * (rows - 1)) + (.35 if o["background"] else .05)
+    return text_pixels(o, n) * half / n["size"][1]
 
 
 def text_y(o: dict, n: dict, box: list | None) -> float:
@@ -338,14 +374,26 @@ def text_y(o: dict, n: dict, box: list | None) -> float:
         return top + height * pos[1]
     side = "-" in pos
     pos = pos.split("-")[0]
-    half = text_pixels(o, n) * 0.6 * len(title_rows(o, n)) / n["size"][1]
+    half = text_half_height(o, n)
     y = top + height * {"top": 0.12, "center": 0.5, "bottom": 0.8}[pos]
     # A corner credit on a wide frame sits near the edge, with clearance
     # for descenders and a backing. Keep the safe area for mobile and panels.
     if (side and pos == "bottom" and not box and "panel_box" not in o and n["size"][0] >= n["size"][1]):
         y = min(.94, .96 - half)
+    if o.get("style") == "lower-third":
+        if pos == "top":
+            y = max(y, top + .04 * height + half)
+        elif pos == "bottom" and feed(*n["size"]):
+            if top and y + half > .74:
+                # A speaker below the slide has little room above the feed controls.
+                # Use the top edge of that view, clear of the middle of the face.
+                y = top + .03 * height + half
+            y = min(y, max(top + half, .74 - half))
     if pos == "bottom" and box and y - half < box[1] and y + half > box[0]:
-        y = box[0] - half - 0.02
+        if o.get("style") == "lower-third" and top and box[0] - 2*half - .02 < top:
+            y = min(top + height - half, box[1] + half + .02)
+        else:
+            y = box[0] - half - 0.02
     return y
 
 
@@ -471,8 +519,12 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
         if block and (intro or outro):  # libass leaves this box out of \fad
             clear, long = f"{round(255 * (1 - o['opacity'])):02X}" if o["opacity"] < 1 else back[2:4], round(1000 * (o["end"] - o["start"]))
             tags += (rf"\4a&HFF&\t(0,{intro},\4a&H{clear}&)" if intro else "") + (rf"\t({long - outro},{long},\4a&HFF&)" if outro else "")
-        events.append(f"Dialogue: 2,{stamp(o['start'])},{stamp(o['end'])},T{k},,0,0,0,,{{{tags}}}"
-                      + ass_text("\n".join(rows)))
+        words = ass_text("\n".join(rows))
+        if o.get("style") == "lower-third":
+            tags += r"\q2"
+            if len(rows) > 1:
+                words = ass_text(rows[0]) + rf"\N{{\fs{size * ROLE_SCALE:.2f}\b0}}" + ass_text("\n".join(rows[1:]))
+        events.append(f"Dialogue: 2,{stamp(o['start'])},{stamp(o['end'])},T{k},,0,0,0,,{{{tags}}}" + words)
     if not events:
         return None
     return "\n".join(["[Script Info]", "ScriptType: v4.00+", RGB, f"PlayResX: {w}", f"PlayResY: {h}", "WrapStyle: 0",

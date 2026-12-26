@@ -41,7 +41,7 @@ def _saved(path, version, *, allow_adopted=False):
 
 def revision_guard(path, rec):
     """The saved plan depends on the original assets, not just the flat export."""
-    from .picture_checks import changed_since
+    from .picture_checks import changed_input, changed_since
     verified = None
     when = rec.get("rendered_at", rec["mtime"] / 1e9)
 
@@ -55,15 +55,15 @@ def revision_guard(path, rec):
             if rec["movie_hash"] != render._movie_hash(path):
                 raise ValueError(f"{path.name} changed. Read the movie as a new source.")
             verified = identity
-        changed = changed_since(rec["timeline"], when)
+        changed = changed_since(rec["timeline"], when, rec.get("source_files"))
         for row in rec["timeline"].get("audio", []):
             src = Path(row["source"])
-            if not src.is_file() or src.stat().st_mtime > when:
+            if changed_input(src, when, rec.get("source_files")):
                 changed = src.name
                 break
         if changed:
-            raise ValueError(f"{changed} changed or moved after this render. Restore the asset, or inspect it "
-                             "before supplying a complete new timeline.")
+            raise ValueError(f"{changed} changed or moved after this render. Restore the asset or run "
+                             "framx relink MOVIE FOLDER to find unchanged originals.")
     return check
 
 
@@ -457,6 +457,8 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
             result["revision"] = pair
         if not offset and (changed := hand_edits.made(rec)):
             result["hand_edits"] = changed
+        elif not offset and (earlier := drafts.last_studio_save(rec)) and (changed := hand_edits.made(earlier)):
+            result["earlier_studio_edits"] = changed
         if not offset and (unsaved := review.unsaved(rec)):
             result["unsaved"] = unsaved
         if marks is not None:
@@ -589,16 +591,15 @@ def _rewrite(request, change):
     if old.strip() == new.strip():
         raise ValueError("Use different wording for replace_text.")
     written = [(p, text) for _, _, p, text in timeline.text_fields(request)] + list(subs.words(request))
-    over_lines = "\n?".join(r"\s" if c.isspace() else re.escape(c) for c in old)  # framx can have broken a title in two
-    for words in (re.escape(old), over_lines):
-        if matches := [(p, text) for p, text in written if re.search(words, text)]:
-            break
-    else:
+    # A title can wrap in one size only. Count wrapped and unwrapped occurrences together.
+    words = re.compile("\n?".join(r"\s" if c.isspace() else re.escape(c) for c in old))
+    matches = [(p, text) for p, text in written if words.search(text)]
+    if not matches:
         raise ValueError("No exact match in editable titles, labels or written subtitles. "
                          "Inspect the saved text with prepare_edit. Words baked into footage cannot be replaced.")
     path, text = matches[0]
-    start, end = re.search(words, text).span()
-    if len(matches) != 1 or re.search(words, text[start + 1:]):
+    start, end = words.search(text).span()
+    if len(matches) != 1 or words.search(text, start + 1):
         raise ValueError(f"Multiple matches, at {', '.join(p for p, _ in matches[:4])}{', …' if len(matches) > 4 else ''}. "
                          "Specify more of the line or use prepare_edit and replace by path.")
     changed = text[:start] + new + text[end:]
@@ -885,10 +886,13 @@ def _with_text(request, text, *, auto_style=True, look=None):
             item["start"], item["end"] = spans[shot]
     timeline.check_edit_fields({"overlays": items})
     # Preserve indices of all existing titles, images and cutaways, including on revisions.
-    titles = [{"position": "center", **({} if "last" in o else {"start": 0, "end": None}), **o} for o in items]
+    titles = [{"position": "bottom-left" if o.get("style") == "lower-third" else "center",
+               **({} if "last" in o else {"start": 0, "end": None}), **o} for o in items]
     # Materialize defaults only at creation. Corner labels need contrast against
     # moving scenery. A pre-existing title or explicit styling always wins.
     for title in titles:
+        if title.get("style") == "lower-third":
+            continue
         pos, corner = title.get("position"), timeline.is_label(title)
         if "panel" in title and "color" not in title:
             title.setdefault("background", "#101620B8")
@@ -1327,6 +1331,9 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if "captions" in kept:
         del request["captions"]  # chosen early for the transcripts. Applied and named here with the others
     request, applied = render.with_defaults(request, kept)
+    if request.get("auto_panels"):
+        from .panels import reflow
+        reflow(request)
     if title_look and request["overlays"] != plain["overlays"]:
         applied["title_style"] = title_look
     if video and not previous and not music_bed and not request.get("voice_clean"):
@@ -1538,7 +1545,7 @@ def _next_edit(result):
 
 def _change_list(result, noun="change", whence=""):
     count, rows = result["total_edits"], result["edits"]
-    more = f", first {len(rows)} shown" if count > len(rows) else ""
+    more = f", {len(rows)} shown" if count > len(rows) else ""
     return "\n".join([f"{count or 'No'} {noun}{'' if count == 1 else 's'}{whence}{more}.", *timeline_diff.as_text(rows)])
 
 
@@ -1574,6 +1581,9 @@ def summary(result, *, mcp=False):
             lines.append(result["origin"])
         if saved := result.get("hand_edits"):
             lines.append(f"The user changed this movie in Studio, {_change_list(saved)}")
+        if earlier := result.get("earlier_studio_edits"):
+            lines.append(f"Earlier Studio save of {Path(earlier['video']).name}, {_change_list(earlier)}\n"
+                         "Those paths refer to the earlier edit. Use the current timeline below for new changes.")
         if waiting := result.get("unsaved"):
             lines.append(_unsaved_text(waiting, "The saved movie does not have them", mcp))
         if edit := result.get("editable"):

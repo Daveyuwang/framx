@@ -321,14 +321,14 @@ async def edit_video(output: str, ctx: Context, video: str | None = None, cuts: 
                      mute: Annotated[bool | list[str | list[float]], Field(description='true for a silent video without an audio track. With audio, only that sound plays. ["big shot",[12.3,12.8]] silences those words each time they are said, or those seconds of the given video. Picture and music play on.')] = False,
                      loudness: Annotated[StrictBool | StrictFloat | None, Field(description="false keeps the input level (default on a cut) or set -40 to -5 LUFS.")] = None,
                      fps: Annotated[float | str | None, Field(description='Output rate, e.g. 24, "30000/1001" or "source". A sped-up single recording can rise to 60 fps.')] = None,
-                     timeline: Annotated[dict | None, Field(description='Complete timeline. {"size":"1280x720","video":[{"source":"/a.mov","in":2,"out":5},{"title":["Next"],"duration":2,"motion":{"style":"orbit"}}]}. Styles include marquee, ripple, stack and wave (sync="mix" with timeline.audio).')] = None,
-                     panels: Annotated[dict | None, Field(description='Split screen instead of timeline. {"clips":[{"source":"/a.mov","in":0,"out":3},{"source":"/b.mov","in":2,"out":5}],"layout":"columns","sound":1}. Also rows or four in a grid. Use sound=null for silent. On video: {"order":[1,0]} swaps panels. add_text accepts panel (0-based).')] = None,
+                     timeline: Annotated[dict | None, Field(description='Complete timeline. {"size":"1280x720","video":[{"source":"/a.mov","in":2,"out":5},{"title":["Next"],"duration":2,"motion":{"style":"orbit"}}]}. Styles include marquee, ripple, stack, wave and podcast bars (sync="mix" with timeline.audio).')] = None,
+                     panels: Annotated[dict | None, Field(description='Split screen. {"clips":[{"image":"/slide.png"},{"source":"/b.mov","in":2,"out":5}],"sound":1}. Two views adapt to size. Or 2–4 equal video ranges, layout rows, columns or grid (4). sound=null mutes. {"order":[1,0]} swaps views. add_text accepts panel (0-based).')] = None,
                      base: str | None = None, version: str | None = None,
                      unsaved: Annotated[StrictBool, Field(description="Build on what the user changed in Studio and has not saved.")] = False,
                      flatten: Annotated[bool, Field(description="Discard editable tracks and re-encode the baked file. Leave false to preserve unchanged sound, shots and subtitles.")] = False,
                      layout: Annotated[dict | None, Field(description='Per-shot framing for a new size. E.g. fit="auto" with {"video":{"0":{"focus":[0.7,0.5]}}} places the crop of the first shot. Indices start at 0.')] = None,
                      music_bed: Annotated[contract.MusicBed | None, Field(description="For a music-only video, play its original music continuously across picture cuts. Keep the start or end of the song and fade the cut edge.")] = None,
-                     add_text: Annotated[dict | list[dict] | None, Field(description='{"text":"Hi","position":"top-left","end":3} or list. start/end or last in seconds or shot (0-based or "last"). Corners, top, bottom, center, [x,y], size (fraction or px), color, background, bold, fade. On saved video, check copied_frames for verified unchanged pictures outside the title.')] = None,
+                     add_text: Annotated[dict | list[dict] | None, Field(description='{"text":"Hi","position":"top-left","end":3} or list. For name and role use style="lower-third", one line each. start/end or last in seconds or shot (0-based or "last"). Corners, top, bottom, center, [x,y], size (fraction or px), color, background, bold, fade. On saved video, check copied_frames for verified unchanged pictures outside the title.')] = None,
                      overlays: Annotated[dict | list[dict] | None, Field(description='Append layers. {"image":"/logo.png","box":[0.72,0.06,0.2,0.1],"fade":[0.4,0]}. B-roll takes source, in, start, end and fills the frame around its subject. Box fractions. Fade seconds in/out.')] = None,
                      audio: Annotated[dict | list[dict] | None, Field(description='Add sound. {"source":"/song.wav","role":"music","fade_out":1}. Roles music, voice, effect. Set replace=true inside one audio object to replace the mix.')] = None,
                      replace_text: Annotated[list[str] | None, Field(description='["Old", "New"] replaces one exact phrase in a saved title, motion label or written subtitle.')] = None,
@@ -807,8 +807,8 @@ video plays in order; each clip is one of
   {"source": file, "at": s, "duration": s}  one frame, held
   {"image": file, "duration": s}  {"color": "#101014", "duration": s}
   {"title":[lines],"duration":s} "background": "blur" (preceding frame) or colour. On a colour optionally add
-  "motion":{"style":"orbit"|"wave"|"stack"|"marquee"|"ripple","accent":"#FF602D","label":"Ch. 1"} (only style required)
-  Add "sync":"mix" inside wave motion to animate the measured spectrum of the soundtrack.
+  "motion":{"style":"orbit"|"wave"|"bars"|"stack"|"marquee"|"ripple","accent":"#FF602D","label":"Ch. 1"} (only style required)
+  Add "sync":"mix" for wave or bars to follow the soundtrack. Bars adds a progress line for podcast excerpts.
 and may add "transition": {"type": "fade", "duration": 0.5} from the clip before (fade, fadeblack, fadewhite,
 dissolve (same as fade), wipeleft/right/up/down, slideleft/right/up/down, smoothleft/right, circleopen,
 circleclose, radial, grain, zoomin, pixelize), "fit", "focus" ([x, y], "follow" to track a subject within
@@ -826,6 +826,7 @@ overlays, in output seconds: {"text": "...", "start": s, "end": s, "position": "
   "size": 0.06, "color": "#FFFFFF", "background": "#000000AA", "fade": 0.2} or {"image"|"source": file, "start": s,
   "end": s, "box": [x, y, width, height], "fit": "contain"|"cover" ("focus": [x, y])|"auto", "opacity": 1, "fade": 0.2, "mute": true,
   "blend": "normal"|"multiply"|"screen"|"add", "filters": ffmpeg video filter chain applied before fitting}.
+  Text accepts "style":"lower-third" with a name and an optional role on a second line.
   "fit": "auto" is for a cutaway over the whole frame: a crop around its subject, or all of it on its own background.
   Media blend modes use SDR RGB and respect source alpha, opacity and fades. VP8/VP9 WebM overlays keep their alpha.
   To move or resize a media overlay, give "box": {"from": [x, y, width, height], "to": [...], "ease": "linear"|
@@ -979,17 +980,24 @@ async def deliver_versions(video: str, directory: str, sizes: list[str], ctx: Co
                            fit: contract.Fit = "auto", dry_run: bool = False,
                            check: contract.Check = "auto", pictures: bool = True,
                            sidecars: contract.Sidecars = "all",
-                           layouts: dict | None = None, preview_times: list[float] | None = None) -> CallToolResult:
+                           layouts: dict | None = None, preview_times: list[float] | None = None,
+                           sync_text: dict | None = None) -> CallToolResult:
     """Export 1–6 sizes like ["9:16","1:1"] to a new folder. Reopens saved layers. Auto can stack chart
     columns. Pad and blur preserve every edge. Each movie gets frame, duration, mix and layout checks.
     Use sidecars=none for movies only. preview_times selects 1–6 seconds, up to 20 cells total. dry_run
-    previews without export. layouts={"9:16":{"video":{"0":{"focus":[0.6,0.5]}}}} requires version."""
+    previews without export. layouts={"9:16":{"video":{"0":{"focus":[0.6,0.5]}}}} requires version.
+    sync_text={"old":"May","new":"June","versions":{"9:16":"/Phone.mp4"}} edits a unique title or
+    written cue across sizes, keeping each saved layout. Omitted sizes use the master."""
     from . import versions
     if not Path(video).is_absolute() or not Path(directory).is_absolute():
         raise ValueError("Give absolute paths for the saved movie and the new directory.")
+    existing = sync_text.get("versions") if isinstance(sync_text, dict) else None
+    if isinstance(existing, dict) and any(not isinstance(p, str) or not Path(p).is_absolute() for p in existing.values()):
+        raise ValueError("Give absolute paths for the saved movies in sync_text.versions.")
     drafts = []
     result = await stoppable(
         versions.deliver_versions, video, directory, sizes, version=version, fit=fit, dry_run=dry_run, check=check,
+        sync_text=sync_text,
         max_bytes=max_bytes, layouts=layouts, sidecars=sidecars, preview_times=preview_times, preview=drafts.append if pictures else None,
         report=progress(ctx))
     content = [TextContent(type="text", text=versions.summary(result, mcp=True))]

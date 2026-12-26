@@ -131,7 +131,8 @@ label.field { display: grid; gap: 6px; }
 .dot.bad { background: var(--red); }
 .notice { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: var(--r); background: var(--raised); border: 1px solid var(--line-strong); font-size: 13px; }
 .notice.warn { background: var(--amber-soft); border-color: color-mix(in srgb, var(--amber) 40%, var(--line)); }
-.strays { display: grid; gap: 8px; justify-items: start; margin-bottom: 12px; scroll-margin-top: 14px; }
+.late-items { display: grid; gap: 8px; justify-items: start; margin-bottom: 12px; scroll-margin-top: 16px; }
+.late-items p { overflow-wrap: anywhere; }
 .notice.error { background: var(--red-soft); border-color: color-mix(in srgb, var(--red) 40%, var(--line)); }
 .meter { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
 .meter i { display: block; height: 100%; background: var(--accent); transition: width 300ms var(--ease); }

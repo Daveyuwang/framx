@@ -2,6 +2,7 @@
 import json
 import math
 import os
+from threading import Barrier
 from unittest import mock
 
 from framx import edit, headless, render, review
@@ -132,6 +133,23 @@ class TestHeadless(IsolatedTestCase):
         self.assertAlmostEqual(style["position"], .640625, places=4)
         self.assertAlmostEqual(style["size"], .5625, delta=.00051)
         self.assertEqual(headless.prepare_edit(lower, mode="timeline")["timeline"]["caption_style"]["position"], .75)
+
+    def test_written_cues_and_sound_are_checked_together_and_both_count(self):
+        together = Barrier(2, timeout=10)
+
+        def check_sound(*_):
+            together.wait()
+            return [{"kind": "clipped_sound", "title": "Audio is distorted", "detail": "Clipping", "at": 0}]
+
+        def read(*_):
+            together.wait()
+            return [[{"text": "Rain", "conf": .95, "y": .35}]]
+
+        with mock.patch("framx.capcheck.sound_problems", check_sound), mock.patch("framx.ocr.recognize", read):
+            made = headless.edit_video(self.out, video=self.video, subtitles=[{"start": .2, "end": 1.2, "text": "Rain"}])
+        self.assertEqual(made["check"]["read"], 1)
+        self.assertEqual(made["check"]["findings"][0]["kind"], "clipped_sound")
+        self.assertEqual(made["status"], "needs_review")
 
     def test_written_cues_are_checked_on_screen_and_a_miss_names_its_frame(self):
         cues = [{"start": .2, "end": 1.2, "text": "Rain"}, {"start": 1.5, "end": 2.5, "text": "Sun"}]

@@ -76,6 +76,32 @@ class TestKinetic(IsolatedTestCase):
         part = kinetic.spectrum(pcm, {"start": 17, "motion_offset": 35}, fps, 24)
         np.testing.assert_array_equal(part, levels[52:76])
 
+    def test_bars_follow_the_clip_clock_and_rest_on_silence(self):
+        from framx.sound import RATE
+        pcm = np.zeros((6*RATE, 2), np.float32)
+        pcm[:RATE] = [.5, -.5]  # before this title
+        pcm[2*RATE:3*RATE] = [.2, -.2]
+        motion = {"style":"bars", "label":"FIELD NOTES", "sync":"mix"}
+        clip = {"motion":motion, "start":24, "frames":120}
+        levels = kinetic.spectrum(pcm, clip, 24, 120)
+        self.assertEqual(levels[0,:20].max(), 0)
+        self.assertGreater(levels[0,30], .5)
+        self.assertEqual(levels[-1,-20:].max(), 0)
+        seek = kinetic.spectrum(pcm, {**clip, "motion_offset":41, "frames":79}, 24, 54)
+        np.testing.assert_array_equal(levels[41:95], seek)
+        spec = {"size":"480x270", "fps":24, "video":[{"title":["The Night Shift", "Maya Chen"], "duration":4, "motion":motion}]}
+        with self.assertRaisesRegex(ValueError, "needs sound"):
+            timeline.normalize(spec)
+        spec["audio"] = [{"source":str(make_music(self.media_dir / "pulses.wav", duration=4)), "role":"music"}]
+        headless.edit_video(self.out, timeline=spec, check="media", sidecars="none")
+        full = decoded(self.out).astype(float)
+        self.assertGreater(np.abs(full[0,120:210]-full[48,120:210]).mean(), 2)
+        self.assertGreater(np.abs(full[0,222:]-full[-1,222:]).mean(), 1)
+        preview = self.root / "part.mp4"
+        render.render_timeline(spec, preview, preview_frames=[42, 58])
+        self.assertLess(np.abs(full[42:58] - decoded(preview)).mean(), 4)
+        self.assertEqual(headless.prepare_edit(self.out)["timeline"], spec)
+
     def test_audio_driven_titles_preview_revise_and_export_from_the_same_mix(self):
         music = make_music(self.media_dir / "sound.wav", duration=3)
         title = self.tl["video"][1]
@@ -153,6 +179,7 @@ class TestKinetic(IsolatedTestCase):
                                  "motion":{"style":"marquee", "accent":"#EEA648"}})
         self.tl["video"].append({"title":["Low water"], "duration":1, "background":"#062928",
                                  "motion":{"style":"ripple", "accent":"#BCEFE7"}})
+        self.tl["video"].append({"title":["Field notes"], "duration":1, "motion":{"style":"bars"}})
         self.tl["video"][1]["transition"] = {"type": "fade", "duration": .25}
         headless.edit_video(self.out, timeline=self.tl, check="media")
         result = export.export(self.out)

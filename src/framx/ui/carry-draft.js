@@ -1,9 +1,9 @@
 // Put changes the user made to one version of a cut on the version an agent made from it. Where both changed the same
 // thing the user's value stays, and the agent's is one Undo away.
 import {
-  clipDuration, clipSourceRange, createDraft, deriveTimeline, followShots, hasSourceRange, nameOf, parseFps, reshapes, round3, said,
-  setShape,
+  clipDuration, clipSourceRange, createDraft, deriveTimeline, hasSourceRange, nameOf, parseFps, reshapes, round3, said, setShape,
 } from "./draft.js";
+import { byHand, followShots } from "./follow-shots.js";
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const plain = (v) => v && typeof v === "object" && !Array.isArray(v);
@@ -125,11 +125,12 @@ function mover(before, now) {
   };
 }
 
-// What the user changed on an item. Where Move with the shots put it, its shot may play at another time now.
-function byHand({ set: { placed, ...set } }) {
-  if (placed && ["start", "end"].every((k) => (set[k] ?? placed[k]) === placed[k])) {
-    for (const k of ["start", "end", "in", "removed"]) delete set[k];
-  }
+// What the user changed on an item. Where it followed its shots, they may play at another time now. An empty `placed` keeps
+// one that the user put back by hand where it is.
+function changed({ set: { placed, ...set } }) {
+  if (!placed) return set;
+  if (placed.start == null || byHand({ ...placed, removed: false, ...set, placed })) return { ...set, placed: {} };
+  for (const k of ["start", "end", "in", "removed"]) delete set[k];
   return set;
 }
 
@@ -154,7 +155,7 @@ export function carryDraft(st, { changes, places, gone }) {
 
   const lose = (row) => lost.add(row.text || row.name || nameOf(row));
   const missing = (track) => (change, row) => {
-    const asked = [...Object.keys(byHand(change)), ...(change.gone || [])].filter((k) => !row || !SPLIT.has(k));
+    const asked = [...Object.keys(changed(change)), ...(change.gone || [])].filter((k) => !row || !SPLIT.has(k));
     if (!asked.length || change.set.removed) return;
     if (gone[track][change.i]) lost.add(gone[track][change.i]);
     else lose(row || st.clips[draft.cardI]); // a title that ends the cut now is no shot
@@ -176,18 +177,31 @@ export function carryDraft(st, { changes, places, gone }) {
     for (const k of ["start", "end"]) if (row[k] != null) row[k] = round3(row[k]);
     return row;
   };
-  const tracks = ["audio", "overlays", "subtitles"];
-  for (const track of tracks) {
+  // An item the user added goes on following its shots, by their numbers in this version.
+  const placeNew = (row) => {
+    const { home } = row, hand = home && byHand(row);
+    const here = (id) => places.video[id] || [id === "card" ? draft.cardI ?? id : id];
+    if (home && !hand) {
+      if (!home.on || home.on === "all") return row;
+      const ids = home.on.ids.flatMap(here);
+      if (ids.length) return { ...row, home: { ...home, on: { ...home.on, ids } } };
+      // As with a hand-placed item, keep the new item at the join if the agent cut its shot.
+    }
+    delete row.home;
+    delete row.placed;
+    return place(hand ? { ...row, placed: {} } : row, row);
+  };
+  for (const track of ["audio", "overlays", "subtitles"]) {
     draft[track] = weave(changes[track], draft[track], places[track], (row, change) => {
-      const set = byHand(change), next = overlay(row, { ...change, set });
+      const set = changed(change), next = overlay(row, { ...change, set });
       return has(set, "start", "end") ? place(next, set, row.end - row.start) : next;
-    }, missing(track)).map(({ row, from }) => (from !== undefined && row.i == null ? place(row, changes[track][from].set) : row));
+    }, missing(track)).map(({ row, from }) => (from !== undefined && row.i == null ? placeNew(row) : row));
   }
   for (const row of draft.overlays) { // placed in a shape that the agent's version has
     if (!row.layout || reshapes(st, row.layout.shape)) continue;
     for (const k of ["position", "size", "box"]) if (row.layout[k] != null) row[k] = row.layout[k];
     delete row.layout;
   }
-  if (tracks.some((track) => changes[track].some(({ set }) => set.placed))) followShots(st, draft);
+  followShots(st, draft);
   return { draft, lost: [...lost] };
 }

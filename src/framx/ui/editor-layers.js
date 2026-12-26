@@ -2,7 +2,7 @@ import { tx } from "./i18n.js";
 import { api, clock, h, icon, mins, plural, secs, shape, toast, when } from "./api.js";
 import { editList } from "./edit-list.js";
 import { captionStyle, clearPlaces, shapeOf, titlePoint } from "./stage-geometry.js";
-import { clipChanged, deriveTimeline, followShots, hides, nextFrame, putLayer, restyle, said, strays, TEXT_POSITIONS } from "./draft.js";
+import { clipChanged, deriveTimeline, hides, nextFrame, putLayer, restyle, said, TEXT_POSITIONS } from "./draft.js";
 import { HOLD, PLACES, REV_BY, round2, round3, sentenceCase } from "./editor-utils.js";
 import { cutInTwo } from "./timeline-edit.js";
 
@@ -164,43 +164,55 @@ export function createLayers(context, studio) {
     return false;
   }
 
-  // A title, picture or sound has to start before the video ends. A subtitle past it would never show.
+  // Keep the items removed with a shot available even when their entire track is now empty.
+  function removedItems() {
+    const d = draft();
+    return ["overlays", "subtitles", "audio"].flatMap((track) => d[track].flatMap((row, index) =>
+      row.removed && row.placed?.removed ? [{ track, index, name: row.text?.trim() || row.name || tx("timeline.newSubtitle") }] : []));
+  }
+
+  function restoreItem() {
+    const [item] = removedItems();
+    if (!item) return;
+    mutate((n) => { n[item.track][item.index].removed = false; }, { redrawSide: true });
+  }
+
+  // A fixed item starting past the end of a shorter cut would never play.
+  function lateItems() {
+    const { audio, overlays, subtitles, total } = ui.timeline || deriveTimeline(server.clip, draft());
+    return [...overlays.map((o) => ["overlay", o.draftOverlayIndex, o]), ...subtitles.map((line) => ["subtitle", line.index, line]),
+      ...audio.map((a) => ["audio", a.draftAudioIndex, a])].filter(([, , item]) => !item.pin && item.start >= total)
+      .map(([track, index, { text, name }]) => ({ track, index, name: text?.trim() || name || tx("timeline.newSubtitle") }));
+  }
+
+  function showLate({ track, index }) {
+    if (track === "subtitle") selectSubtitle(index);
+    else studio.viewer.showSetting(`[data-${track}="${index}"]`);
+    el.timeline.querySelector(".clip.selected:not(.v)")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+
   function validLayers() {
-    if (!validSubtitles()) return false;
-    const { audio, overlays, total } = deriveTimeline(server.clip, draft());
-    const late = [...overlays, ...audio].find((x) => x.start >= total);
-    const behind = strays(server.clip, draft()).some((x) => x.late && (x.kind !== "subtitles" || !x.to.removed));
-    if (!late && !behind) return true;
+    const [late] = lateItems();
+    if (!late) return validSubtitles();
     if (shell.classList.contains("focus-view")) toggleViewer();
-    if (behind) {
-      studio.viewer.showSetting(".strays button");
-      strayNotice.scrollIntoView({ block: "start" });
-    } else {
-      studio.viewer.showSetting(late.draftOverlayIndex != null ? `[data-overlay="${late.draftOverlayIndex}"]` : `[data-audio="${late.draftAudioIndex}"]`);
-      toast(tx("layers.startsAfterTheVideoEnds", late.text || late.name), true);
-    }
+    showLate(late);
+    toast(tx("layers.startsAfterTheVideoEnds", late.name), true);
     return false;
   }
 
-  // Shots moved and what was saved on them did not. One step puts it all back.
-  const strayText = h("p");
-  const strayNotice = h("div", { class: "notice strays", role: "status", hidden: true }, strayText,
-    h("button", {
-      class: "small", type: "button",
-      onclick: () => {
-        mutate((n) => followShots(server.clip, n), { redrawScript: studio.shell.hasScriptPane(), redrawSide: true });
-        el.side.querySelector(".clip-item, .inspector summary")?.focus({ preventScroll: true });
-      },
-    }, tx("layers.moveWithTheShots")));
-
-  function drawStrays() {
-    const found = strays(server.clip, draft());
-    const late = found.filter((x) => x.late).length;
-    const items = plural(late || found.length, tx("layers.item"));
-    strayNotice.hidden = !found.length;
-    strayNotice.classList.toggle("warn", late > 0);
-    strayText.textContent = [late ? tx("layers.itemsPastTheEnd", items) : tx("layers.itemsLeftBehind", items),
-      found.some((x) => x.to.removed) && tx("layers.itemsOnARemovedShot")].filter(Boolean).join("");
+  const lateNotice = h("div", { class: "notice warn late-items", role: "status", hidden: true });
+  let lateShown = "[]";
+  function drawLate() {
+    const late = lateItems(), [first, ...others] = late, now = JSON.stringify(late);
+    if (now === lateShown) return; // it speaks up once
+    const more = late.length > JSON.parse(lateShown).length;
+    lateShown = now;
+    lateNotice.hidden = !first;
+    if (first) lateNotice.replaceChildren(
+      h("p", {}, others.length ? tx("layers.itemsPastTheEnd", first.name, plural(others.length, tx("layers.otherItem")))
+        : tx("layers.startsAfterTheVideoEnds", first.name)),
+      h("button", { class: "small", type: "button", onclick: () => showLate(first) }, tx("layers.showItem")));
+    if (more && !el.side.contains(document.activeElement)) lateNotice.scrollIntoView({ block: "nearest" });
   }
 
   function addSubtitleHere() {
@@ -281,11 +293,14 @@ export function createLayers(context, studio) {
     return place && h("p",{class:"hint","data-clear":true},tx("layers.clearOfText",clock(place[0])));
   }
 
+  // What was saved to run longer than the video does now ends with it.
+  const endOf = (o) => (o.start < ui.timeline?.total ? Math.min(o.end, ui.timeline.total) : o.end);
+
   function layerControls(o, i) {
     const text = o.kind === "text";
     const time = (key, label, name) => h("label", {}, label, h("input", {
       type: "number", min: 0, step: 0.1, "aria-label": name,
-      ...draftField(round2(o[key]), (n, v) => { n.overlays[i][key] = v; },
+      ...draftField(round2(key === "end" ? endOf(o) : o.start), (n, v) => { n.overlays[i][key] = v; },
         value => Number(value) >= 0 ? numberValue(value) : undefined),
     }));
     const times = h("div", { class: "layer-fields layer-times" },
@@ -330,21 +345,28 @@ export function createLayers(context, studio) {
     return [times, metrics, faces, text && textLook(o, i)];
   }
 
+  // A new item is gone once removed. One that left with its shot is only put away.
+  function removeOrRestore(i) {
+    mutate((n) => {
+      const row = n.overlays[i];
+      if (row.i === null && !row.removed) n.overlays.splice(i, 1);
+      else row.removed = !row.removed;
+    }, { redrawSide: true });
+  }
+
   function textForm() {
     const rows = draft().overlays.map((o, idx) => (o.kind !== "text" ? null : h("div", {
       class: `sound${o.removed ? " removed" : ""}`, role: "group", tabindex: -1,
       "data-overlay": idx, "aria-label": tx("layers.textOverlay", idx + 1),
     },
-      h("div", { class: "sound-head" }, h("span", { class: "meta num" }, o.i === null ? tx("layers.newText") : tx("ui.range", clock(o.start), clock(o.end))),
+      h("div", { class: "sound-head" }, o.removed ? h("b", {}, o.text.trim() || tx("layers.newText")) // it can have left with its shot
+        : h("span", { class: "meta num" }, o.i === null ? tx("layers.newText") : tx("ui.range", clock(o.start), clock(endOf(o)))),
         h("button", {
           class: "quiet small", type: "button",
-          onclick: () => mutate((n) => {
-            if (n.overlays[idx].i === null) n.overlays.splice(idx, 1);
-            else n.overlays[idx].removed = !n.overlays[idx].removed;
-          }, { redrawSide: true }),
+          onclick: () => removeOrRestore(idx),
         }, o.removed ? tx("ui.restore") : tx("ui.remove"))),
-      o.removed ? null : h("input", {
-        type: "text", "data-field": "overlay", placeholder: tx("layers.whatTheTextSays"), "aria-label": tx("layers.textOnScreen", idx + 1),
+      o.removed ? null : h(o.style === "lower-third" || o.text.includes("\n") ? "textarea" : "input", {
+        "data-field": "overlay", placeholder: tx("layers.whatTheTextSays"), "aria-label": tx("layers.textOnScreen", idx + 1),
         ...draftField(o.text, (n, v) => { n.overlays[idx].text = v; }),
       }),
       !o.removed && layerControls(o, idx)))).filter(Boolean);
@@ -431,10 +453,7 @@ export function createLayers(context, studio) {
       h("div", { class: "sound-head" }, h("span", {}, h("b", {}, o.name), h("span", { class: "meta num" }, o.i === null ? tx("layers.newMedia") : "")),
         h("button", {
           class: "quiet small", type: "button",
-          onclick: () => mutate((n) => {
-            if (n.overlays[idx].i === null) n.overlays.splice(idx, 1);
-            else n.overlays[idx].removed = !n.overlays[idx].removed;
-          }, { redrawSide: true }),
+          onclick: () => removeOrRestore(idx),
         }, o.removed ? tx("ui.restore") : tx("ui.remove"))),
       !o.removed && layerControls(o, idx)))).filter(Boolean);
     const busy = !!ui.busy;
@@ -515,7 +534,8 @@ export function createLayers(context, studio) {
   }
 
   return {
-    addSubtitleHere, atPlayhead, drawStrays, exportForm, pictureForm, previewSubtitle, removeSubtitle, selectSubtitle,
-    soundForm, strayNotice, textForm, subtitleMetrics, clearNote, validLayers, listSaves, versionsForm,
+    addSubtitleHere, atPlayhead, drawLate, exportForm, lateNotice, pictureForm, previewSubtitle, removedItems, removeSubtitle,
+    restoreItem, selectSubtitle,
+    soundForm, textForm, subtitleMetrics, clearNote, validLayers, listSaves, versionsForm,
   };
 }

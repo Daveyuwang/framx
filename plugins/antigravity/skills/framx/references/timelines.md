@@ -33,6 +33,8 @@ Give a video, held frame, image or sequence clip `"camera": {"from": [x, y, zoom
 ## Speech without moving video
 
 - Speech with no picture of its own (a reading, a podcast, a voice over a plain card) still needs something to watch, and `check_video` flags a still picture under voice.
+- For a name plate use `add_text={"style":"lower-third","text":"Ada Lovelace\nAnalyst","end":4}`. The second line gives the role.
+- For a podcast excerpt use a title clip with `"title":["Night shift","Ada Lovelace"],"duration":30,"motion":{"style":"bars","sync":"mix"}`. Add the recording under `timeline.audio`. Bars follow the mix and the line marks progress. Each title lasts up to 60 seconds.
 - Draw the voice as it plays with `{"waveform": "voices", "box": [0.1, 0.52, 0.8, 0.14]}`. Keep the waveform clear of captions.
 
 ## Overlays and audio

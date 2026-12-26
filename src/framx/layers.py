@@ -123,7 +123,7 @@ def on_two_lines(text):
 
 def _break_title(raw, o, was, now, before):
     """Give a corner title two lines when the narrower frame would shrink it on one."""
-    if o["kind"] != "text" or "panel_box" in o or "\n" in o["text"]:
+    if o["kind"] != "text" or "panel_box" in o or "\n" in o["text"] or o.get("style") == "lower-third":
         return
     text, size = o["text"], captioning.text_pixels(o, now)
     if size > .95 * captioning.text_pixels(was, before) * min(now["size"]) / min(before["size"]):
@@ -156,7 +156,7 @@ def _layers(own, now, before, block, cancel):
         old, new = _balanced(was, old), _balanced(o, new or [edge * ratio for edge in old])
         covered, drawn = [(x + b[0] / k, y + b[1] / k, x + b[2] / k, y + b[3] / k) for b, k in ((old, 1), (new, ratio))]
         named = isinstance(was["position"], str)
-        if named and phone and was["position"].startswith("bottom"):
+        if named and phone and was["position"].startswith("bottom") and was.get("style") != "lower-third":
             named, x = False, (drawn[0] + drawn[2]) / 2  # an app covers that part, so it gets a place of its own
         layers.append(_Layer(raw, o, [covered], [drawn], None, (x, y), pixels, ratio, named))
     return layers

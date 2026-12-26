@@ -136,10 +136,25 @@ A `motion` design turns a title into an animated opening, chapter card or end fr
 | --- | --- |
 | `orbit` | Turning rings |
 | `wave` | A field of moving lines. `"sync": "mix"` makes it follow the soundtrack. |
+| `bars` | A podcast title with a moving playhead and elapsed time. Add `"sync": "mix"` to draw the soundtrack’s waveform. |
 | `stack` | Rotating layers |
 | `marquee`, `ripple` | Moving type, or a quiet ripple |
 
 The first line is the headline, and up to three more support it. Use solid `#RRGGBB` colours. The layout adapts to the frame, and the words stay editable in Studio.
+
+For a podcast excerpt of up to 60 seconds, match the title duration to the excerpt. The coloured bars show the sound that has played. The grey bars show what comes next. Without `sync`, the bars move independently of the audio.
+
+```json
+{
+  "video": [{
+    "title": ["The Night Shift", "Maya Chen with Julian Park"],
+    "duration": 30,
+    "background": "#121823",
+    "motion": {"style": "bars", "sync": "mix", "accent": "#BFF65A", "label": "FIELD NOTES / 07"}
+  }],
+  "audio": [{"source": "/work/interview.wav", "role": "voice"}]
+}
+```
 
 ## Overlays and captions
 
@@ -148,6 +163,7 @@ An overlay appears at `start` and is gone at `end`.
 | Field | Applies to | What it does |
 | --- | --- | --- |
 | `text`, `position`, `size`, `color`, `background` | Text | Places a label, such as `"position": "top-left"`. |
+| `style` | Text | `"lower-third"` puts a bold name above a smaller role on one dark box at bottom left. |
 | `image`, `source`, `sequence` | Media | Adds a picture, a video or numbered frames. Transparency is kept. |
 | `box` | Media | Places it as `[left, top, width, height]` fractions of the frame. |
 | `fit` | Media | `contain` shows all of it, `cover` fills the box around `focus`. `auto` frames B-roll like a shot. |
@@ -159,6 +175,12 @@ An overlay appears at `start` and is gone at `end`.
 | `above_captions` | Media | Draws it over text and captions. |
 | `waveform` | | Draws the sound of `"voices"` or of the whole `"mix"` in a `box`. |
 | `panel` | Text | Ties a label to one view of a [split screen](agent-workflow.md#show-two-cameras-at-once). |
+
+For a lower third, put the role on the next line or leave it out for a name alone. Both lines stay editable together in Studio. Set `position` to move them or `"background": "none"` to remove the box.
+
+```json
+{"text": "Naomi Reyes\nMarine biologist", "style": "lower-third", "start": 1, "end": 5}
+```
 
 To move an overlay, give `box` a start and an end. `ease` is `linear`, `ease_out` or `ease_in_out`.
 

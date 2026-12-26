@@ -196,8 +196,17 @@ framx edit-video Labels.mp4 --video Swap.mp4 --add-text \
   '[{"panel":0,"position":"top-left","text":"NIGHT","end":2},{"panel":1,"position":"top-left","text":"DAY","end":2}]'
 ```
 
-- Use two to four ranges of equal length. `sound` counts the clips from 0, and `null` makes the movie silent.
-- `layout` is `columns`, `rows` or `grid`. Choose a `--size` with the combined shape to avoid borders.
+For a slide and a speaker, give the image a panel of its own. It lasts as long as the video. Add a name and role on two lines.
+
+```sh
+framx edit-video Talk.mp4 --size 1280x720 --panels \
+  '{"clips":[{"image":"Slide.png"},{"source":"Speaker.mov","in":0,"out":8}],"sound":1}' \
+  --add-text '{"panel":1,"style":"lower-third","text":"Ada Lovelace\nAnalyst","end":4}'
+framx edit-video Phone.mp4 --video Talk.mp4 --size 9:16
+```
+
+- Give at least one video. Use two to four views with equal video ranges. `sound` counts the clips from 0, and `null` makes the movie silent.
+- Two views sit side by side in landscape and stack in square or portrait. The slide gets the wider column. Choose `layout` of `columns` or `rows` to fix the arrangement, or `grid` for four. On an earlier pair, use `--panels '{"layout":"auto"}'` to turn on automatic layout.
 - `panel` counts the views on screen from the top left. A label follows its view when you swap them.
 
 ## Remove the black frame
@@ -307,7 +316,9 @@ You can mark up to eight frames, counted from 0. The point is a fraction of the 
 
 `prepare_edit` on the later movie returns `revision`, with the earlier file and every clip, title, sound and setting that is different. For any two files, use [`framx diff`](tools.md#compare-two-deliveries).
 
-If you changed the edit in Studio, your agent sees that too. `hand_edits` lists what you saved after the last delivery, and `unsaved` what you have not saved. A new timeline that would undo your changes comes back as `needs_review`.
+If you changed the edit in Studio, your agent sees that too. `hand_edits` lists what you saved after the last delivery, and `unsaved` what you have not saved. A later edit can also show `earlier_studio_edits` from the last Studio save. Those paths belong to that older version.
+
+Use the latest MP4 with `--video` for a small change. If a full timeline with `--base` would undo a saved change, `--dry-run` shows the conflict and export stops before encoding. To change a specific field on purpose, use `--replace` with the current version. Without a base, a similar movie can trigger a review warning.
 
 ## Find an earlier edit
 
@@ -343,6 +354,17 @@ framx deliver-versions v2.mp4 Social-2 --version "$VERSION" --size 9:16 --size 1
 ```
 
 Drop the last line to deliver. If a size fails, the finished ones stay, and the result names what is missing.
+
+### Correct one phrase in several versions
+
+Suppose you moved a title by hand in `Phone.mp4`. Change the date in both saved versions while keeping each crop, title position and mix.
+
+```sh
+framx deliver-versions Wide.mp4 Updated --size 1280x720 --size 720x1280 \
+  --sync-text '{"old":"May 14","new":"May 18","versions":{"720x1280":"Phone.mp4"}}'
+```
+
+Use the saved pixel sizes. Put every separately edited version under `versions`. The other sizes come from the master. Save drafts first. The frame count and rate must match. framx checks the wording in every version before creating the folder. If a phrase is missing, repeated or on a different track, correct that version separately. Check the new line lengths on `Comparison.jpg`.
 
 ## Fit a file limit
 

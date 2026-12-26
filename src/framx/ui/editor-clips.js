@@ -6,6 +6,7 @@ import {
   said, setSilent, wordSpan,
 } from "./draft.js";
 import { formatGain, formatLook, isPictureClip, round2, sentenceCase } from "./editor-utils.js";
+import { followShots } from "./follow-shots.js";
 import { motionTitle } from "./motion-title.js";
 import { cutInTwo, longestTransition } from "./timeline-edit.js";
 
@@ -422,6 +423,7 @@ export function createClips(context, studio) {
       const next = cloneDraft(base);
       applyTitle(next, spec);
       const st = server.clip;
+      followShots(st, next);
       const span = clipPreviewFrames(st, next, clip ? index : insert);
       const limit = Math.round((st.fps || 30) * Math.min(3, spec.duration));
       const first = span?.[0] || 0;

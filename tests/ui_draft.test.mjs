@@ -3,12 +3,14 @@ import test from "node:test";
 import {
   alternativePreviewFrames, buildSaveBody, buildTakePreviewBody, cameraEnlargement, cameraSpeed, cameraWindow, canSmooth,
   clipChanged, clipDuration, clipPreviewFrames, cloneDraft, createDraft, createHistory, deriveTimeline, describeCameraMove, describeFrameMove,
-  eased, fieldHistory, findingTargets, followsCrop, followShots, frameAt, hiddenIn, hides, highlighted, inFrame, isDirty, isSilent, laidOut,
+  eased, fieldHistory, findingTargets, followsCrop, frameAt, hiddenIn, hides, highlighted, inFrame, isDirty, isSilent, laidOut,
   mutedParts, nextFrame, parseFps, playbackTarget, previewRangeOffset, previewRangeWindow, previewSeekTime, pulledArea, pushHistory, putLayer, redoHistory,
-  restyle, sameCamera, setHighlight, setShape, setSilent, shownFit, strays, undoHistory, unframed, wordSpan,
+  restyle, sameCamera, setHighlight, setShape, setSilent, shownFit, undoHistory, unframed, wordSpan,
 } from "../src/framx/ui/draft.js";
 import { carryDraft } from "../src/framx/ui/carry-draft.js";
+import { followShots } from "../src/framx/ui/follow-shots.js";
 import { createKeeper, openHistory, packDraft, unpackDraft } from "../src/framx/ui/kept-draft.js";
+import { applyDrag, dragResult, editTarget, longestTransition, splitAt, tickSpacing } from "../src/framx/ui/timeline-edit.js";
 
 function sampleClip() {
   return {
@@ -1151,58 +1153,178 @@ function tripClip() {
   };
 }
 
-test("Items on other tracks keep their times until they are moved with the shots", () => {
-  const st = tripClip();
-  const d = createDraft(st);
-  const times = (rows) => rows.map((x) => x.removed ? null : [x.start, x.end]);
-  assert.deepEqual(strays(st, d), []);
-  d.clips[1].removed = true;
-  assert.deepEqual(times(d.overlays), [[2.2, 4.5], [5.2, 6.8], [0, 7]]);
-  assert.deepEqual(strays(st, d).map((x) => [x.kind, x.index, x.to.removed, x.late]), [
-    ["overlays", 0, true, false], ["overlays", 1, false, true], // the logo still runs to the end
-    ["subtitles", 1, true, false], ["subtitles", 2, false, true], ["audio", 1, false, true]]);
-  followShots(st, d);
-  assert.deepEqual(times(d.overlays), [null, [2.2, 3.8], [0, 7]]);
-  assert.deepEqual(times(d.subtitles), [[.2, 1.8], null, [2.1, 3.9]]);
-  assert.deepEqual(times(d.audio), [[0, 7], [2.1, 2.6]]);
-  assert.deepEqual(strays(st, d), []);
-  assert.deepEqual(deriveTimeline(st, d).subtitles.map((x) => x.text), ["One", "Three"]);
-  const body = buildSaveBody(st, d);
-  assert.deepEqual(body.overlays.map((o) => [o.i, o.start, o.end]), [[1, 2.2, 3.8], [2, 0, 7]]);
-  assert.deepEqual(body.subtitles.map((x) => x.text), ["One", "Three"]);
+const played = (rows) => rows.map((x) => (x.removed ? null : [x.start, x.end]));
 
-  // A restored shot brings its own items back.
-  d.clips[1].removed = false;
+// One edit in Studio: the change itself, then everything on other tracks follows. Returns where the items play.
+function step(st, d, edit = () => {}) {
+  edit(d);
   followShots(st, d);
-  assert.equal(isDirty(st, d), false);
+  return [played(d.overlays), played(d.subtitles), played(d.audio)];
+}
 
-  // A trimmed head takes the picture moment along, and what the user placed stays there.
-  d.clips[1].in = 4;
-  Object.assign(d.overlays[1], { start: 1, end: 2 });
-  followShots(st, d);
-  assert.deepEqual(times(d.overlays), [[2, 3.5], [1, 2], [0, 7]]);
-  assert.deepEqual(times(d.subtitles), [[.2, 1.8], [2, 3], [4.1, 5.9]]);
+// Cut the shot at `index` in two at a time of the movie, as the razor does.
+function razor(st, d, time) {
+  const { index, parts } = splitAt(st, d, deriveTimeline(st, d), time);
+  d.clips.splice(index, 1, ...parts);
+}
 
-  // In a new order each item goes to its own shot.
-  const e = createDraft(st);
-  e.clips.push(e.clips.shift());
-  followShots(st, e);
-  assert.deepEqual(times(e.overlays), [[.2, 2.5], [3.2, 4.8], [0, 7]]);
-  assert.deepEqual(times(e.audio), [[0, 7], [3.1, 3.6]]);
+const newShot = (d) => ({ i: null, kind: "image", source: "/tmp/map.png", d, newD: d, words: [], transition: null, removed: false });
+const newText = (start, end) => ({ i: null, kind: "text", text: "New", start, end, position: "top", removed: false });
+
+test("Titles, pictures, subtitles and effects follow the shots they sit on", () => {
+  // "Second" and "Two" sit on the second shot, "The end", "Three" and the door on the last one. Music and logo run through.
+  const bed = [0, 7], logo = [0, 7], one = [.2, 1.8], cut = (d) => razor(tripClip(), d, 3.5);
+  const edits = {
+    "nothing": [() => {}, [[2.2, 4.5], [5.2, 6.8], logo], [one, [2.5, 4], [5.1, 6.9]], [bed, [5.1, 5.6]]],
+    "removed": [({ clips }) => { clips[1].removed = true; }, [null, [2.2, 3.8], logo], [one, null, [2.1, 3.9]], [bed, [2.1, 2.6]]],
+    "head trimmed": [({ clips }) => { clips[1].in = 4; }, [[2, 3.5], [4.2, 5.8], logo], [one, [2, 3], [4.1, 5.9]], [bed, [4.1, 4.6]]],
+    "tail trimmed": [({ clips }) => { clips[1].out = 5; }, [[2.2, 4], [4.2, 5.8], logo], [one, [2.5, 4], [4.1, 5.9]], [bed, [4.1, 4.6]]],
+    "last tail trimmed": [({ clips }) => { clips[2].out = 8; }, [[2.2, 4.5], [5.2, 6], logo], [one, [2.5, 4], [5.1, 6]], [bed, [5.1, 5.6]]],
+    "made longer": [({ clips }) => { clips[1].in = 2; }, [[3.2, 5.5], [6.2, 7.8], [0, 8]], [one, [3.5, 5], [6.1, 7.9]], [bed, [6.1, 6.6]]],
+    "sped up": [({ clips }) => { clips[1].speed = 2; }, [[2.1, 3.25], [3.7, 5.3], logo], [one, [2.25, 3], [3.6, 5.4]], [bed, [3.6, 4.1]]],
+    "first shot last": [({ clips }) => { clips.push(clips.shift()); },
+      [[.2, 2.5], [3.2, 4.8], logo], [[5.2, 6.8], [.5, 2], [3.1, 4.9]], [bed, [3.1, 3.6]]],
+    "split": [cut, [[2.2, 4.5], [5.2, 6.8], logo], [one, [2.5, 4], [5.1, 6.9]], [bed, [5.1, 5.6]]],
+    "split, first part removed": [(d) => { cut(d); d.clips[1].removed = true; },
+      [[2, 3], [3.7, 5.3], logo], [one, [2, 2.5], [3.6, 5.4]], [bed, [3.6, 4.1]]],
+    "split, second part removed": [(d) => { cut(d); d.clips[2].removed = true; },
+      [[2.2, 3.5], [3.7, 5.3], logo], [one, [2.5, 3.5], [3.6, 5.4]], [bed, [3.6, 4.1]]],
+    "split, parts swapped": [(d) => { cut(d); d.clips.splice(1, 2, d.clips[2], d.clips[1]); }, // most of both is on the first part
+      [[3.7, 5], [5.2, 6.8], logo], [one, [4, 5], [5.1, 6.9]], [bed, [5.1, 5.6]]],
+    "split, picture between": [(d) => { cut(d); d.clips.splice(2, 0, newShot(2)); }, // the new picture has no title
+      [[2.2, 3.5], [7.2, 8.8], [0, 9]], [one, [2.5, 3.5], [7.1, 8.9]], [bed, [7.1, 7.6]]],
+    "card in front": [({ clips }) => { clips.unshift({ ...newShot(2), kind: "title", title: ["Trip"] }); },
+      [[4.2, 6.5], [7.2, 8.8], [0, 9]], [[2.2, 3.8], [4.5, 6], [7.1, 8.9]], [bed, [7.1, 7.6]]],
+  };
+  const st = tripClip(), still = tripClip();
+  Object.assign(still.clips[1], { kind: "image", in: undefined, out: undefined }); // a photo has no times of its own
+  for (const [name, [edit, ...times]] of Object.entries(edits)) for (const movie of name.includes("split") ? [st, still] : [st]) {
+    const d = createDraft(movie);
+    assert.deepEqual(step(movie, d, edit), times, name);
+    assert.deepEqual(step(movie, d), times, `${name}, then another edit`);
+    const { overlays, subtitles = movie.subtitles } = buildSaveBody(movie, d);
+    assert.deepEqual([overlays, subtitles].map(played), times.slice(0, 2).map((rows) => rows.filter(Boolean)), `${name}, saved`);
+    step(movie, d, () => { d.clips = createDraft(movie).clips; });
+    assert.equal(isDirty(movie, d), false, `${name}, and back`); // what left with a shot returns with it
+  }
 });
 
-test("A picture or effect cut at its head starts later in its own file", () => {
-  const st = tripClip();
-  st.overlays = [{ i: 0, kind: "media", name: "door.mp4", path: "/tmp/door.mp4", box: [0, 0, 1, 1], still: false, in: 2, speed: 2, start: 4, end: 6 }];
-  st.audio[1] = { ...st.audio[1], start: 4.5, end: 5.5 };
-  const d = createDraft(st);
-  d.clips[1].removed = true;
-  followShots(st, d);
-  assert.deepEqual([d.overlays[0].start, d.overlays[0].end, d.overlays[0].in], [2, 3, 4]);
-  assert.deepEqual([d.audio[1].start, d.audio[1].end, d.audio[1].in], [2, 2.5, 1.5]);
+test("What was placed by hand stays there, and so do music and narration", () => {
+  const st = tripClip(), d = createDraft(st);
+  st.audio.push({ i: 2, name: "voice.wav", role: "voice", start: 5.1, end: 6, in: 0, gain: 0 });
+  d.audio.push({ ...st.audio[2], removed: false });
+  const drop = ({ clips }) => { clips[1].removed = true; }, restore = ({ clips }) => { clips[1].removed = false; };
+  const place = (track, i, start, end) => step(st, d, () => { Object.assign(d[track][i], { start, end }); });
+  place("overlays", 1, 1, 2);
+  assert.deepEqual(step(st, d, drop), [[null, [1, 2], [0, 7]], [[.2, 1.8], null, [2.1, 3.9]], [[0, 7], [2.1, 2.6], [5.1, 6]]]);
+  place("subtitles", 2, 3, 4.5); // this one had moved along before
+  step(st, d, () => { d.overlays[0].removed = false; d.audio[1].removed = true; }); // back without its shot, and a sound taken out
+  assert.deepEqual(step(st, d, ({ clips }) => { clips[0].in = .5; }), [[[2.2, 4.5], [1, 2], [0, 7]], [[0, 1.3], null, [3, 4.5]], [[0, 7], null, [5.1, 6]]]);
+  assert.deepEqual(step(st, d, restore), [[[2.2, 4.5], [1, 2], [0, 7]], [[0, 1.3], [2, 3.5], [3, 4.5]], [[0, 7], null, [5.1, 6]]]);
+
+  // Narration that starts after the video ends can still be dragged back into it.
+  step(st, d, ({ clips }) => { clips[2].removed = true; });
+  const late = editTarget(st, d, deriveTimeline(st, d), "audio", 2, "move", 0);
+  assert.deepEqual([late.start, late.end, late.total], [5.1, 6, 4.5]);
+  assert.deepEqual(dragResult(late, -1 / 24, null, true).patch, { start: 3.6, end: 4.5 });
+  step(st, d, ({ clips }) => { clips[2].removed = false; });
+
+  // A hand placement stays even if its shot happens to arrive back at the same time.
+  place("overlays", 1, 4.7, 6.3);
+  assert.deepEqual(step(st, d, ({ clips }) => { clips[0].in = 0; })[0], [[2.2, 4.5], [4.7, 6.3], [0, 7]]);
+  assert.deepEqual(step(st, d, drop)[0], [[2.2, 4.5], [4.7, 6.3], [0, 7]]);
 });
 
-import { applyDrag, dragResult, editTarget, longestTransition, splitAt, tickSpacing } from "../src/framx/ui/timeline-edit.js";
+test("An item added to the draft follows the shot it was added on", () => {
+  const st = tripClip(), d = createDraft(st), added = () => played(d.overlays.slice(3));
+  step(st, d, ({ clips }) => { clips[1].in = 4; clips.splice(1, 0, newShot(2)); d.card = ["Thanks"]; }); // 0-2, 2-4 new, 4-6, 6-8, card 8-10
+  step(st, d, ({ overlays }) => { overlays.push(newText(2.5, 3.5), newText(4.5, 5.5), newText(8.5, 9.5)); });
+  step(st, d, ({ subtitles }) => { subtitles.push({ i: null, text: "New", start: 6.5, end: 7.5 }); });
+  assert.deepEqual(added(), [[2.5, 3.5], [4.5, 5.5], [8.5, 9.5]]);
+  step(st, d, ({ clips }) => { clips[0].out = 1; });
+  assert.deepEqual([added(), played(d.subtitles).at(-1)], [[[1.5, 2.5], [3.5, 4.5], [7.5, 8.5]], [5.5, 6.5]]);
+  step(st, d, ({ clips }) => { clips.push(clips.splice(1, 1)[0]); }); // the new shot goes behind the others: 0-1, 1-3, 3-5, 5-7 new, card 7-9
+  assert.deepEqual([added(), played(d.subtitles).at(-1)], [[[5.5, 6.5], [1.5, 2.5], [7.5, 8.5]], [3.5, 4.5]]);
+  step(st, d, ({ clips }) => { clips[1].in = 3; }); // more of its shot than there was when it was added
+  assert.deepEqual(added(), [[6.5, 7.5], [2.5, 3.5], [8.5, 9.5]]);
+  step(st, d, ({ clips }) => { clips[1].removed = true; d.card = []; });
+  assert.deepEqual(added(), [[3.5, 4.5], null, null]);
+  assert.deepEqual(buildSaveBody(st, d).overlays.map((o) => [o.text, o.start, o.end]), [["The end", 1.2, 2.8], [undefined, 0, 7], ["New", 3.5, 4.5]]);
+  step(st, d, ({ clips, overlays }) => { clips[1].removed = false; Object.assign(overlays[3], { start: 1, end: 2 }); }); // by hand
+  step(st, d, ({ clips }) => { clips[0].out = 2; });
+  assert.deepEqual(added(), [[1, 2], [3.5, 4.5], null]);
+});
+
+test("Items spanning several shots stay on the output clock, and a one-frame remainder survives", () => {
+  const over = (start, end, edit, clip = {}) => {
+    const st = tripClip();
+    Object.assign(st.clips[2], clip);
+    st.overlays = [{ ...st.overlays[0], start, end }];
+    return step(st, createDraft(st), edit)[0][0];
+  };
+  const drop = (i) => ({ clips }) => { clips[i].removed = true; }, last = ({ clips }) => { clips.unshift(clips.pop()); };
+  assert.deepEqual(over(3, 6, drop(1)), [3, 6]);
+  assert.deepEqual(over(3, 6, drop(2)), [3, 6]); // the video ends at 5, and the title with it
+  assert.deepEqual(over(3, 6, last), [3, 6]);
+  assert.deepEqual(over(4.8, 6.8, drop(1)), [4.8, 6.8]); // now past the end, still editable
+  assert.deepEqual(over(2.25, 4.5, ({ clips }) => { clips[1].in = 5.458; }), [2, 2.042]);
+  // A title that starts while the last shot fades in belongs to it.
+  const fade = { t: 4, end: 7, d: 3, in: 6, transition: { type: "dissolve", d: 1 } };
+  assert.deepEqual(over(4.2, 6.5, drop(1), fade), [1.2, 3.5]);
+  assert.equal(over(4.2, 6.5, drop(2), fade), null);
+  assert.deepEqual(over(4.2, 4.8, drop(2), fade), [4.2, 4.8]); // wholly in the dissolve
+  // A logo runs to the end of the video, wherever that is.
+  const st = tripClip(), d = createDraft(st);
+  step(st, d, drop(2));
+  assert.deepEqual(deriveTimeline(st, d).overlays.map((o) => [o.start, o.end]), [[2.2, 4.5], [0, 5]]);
+});
+
+test("A picture or effect plays on at its own speed, and cut at its head it starts later in its file", () => {
+  const st = tripClip();
+  st.overlays = [{ i: 0, kind: "media", name: "door.mp4", path: "/tmp/door.mp4", box: [0, 0, 1, 1], still: false, in: 2, speed: 2, start: 3, end: 5 }];
+  st.audio[1] = { ...st.audio[1], start: 3.5, end: 4.5 };
+  const d = createDraft(st), places = () => [d.overlays[0], d.audio[1]].map((x) => [x.start, x.end, x.in]);
+  step(st, d, ({ clips }) => { clips[1].in = 5; });
+  assert.deepEqual(places(), [[2, 3, 4], [2, 2.5, 1.5]]);
+  step(st, d, ({ clips }) => { clips[1].in = 3; clips[1].speed = .5; }); // the shot lasts 6 s now, until 8
+  assert.deepEqual(places(), [[4, 6, 2], [5, 6, 1]]);
+  step(st, d, ({ clips }) => { delete clips[1].speed; });
+  assert.deepEqual(places(), [[3, 5, 2], [3.5, 4.5, 1]]);
+});
+
+test("Only effects follow a shot, even when the same file supplies narration or music", () => {
+  const st = tripClip(), play = { start: 2.5, end: 4, in: 1 };
+  st.overlays = [{ i: 0, kind: "media", name: "talk.mp4", path: "/tmp/talk.mp4", box: [0, 0, 1, 1], still: false, ...play }];
+  st.audio = [["talk.mp4", "effect"], ["talk.mp4", "voice"], ["door.wav", "effect"], ["talk.mp4", "music"]]
+    .map(([name, role], i) => ({ i, name, source: `/tmp/${name}`, role, gain: 0, ...play }));
+  const d = createDraft(st), places = () => [...d.overlays, ...d.audio].map((x) => (x.removed ? null : [x.start, x.end, x.in]));
+  const saved = [2.5, 4, 1], picture = [.5, 2, 1], first = ({ clips }) => { clips.push(clips.shift()); };
+  step(st, d, first);
+  assert.deepEqual(places(), [picture, picture, saved, picture, saved]);
+  step(st, d, ({ clips }) => { clips.unshift(clips.pop()); });
+  assert.deepEqual(places(), [saved, saved, saved, saved, saved]);
+  step(st, d, ({ clips }) => { clips[1].removed = true; });
+  assert.deepEqual(places(), [null, null, saved, null, saved]);
+});
+
+test("A reversed shot carries a still picture and a line, while a relative end and cross-shot media keep their clocks", () => {
+  const st = tripClip();
+  st.clips[1].reverse = true;
+  st.overlays = [
+    { ...st.overlays[2], i: 0, start: 2.2, end: 4.5 },
+    { ...st.overlays[1], i: 1, start: 5.5, end: 7, end_offset: 1.5 },
+    { ...st.overlays[2], i: 2, still: false, in: 2, start: 4, end: 6 },
+  ];
+  Object.assign(st.audio[1], { start: 4.5, end: 5.5 });
+  const d = createDraft(st);
+  step(st, d, ({ clips }) => { clips[1].out = 5; }); // removes the first second of the reversed shot
+  assert.deepEqual(played(d.overlays), [[2, 3.5], [5.5, 7], [4, 6]]);
+  assert.deepEqual(played(d.subtitles)[1], [2, 3]);
+  assert.deepEqual(played(deriveTimeline(st, d).overlays), [[2, 3.5], [4.5, 6], [4, 6]]);
+  step(st, d, ({ clips }) => { clips[1].removed = true; });
+  assert.deepEqual(played(d.overlays), [null, [5.5, 7], [4, 6]]);
+  assert.deepEqual([d.overlays[2].in, played(d.audio)[1], d.audio[1].in], [2, [4.5, 5.5], 1]);
+});
 
 test("Every track edits on the output clock, snaps on demand and undoes once", () => {
   const st = sampleClip();
@@ -1541,6 +1663,7 @@ test("Unsaved changes are stored as differences and come back whole, one Undo fr
   d.audio[0].gain = -6;
   d.overlays[0].removed = true;
   d.set.captions = false;
+  followShots(st, d);
   const stored = JSON.parse(JSON.stringify(packDraft(st, d)));
   assert.deepEqual(stored.clips[0], { i: 0, set: { last: 0, l_cut: 0.2 }, was: { last: 1 }, on: [1.1, 1.1] });
   assert.deepEqual(stored.clips[2], { i: 1, set: {}, gone: ["transition"] });
@@ -1600,10 +1723,26 @@ function threeShots(cuts = [["a", 0, 4], ["b", 10, 14], ["c", 20, 24]], { titles
     audio: [{ i: 0, name: "bed.wav", source: "/tmp/bed.wav", role: "music", start: 0, end: total, in: 0, gain: 0, duck: 0, fade_out: 1 }], ...more };
 }
 
-// What the user did to `st`, put on `now`. `places` says where its items are now, one for one unless given.
+test("A stored draft opens with everything on its shots, and what was added to it goes on following", () => {
+  const st = { ...tripClip(), timeline_id: "a1", history: [] }, d = createDraft(st);
+  const reopened = () => openHistory({ ...st, draft: { time: 1, changes: JSON.parse(JSON.stringify(packDraft(st, d))) } }).present;
+  d.clips[1].removed = true; // an older draft in which the user chose to leave the other tracks at their times
+  const legacy = reopened();
+  assert.deepEqual(played(legacy.overlays), [[2.2, 4.5], [5.2, 6.8], [0, 7]]);
+  assert.deepEqual(step(st, legacy, (n) => { n.note = "Review"; })[0], played(st.overlays));
+  followShots(st, d);
+  assert.deepEqual(played(reopened().overlays), [null, [2.2, 3.8], [0, 7]]);
+  step(st, d, ({ clips }) => { clips.push(newShot(2)); });
+  step(st, d, ({ overlays }) => { overlays.push(newText(4.5, 5.5)); });
+  step(st, d, ({ overlays }) => { Object.assign(overlays[1], { start: 1, end: 2 }); });
+  const again = reopened();
+  assert.deepEqual(step(st, again, ({ clips }) => { clips[0].in = 1; })[0], [null, [1, 2], [0, 7], [3.5, 4.5]]);
+});
+
+// What the user did to `st` in Studio, put on `now`. `places` says where its items are now, one for one unless given.
 function carried(st, now, edit, places = {}, gone = {}) {
   const d = createDraft(st);
-  edit(d);
+  step(st, d, edit);
   const changes = JSON.parse(JSON.stringify(packDraft(st, d))), each = (list) => list.map((_, i) => [i]), none = { video: {}, overlays: {}, audio: {}, subtitles: {} };
   const found = carryDraft(now, { changes, gone: { ...none, ...gone },
     places: { video: each(st.clips), overlays: each(st.overlays), audio: each(st.audio), subtitles: each(st.subtitles), ...places } });
@@ -1835,7 +1974,7 @@ test("Unsaved changes go on an agent's newer version, and the user's value wins"
   now.settings.caption_style = { font: "Lora", size: 1 };
   const { draft, lost, cuts } = carried(st, now, edit, { video: [[1], [2], [3], [4]], overlays: [[1], [2], []] }, { overlays: { 2: '"Three"' } });
   assert.deepEqual(cuts, [["z.mp4", 0, 3], ["a.mp4", 1, 3], ["b.mp4", 10, 12], ["/tmp/map.png", undefined, undefined], ["b.mp4", 12, 14]]);
-  assert.deepEqual(draft.overlays.map((o) => [o.text, o.start]), [["Hi", 1], ["First", 4], ["Two", 7], ["New", 10]]);
+  assert.deepEqual(draft.overlays.map((o) => [o.text, o.start]), [["Hi", 1], ["First", 3], ["Two", 6], ["New", 10]]);
   assert.deepEqual([draft.subtitles[0].text, draft.audio[0].gain, draft.set.caption_style, draft.card, draft.note],
     ["Up the river", -6, { font: "Lora", size: 1.25 }, ["Thanks"], "Slower"]);
   assert.deepEqual(lost, []); // the user had not touched the title that left
@@ -1919,16 +2058,30 @@ test("The end card follows the last shot that is left", () => {
   assert.deepEqual([segs.map((s) => s.t), total], [[0, 4, 8], 10]);
 });
 
-test("What Move with the shots put in place goes by the newer version's shots", () => {
+test("On a newer version items go by its shots, and what the user placed stays on its picture", () => {
   const st = threeShots(), now = threeShots([["a", 0, 3], ["b", 10, 14], ["c", 20, 24]]);
   const { draft, lost } = carried(st, now, (d) => {
-    d.clips[0].in = 2;
-    d.clips[2].removed = true;
-    followShots(st, d);
-    assert.deepEqual(d.overlays.map((o) => [o.start, o.removed]), [[0, true], [3, false], [9, true]].map(([start, gone], i) => [i === 1 ? start : d.overlays[i].start, gone]));
-  });
-  assert.deepEqual(draft.overlays.map((o) => [o.text, o.start, o.end, o.removed]), [["One", 1, 2, true], ["Two", 2, 3, false], ["Three", 8, 9, true]]);
-  assert.deepEqual(lost, []);
+    step(st, d, ({ clips }) => { clips[0].in = 2; clips[2].removed = true; }); // a 0-2, b 2-6, card 6-8
+    assert.deepEqual(played(d.overlays), [null, [3, 4], null]);
+    step(st, d, ({ overlays }) => { overlays.push(newText(4, 5), newText(4, 5)); });
+    step(st, d, ({ clips }) => { clips[1].in = 11; }); // all on b came a second earlier
+    Object.assign(d.overlays[4], { start: 2, end: 3 }); // one of the new titles by hand
+    Object.assign(d.subtitles[0], { start: 4, end: 5 }); // and the line
+  }); // here: a 0-1, b 1-4, card 4-6
+  assert.deepEqual([lost, played(draft.overlays), played(draft.subtitles)], [[], [null, [1, 2], null, [2, 3], [1, 2]], [[3, 4]]]);
+  assert.deepEqual(draft.overlays.map((o) => o.start), [1, 1, 8, 2, 1]); // those that left wait at their own times
+  step(now, draft, ({ clips }) => { clips[0].in = 1; });
+  assert.deepEqual([played(draft.overlays), played(draft.subtitles)], [[[0, 1], [2, 3], null, [3, 4], [1, 2]], [[3, 4]]]);
+
+  // A title on a new end card stays on the card, also where the agent has made one.
+  const plain = threeShots(undefined, { card: null });
+  for (const card of [null, ["Bye"]]) {
+    const next = carried(plain, threeShots([["a", 0, 3], ["b", 10, 14], ["c", 20, 24]], { card }), (d) => {
+      step(plain, d, () => { d.card = ["Thanks"]; });
+      d.overlays.push(newText(12.5, 13.5));
+    }).draft;
+    assert.deepEqual([next.card, played(next.overlays).at(-1)], [["Thanks"], [11.5, 12.5]]);
+  }
 });
 
 test("Cuts by words meet on whole words, and one this version does not list is named", () => {

@@ -11,7 +11,7 @@ import numpy as np
 from mcp import Client
 from PIL import Image
 
-from framx import captioning, delivery, headless, media, review, server, timeline
+from framx import captioning, delivery, framing, headless, media, review, server, timeline
 from tests.helpers import IsolatedTestCase, SessionTestCase, make_index, make_video, sample_words
 
 
@@ -137,6 +137,61 @@ class Panels(IsolatedTestCase):
             headless.edit_video(self.base, panels=self.spec, size=[1280,360], dry_run=True)
         self.assertFalse(self.base.exists())
 
+    def test_a_slide_and_speaker_reflow_with_their_labels_but_a_fixed_layout_stays_put(self):
+        slide = self.media_dir / "Slide.png"
+        Image.new("RGB", (640, 360), "#E43221").save(slide)
+        panels = {"clips": [{"image": str(slide)}, self.spec["clips"][1]], "sound": 1}
+        headless.edit_video(self.base, panels=panels, size="960x540", check="media", sidecars="none",
+                            subtitles=[{"start": .15, "end": 1.8, "text": "First steps"}],
+                            add_text={"panel": 1, "text": "Sam", "position": "top-left"})
+        original = review.record(self.base)
+        wide = original["timeline"]["overlays"]
+        self.assertTrue(wide[0]["still"])
+        self.assertGreater(wide[0]["box"][2], wide[1]["box"][2])
+        tall = self.root / "Phone.mp4"
+        result = headless.edit_video(tall, video=self.base, size="360x640", sidecars="none", check="media")
+        self.assertTrue(result["same_audio_packets"])
+        made = review.record(tall)
+        top, bottom, label = made["timeline"]["overlays"]
+        self.assertEqual(label["panel_box"], bottom["box"])
+        self.assertEqual(top["box"][2], 1)
+        self.assertLess(top["box"][3], made["caption_box"][0])
+        self.assertLess(made["caption_box"][1], bottom["box"][1])
+        frame = np.asarray(Image.open(io.BytesIO(media.frames(tall, [.8], width=360)[0][1])))
+        self.assertGreater(frame[120,:,0].mean(), 200)
+        self.assertEqual(framing.in_size(original, "360x640", "auto")["overlays"][0]["box"], top["box"])
+        fixed = self.root / "Fixed.mp4"
+        headless.edit_video(fixed, video=tall, panels={"order": [1,0], "layout": "rows"}, size="960x540",
+                            sidecars="none", check="media")
+        a, b, label = review.record(fixed)["timeline"]["overlays"]
+        self.assertEqual(a["box"], [0,.5,1,.5])
+        self.assertEqual(label["panel_box"], b["box"])
+        self.assertEqual(b["box"], [0,0,1,.5])
+        for bad in (dict(panels, sound=0), {"clips": [panels["clips"][0]] * 2, "sound": None},
+                    {"clips": [{"image": str(self.left)}, self.spec["clips"][1]], "sound": 1}):
+            with self.assertRaisesRegex(ValueError, "image|video"):
+                headless.edit_video(self.root / "Bad.mp4", panels=bad, dry_run=True)
+
+    def test_two_line_cue_fits_between_square_views_and_below_wide_views(self):
+        slide = self.media_dir / "Slide.png"
+        Image.new("RGB", (640, 360), "navy").save(slide)
+        speaker = make_video(self.media_dir / "Speaker.mp4", size="180x320")
+        pair = {"clips": [{"image": str(slide)}, {"source": str(speaker), "in": 0, "out": 2}], "sound": 1}
+        cues = [{"start": .1, "end": 1.8, "text": "We started with\nthe first signal."}]
+        for size in ("640x640", "960x540"):
+            with self.subTest(size):
+                out = self.root / f"{size}.mp4"
+                headless.edit_video(out, size=size, panels=pair, subtitles=cues, check="media", sidecars="none")
+                rec = review.record(out)
+                first, second = rec["timeline"]["overlays"]
+                lower = second["box"][1] or 1
+                self.assertGreater(rec["caption_box"][0], first["box"][3])
+                self.assertLess(rec["caption_box"][1], lower)
+                rgb = np.asarray(Image.open(io.BytesIO(media.frames(out, [.9], width=640)[0][1])))
+                gap = rgb[round(len(rgb) * first["box"][3]):round(len(rgb) * lower)]
+                self.assertTrue((gap[1:-1].min(axis=2) > 220).any())
+                self.assertLess(gap[[2, -3]].max(), 100)
+
 
 class TalkOnScreen(SessionTestCase):
     """Someone talks in one part of the picture, beside their slides."""
@@ -166,6 +221,18 @@ class TalkOnScreen(SessionTestCase):
                          [[], "audio", ["Hello", "world.", "Build", "fast."]])
         self.studio(self.root / "split.mp4", settings={"captions": True, "size": page["size"]})
         self.assertEqual(self.captions("split.mp4"), ["Hello world.", "Build fast."])
+
+    def test_enabling_captions_in_studio_reflows_the_same_size_before_an_agent_returns(self):
+        clips = [{"source": str(x), "in": 0, "out": 2.9} for x in (self.slides, self.talk)]
+        name = self.root / "Stack.mp4"
+        self.edit(name.name, panels={"clips": clips, "sound": 1}, size="480x480")
+        self.studio(name, settings={"captions": True, "size": "480x480"})
+        saved = review.record(name)
+        a, b = saved["request"]["overlays"]
+        self.assertLess(a["box"][3], saved["caption_box"][0])
+        self.assertLess(saved["caption_box"][1], b["box"][1])
+        changed = self.edit("New.mp4", video=str(name), add_text={"text": "A", "panel": 0})[0]
+        self.assertEqual(review.record(changed["output"])["request"]["overlays"][:2], [a, b])
 
     def test_a_speaker_in_the_corner_is_captioned_and_a_cutaway_under_narration_is_not(self):
         corner = {"source": str(self.talk), "box": [.6, .6, .35, .35], "mute": False}

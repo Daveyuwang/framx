@@ -12,6 +12,15 @@ In Studio, save, then open **Inspector → Export → Video versions**. Pick the
 
 Look at faces, titles and captions in every size before you publish.
 
+## Correct a title in two sizes {#sync}
+
+If you moved a title in the vertical cut, name that file too. Use the exact dimensions of both saved edits. Each keeps its own layout and soundtrack. Save any drafts first. If the wording differs, framx stops before creating the folder.
+
+```bash
+framx deliver-versions Wide.mp4 Updated --size 1280x720 --size 720x1280 \
+  --sync-text '{"old":"May 14","new":"May 18","versions":{"720x1280":"Phone.mp4"}}'
+```
+
 ## Export the timeline {#files}
 
 Choose **Inspector → Export → Export project**, or use the terminal.

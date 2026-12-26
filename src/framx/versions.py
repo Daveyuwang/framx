@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from . import auto_frame, delivery, film, framing, headless, media, origin, render, review, revision, sound, subtitle_tracks, timeline
+from . import auto_frame, delivery, drafts, edit, film, framing, headless, media, origin, render, review, revision, sound, subtitle_tracks, timeline
 
 PROTECT_MIX = {"version": 1, "preserve": [{"track": "mix"}]}
 
@@ -110,7 +110,45 @@ def _master(src, version, layouts, cancel):
     return rec, "movie"
 
 
-def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_run=False, check="auto",
+def _sync(spec, sizes, src, rec):
+    """Replace one unambiguous piece of writing. Keep each named version's own cut, framing and soundtrack."""
+    if not isinstance(spec, dict) or set(spec) - {"old", "new", "versions"} or not isinstance(spec.get("versions", {}), dict):
+        raise ValueError('Use sync_text={"old":"Day one","new":"Day two","versions":{"9:16":"/path/Phone.mp4"}}.')
+    change = [spec.get("old"), spec.get("new")]
+    variants = {}
+    for key, filename in spec.get("versions", {}).items():
+        size = headless.exact_size(key) if isinstance(key, str) else ""
+        if size not in sizes or size in variants or not isinstance(filename, str) or not filename:
+            raise ValueError("Give one saved movie per requested size in sync_text.versions.")
+        path = Path(filename).expanduser().resolve(strict=True)
+        saved = headless._saved(path, delivery.version(path))
+        if "%dx%d" % tuple(saved["timeline"]["size"]) != size:
+            raise ValueError(f"{path.name} has a different size from {size}. Check the saved versions.")
+        if (saved["timeline"]["frames"] != rec["timeline"]["frames"] or
+                timeline.rate(saved["timeline"]) != timeline.rate(rec["timeline"])):
+            raise ValueError(f"{path.name} has different timing. Change it separately with edit_video and replace_text.")
+        variants[size] = (path, saved)
+    edits = {}
+    for path, saved in [(src, rec), *variants.values()]:
+        try:
+            changed, field = headless._rewrite(saved["request"], change)
+        except ValueError as exc:
+            raise ValueError(f"Cannot sync {path.name}. {exc}") from exc
+        # Allow wrapping to differ. Do not change a title if the expected caption was removed.
+        text = {p: t for _, _, p, t in timeline.text_fields(saved["request"])}
+        text.update(subtitle_tracks.words(saved["request"]))
+        _, track, index, kind, *_ = field.split("/")
+        language = saved["request"][track][int(index)]["language"] if track == "subtitle_tracks" else None
+        target = (track, kind, language, edit.join(text[field].splitlines()).split())
+        if path == src:
+            original = target
+        elif target != original:
+            raise ValueError(f"{path.name} has different wording or a different track at {field}. Review it before syncing.")
+        edits[path] = changed
+    return variants, edits
+
+
+def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_run=False, check="auto", sync_text=None,
                      layouts=None, max_bytes=None, sidecars="all", preview_times=None, preview=None, report=lambda f, msg: None, cancel=None, by="agent"):
     """Preflight every layout, then publish each independently with its own mix comparison and checks."""
     src = Path(video).expanduser().resolve(strict=True)
@@ -130,14 +168,21 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
     layouts = _layouts(layouts, sizes)
     version = delivery.version(src, version)
     rec, mode = _master(src, version, layouts, cancel)
-    if check == "auto":
-        # Each layout can move or wrap the written lines differently. Read them on each
-        # encoded picture, even when its soundtrack was copied.
-        check = "subtitles" if rec["timeline"].get("subtitles") else "media"
-
+    variants, edits = {}, {}
+    if sync_text is not None:
+        if mode != "timeline" or layouts or fit != "auto":
+            raise ValueError("Use sync_text with saved edits only, without layouts or a change of fit.")
+        variants, edits = _sync(sync_text, sizes, src, rec)
     if preview_times is not None:
         framing.check_times(preview_times, rec["timeline"], len(sizes))
-    guard = headless.revision_guard(src, rec)
+    guards = [(path, saved, headless.revision_guard(path, saved)) for path, saved in [(src, rec), *variants.values()]]
+
+    def guard():
+        for path, saved, verify in guards:
+            verify()
+            if edits and drafts.of(saved):
+                raise ValueError(f"{path.name} has unsaved changes in Studio. Save or review them before syncing.")
+
     guard()
     renderings = []
     result = {"directory": str(root), "source": str(src), "version": version, "fit": fit,
@@ -167,10 +212,16 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
     for i, size in enumerate(sizes):
         media.check_cancel(cancel)
         out = root / f"{src.stem[:64]} {size}.mp4"
-        request = framing.in_size(rec, size, fit, layouts.get(size), cancel)
+        path, saved = variants.get(size, (src, rec))
+        if edits and size == "%dx%d" % tuple(saved["timeline"]["size"]):
+            request = {**edits[path], "size": size}
+        else:
+            request = framing.in_size(saved, size, fit, layouts.get(size), cancel)
+            if edits:
+                request, _ = headless._rewrite(request, [sync_text["old"], sync_text["new"]])
         renderings.append((out, request))
         report(.05 * i / len(sizes), f"Checking layout at {size}")
-        plan = delivery.render_edit(request, out, previous=(src, rec), dry_run=True, max_bytes=max_bytes, cancel=cancel, by=by)
+        plan = delivery.render_edit(request, out, previous=(path, saved), dry_run=True, max_bytes=max_bytes, cancel=cancel, by=by)
         if plan["frames"] != rec["timeline"]["frames"]:
             raise ValueError(f"Reframing to {size} would change the timing. Inspect the original sources.")
         if dry_run:
@@ -192,7 +243,8 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
     root.mkdir(parents=True, exist_ok=False)
     try:
         with revision.reference(src) as load_reference:
-            return _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, report, sidecars, preview, load_reference)
+            return _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, report, sidecars, preview, load_reference,
+                            variants)
     except CancelledError:
         if result["versions"] and sidecars == "all":
             result["status"] = "cancelled"
@@ -206,7 +258,7 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
                 root.rmdir()
 
 
-def _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, report, sidecars, preview, load_reference):
+def _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, report, sidecars, preview, load_reference, variants):
     root = Path(result["directory"])
     rows = result["versions"]
     result["status"] = "ready" if check == "full" else "decoded"
@@ -214,15 +266,18 @@ def _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, repo
     # once for the set. A native edit continues to use its verified mix.
     source_mix = sound.original_aac(rec["timeline"], cancel=cancel) if result["source_mode"] == "movie" else None
     # An absent stream cannot pass a mix comparison. Verify its absence explicitly.
-    rules = PROTECT_MIX if media.probe(src, cancel=cancel)["audio"] else {"version": 1, "require": [{"op": "no_audio"}]}
     for i, (out, request) in enumerate(renderings):
         def progress(frac, text):
             report(.05 + .9 * (i + frac) / len(sizes), f"{request['size']}  {text}")
 
         try:
-            made = delivery.render_edit(request, out, previous=(src, rec), rules=rules, guard=guard,
-                                        source_mix=source_mix, load_reference=load_reference,
-                                        max_bytes=result.get("max_bytes"), check=check, sidecars=sidecars, cancel=cancel, by=by, report=progress)
+            path, saved = variants.get(sizes[i], (src, rec))
+            rules = PROTECT_MIX if media.probe(path, cancel=cancel)["audio"] else {"version": 1, "require": [{"op": "no_audio"}]}
+            # An independently saved composition can have its own written lines.
+            checks = ("subtitles" if saved["timeline"].get("subtitles") else "media") if check == "auto" else check
+            made = delivery.render_edit(request, out, previous=(path, saved), rules=rules, guard=guard,
+                                        source_mix=source_mix, load_reference=load_reference if path == src else None,
+                                        max_bytes=result.get("max_bytes"), check=checks, sidecars=sidecars, cancel=cancel, by=by, report=progress)
             rows.append(_row(made))
             if made["status"] == "needs_review":
                 result["status"] = "needs_review"

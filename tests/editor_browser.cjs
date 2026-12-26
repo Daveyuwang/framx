@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     headless.edit_video(Path(folder)/"next.mp4", video=out, unsaved=True, add_text={"text":"Next", "end":1}, check="media")
     made = review.record(Path(folder)/"next.mp4")["timeline"]
     print(json.dumps([told["total_edits"], [c["in"] for c in made["video"]], [o["text"] for o in made["overlays"]]]))
-    for text in ("Ready", "Set", "Go", "Done"):
+    for text in ("Ready", "Set", "Go", "Done", "Both"):
         sys.stdin.readline()
         render.render_timeline(dict(size="640x360", fps=24, captions=False,
             video=[{"source":str(src), "in":t, "out":t+2} for t in (0,2,4)], overlays=[{"text":text, "end":2}]), out)
@@ -288,9 +288,10 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     const other = await ctx.newPage();
     await other.goto(root + "#" + clip);
     await other.locator("button.clip.v").first().waitFor();
-    await clips.first().focus();
+    await clips.last().focus(); // the first shot owns the title that the other tab is about to remove
     await page.keyboard.press("Delete");
     assert.equal(await clips.count(), 2);
+    assert.equal(await titles.innerText(), "Set");
     await other.locator("button.clip.t").first().focus();
     await other.keyboard.press("Delete");
     await other.getByRole("button", { name: "Save and render", exact: true }).click();
@@ -359,8 +360,31 @@ with tempfile.TemporaryDirectory() as folder, patch.object(runs, "statuses", ret
     await page.getByText("framx stopped responding. Open it again to continue.").waitFor();
     await button("Discard").click();
     assert.equal(await page.locator("button.clip.v").count(), 3);
-    await page.close();
     await (await reopen("third")).close();
+
+    // Both tabs remove the same title, here along with its shot and there by itself. Opening the other version keeps the
+    // cut, and even Undo must not bring back a title that the other tab removed.
+    await page.unroute("**/api/clips/*/save");
+    await agentRenders();
+    await comeBack();
+    await titles.getByText("Both").waitFor();
+    const concurrent = await ctx.newPage();
+    await concurrent.goto(root + "#" + clip);
+    const shared = concurrent.locator("button.clip.t");
+    await shared.waitFor();
+    await clips.first().press("Delete");
+    await note.getByText("“Both” was removed with its shot.").waitFor();
+    assert.deepEqual([await clips.count(), await titles.count()], [2, 0]);
+    await shared.press("Delete");
+    await concurrent.getByRole("button", { name: "Save and render", exact: true }).click();
+    await note.getByText("This video got a new version while you were editing. Your changes are not in it.").waitFor();
+    await button("Open it with my changes").click();
+    await note.waitFor({ state: "hidden" });
+    assert.deepEqual([await clips.count(), await titles.count()], [2, 0]);
+    await button("Undo").click();
+    assert.deepEqual([await clips.count(), await titles.count()], [3, 0]);
+    await concurrent.close();
+    await page.close();
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }
 })().catch(err => { console.error(err); process.exitCode = 1; }).finally(() => fixture.stdin.end());

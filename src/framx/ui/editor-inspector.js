@@ -88,8 +88,9 @@ export function createInspector(context, studio) {
   function drawSectionValues() {
     if (ui.sideTab !== "clip" || !server.clip) return;
     versionExport.update(server.clip, dirty(), !!ui.busy);
-    studio.layers.drawStrays();
+    studio.layers.drawLate();
     const values = sectionValues();
+    drawItems(values);
     for (const node of el.side.querySelectorAll("details.sec")) node.querySelector(".sec-value").textContent = values[node.dataset.sec] || "";
   }
 
@@ -159,18 +160,16 @@ export function createInspector(context, studio) {
       removedList);
   }
 
-  function drawSettings(pane) {
-    if (!server.clip) { pane.append(h("p", { class: "muted small" }, tx("inspector.inspectorIsReadyWhenTheClip"))); return; }
-    const d = draft();
-    const set = d.set;
-    const st = server.clip;
+  // What there is to caption, and whether the agent's own script does it.
+  function spoken(st) {
     const speech = st.clips.some((c) => c.words.length);
-    const scriptVisible = studio.shell.hasScriptPane();
-    const selIdx = !scriptVisible ? selectedClipIndex(d) : null;
-    const ownCaptions = st.caption_file?.captions > 0;
-    const timed = Boolean(st.caption_words?.length || speech || st.track_speech?.length || st.cues?.length);
-    const preset = set.caption_style?.preset || "";
-    const captionChoice = () => h("label", { class:"row2" }, h("span",{},tx("inspector.captionStyleLabel")),
+    return { speech, timed: Boolean(st.caption_words?.length || speech || st.track_speech?.length || st.cues?.length),
+      ownCaptions: st.caption_file?.captions > 0 };
+  }
+
+  function captionChoice() {
+    const preset = draft().set.caption_style?.preset || "";
+    return h("label", { class:"row2" }, h("span",{},tx("inspector.captionStyleLabel")),
       h("select", {
         "aria-label": tx("inspector.captionPreset"),
         onchange: ({target}) => mutate(n => {
@@ -184,6 +183,58 @@ export function createInspector(context, studio) {
         ["karaoke-highlight",tx("inspector.karaoke")], ["word-pop",tx("inspector.pop")],
         ["bilingual-stack",tx("inspector.stack")]].map(([value, label]) =>
           h("option", {value, selected:value === preset}, label))));
+  }
+
+  // The settings of what lies on other tracks. It follows the shots, so these are also drawn on their own.
+  function itemSections(values) {
+    const st = server.clip, d = draft(), { speech, timed, ownCaptions } = spoken(st);
+    const addSubtitle = h("button", { type: "button", onclick: studio.layers.addSubtitleHere, "data-add-subtitle": true },
+      icon("plus"), tx("inspector.addSubtitleAtPlayhead"));
+    const texts = studio.layers.textForm(), pictures = studio.layers.pictureForm(), lines = d.subtitles.some((x) => !x.removed);
+    return {
+      subtitles: lines ? section("subtitles", tx("ui.subtitles"), values.subtitles,
+        !ownCaptions && (!timed || !d.set.captions) ? captionChoice() : null,
+        subtitleEditor({ lines: d.subtitles, selected: ui.selectedSubtitle, draftField,
+          current: () => ui.timeline || deriveTimeline(st, draft()), onSelect: studio.layers.selectSubtitle, onRemove: studio.layers.removeSubtitle, onPlay: studio.layers.previewSubtitle }),
+        studio.layers.subtitleMetrics(), timed && d.set.captions ? null : studio.layers.clearNote(),
+        h("div", { class: "add-list" }, addSubtitle),
+        h("p", { class: "hint" }, tx("inspector.linesMoveWithTheirShots"))) : null,
+      sound: section("sound", tx("ui.sound"), values.sound, studio.layers.soundForm(speech || st.talk_on_screen),
+        d.audio.length ? h("p", { class: "hint" }, tx("inspector.effectsMoveWithTheirShots")) : null),
+      overlays: section("overlays", tx("inspector.textAndPictures"), values.overlays, texts.rows, pictures.rows,
+        texts.rows.length || pictures.rows.length ? h("p", { class: "hint" }, tx("inspector.itemsMoveWithTheirShots")) : null,
+        h("div", { class: "add-list" }, texts.add, lines ? null : addSubtitle,
+          h("button", { type: "button", onclick: () => studio.clips.openTitle() }, icon("plus"), tx("inspector.addMotionTitle")), pictures.adds),
+        h("p", { class: "hint" }, tx("inspector.aPictureSitsOverTheVideo"))),
+    };
+  }
+
+  // Draw them again when a time typed in another section moved something or ended the video elsewhere. The field in use
+  // stays as it is.
+  let itemsDrawn = "";
+  const followed = () => JSON.stringify([ui.timeline?.total, ...["overlays", "subtitles", "audio"].map((track) => draft()[track].map((row) => row.placed))]);
+  function drawItems(values) {
+    const now = followed();
+    if (now === itemsDrawn) return;
+    itemsDrawn = now;
+    for (const [id, fresh] of Object.entries(itemSections(values))) {
+      const old = el.side.querySelector(`[data-sec="${id}"]`);
+      if (old?.contains(document.activeElement)) continue;
+      if (!old && fresh) el.side.querySelector("[data-sec=subtitle-tracks], [data-sec=card], [data-sec=sound]")?.before(fresh);
+      else if (fresh) old.replaceWith(fresh);
+      else old?.remove();
+    }
+  }
+
+  function drawSettings(pane) {
+    if (!server.clip) { pane.append(h("p", { class: "muted small" }, tx("inspector.inspectorIsReadyWhenTheClip"))); return; }
+    const d = draft();
+    const set = d.set;
+    const st = server.clip;
+    const { speech, timed, ownCaptions } = spoken(st);
+    const scriptVisible = studio.shell.hasScriptPane();
+    const selIdx = !scriptVisible ? selectedClipIndex(d) : null;
+    const preset = set.caption_style?.preset || "";
     const pictured = st.clips.find((c) => ["clip", "sequence", "freeze", "image"].includes(c.kind));
     // two crops of one picture that the agent placed: Follow and Keep in frame would replace them with one crop
     const split = st.clips.find((c) => c.split);
@@ -315,11 +366,8 @@ export function createInspector(context, studio) {
       }),
     }));
 
-    const addSubtitle = h("button", { type: "button", onclick: studio.layers.addSubtitleHere, "data-add-subtitle": true },
-      icon("plus"), tx("inspector.addSubtitleAtPlayhead"));
-    const texts = studio.layers.textForm();
-    const pictures = studio.layers.pictureForm();
-    const values = sectionValues();
+    const values = sectionValues(), items = itemSections(values);
+    itemsDrawn = followed();
 
     const showCard = st.simple || speech || d.card.some((x) => x.trim());
     const formatSec = section("format", tx("inspector.format"), values.format,
@@ -346,9 +394,8 @@ export function createInspector(context, studio) {
 
     const earlier = st.history?.length ? section("versions", tx("inspector.earlierVersions"), values.versions, studio.layers.versionsForm()) : null;
     earlier?.addEventListener("toggle", () => studio.layers.listSaves(earlier));
-    const lines = d.subtitles.some((x) => !x.removed);
-    studio.layers.drawStrays();
-    pane.append(h("div", { class: "inspector" }, studio.layers.strayNotice,
+    studio.layers.drawLate();
+    pane.append(h("div", { class: "inspector" }, studio.layers.lateNotice,
       selIdx != null ? [clipItemForm(selIdx), framingSec, blurSec,
         h("h2", { class: "video-settings" }, tx("inspector.wholeVideo"))] : null,
       formatSec,
@@ -363,7 +410,7 @@ export function createInspector(context, studio) {
           }), tx("inspector.burnInCaptions")),
           set.captions ? [
             captionChoice(),
-            preset === "bilingual-stack" && !lines ? h("p", {class:"hint"},tx("inspector.translationTrack")) : null,
+            preset === "bilingual-stack" && !items.subtitles ? h("p", {class:"hint"},tx("inspector.translationTrack")) : null,
             h("div", { class: "row2" }, h("span", {}, tx("ui.size")), h("div", { class: "seg", role: "group", "aria-label": tx("inspector.captionSize") },
               [[tx("inspector.sm"), 0.8], [tx("inspector.md"), null], [tx("inspector.lg"), 1.25]].map(([t, v]) => h("button", {
                 type: "button", "aria-pressed": String((set.caption_style?.size ?? 1) === (v ?? 1)),
@@ -380,23 +427,14 @@ export function createInspector(context, studio) {
             }), tx("inspector.highlightWords")),
             studio.layers.clearNote(),
           ] : null) : null,
-      lines ? section("subtitles", tx("ui.subtitles"), values.subtitles,
-        !ownCaptions && (!timed || !set.captions) ? captionChoice() : null,
-        subtitleEditor({ lines: d.subtitles, selected: ui.selectedSubtitle, draftField,
-          current: () => ui.timeline || deriveTimeline(st, draft()), onSelect: studio.layers.selectSubtitle, onRemove: studio.layers.removeSubtitle, onPlay: studio.layers.previewSubtitle }),
-        studio.layers.subtitleMetrics(), timed && set.captions ? null : studio.layers.clearNote(),
-        h("div", { class: "add-list" }, addSubtitle),
-        h("p", { class: "hint" }, tx("inspector.theseLinesStayAtFixedTimes"))) : null,
+      items.subtitles,
       st.subtitle_tracks ? section("subtitle-tracks", tx("inspector.subtitleTracks"), values["subtitle-tracks"],
         st.subtitle_tracks.map((track) => h("div", { class: "row2" }, h("span", {}, track.title || languageName(track.language)),
           h("span", { class: "hint num" }, plural(track.lines, tx("inspector.line")), track.default ? `, ${tx("inspector.onByDefault")}` : ""))),
         h("p", { class: "hint" }, tx("inspector.viewersSwitchTheseOn"))) : null,
       showCard ? section("card", tx("ui.endCard"), values.card, cardInputs) : null,
-      section("sound", tx("ui.sound"), values.sound, studio.layers.soundForm(speech || st.talk_on_screen)),
-      section("overlays", tx("inspector.textAndPictures"), values.overlays, texts.rows, pictures.rows,
-        h("div", { class: "add-list" }, texts.add, lines ? null : addSubtitle,
-          h("button", { type: "button", onclick: () => studio.clips.openTitle() }, icon("plus"), tx("inspector.addMotionTitle")), pictures.adds),
-        h("p", { class: "hint" }, tx("inspector.aPictureSitsOverTheVideo"))),
+      items.sound,
+      items.overlays,
       earlier,
       section("export", tx("inspector.export"), values.export, studio.layers.exportForm()),
       section("next", tx("inspector.forNextTime"), values.next,

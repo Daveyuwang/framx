@@ -1,6 +1,7 @@
 """A person and an agent take turns on one movie. The agent often writes the whole edit out again from memory."""
 from pathlib import Path
 import shutil
+from unittest.mock import patch
 
 from framx import edit_log, review, runs, taste, timeline_diff
 from tests.helpers import SessionTestCase, make_index, make_music, make_video, sample_words
@@ -60,6 +61,63 @@ c.mp4 [0.5–2.5] removed, was /video/2
         self.assertEqual(review.record(made["output"])["timeline"]["audio"][0]["gain"], -18)
         silent = self.edit("Trip 3.mp4", base=made["output"], version=made["version"], replace={"/audio/0": None})[1]
         self.assertIn("song.wav removed, was /audio/0", silent)
+
+    def test_a_new_chat_keeps_a_studio_cut_and_declines_a_stale_rewrite(self):
+        movie = self.edit("Trip.mp4", timeline=self.trip)[0]["output"]
+        self.studio(movie, clips=[{"i": 0}, {"i": 1, "in": 1, "out": 2.6}],
+                    overlays=[{"i": 0, "text": "Day one", "start": 0, "end": 2, "position": [.5, .3]}])
+        now = self.agent("prepare_edit", video=movie, pictures=False)[0]
+        stale = {"base": movie, "version": now["version"], "timeline": self.trip}
+        plan = self.edit("New.mp4", dry_run=True, **stale)[0]
+        self.assertEqual(plan["hand_edits"]["total_edits"], 3)
+        with patch("framx.render._encode") as encode, self.assertRaisesRegex(AssertionError, "undoes changes saved in Studio"):
+            self.edit("New.mp4", **stale)
+        encode.assert_not_called()
+        self.assertFalse((self.root / "New.mp4").exists())
+        titled = self.edit("New.mp4", video=movie, replace_text=["Day one", "Lisbon"])[0]
+        resized = self.edit("Tall.mp4", video=titled["output"], size="180x320", fit="pad")[0]
+        opened, text = self.agent("prepare_edit", video=resized["output"], pictures=False)
+        self.assertEqual(opened["earlier_studio_edits"], now["hand_edits"])
+        self.assertIn("Earlier Studio save of Trip.mp4", text)
+        self.assertEqual(len(opened["timeline"]["video"]), 2)
+        self.assertEqual(opened["timeline"]["overlays"][0]["text"], "Lisbon")
+        with self.assertRaisesRegex(AssertionError, "undoes changes saved in Studio"):
+            self.edit("Lost.mp4", base=resized["output"], version=opened["version"], timeline=self.trip)
+        self.assertFalse((self.root / "Lost.mp4").exists())
+        # An explicit targeted request can reverse a previous decision.
+        explicit = self.edit("Put back.mp4", base=movie, version=now["version"], replace={"/overlays/0/position": "top"})[0]
+        self.assertEqual(review.record(explicit["output"])["request"]["overlays"][0]["position"], "top")
+
+    def test_subtitle_then_portrait_then_music_keep_the_manual_cut(self):
+        initial = {**self.trip, "subtitles": [{"start": .2, "end": 1.8, "text": "The harbor"}]}
+        movie = self.edit("Trip.mp4", timeline=initial)[0]["output"]
+        self.studio(movie, clips=[{"i": 0}, {"i": 2}],
+                    overlays=[{**self.trip["overlays"][0], "i": 0, "position": [.5, .24]}])
+        revised = self.edit("Words.mp4", video=movie, replace_text=["harbor", "harbour"])[0]
+        self.assertEqual(review.record(revised["output"])["request"]["overlays"][0]["position"], [.5, .24])
+        tall = self.edit("Phone.mp4", video=revised["output"], size="360x640")[0]
+        # Reshaping anchors the upper edge of a title near the top. Its centre moves with its type size.
+        placement = review.record(tall["output"])["request"]["overlays"][0]["position"]
+        self.assertEqual(placement[0], .5)
+        self.assertAlmostEqual(placement[1], .24, delta=.02)
+        new = make_music(self.media_dir / "second.wav", 5)
+        final = self.edit("Final.mp4", video=tall["output"], audio={"source": str(new), "replace": True})[0]
+        recorded = review.record(final["output"])["request"]
+        self.assertEqual([Path(c["source"]).name for c in recorded["video"]], ["a.mp4", "c.mp4"])
+        self.assertEqual(recorded["subtitles"][0]["text"], "The harbour")
+        self.assertEqual(recorded["overlays"][0]["position"], placement)
+        self.assertEqual([Path(c["source"]).name for c in recorded["audio"]], ["second.wav"])
+        self.assertEqual(final["size"], [360, 640])
+        self.assertEqual(final["frames"], tall["frames"])
+
+    def test_many_timing_changes_do_not_hide_a_manual_correction(self):
+        shifts = [{"path": f"/subtitles/{i}/start", "before": i + 1, "after": i} for i in range(30)]
+        correction = {"path": "/subtitles/28/text", "before": "Fist", "after": "First"}
+        rows = shifts + [correction]
+        listed = timeline_diff.listed(rows)
+        self.assertEqual((len(listed["edits"]), listed["total_edits"]), (12, 31))
+        self.assertIn(correction, listed["edits"])
+        self.assertEqual(rows[-1], correction)
 
     def test_a_review_tells_the_agent_every_change(self):
         trip = self.edit("Trip.mp4", timeline=self.trip)[0]["output"]

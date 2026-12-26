@@ -1,7 +1,8 @@
 // Unsaved changes are stored with the project as the user works, so closing the page, or the agent session that
 // serves it, loses none. Only what differs from the saved version is stored.
 import { carryDraft, fixesNow, numberNow, shotTimes } from "./carry-draft.js";
-import { buildSaveBody, createDraft, createHistory, deriveTimeline, isDirty, pushHistory, wordStarts } from "./draft.js";
+import { buildSaveBody, createDraft, createHistory, isDirty, pushHistory, wordStarts } from "./draft.js";
+import { followShots } from "./follow-shots.js";
 
 const TRACKS = ["clips", "audio", "overlays", "subtitles"];
 const SMALL = 20_000; // characters. A browser finishes sending up to 64 KB after the page has closed.
@@ -45,7 +46,7 @@ export function openHistory(st, onLost = () => {}) {
   if (!st.draft) return saved;
   try {
     const draft = unpackDraft(st, st.draft.changes);
-    deriveTimeline(st, draft); // changes this version cannot draw must not keep the project from opening
+    followShots(st, draft, { opening: true });
     return isDirty(st, draft) ? pushHistory(saved, draft) : saved;
   } catch {
     onLost(st.draft.time);

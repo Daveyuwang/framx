@@ -664,10 +664,17 @@ def _edited_overlay(rec, change):
             for k in ("start", "end"):
                 if change.get(k) is not None:
                     base[k] = change[k]
-            # A picture that travels between two boxes takes that along when it moves as a whole.
-            by = [float(change[k]) - prev[k] for k in ("start", "end") if change.get(k) is not None]
-            if len(by) == 2 and abs(by[0] - by[1]) < 1e-6 and isinstance(base.get("box"), dict) and "during" in base["box"]:
-                base["box"] = {**base["box"], "during": [round(t + by[0], 6) for t in base["box"]["during"]]}
+            # A picture that travels between two boxes takes that along when it moves. If its length changes too, the travel
+            # keeps its distance from the start or the end of the overlay, whichever is nearer.
+            box = base.get("box")
+            if isinstance(box, dict) and "during" in box and all(change.get(k) is not None for k in ("start", "end")):
+                head = float(change["start"]) - prev["start"]
+                tail = float(change["end"]) - prev["end"]
+                if min(abs(head), abs(tail)) > 1e-6:
+                    during = box["during"]
+                    near_end = sum(during) >= prev["start"] + prev["end"]
+                    shift = tail if near_end and during[0] + tail >= 0 else max(head, -during[0])
+                    base["box"] = {**box, "during": [round(t + shift, 6) for t in during]}
         elif "end_offset" in prev:
             base.pop("start", None)
             base.pop("end", None)
@@ -938,6 +945,9 @@ def laid_out(rec: dict, tl: dict, body: dict, cancel=None) -> dict:
     size = tl["size"]
     shape = "x".join(map(str, timeline.normalize(tl)["size"])) if size == "source" else size
     if not auto_frame.reshapes(shape, rec):
+        if tl.get("auto_panels"):
+            from . import panels
+            panels.reflow(tl, shape)
         return tl
     before = {**tl, **{key: rec["request"].get(key) for key in ("fit", "caption_style")},
               "size": "x".join(map(str, rec["timeline"]["size"]))}  # the draft in the saved shape
@@ -1015,6 +1025,7 @@ def _caption_look(n: dict, look: dict) -> dict:
 def _text_place(o: dict, n: dict, block: list | None) -> dict:
     rows = "\n".join(captioning.title_rows(o, n))
     return {"position": o["position"], "anchor": [captioning.text_anchor(o)[0], captioning.text_y(o, n, block)],
+            **({"style": "lower-third", "role_scale": captioning.ROLE_SCALE} if o.get("style") == "lower-third" else {}),
             "text_size": captioning.text_pixels(o, n) / min(n["size"]), **({"rows": rows} if rows != o["text"] else {})}
 
 

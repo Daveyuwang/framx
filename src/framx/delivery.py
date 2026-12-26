@@ -1,4 +1,5 @@
 """Publish a new, editable movie only after its picture and audio streams can be decoded."""
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import quote
 
 from .sample_files import save_sample as save_sample
-from . import (capcheck, captioning, checks, crop_checks, file_size, hand_edits, media, partial, render, revision, saved_comparison,
+from . import (capcheck, captioning, checks, crop_checks, file_size, hand_edits, media, ocr, partial, render, revision, saved_comparison,
                sound_checks, storage, subtitle_tracks, timeline, timeline_diff)
 
 
@@ -241,12 +242,33 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         out.parent.mkdir(exist_ok=True, parents=True)
     # A private record also isolates render's word-map side effect during a planning call.
     guard()
-    with TemporaryDirectory(prefix=".framx-", dir=None if dry_run else out.parent) as folder:
+    lost = None
+
+    def check_plan(n, captioned):
+        nonlocal lost
+        if on_plan is not None:
+            on_plan(n, captioned)
+        if written and previous:
+            lost = hand_edits.conflict(previous[1], request, n)
+            if lost and not dry_run:
+                changes = "\n".join(timeline_diff.as_text(lost["edits"]))
+                raise ValueError(f"This timeline undoes changes saved in Studio to {previous[0].name}.\n{changes}\n"
+                                 "Use the current movie as video and ask for only the new change, or use replace on its "
+                                 "current version to change a field deliberately. No movie was published.")
+
+    with TemporaryDirectory(prefix=".framx-", dir=None if dry_run else out.parent) as folder, ThreadPoolExecutor(max_workers=1) as pool:
         movie = Path(folder) / out.name
         record = Path(folder) / "render.json"
+        # On the first written-caption export build the local reader while encoding. No worker on a warm cache.
+        reader = None
+        if (not dry_run and check == "subtitles" and isinstance(request.get("subtitles"), list)
+                and 0 < len(request["subtitles"]) <= 240 and not request.get("captions")
+                and isinstance(style := request.get("caption_style") or {}, dict) and style.get("preset") != "word-pop"
+                and not media.swift_binary("ocr.swift", "ocr").exists()):
+            reader = pool.submit(ocr.ocr_tool, cancel)
         r = render.render_timeline(request, movie, dry_run=dry_run, private_record=record, reuse_from=previous, by=by, source_mix=source_mix,
                                    use_defaults=False, max_duration=max_duration, file_limit=limit,
-                                   require_subtitles=require_subtitles, on_plan=on_plan, excerpt=excerpt,
+                                   require_subtitles=require_subtitles, on_plan=check_plan, excerpt=excerpt,
                                    report=lambda f, s: report(0.65*f, s), cancel=cancel)
         n = r["timeline"]
         spans = timeline.times(n)
@@ -261,7 +283,8 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         edits = timeline_diff.changes(previous[1], {"request": request, "timeline": n, "corrected": r["corrected"]}) if previous else []
         if previous:
             result.update(timeline_diff.listed(edits))
-        lost = hand_edits.lost(request, n) if written else None
+        if written and not previous:
+            lost = hand_edits.lost(request, n)
         if lost:
             result["hand_edits"] = lost
         inserts = [{"path": f"/overlays/{i}", "source": o["path"], "in": o["in"],
@@ -367,6 +390,8 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
         report(.8, "Checking the encoded sound" if check == "source" else "Checking each written subtitle on the encoded picture")
         issues += r.get("timeline_findings") or []
         try:
+            if reader:
+                reader.result()
             light = (sound_checks.source_match(out, n, cancel) if check == "source" else
                      capcheck.verify_written(out, result["version"], cancel, same[0])) or sound_checks.sound_check(out, n, cancel)
             if light:

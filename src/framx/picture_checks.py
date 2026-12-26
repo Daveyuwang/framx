@@ -383,7 +383,15 @@ def opaque_difference(shown: tuple, under: tuple, mask: np.ndarray, band=None, f
     return float((there > OPAQUE_LEVELS).mean()), float(there.mean()), float(elsewhere.mean()), np.median(a[clear], axis=0)
 
 
-def changed_since(n: dict, rendered_at: float) -> str | None:
+def changed_input(path: Path, rendered_at: float, source_files) -> bool:
+    """A relinked copy can have a newer timestamp. Its complete verified file identity must still match."""
+    from .render import _stamp
+    if expected := (source_files or {}).get(str(path)):
+        return _stamp(str(path)) != expected["stamp"]
+    return not path.is_file() or path.stat().st_mtime > rendered_at
+
+
+def changed_since(n: dict, rendered_at: float, source_files=None) -> str | None:
     """A file the timeline draws that is gone or changed since the render, by name: drawn again, it would differ. A
     numbered sequence goes by its pattern's name, and is gone or changed when any of its frames is."""
     from . import grade
@@ -407,7 +415,7 @@ def changed_since(n: dict, rendered_at: float) -> str | None:
     for name, files in drawn.values():
         for path in files:
             try:
-                if path.stat().st_mtime > rendered_at:
+                if changed_input(path, rendered_at, source_files):
                     return name
             except OSError:
                 return name
@@ -420,7 +428,7 @@ def transparency(n: dict, rec: dict, samples: dict, shown: dict, cancel=None) ->
     req, size, fps = rec["request"], n["size"], timeline.rate(n)
     if n["filters"]:  # they may move the picture, and the overlay's place with it
         return [], ["transparency: not compared with the render, since the timeline's filters apply to the whole picture"]
-    if gone := changed_since(n, rec.get("rendered_at") or 0.0):
+    if gone := changed_since(n, rec.get("rendered_at") or 0.0, rec.get("source_files")):
         return [], [f"transparency: not compared with the render, since {gone} changed after it"]
     band = rec.get("caption_box") if rec.get("caption_box") != [0.0, 1.0] else None
     try:

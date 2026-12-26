@@ -70,6 +70,9 @@ def adapt(request, size, fit, layout=None, *, saved=None, finished=False, cancel
     if fit or reshaped:
         auto_frame.reopen(tl)
     tl["size"] = size
+    if tl.get("auto_panels"):
+        from . import panels
+        panels.reflow(tl)
     if fit:
         tl["fit"] = fit = timeline.picture_fit(fit)
         if fit not in timeline.FITS:

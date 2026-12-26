@@ -19,6 +19,7 @@ import { createShell } from "./editor-shell.js";
 import { createStage } from "./editor-stage.js";
 import { createTimelineTools } from "./editor-timeline.js";
 import { createViewer } from "./editor-viewer.js";
+import { followShots } from "./follow-shots.js";
 import { createKeeper } from "./kept-draft.js";
 import { createLayout } from "./live-layout.js";
 import { createProposal, firstCutReview } from "./proposal.js";
@@ -159,7 +160,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     transport, h("div", { class: "tl-actions" }, unsaved, editSaved, previewDraft, focusBtn)), tlBody, board.root);
   // Stage labels distinguish source playback from rendered proof.
   const savedChip = h("span", { class: "saved-chip", hidden: true, title: tx("ui.thePlayerShowsTheLastRender") }, tx("ui.savedVideo"));
-  const stageNote = h("p", { class: "stage-note", role: "note", hidden: true });
+  const stageNote = h("p", { class: "stage-note", role: "note", "aria-live": "polite", hidden: true });
 
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const video = h("video", { preload: "metadata", playsinline: true });
@@ -238,7 +239,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     if (video.paused && !video.seeking && video.currentTime === 0) video.currentTime = 0;
   });
 
-  // Mutate draft through one funnel so Undo/Redo, topbar buttons, and the live timeline stay in sync.
+  // Mutate draft through one funnel so Undo/Redo, topbar buttons, and the live timeline stay in sync. The items on other
+  // tracks follow their shots in the same step.
   function mutate(fn, redraw) {
     if (!session.hist || ui.busy) return;
     const next = cloneDraft(session.hist.present);
@@ -246,23 +248,32 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const selectedAudio = ui.selectedAudio != null ? next.audio[ui.selectedAudio] : null;
     const selectedOverlay = ui.selectedOverlay != null ? next.overlays[ui.selectedOverlay] : null;
     fn(next);
+    followShots(server.clip, next);
     if (selected) {
       const idx = next.clips.indexOf(selected);
       ui.selected = idx >= 0 ? idx : null;
     }
     if (selectedAudio) {
       const idx = next.audio.indexOf(selectedAudio);
-      ui.selectedAudio = idx >= 0 && !selectedAudio.removed ? idx : null;
+      ui.selectedAudio = idx >= 0 ? idx : null;
     }
     if (selectedOverlay) {
       const idx = next.overlays.indexOf(selectedOverlay);
-      ui.selectedOverlay = idx >= 0 && !selectedOverlay.removed ? idx : null;
+      ui.selectedOverlay = idx >= 0 ? idx : null;
     }
     session.hist = pushHistory(session.hist, next);
     drawDraft(redraw);
   }
 
+  // An item that was removed, or left with its shot, is no longer selected.
+  function deselectGone({ audio, overlays, subtitles }) {
+    for (const [key, rows] of [["selectedAudio", audio], ["selectedOverlay", overlays], ["selectedSubtitle", subtitles]]) {
+      if (!rows[ui[key]] || rows[ui[key]].removed) ui[key] = null;
+    }
+  }
+
   function drawDraft({ redrawScript = false, redrawSide = false, keepSide = false } = {}) {
+    deselectGone(session.hist.present);
     studio.shell.drawTop();
     studio.viewer.drawTimeline();
     if (redrawScript) studio.script.drawScript();
@@ -273,7 +284,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   }
 
   function draftField(value, apply, parse = String, onUpdate = null) {
-    const edit = fieldHistory(value, apply);
+    const edit = fieldHistory(value, (n, v) => { apply(n, v); followShots(server.clip, n); });
     let lastValid = value ?? "";
     function update(e) {
       const input = e.currentTarget;
@@ -318,9 +329,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     ui.selected = !studio.shell.hasScriptPane() && next.present.clips.length
       ? Math.min(prevSel ?? 0, next.present.clips.length - 1)
       : null;
-    if (!next.present.audio[ui.selectedAudio] || next.present.audio[ui.selectedAudio].removed) ui.selectedAudio = null;
-    if (!next.present.overlays[ui.selectedOverlay] || next.present.overlays[ui.selectedOverlay].removed) ui.selectedOverlay = null;
-    if (!next.present.subtitles[ui.selectedSubtitle]) ui.selectedSubtitle = null;
+    deselectGone(next.present);
     studio.shell.drawAll();
     if (fromButton) {
       const live = (name) => $("top").querySelector(`[data-history="${name}"]:not(:disabled)`);

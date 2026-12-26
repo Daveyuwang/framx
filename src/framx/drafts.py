@@ -58,10 +58,18 @@ def _continued(rec: dict):
             rec = json.loads(render.record_path(base["output"]).read_text())
         except (OSError, ValueError):
             return
-        if str(rec["mtime"]) != base["version"]:
+        if (str(rec["mtime"]) != base["version"] or
+                base.get("digest") and rec.get("movie_hash") and base["digest"] != rec["movie_hash"]):
             return
         yield rec, rec
         maker = rec.get("by")
+
+
+def last_studio_save(rec):
+    """Find a Studio edit behind an agent's later exports. Don't follow a path reused for a different movie."""
+    for project, version in _continued(rec):
+        if version is project and version.get("by") in ("user", "revert"):
+            return project
 
 
 def waiting(rec: dict, start: str | None = None) -> tuple[dict, dict, dict] | None:

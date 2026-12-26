@@ -39,6 +39,19 @@ Two tabs with the same cut show the same unsaved changes. Continue in either one
 
 Something you protected has changed, or framx could not tell. Choose **Request a repair** and name the first moment that sounds or looks different. [Protect what is right](../review/#protect)
 
+## I moved my original files {#relink}
+
+On the Mac with the saved edit, give framx the finished movie and the new folder. Preview the matches, then reconnect the files and reopen the movie in Studio.
+
+```bash
+framx relink "Talk cut.mp4" "/Volumes/Work/Recordings" --dry-run
+framx relink "Talk cut.mp4" "/Volumes/Work/Recordings"
+```
+
+framx checks the file contents, even if the names changed. It searches subfolders and updates the edit only when each missing file has one exact match. If several copies match, choose a narrower folder. The movie stays untouched.
+
+For an older edit without fingerprints, put the originals back, check they're the right files and run `framx relink "Talk cut.mp4" --remember` before moving them.
+
 ## A clip is offline after export {#offline}
 
 The project points to your original files. Reconnect the drive or move the files back, then relink them in your editor.

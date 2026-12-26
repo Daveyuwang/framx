@@ -8,11 +8,11 @@ from tempfile import TemporaryFile
 
 from . import media
 
-STYLES = ("orbit", "wave", "stack", "marquee", "ripple")
+STYLES = ("orbit", "wave", "stack", "marquee", "ripple", "bars")
 BACKGROUND = "#111214"
 ACCENT = "#FF602D"
 # Visual revisions affect cached frames and exported assets, never the soundtrack.
-ART_VERSION = {"marquee": 4, "ripple": 4, "wave": 3, "stack": 3, "orbit": 3}
+ART_VERSION = {"marquee": 4, "ripple": 4, "wave": 3, "stack": 3, "orbit": 3, "bars": 1}
 
 
 def art_version(clip):
@@ -22,9 +22,9 @@ def art_version(clip):
 def design(spec, background, what):
     """Strict options. A misspelled art direction should fail a plan."""
     if not isinstance(spec, dict) or spec.get("style") not in STYLES:
-        raise ValueError(f'{what}: motion needs a style of orbit, wave, stack, marquee or ripple, e.g. {{"style":"orbit"}}')
-    if "sync" in spec and (spec["style"] != "wave" or spec["sync"] != "mix"):
-        raise ValueError(f'{what}: use "sync":"mix" on a wave motion title with audio.')
+        raise ValueError(f'{what}: motion needs a style of orbit, wave, stack, marquee, ripple or bars, e.g. {{"style":"orbit"}}')
+    if "sync" in spec and (spec["style"] not in ("wave", "bars") or spec["sync"] != "mix"):
+        raise ValueError(f'{what}: use "sync":"mix" on a wave or bars motion title with audio.')
     if extra := set(spec) - {"style", "accent", "label", "sync"}:
         raise ValueError(f"{what}: unknown motion fields {', '.join(sorted(extra))}")
     accent = spec.get("accent", ACCENT)
@@ -213,6 +213,9 @@ def check_layout(size, title, motion):
 
 
 def _rows(size, title, motion):
+    if motion["style"] == "bars":
+        from . import bars
+        return bars.layout(size, title, motion["label"])
     if motion["style"] == "marquee":
         from . import marquee
         return marquee.layout(size, title, motion["label"])
@@ -255,13 +258,16 @@ def reactive(clip):
 
 
 def spectrum(pcm, clip, fps, count, cancel=None):
-    """24 log-spaced bands on the absolute output clock, including seeked previews.
+    """Wave's 24 frequency bands or Bars' amplitude envelope on the absolute output clock.
 
     Average channel power, not samples, so out-of-phase stereo stays visible.
     A short finite release gives any independent window the same history.
     """
     import numpy as np
     from .sound import RATE
+    if (clip.get("motion") or {}).get("style") == "bars":
+        from .bars import envelope
+        return envelope(pcm, clip, fps, count, cancel)
     start = clip["start"] + clip.get("motion_offset", 0)
     width = 4096
     weights = np.hanning(width).astype(np.float32)[:, None]
@@ -396,11 +402,12 @@ class Card:
 
 def draw_clip(clip, size, fps, target, count, cancel=None, *, output="compositor", levels=None):
     """Draw a title on the frame grid. A preview can start mid-animation."""
+    from .bars import Bars
     from .marquee import Marquee
     from .ripple import Ripple
     if reactive(clip) and (levels is None or len(levels) != count):
-        raise ValueError("A wave synchronized with the mix requires audio on the full edit clock.")
-    kind = {"marquee": Marquee, "ripple": Ripple}.get(clip["motion"]["style"], Card)
+        raise ValueError("A motion title synchronized with the mix requires audio on the full edit clock.")
+    kind = {"marquee": Marquee, "ripple": Ripple, "bars": Bars}.get(clip["motion"]["style"], Card)
     card = kind(size, clip["title"], clip["motion"], clip["background"])
     offset = clip.get("motion_offset", 0)
     duration = float((clip["frames"]+offset)/fps)

@@ -187,6 +187,15 @@ class TestOverlayMotion(IsolatedTestCase):
                                "overlays": [{"i": 0, "start": 0.4, "end": 1.8}]}, threading.Lock())
         moved = json.loads(render.record_path(out).read_text())["timeline"]["overlays"][0]["move"]
         self.assertEqual(moved["during"], [round(t + 0.2, 6) for t in MOVE["during"]])
+        # In Studio it follows a shot that moves and is trimmed. It arrives as long after its start, or leaves as long before
+        # its end, as it did.
+        for during, start, end, want in [([2.2, 2.7], .2, 2.4, [.2, .7]), ([4, 4.8], .2, 2.4, [1.6, 2.4]),
+                                         ([2.2, 4.8], 0, 2, [0, 2.6]), ([2.2, 2.7], 2.2, 4, [2.2, 2.7]),
+                                         ([2, 2.7], 0, 1, [0, .7])]:
+            with self.subTest(during=during, end=end):
+                rec = {"request": {"overlays": [{"box": {**MOVE, "during": during}, "start": 2.2, "end": 4.8}]},
+                       "timeline": {"overlays": [{"start": 2.2, "end": 4.8}]}}
+                self.assertEqual(review._edited_overlay(rec, {"i": 0, "start": start, "end": end})["box"]["during"], want)
         talk = make_video(self.media_dir / "talk.mp4", duration=1.0, size="64x48")
         for wrong, message in [({"source": str(talk), "loop": True, "mute": False}, "set \"mute\": true and put its sound on an audio track"),
                                ({"image": str(self.media_dir / "ink" / "f-0000.png"), "speed": 2}, "loop and speed apply to video"),
