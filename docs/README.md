@@ -61,7 +61,7 @@ In an open edit, use **Inspector → Text and pictures → Add motion title**. T
 | Titles, logos, subtitles | Drag them on the picture, and drag a corner to resize. Click a line on **ST** to edit its words and times. |
 | Music and sound | **Inspector → Sound** sets the level, the fade-out and how far music drops under speech. |
 
-- Titles, subtitles and music keep their time when shots move. **Move with the shots** puts titles, pictures and subtitles back where they belong.
+- Titles, pictures, subtitles and sound effects on a single shot follow it. Music, narration and items across cuts keep their time. After a trim or deletion, **Restore item** brings back one missing item. **Undo** brings back the cut.
 - **Live draft** shows most changes at once. **Preview changes** renders the rest, including the sound.
 - **Save and render** updates the movie at the same path.
 - Space plays, `[` and `]` go to the previous or next cut, and F shows only the picture and the timeline.

@@ -218,6 +218,15 @@ export function createShell(context, studio) {
         else if (previews.length === 1) note = shotStageMessage(previews[0].c, previews[0].num);
         else if (previews.length > 1) note = tx("shell.linkedShotsUsePreviewRenders", previews.length);
       }
+      if (!note) {
+        const [first, ...others] = studio.layers.removedItems();
+        if (first) {
+          const name = first.name.length > 48 ? first.name.slice(0, 47) + "…" : first.name;
+          note = others.length ? tx("layers.removedWithShots", name, plural(others.length, tx("layers.otherItem")))
+            : tx("layers.removedWithShot", name);
+          actions = [[tx("layers.restoreItem"), studio.layers.restoreItem]];
+        }
+      }
     }
     if (shownNote !== note) {
       stageNote.replaceChildren(h("span", {}, note), ...actions.map(([label, onclick]) => h("button", { class: "small", type: "button", onclick }, label)));

@@ -664,10 +664,17 @@ def _edited_overlay(rec, change):
             for k in ("start", "end"):
                 if change.get(k) is not None:
                     base[k] = change[k]
-            # A picture that travels between two boxes takes that along when it moves as a whole.
-            by = [float(change[k]) - prev[k] for k in ("start", "end") if change.get(k) is not None]
-            if len(by) == 2 and abs(by[0] - by[1]) < 1e-6 and isinstance(base.get("box"), dict) and "during" in base["box"]:
-                base["box"] = {**base["box"], "during": [round(t + by[0], 6) for t in base["box"]["during"]]}
+            # A picture that travels between two boxes takes that along when it moves. If its length changes too, the travel
+            # keeps its distance from the start or the end of the overlay, whichever is nearer.
+            box = base.get("box")
+            if isinstance(box, dict) and "during" in box and all(change.get(k) is not None for k in ("start", "end")):
+                head = float(change["start"]) - prev["start"]
+                tail = float(change["end"]) - prev["end"]
+                if min(abs(head), abs(tail)) > 1e-6:
+                    during = box["during"]
+                    near_end = sum(during) >= prev["start"] + prev["end"]
+                    shift = tail if near_end and during[0] + tail >= 0 else max(head, -during[0])
+                    base["box"] = {**box, "during": [round(t + shift, 6) for t in during]}
         elif "end_offset" in prev:
             base.pop("start", None)
             base.pop("end", None)

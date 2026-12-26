@@ -4,10 +4,11 @@ import { tx } from "./i18n.js";
 import { h, icon } from "./api.js";
 
 export function subtitleEditor({ lines, selected, draftField, current, onSelect, onRemove, onPlay }) {
-  const sorted = current().subtitles;
+  const { subtitles: sorted, total: whole } = current();
   if (!sorted.length) return null;
   const index = sorted.some(x => x.index === selected) ? selected : sorted[0].index;
-  const line = lines[index];
+  const line = { ...lines[index] };
+  if (line.start < whole) line.end = Math.min(line.end, whole); // it ends with the video
   const place = h("span", { class: "num", "aria-live": "polite" });
   const step = (dir, label) => h("button", {
     type: "button", class: "icon quiet", "aria-label": label, title: label,

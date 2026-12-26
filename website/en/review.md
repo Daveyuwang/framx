@@ -23,7 +23,11 @@ You can collect up to eight notes in **Assistant**. **Send** gives them to the a
 - **Picture.** Drag a title or a picture, and drag a corner to resize it.
 - **Sound.** Set the level, the fade-out and how far music drops under speech.
 
-**Preview changes** plays the draft, and **Save and render** updates the movie. Unsaved changes are kept when you close the page. If shots moved and titles stayed behind, choose **Move with the shots**.
+A title, picture, subtitle or sound effect that fits on one shot follows it when you trim or reorder the cut. If you cut away the part it was on, **Restore item** brings it back on its own. **Undo** restores both the footage and the item.
+
+A full-length logo runs to the new end. Other items that span shots, music and narration keep their times. To keep an item at a specific time in this draft, change its timing by hand. If the cut now ends before it starts, choose **Show item** in **Inspector** and move it earlier or remove it.
+
+**Preview changes** plays the draft, and **Save and render** updates the movie. Unsaved changes are kept when you close the page.
 
 **Inspector → Earlier versions** lists the last 20 saves and what each one changed.
 

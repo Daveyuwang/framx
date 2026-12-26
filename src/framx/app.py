@@ -31,8 +31,8 @@ UI_MODULES = """
     api app carry-draft i18n clip-library compare draft draft-model draft-preview edit-list editor editor-assistant editor-checks
     editor-assets editor-blur editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
     editor-stage stage-geometry stage-layers stage-media
-    editor-timeline editor-utils editor-viewer frame-notes framing handoff kept-draft live-layout memory motion-title new-clip problems
-    proposal quick-cut settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
+    editor-timeline editor-utils editor-viewer follow-shots frame-notes framing handoff kept-draft live-layout memory motion-title
+    new-clip problems proposal quick-cut settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
 """.split()
 ASSETS = {
     **{f"/{name}.js": "text/javascript; charset=utf-8" for name in UI_MODULES},
