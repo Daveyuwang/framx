@@ -5,7 +5,7 @@ import subprocess
 
 from PIL import Image
 
-from framx import delivery, headless, media, skill
+from framx import delivery, headless, media, skill, versions
 from tests.helpers import IsolatedTestCase, make_index, make_video, sample_words
 
 # What agents searched framx's documents for in 24 recorded requests, after they had read the skill (2026-12-21).
@@ -46,7 +46,7 @@ class TestSkillExamples(IsolatedTestCase):
         lines.write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n")
         saved = self.root / "saved.mp4"
         headless.edit_video(str(saved), timeline={"video": [{"source": str(video), "in": 0, "out": 2}, {"source": str(video), "in": 3, "out": 5}],
-                                                  "overlays": [{"text": "Old", "start": 0, "end": 1}]}, sidecars="none", check="media")
+                                                  "overlays": [{"text": "Old May", "start": 0, "end": 1}]}, sidecars="none", check="media")
         said = [w["w"] for w in sample_words()]
         table = [row for row in skill.TASK_FILE.read_text().splitlines() if row.startswith("| ") and "---" not in row][1:]
         ran = []
@@ -60,6 +60,15 @@ class TestSkillExamples(IsolatedTestCase):
                 if not args or set(args) <= {"dry_run"}:
                     continue
                 with self.subTest(snippet):
+                    if "sync_text" in args:
+                        phone = self.root / "Phone.mp4"
+                        headless.edit_video(phone, video=saved, size="9:16", sidecars="none", check="media")
+                        self.assertEqual(args["sync_text"]["versions"], {"9:16": "/Phone.mp4"})
+                        args["sync_text"]["versions"]["9:16"] = str(phone)
+                        plan = versions.deliver_versions(saved, self.root / "Corrected", ["16:9", "9:16"], dry_run=True, **args)
+                        self.assertEqual(len(plan["versions"]), 2)
+                        ran.append(snippet)
+                        continue
                     if {"order", "replace_text"} & set(args) or "/overlays/0" in snippet:
                         args = {**args, **({"base": str(saved), "version": delivery.version(saved)} if "replace" in args else {"video": str(saved)})}
                     elif not {"timeline", "panels"} & set(args):

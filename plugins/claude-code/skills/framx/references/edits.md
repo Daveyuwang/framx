@@ -6,7 +6,7 @@ Both edit and multi-size delivery take `preview_times=[0,2]` for up to six outpu
 
 ## One source or a previous MP4
 
-Pass it as `video`. A saved file reopens its tracks, including what the user has changed in the app. If the reply lists changes the user has not saved yet, add `unsaved=true` to build on them. Use it for every follow-up instead of writing the timeline out again. Options below are alternatives.
+Pass it as `video`. A saved file reopens its tracks, including what the user has changed in the app. If the reply lists changes the user has not saved yet, add `unsaved=true` to build on them. Use it for every follow-up instead of writing the timeline out again. Check `earlier_studio_edits` for changes made by hand in a previous version. If a full timeline would undo a saved change, use the latest MP4 and change only the requested fields.
 
 | Task | Arguments |
 | --- | --- |
@@ -42,6 +42,7 @@ Omit video. Use `timeline` for cuts and sound. To hear only the added music, mut
 ```
 
 - To cover part of a shot without changing the sound, add `overlays=[{source:"/b.mov",in:1,start:2,end:4,mute:true,box:[0,0,1,1]}]` to the timeline.
+- For a slide beside a speaker use `panels={clips:[{image:"/slide.png"},{source:"/talk.mov",in:0,out:4}],sound:1}`. Two views stack in square or tall versions. Set `layout:"rows"` or `"columns"` to keep the arrangement fixed.
 - For equal views use `panels={clips:[{source:"/a.mov",in:1,out:4},{source:"/b.mov",in:0,out:3}],sound:0}` instead of timeline. Later pass the movie and `panels={order:[1,0]}` to swap views or set `panel:0` in add_text to label the current first view.
 - For an animated title, see [graphics](graphics.md). Use `\n` within a line for a hard break. Check `motion_layout` with `dry_run=true`. A saved title reflows when resized.
 

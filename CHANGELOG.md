@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Revising an edit.** In Studio, titles, pictures, written subtitles and effects on one shot follow it through trims and moves. Restore a missing item individually. When an agent continues from a saved movie, it can see the last Studio changes. A full timeline based on that movie stops before encoding if it would undo them.
+- **One correction across sizes.** `deliver-versions --sync-text` updates a title or written subtitle in several saved cuts. Each keeps its own framing, text placement and sound.
+- **Talks and podcasts.** Put a name and role on a lower third. Show a slide next to the speaker, or above them on a phone. Bars animates an excerpt of the mix with a timer and progress line.
+- **Moved footage.** `framx relink` checks the contents of the originals in their new folder and reconnects a saved edit. Use `--remember` on older projects before moving their files.
+- **Export checks.** framx now checks the sound while reading written subtitles on the exported frames.
+
 ## 0.11.1 (2026-12-25)
 
 - **Checking a copy.** Copy or rename an export, even over a previous draft, and framx checks it against its own timeline. It used to skip some checks or say the file had changed outside framx. You can now see the report when you open the copy in Studio.
