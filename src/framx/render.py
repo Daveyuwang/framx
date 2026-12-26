@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import os
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -2059,12 +2060,16 @@ def _reshaped(n: dict, tl: dict, before: dict | None) -> list[str]:
 def _staged_movie(out, words, cancel):
     """Keep the previous movie until encoding, subtitle muxing and source checks have all succeeded."""
     out.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix=".framx-", dir=out.parent) as folder:
-        pending = Path(folder) / out.name
+    # Delivery already owns a private directory. Keep the encoder's work in that directory
+    # so hosts can observe an active export and cancel it without a second staging tree.
+    pending = out.with_name(f".framx-{secrets.token_hex(12)}{out.suffix}")
+    try:
         yield pending
         check_cancel(cancel)
         write_json(out.with_suffix(".words.json"), words)
         pending.replace(out)
+    finally:
+        pending.unlink(missing_ok=True)
 
 
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
