@@ -348,6 +348,8 @@ Read the sheet by column. Each column shows the same instant in every size. Time
 
 In JSON, `review_points` gives the time in seconds, zero-based output frame and reason for each column. Each point’s `targets` follows the order of `versions`. `finding_points` links timed reports to their row and finding, both counted from zero. Read each version’s `check.findings` for the complete list, including reports without times. Use the affected movie’s own `version` and `frame` with [frame notes](#mark-the-exact-frame) before revising just that movie.
 
+To reopen the latest comparison in Studio, run `framx app --page clip/ID/export` with the saved master’s library ID. Add `--inspect --json` to read the review times, sizes and check scopes without opening the browser.
+
 Look at the framing before you export, and change it where needed. Here the first shot follows a point of your choice in 9:16, and the first title moves to the top.
 
 ```sh

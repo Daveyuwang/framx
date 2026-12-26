@@ -34,6 +34,15 @@ def _priority(event):
     return -event.length, event.stop - event.start, event.start
 
 
+def current_points(rows, points):
+    """Only show findings for files that still match the export."""
+    if not points or all(row["stale"] for row in rows):
+        return []
+    current = [p for p in points if p.get("row") is None or not rows[p["row"]]["stale"]]
+    # The other sizes can still show this moment, without the revised file's finding.
+    return current or [{**{k: points[0][k] for k in ("frame", "at", "targets")}, "reason": "sample"}]
+
+
 def _target(n, events, frame, reason, issue):
     if issue:
         if track := issue.get("track"):

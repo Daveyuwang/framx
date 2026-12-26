@@ -58,7 +58,7 @@ ROUTES = {
 def route(name):
     if name in ROUTES:
         return ROUTES[name]
-    if re.fullmatch(r"(?:run/[\w-]+|review/[a-f0-9]{10}|clip/[a-f0-9]{10}(?:/(?:checks|settings|assistant))?)", name):
+    if re.fullmatch(r"(?:run/[\w-]+|review/[a-f0-9]{10}|clip/[a-f0-9]{10}(?:/(?:checks|settings|assistant|export))?)", name):
         return "/" + name
     raise ValueError("Unknown page. Use library, new, settings, memory, clip/ID, review/ID or run/ID.")
 
@@ -132,6 +132,18 @@ def inspect_page(page, name, offset=0, query=""):
             result["runs"] = [fields(m, "id", "status", "agent", "model", "effort") for m in runs.for_output(c["output"])[:5]]
         elif panel == "settings":
             result["settings"] = review.record(c["output"])["settings"]
+        elif panel == "export":
+            job = page.version_jobs.state(rid)["job"] or {}
+            saved = job.get("result") or {}
+            if saved and saved["version"] != str(Path(c["output"]).stat().st_mtime_ns):
+                return {**result, "stale": True}
+            result["versions"] = []
+            for row in saved.get("versions", []):
+                entry = fields(row, "id", "size", "stale")
+                if not row["stale"]:
+                    entry.update(version=row["version"], status=row["status"], check=row["check"]["scope"])
+                result["versions"].append(entry)
+            result["review_points"] = [fields(p, "at", "frame", "reason") for p in saved.get("review_points", [])]
         else:
             report = checks.latest(review.record_path(c["output"]), str(Path(c["output"]).stat().st_mtime_ns))
             result["issues"] = len(report["findings"]) if report else None

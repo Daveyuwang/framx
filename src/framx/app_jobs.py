@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import threading
 
-from . import delivery, edit, file_size, headless, media, passages, phrasing, runs, storage, versions
+from . import delivery, edit, file_size, headless, media, passages, phrasing, runs, storage, version_review, versions
 from .jobs import JobManager, TERMINAL
 
 
@@ -95,7 +95,8 @@ class VersionJobs(LocalJobs):
                 except OSError:
                     stale = True
                 rows.append({**row, "id": runs.uid(path), "stale": stale})
-            job = {**job, "result": {**result, "versions": rows}}
+            points = version_review.current_points(rows, result.get("review_points"))
+            job = {**job, "result": {**result, "versions": rows, "review_points": points}}
         return {"job": job}
 
     def start(self, output, body):

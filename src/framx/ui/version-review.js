@@ -39,13 +39,7 @@ function details(row) {
 }
 
 export function reviewVersions(result, opened) {
-  const { versions:rows, review_points:saved = [], finding_points:reports = [] } = result;
-  const points = saved.filter(p=>p.row == null || !rows[p.row].stale);
-  // A revised file's finding no longer applies. Other sizes can still show the same moment.
-  if (!points.length && saved.length) {
-    const {frame, at, targets} = saved[0];
-    points.push({frame, at, targets, reason:"sample"});
-  }
+  const { versions:rows, review_points:points = [], finding_points:reports = [] } = result;
   const node = h("div", {class:"versions-done"});
   const list = h("div", {class:"review-issues"});
   for (const [i, row] of rows.entries()) {
@@ -60,8 +54,7 @@ export function reviewVersions(result, opened) {
         h("p", {class:"hint"}, help || issue.detail)));
     }
   }
-  const available = rows.some(row=>!row.stale);
-  const compact = available && points.length && view(points[0]);
+  const compact = points.length && view(points[0]);
   if (compact) node.append(compact.node);
   if (list.childElementCount) node.append(h("details", {class:"review-report"},
     h("summary", {}, tx("versions.allFindings", list.childElementCount)), list));

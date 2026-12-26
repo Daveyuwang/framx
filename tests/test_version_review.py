@@ -58,6 +58,16 @@ class TestMoments(TestCase):
         for i, p in enumerate(points[:2], 1):
             self.assertEqual(p["targets"], [{"kind": "overlay", "index": i}] * 2)
 
+    def test_the_only_finding_belongs_to_a_revised_size(self):
+        from framx.version_review import current_points
+        mark = {"frame": 10, "at": .35, "targets": [None, None]}
+        saved = [dict(mark, row=0, finding=0, reason="finding")]
+        rows = [{"stale": True}, {"stale": False}]
+        self.assertEqual(current_points(rows, saved), [dict(mark, reason="sample")])
+        self.assertEqual(saved[0]["reason"], "finding")
+        rows[1]["stale"] = True
+        self.assertEqual(current_points(rows, saved), [])
+
     def test_requested_times_are_exact_even_if_they_repeat(self):
         times = [3.23, 0, 3.23, 11.999]
         points, reports = self.points([{"check": {"findings": [{"at": 8.2}]}}], [({}, self.n)], times)

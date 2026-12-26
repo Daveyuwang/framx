@@ -442,7 +442,7 @@ def main():
     aa.add_argument("why", help="why you leave it, which the user reads beside it; at most 300 characters")
     ap = sub.add_parser("app", help="open the framx app in your browser (serves until Ctrl-C)")
     ap.add_argument("--port", type=int, default=0)
-    ap.add_argument("--page", default="library", help="library, new, run/ID, clip/ID, review/ID, memory or settings")
+    ap.add_argument("--page", default="library", help="library, new, run/ID, clip/ID, clip/ID/export, review/ID, memory or settings")
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--inspect", dest="action", action="store_const", const="inspect", help="print saved state without a browser")
     mode.add_argument("--action", choices=["open", "inspect", "pause", "resume", "dismiss", "restore"], default="open")
