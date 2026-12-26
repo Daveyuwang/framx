@@ -47,6 +47,17 @@ class TestMoments(TestCase):
         points, _ = self.points([{}], [({}, n)])
         self.assertEqual([p["frame"] for p in points], [0])
 
+    def test_brief_titles_get_distinct_columns_and_the_right_layer_under_a_persistent_label(self):
+        n = dict(self.n, overlays=[
+            {"kind": "text", "start": 0, "end": 12},
+            {"kind": "text", "start": 2.5, "end": 3},
+            {"kind": "text", "start": 8, "end": 8.6}])
+        points, _ = self.points([{}, {}], [({}, n), ({}, n)])
+        self.assertEqual([p["reason"] for p in points], ["title", "title", "sample"])
+        self.assertEqual([p["frame"] for p in points[:2]], [82, 249])
+        for i, p in enumerate(points[:2], 1):
+            self.assertEqual(p["targets"], [{"kind": "overlay", "index": i}] * 2)
+
     def test_requested_times_are_exact_even_if_they_repeat(self):
         times = [3.23, 0, 3.23, 11.999]
         points, reports = self.points([{"check": {"findings": [{"at": 8.2}]}}], [({}, self.n)], times)

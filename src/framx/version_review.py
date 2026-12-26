@@ -29,15 +29,20 @@ def _writing(request, n):
         yield _Event("subtitle", *span, {"kind": "subtitle", "index": i}, len(line["text"].strip()))
 
 
+def _priority(event):
+    # Use the same order when choosing a frame and selecting one of several overlapping layers.
+    return -event.length, event.stop - event.start, event.start
+
+
 def _target(n, events, frame, reason, issue):
     if issue:
         if track := issue.get("track"):
             return track
         if "caption" in issue.get("kind", "") or "subtitle" in issue.get("kind", ""):
             reason = "subtitle"
-    for event in events:
-        if event.start <= frame < event.stop and reason in (event.reason, "requested"):
-            return event.target
+    active = (e for e in events if e.start <= frame < e.stop and reason in (e.reason, "requested"))
+    if event := min(active, key=_priority, default=None):
+        return event.target
     for i, clip in reversed(list(enumerate(n["video"]))):
         if clip["start"] <= frame < clip["start"] + clip["frames"]:
             return {"kind": "video", "index": i}
@@ -75,14 +80,22 @@ def moments(rows, plans, times=None):
             chosen.append(report)
             if len(chosen) == 3:
                 return chosen, reports
-    # One representative per kind. A label or a long line is a reason to look, never a finding.
+
+    # Cover each kind first, then any remaining short titles or plates. Never count a label as a finding.
+    def add_label(kinds):
+        options = (e for events in writing for e in events if e.reason in kinds and e.start < min(count, e.stop)
+                   and not any(e.start <= p["frame"] < e.stop for p in chosen))
+        if best := min(options, key=_priority, default=None):
+            chosen.append(point((best.start + min(count, best.stop)) // 2, best.reason))
+            return True
+        return False
+
     for reason in ("name_plate", "title", "subtitle"):
-        options = [event for events in writing for event in events
-                   if event.reason == reason and event.start < min(count, event.stop)
-                   and not any(event.start <= p["frame"] < event.stop for p in chosen)]
-        if options and len(chosen) < 3:
-            best = min(options, key=lambda e: (-e.length, e.stop - e.start, e.start))
-            chosen.append(point((best.start + min(count, best.stop)) // 2, reason))
+        if len(chosen) < 3:
+            add_label((reason,))
+    while len(chosen) < 3:
+        if not add_label(("name_plate", "title")):
+            break
 
     # Keep the usual overview when there are no events. Otherwise fill the largest gaps.
     samples = list(dict.fromkeys(int(count * fraction) for fraction in (.15, .5, .87)))
