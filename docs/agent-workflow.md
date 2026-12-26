@@ -407,3 +407,5 @@ A plain cut by time gets the first check only, so listen to its ends. No check c
 framx keeps the edit on this Mac and recognises the movie by its content. You can rename, copy or move the file. If another program changed only its sound or container, framx still finds the edit and says what is different. Once the picture is encoded again, the link is lost.
 
 Keep the original footage. If framx does not find the edit you expect, check that both chats use the same library, set by `FRAMX_DATA` and `FRAMX_CACHE`.
+
+For a new library, [back up the saved project](tools.md#back-up-and-restore-a-project) on the original Mac. Call `backup` with `movie` and a new `directory`. Move that folder and call `restore` with `backup` and another new `directory`. Preview each with `dry_run=true`. Continue with `prepare_edit` on the returned `movie` to get its new version. Both tools are available by name.

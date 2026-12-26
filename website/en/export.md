@@ -21,6 +21,21 @@ framx deliver-versions Wide.mp4 Updated --size 1280x720 --size 720x1280 \
   --sync-text '{"old":"May 14","new":"May 18","versions":{"720x1280":"Phone.mp4"}}'
 ```
 
+## Keep editing in framx on another Mac {#backup}
+
+Save your changes. In **Inspector → Export → framx backup**, choose a location, check the file list and click **Create backup**. Take the whole folder to the other Mac. On Home, choose **Restore backup…**, select the folder containing `framx.json`, then choose a destination. **Restore project** opens a new editable copy.
+
+Leave **Include original files** on for a self-contained project. If you turn it off, choose the folder of originals during restore. framx checks each file by content and uses it where it is. Keep that drive connected.
+
+Before sharing, remember that an entire recording can travel with a short edit. Transcripts and corrections can travel even when originals stay behind. Only restore backups you trust.
+
+To take several sizes together, add each saved movie with `--also`. Use `--dry-run` on either command to check the files first.
+
+```bash
+framx backup Wide.mp4 "Field trip" --also Phone.mp4
+framx restore "Field trip" "New edit"
+```
+
 ## Export the timeline {#files}
 
 Choose **Inspector → Export → Export project**, or use the terminal.

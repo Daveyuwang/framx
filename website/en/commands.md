@@ -130,6 +130,8 @@ Put `framx` before a command, and `--help` after it to see its options. An agent
 | `video-prompts` | `video_prompts` | Look up shot ideas. The MCP tool needs `framx mcp --video-prompts`. |
 | `self-review` | `self_review` | Try one visual change. The MCP tool needs `framx mcp --self-review`. |
 | `export` | `export` | Write a project for another editor. |
+| `backup` | `backup` | Copy a saved framx project and its originals to a new folder. |
+| `restore` | `restore` | Restore a backup as an editable copy in this library. |
 | `adopt` | `adopt` | Keep a change made in another program. |
 | `ask-to-accept` | `ask_to_accept` | Ask the user to accept a finding. |
 | `settings` | `settings` | Read or change app settings. |

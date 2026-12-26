@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Editable backups.** In Studio, open **Inspector → Export → framx backup** to keep a saved movie, its timeline, earlier versions and originals together. Choose **Restore backup…** on Home to continue in a new library. In the terminal, use `framx backup` and `framx restore`. You can also keep originals on a separate drive and check the matches before restoring.
+- **Text across sizes.** Sync now stops if Studio has a pending draft on an earlier cut. The message names the movie with the unsaved changes.
+
 ## 0.12.0 (2026-12-25)
 
 - **Revising an edit.** In Studio, titles, pictures, written subtitles and effects on one shot follow it through trims and moves. Restore a missing item individually. When an agent continues from a saved movie, it can see the last Studio changes. A full timeline based on that movie stops before encoding if it would undo them.

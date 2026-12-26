@@ -25,6 +25,8 @@ framx finds faces on your Mac and blurs them in the finished movie. It can miss 
 | `~/Library/Application Support/framx` | Preferences, review history and the usage log. `FRAMX_DATA` moves it. |
 | `~/.cache/framx` | Transcripts, thumbnails and edit records. `FRAMX_CACHE` moves it. |
 
+[Project backups](../export/#backup) go to the folder you choose. Before sharing one, review the full recordings and earlier cuts it contains. Even without the original files, the backup can include transcripts and corrections for the whole recording. Your preferences, review history and usage log stay in this library.
+
 The usage log holds file paths, times and sizes, and never your words or pictures. Set `FRAMX_USAGE_LOG=0` where the MCP server starts to turn it off.
 
 ## What framx downloads {#speech}

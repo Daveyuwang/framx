@@ -31,6 +31,8 @@ Set `T="$D/sample/talk.mp4"` and `E=$(mktemp -d "$D/evidence/headless.XXXXXX")` 
 
 9. Search the saved library for a line that crosses a caption break. Check the path, shape and output times with `framx app --inspect --query "words from the cut"`. Use `node tests/library_browser.cjs` to open a matched title and return with Back.
 
+10. Run `vv x backup "$E/rule.mp4" "$E/Project"`, then `FRAMX_CACHE="$E/cache" FRAMX_DATA="$E/data" framx restore "$E/Project" "$E/Restored"`. Move the backup away. Keep those overrides to check the restored movie, read its transcript and revise the cut. Run `python -m unittest tests.test_projects` for Studio changes followed by a fresh process, a second size, restore and text sync. Run `node tests/project_backup_browser.cjs` for the Studio path.
+
 ## Gotchas
 
 - `decoded` verifies media integrity. `ready` requires the full check. Neither proves the film tells the right story.

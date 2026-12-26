@@ -180,6 +180,14 @@ Preferences live in `~/Library/Application Support/framx`. Set `FRAMX_DATA` to m
 
 **Settings → Appearance** offers System, Light and Dark, and **English** or **简体中文**. Your own words, titles and file names stay as you wrote them.
 
+## Continue on another Mac
+
+1. Save the edit. In **Inspector → Export → framx backup**, leave **Include original files** on for a self-contained copy. Choose where to put the backup, check the file list and click **Create backup**.
+2. Take the whole folder to the other Mac. On Home, choose **Restore backup…** and select the folder containing `framx.json`. If you left out the originals, also choose their folder.
+3. Pick where to work. Check the preview and click **Restore project**. Studio opens a new editable copy. Keep any separate originals connected.
+
+The backup can include complete recordings and transcripts, including unused sections. See [what travels and how to take several versions](tools.md#back-up-and-restore-a-project).
+
 ## Export to another editor
 
 Choose **Inspector → Export → Export project**, or run:
