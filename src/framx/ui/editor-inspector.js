@@ -88,6 +88,7 @@ export function createInspector(context, studio) {
   function drawSectionValues() {
     if (ui.sideTab !== "clip" || !server.clip) return;
     versionExport.update(server.clip, dirty(), !!ui.busy);
+    studio.layers.backupForm();
     studio.layers.drawLate();
     const values = sectionValues();
     drawItems(values);

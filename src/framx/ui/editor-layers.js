@@ -1,5 +1,6 @@
 import { tx } from "./i18n.js";
 import { api, clock, h, icon, mins, plural, secs, shape, toast, when } from "./api.js";
+import { createBackup } from "./project-backup.js";
 import { editList } from "./edit-list.js";
 import { captionStyle, clearPlaces, shapeOf, titlePoint } from "./stage-geometry.js";
 import { clipChanged, deriveTimeline, hides, nextFrame, putLayer, restyle, said, TEXT_POSITIONS } from "./draft.js";
@@ -501,6 +502,9 @@ export function createLayers(context, studio) {
     }
   }
 
+  const backup = createBackup();
+  const backupForm = () => backup(server.clip, dirty(), !!ui.busy);
+
   function exportForm() {
     const done = ui.exported?.clip === server.clipId && ui.exported.version === server.clip.version ? ui.exported.result : null;
     const unsaved = dirty();
@@ -520,6 +524,7 @@ export function createLayers(context, studio) {
     }, ui.exporting ? [h("span", { class: "spin" }), tx("layers.exporting")] : [icon("film"), done ? tx("layers.exportAgain") : tx("layers.exportProject")]);
     return [
       versionExport.update(server.clip, unsaved, !!ui.busy),
+      backupForm(),
       h("h3", {}, tx("layers.editingProject")),
       h("p", { class: "hint" }, unsaved
         ? tx("layers.saveToExportYourProject")
@@ -534,7 +539,7 @@ export function createLayers(context, studio) {
   }
 
   return {
-    addSubtitleHere, atPlayhead, drawLate, exportForm, lateNotice, pictureForm, previewSubtitle, removedItems, removeSubtitle,
+    addSubtitleHere, atPlayhead, backupForm, drawLate, exportForm, lateNotice, pictureForm, previewSubtitle, removedItems, removeSubtitle,
     restoreItem, selectSubtitle,
     soundForm, textForm, subtitleMetrics, clearNote, validLayers, listSaves, versionsForm,
   };

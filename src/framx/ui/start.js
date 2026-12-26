@@ -1,4 +1,5 @@
 // The first visit can be explored without starting an agent or creating a clip.
+import { restoreBackup } from "./project-backup.js";
 import { tx } from "./i18n.js";
 import { api, go, h, icon, mins, toast } from "./api.js";
 
@@ -112,6 +113,6 @@ export function firstVisit(isCurrent, form) {
   return h("div", { class: "page first-visit" },
     h("section", { class: "start-here" }, h("h1", {}, tx("start.whatAreYouMaking")),
       h("p", { class: "muted" }, tx("start.describeAVideoOrChooseFootage")),
-      form),
+      form, restoreBackup()),
     sample(isCurrent));
 }

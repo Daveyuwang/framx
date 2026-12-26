@@ -32,7 +32,7 @@ UI_MODULES = """
     editor-assets editor-blur editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
     editor-stage stage-geometry stage-layers stage-media
     editor-timeline editor-utils editor-viewer follow-shots frame-notes framing handoff kept-draft live-layout memory motion-title
-    new-clip problems proposal quick-cut settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
+    new-clip problems project-backup proposal quick-cut settings speech start storyboard subtitles timeline timeline-edit versions video-prompts
 """.split()
 ASSETS = {
     **{f"/{name}.js": "text/javascript; charset=utf-8" for name in UI_MODULES},
@@ -402,9 +402,11 @@ class App:
 
     def __init__(self):
         from .app_jobs import TranscriptJobs, VersionJobs
+        from .app_projects import Transfers
         self.server, self.key, self.lock = None, secrets.token_urlsafe(16), threading.Lock()
         self.layouts, self.laying_out = {}, threading.Lock()
         self.version_jobs = VersionJobs()
+        self.transfers = Transfers()
         self.transcript_jobs = TranscriptJobs()
         self.proposals = {}
         self.models = {}  # the model of the harness session that opened the app, per agent
@@ -670,6 +672,10 @@ def handler(app: App):
                 if what == "agents" or not query.get("quick"):
                     data.update(agents=runs.statuses(), models=models(app.models, prefs, choices=False))
                 return self.send_json(data)
+            if what == "restore" and post:
+                return self.send_json(app.transfers.restore())
+            if what == "transfer" and post:
+                return self.send_json(app.transfers.confirm(self.body()))
             if what == "find-clips" and post:
                 return self.send_json({"clips": clips(with_checks=True, query=self.body().get("query") or "")})
             if what == "about":
@@ -954,6 +960,8 @@ def handler(app: App):
                 if sub == "done" and post:
                     body = self.body()
                     return self.send_json({"ok": True, "notified": app.notify_done(rid, body.get("eid"))})
+                if sub == "backup" and post:
+                    return self.send_json(app.transfers.backup(c["output"], self.body()))
                 if sub == "export" and post:
                     from .export import export
                     with app.lock:  # not while a save renders this clip again
@@ -1027,7 +1035,7 @@ def handler(app: App):
                                                               b.get("key"), b["action"] == "accept", b.get("scope") or "clip")})
             if what == "reveal" and post:
                 target = Path(self.body()["path"]).expanduser().resolve()
-                if not known_path(str(target)):
+                if not (app.transfers.can_reveal(target) or known_path(str(target))):
                     raise ValueError("framx shows only its own videos and folders in Finder")
                 if target == Path(settings()["clips"]).expanduser().resolve():
                     target.mkdir(parents=True, exist_ok=True)

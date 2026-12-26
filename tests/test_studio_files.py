@@ -34,7 +34,14 @@ class TestStudioFiles(unittest.TestCase):
         self.assertEqual(reached, scripts)
 
     def test_studio_messages_match_in_both_languages(self):
-        en, zh = (json.loads((UI / f"{code}.json").read_text()) for code in ("en", "zh"))
+        def unique(entries):
+            messages = {}
+            for key, text in entries:
+                self.assertNotIn(key, messages, f"Duplicate Studio message: {key}")
+                messages[key] = text
+            return messages
+
+        en, zh = (json.loads((UI / f"{code}.json").read_text(), object_pairs_hook=unique) for code in ("en", "zh"))
         self.assertEqual(set(en), set(zh))
         used = set()
         for file in (*UI.glob("*.js"), UI / "review-card.html"):
