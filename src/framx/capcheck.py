@@ -35,11 +35,11 @@ from pathlib import Path
 import numpy as np
 
 from . import checks, cloud, edit, hide, index, ocr, recognition, records, timeline
-from .checks import finding
+from .checks import finding, load_record as _load_record
 from .crop_checks import framing
 from .index import DECODE, FULL_WIDTH, PROMPTS, SAME, TIGHT
 from .media import SR, added, capture, check_cancel, compile_swift, ffmpeg, load_audio, probe
-from .ocr import FPS, OCR_LANGUAGES, band_top, caption_boxes, follows, line_band, ocr_events, stacked, tokens, variant
+from .ocr import FPS, OCR_LANGUAGES, band_top, caption_boxes, follows, line_band, ocr_events, stacked, variant
 from .partial import leave_out
 from .picture_checks import picture_problems, still_picture
 from .sound_checks import sound_problems, sound_report
@@ -76,6 +76,35 @@ def scene_cuts(video: Path, cancel=None) -> list[float]:
     return [float(x) for x in re.findall(r"pts_time:([0-9.]+)", r.stdout)]
 
 
+_PRICE = re.compile(r"([$£€]\s*\d+)[kK]\b")
+_GROUPED = re.compile(r"(?<![\d.,])\d{1,3}(?:,\d{3})+\b")
+
+
+def _amount_text(text):
+    if "," in text:
+        text = _GROUPED.sub(lambda m: m[0].replace(",", ""), text)
+    return _PRICE.sub(r"\g<1>000", text) if "K" in text or "k" in text else text
+
+
+def tokens(text: str) -> list[str]:
+    """Count a price once, even if written with a thousands separator. Only money gives K a clear meaning."""
+    return ocr.tokens(_amount_text(text))
+
+
+def _amounts(words):
+    """Whisper may split '92,000' into '92' and ',000'. Keep the span of the whole amount."""
+    out = []
+    for w in words:
+        t = _amount_text(w["w"])
+        if (out and re.fullmatch(r"(?:,\d{3}|000)[.,?!]?", t) and re.fullmatch(r"[$£€]?\d+", out[-1]["w"])
+                and "e" in out[-1] and w["s"] - out[-1]["e"] <= .1):
+            prev = out[-1]
+            out[-1] = {**prev, "w": prev["w"] + t.lstrip(","), "e": w["e"], "p": min(prev.get("p", 1), w.get("p", 1))}
+        else:
+            out.append({**w, "w": t} if t != w["w"] else w)
+    return out
+
+
 def find(events: list[dict], words: list[dict], cut_times: list[float], joins: list[float] | None = None) -> dict:
     """`joins` are the edit's own cuts, when framx rendered the video: a caption held through a pause may stay
     over a camera change inside one clip, but not past a join, where the picture moves to other speech.
@@ -88,6 +117,8 @@ def find(events: list[dict], words: list[dict], cut_times: list[float], joins: l
     with it, such as a button OCR joined to the caption's line. Text up at the same time, such as the footage's own
     subtitles or a pop-up, excuses a word only when the line just repeats some of its words, as a title over the
     caption does, or at the line's start or end when it shows none of them, as a tooltip beside the caption does."""
+    count = len(words)
+    words = _amounts(words)
     cuts = cut_times if joins is None else joins
     text_issues, carry, lines = [], [], []
     for ev in events:
@@ -143,7 +174,7 @@ def find(events: list[dict], words: list[dict], cut_times: list[float], joins: l
         return min(o["ev"]["t0"] for o in with_x) - min(o["ev"]["t0"] - o["lag"] for o in with_x)
     lags = [caption_lag(x) for x in lines if x["lag"] is not None]
     late = float(np.median(lags)) if len(lags) >= 2 else 0.0
-    return {"captions": len(lines), "words": len(words), "cuts": cut_times, "text": text_issues, "carryover": carry,
+    return {"captions": len(lines), "words": count, "cuts": cut_times, "text": text_issues, "carryover": carry,
             "lag": round(late, 2) if abs(late) >= LATE else None, "lags": len(lags)}
 
 
@@ -206,6 +237,8 @@ def misread(t: str, heard: list[list[str]]) -> bool:
     ("sabre" for "stable", "and tired" for "entire")."""
     c = lambda s: s.translate(GLYPHS).replace("rn", "m")
     words = {h for seq in heard for h in seq}
+    if t.isdecimal() and any(h.isdecimal() for h in words):
+        return False  # a one-digit change can be a different amount
     singles = {c(h) for h in words}
     expanded = SAME.get(c(t), "").split()
     merged = {c("".join(seq[k:k + n])) for seq in heard for n in (2, 3, 4) for k in range(len(seq) - n + 1)}
@@ -224,8 +257,8 @@ def verdict(issue: dict, heard: str, drawn: set[str] | None, names: set[str] = f
     One small word heard as another ("are" as "of", "this" as "it") is reported apart: speech models often
     mishear unstressed small words, and both listeners heard "the bottom of the arts" for TED's "the
     bottom are the arts". On a set of test reels this set apart 3 of 43 flags, all small-word swaps."""
-    got = tokens(heard)
-    near = lambda t, n=0.8: any(difflib.SequenceMatcher(None, t, h).ratio() >= n for h in got) if len(t) >= 4 else False
+    got = tokens(re.sub(r"(?<=\d) ,?(?=000\b)", "", heard))
+    near = lambda t: len(t) >= 4 and not t.isdecimal() and any(difflib.SequenceMatcher(None, t, h).ratio() >= 0.8 for h in got)
     missing = [t for t in tokens(issue["shown"]) if t not in got and not near(t)]  # "lanching" heard is "launching" shown
     if not missing:
         return "caption ok"
@@ -300,16 +333,6 @@ def apple_listen(audio: np.ndarray, spans: list[tuple[float, float]], lang: str,
     return [heard.get(p, "") for p in paths]
 
 
-def _load_record(path: Path, version: int) -> dict | None:
-    if not path.exists():
-        return None
-    try:
-        rec = json.loads(path.read_text())
-        return rec if isinstance(rec, dict) and rec.get("mtime") == version else None
-    except (OSError, ValueError, TypeError):
-        return None
-
-
 def _speech_joins(rec: dict | None, visual_joins: list[float]) -> list[float] | None:
     """Cut times where speech changes, for carryover checks. Timelines without J/L cuts or pinned voice tracks
     keep the render's visual joins; split edits move the cut to the sound edge, and visual cuts strictly inside
@@ -379,7 +402,11 @@ def run(video, source=None, use_cloud=None, report=lambda frac, msg: None, cance
     v = Path(video).expanduser().resolve()
     if not v.is_file():
         raise FileNotFoundError(f"{video}: no such file")
-    rec = _load_record(record_path(v), v.stat().st_mtime_ns)
+    rec = _load_record(record_path(v), v.stat().st_mtime_ns, video=v)
+    return _read_captions(v, rec, source, use_cloud, report, cancel)
+
+
+def _read_captions(v, rec, source, use_cloud, report, cancel):
     no_dialogue = not source and _no_dialogue(rec)
     idx = edit.Index(source) if source else None
     if rec and not idx and not no_dialogue and (spoken := _spoken_source(rec)):
@@ -611,7 +638,7 @@ def written_timing(lines, words):
     """
     if len(lines) < 2:
         return None
-    heard = [(t, w["s"]) for w in words for t in tokens(w["w"])]
+    heard = [(t, w["s"]) for w in _amounts(words) for t in tokens(w["w"])]
     cursor = 0
     offsets = []
     for start, _, text in lines:
@@ -732,12 +759,26 @@ def hidden_spans(rec: dict) -> list:
     return hidden
 
 
+def _without_numbered_row(frame):
+    """Adjacent numbered labels on a timeline can be read as speech when just one echoes the narration."""
+    cells = [(i, int(m[1]), line["box"]) for i, line in enumerate(frame)
+             if line.get("box") and line["conf"] >= .5 and (m := re.match(r"^(\d{1,3})\s+\w", line["text"]))]
+    skip = set()
+    for i, n, (x, y, w, h) in cells:
+        row = [(j, m, u, v) for j, m, (u, a, v, b) in cells if abs(a - y) <= .5 * min(h, b)]
+        left = [j for j, m, u, v in row if m == n - 1 and u + v <= x]
+        right = [j for j, m, u, _ in row if m == n + 1 and u >= x + w]
+        if left and right:
+            skip.update([*left, i, *right])
+    return [line for i, line in enumerate(frame) if i not in skip] if skip else frame
+
+
 def without_text_on_screen(frames: list[list[dict]], rec: dict | None) -> list[list[dict]]:
     """Omit whole cards and just the written lines of labels and translations. Concurrent speech stays testable."""
+    kept = [_without_numbered_row(frame) for frame in frames]
     if not rec:
-        return frames
+        return kept
     n = rec.get("timeline") or {}
-    kept = list(frames)
 
     def at(s, e):
         return range(max(0, math.ceil(s * FPS - 1)), min(len(kept), math.floor(e * FPS + 1) + 1))
@@ -849,17 +890,19 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
     """Check the finished file once and keep its findings for review in the editor."""
     v = Path(video).expanduser().resolve()
     check_cancel(cancel)
+    if not v.is_file():
+        raise FileNotFoundError(f"{video}: no such file")
     version = v.stat().st_mtime_ns
     record = record_path(v)
+    rec = _load_record(record, version, video=v)
     if expected_version is not None and str(version) != str(expected_version):
-        if str(expected_version).isdigit() and _load_record(record, int(expected_version)):  # the render the page shows
+        if not rec and str(expected_version).isdigit() and _load_record(record, int(expected_version)):  # the render the page shows
             from .render import changed_after
             from .review import REPLACED
             raise ValueError("The video changed outside framx after it was rendered. Ask the agent that changed it to adopt "
                              "the change or to render the video again." if changed_after(v) else REPLACED)
         raise ValueError("The video changed before the check started. Open the latest render to check it.")
-    rec = _load_record(record, version)
-    r = run(video, source, use_cloud, report or (lambda frac, msg: None), cancel)
+    r = _read_captions(v, rec, source, use_cloud, report or (lambda frac, msg: None), cancel)
     problems, details = caption_findings(r)
     notice = unheard_notice(r)
     if rec and rec.get("outside"):
@@ -900,9 +943,9 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
         from .timeline_checks import story_notes
         result["measurements"].extend(story_notes(rec["request"], rec["timeline"]))
     check_cancel(cancel)
-    if rec:  # the editor opens outputs with a render record; what the user accepted applies whenever it is read
-        checks.save(v, record, result)
     purpose = (rec or {}).get("settings", {}).get("purpose")
+    if rec:
+        checks.save(v, record, {**result, "checked_output": str(v), "purpose": purpose})
     result = checks.apply(result, str(v) if rec else None, purpose)
     lessons.log(v, result["findings"], purpose, result["accepted"])
     return result

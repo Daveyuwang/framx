@@ -62,6 +62,47 @@ class TestCaptionCheck(IsolatedTestCase):
         for shown, heard in (("七", "8"), ("十一", "10"), ("一", "十一"), ("十二", "二十"), ("三十", "三")):
             self.assertFalse(ocr.variant(tokens(shown), tokens(heard)))
 
+    def test_money_is_one_amount_even_when_whisper_splits_the_thousands(self):
+        def check(text, speech):
+            event = {"text": text, "t0": 0, "t1": 1.8}
+            return find([event], spoken(speech, 0), [])
+
+        for money in ("$92K", "$92,000", "$92000"):
+            for amount in ("92 ,000", "92 000", "92,000", "92000"):
+                result = check(f"The pot hits {money}", f"The pot hits {amount} at 65")
+                self.assertEqual((result["captions"], result["text"]), (1, []), (money, amount))
+        # A chart's price alone is not enough to identify it as the spoken line.
+        self.assertEqual(check("$96,000 each", "Same 96 ,000 paid in at")["captions"], 0)
+        for bad in ("$91K", "$92,001", "$92", "$920K"):
+            result = check(f"The pot hits {bad} today", "The pot hits 92 ,000 today")
+            self.assertEqual(len(result["text"]), 1, bad)
+            for second in ("92000", "92 000", "92,000"):
+                self.assertEqual(verdict(result["text"][0], f"The pot hits {second} today", None), "caption wrong", bad)
+        shifted = {"text": "The pot hits $92K today", "shown": "$92K today", "said": "93 000 tomorrow"}
+        self.assertEqual(verdict(shifted, "The pot hits 92 000 tomorrow", None), "caption wrong")
+        self.assertEqual(verdict(shifted, "The pot hits 92 000 today", None), "caption ok")
+        self.assertEqual([i["shown"] for i in check(shifted["text"], "The pot hits 92 ,000 tomorrow")["text"]], ["today"])
+        self.assertTrue(check("We shoot in 4K resolution", "We shoot in 4000 resolution")["text"])
+
+    def test_a_price_split_across_two_words_does_not_cross_a_pause(self):
+        cues = [[0, .9, "It costs $92K"], [.9, 1.3, "now"]]
+        heard = spoken("It costs 92 ,000 now", 0)
+        self.assertEqual(capcheck.written_timing(cues, heard)["count"], 2)
+        self.assertIsNone(capcheck.written_timing(cues, heard[:3] + spoken(",000 now", 2)))
+        self.assertIsNone(capcheck.written_timing(cues, spoken("It costs 92 ,001 now", 0)))
+
+    def test_numbered_labels_in_a_row_are_not_speech_captions(self):
+        frames = on_screen(("1 So I want", 0, 1, [.03, .30, .10, .03]),
+                           ("2 They are not", 0, 1, [.16, .30, .12, .03]),
+                           ("3 And", 0, 1, [.32, .30, .02, .03]),
+                           ("4 tickets left", 0, 1, [.3, .08, .4, .09]))
+        events = ocr_events(capcheck.without_text_on_screen(frames, None))
+        self.assertEqual([e["text"] for e in events], ["4 tickets left"])
+        r = find(events, spoken("three tickets left", 0), [])
+        self.assertEqual([(e["shown"], e["said"]) for e in r["text"]], [("4", "3")])
+        # With no numbered neighbours, the short line may itself be a caption.
+        alone = [[row[2]] for row in frames if row]
+        self.assertEqual(capcheck.without_text_on_screen(alone, None), alone)
 
     def test_picture_index_does_not_dictate_spoken_language(self):
         video = make_video(self.media_dir / "language.mp4")
