@@ -1,7 +1,7 @@
 """The same agent on the same briefs: with framx, without it, or with framx's earlier release.
 
-Each brief runs on Claude Code (`claude -p`, the subscription login) once per arm and repeat. "framx" has framx's MCP
-server and the framx skill of this tree, "bare" has neither, "v0.3.0" has the vidx 0.3.0 server and skill of the tree
+Each brief runs on Claude Code (`claude -p`, the subscription login) once per arm and repeat. "framx" has this tree's
+CLI, MCP server and Claude skills, "bare" has none, "v0.3.0" has the vidx 0.3.0 CLI, server and skill of the tree
 that FRAMX_BENCH_V030 names, and "framx-gen" is "framx" with the generator (generate) set up from the FRAMX_GEN_*
 variables of the environment the benchmark runs in, never from its command line or prompt. Its limits
 (FRAMX_GEN_LIMIT) hold per run, daily ones included: each run keeps its own FRAMX_DATA, so a benchmark of N runs may
@@ -56,6 +56,7 @@ To include the released baseline, install commit 87deb0cb3fc4 (0.3.0) in its che
 and pass --arms bare v0.3.0 framx. The baseline loads that release's vidx server and skill.
 
 Usage (framx's environment):
+  agent_bench.py preflight OUT [--arms bare framx]   checks CLI and skill links offline, without Claude or footage
   agent_bench.py run OUT [--only TASK ...] [--arms bare v0.3.0 framx] [--repeats N] [--parallel 1] [--seed N]
   agent_bench.py score OUT       measures every output, writes OUT/scores.json
   agent_bench.py judge OUT       the transcript judge, writes OUT/judge.json
@@ -245,11 +246,12 @@ def prompt(task: dict, files: list[Path], music: Path | None, output: Path) -> s
 
 
 def skill(brief: str, repo: Path, name: str, run: Path) -> str:
-    """The skill shipped with the arm being tested, minus the interactive review step."""
-    directory = repo / "plugins" / "claude-code" / "skills" / name
-    text = (directory / "SKILL.md").read_text()
-    shutil.copytree(directory / "references", run / "references", dirs_exist_ok=True)
-    body = text.split("---", 2)[2].replace("$ARGUMENTS", brief)
+    """Keep the plugin's sibling skills and their links. The injected prompt alone is read from the run directory."""
+    shutil.copytree(repo / "plugins/claude-code/skills", run / "skills")
+    directory = run / "skills" / name
+    body = (directory / "SKILL.md").read_text().split("---", 2)[2]
+    body = body.replace("](references/", f"](skills/{name}/references/").replace("](../", "](skills/")
+    body = body.replace("$ARGUMENTS", brief)
     return body + ("\n\nIn this session nobody reviews the video: skip `review` and `feedback`, and hand the video "
                    "over when check_video says READY or you have said which problem you leave and why.")
 
@@ -274,12 +276,21 @@ def server_env(run: Path, arm: str) -> dict:
             f"{prefix}_NONINTERACTIVE": "1"}
 
 
+def checkout(arm: str) -> tuple[Path, str]:
+    if arm == "v0.3.0":
+        return Path(os.environ["FRAMX_BENCH_V030"]).expanduser().resolve(), "vidx"
+    return REPO, "framx"
+
+
 def command(arm: str, text: str, run: Path, brief: str) -> list[str]:
     if arm != "bare":
-        name = "vidx" if arm == "v0.3.0" else "framx"
-        repo = Path(os.environ["FRAMX_BENCH_V030"]).expanduser().resolve() if arm == "v0.3.0" else REPO
-        server = {"type": "stdio", "command": str(repo / ".venv/bin/python"), "args": ["-m", name, "mcp"],
-                  "env": server_env(run, arm)}
+        repo, name = checkout(arm)
+        # Share only the entry point with MCP. The run keeps its own Python and the bare arm's dependencies.
+        cli = repo / ".venv/bin" / name
+        local = run / ".venv/bin" / name
+        local.parent.mkdir(parents=True, exist_ok=True)
+        local.symlink_to(cli)
+        server = {"type": "stdio", "command": str(cli), "args": ["mcp"], "env": server_env(run, arm)}
         mcp = {"mcpServers": {name: server}}
     else:
         mcp = {"mcpServers": {}}
@@ -290,6 +301,31 @@ def command(arm: str, text: str, run: Path, brief: str) -> list[str]:
         system = skill(brief, repo, name, run) + ("\n\n" + GEN.format(limit=limit_text()) if arm == "framx-gen" else "")
         cmd += ["--append-system-prompt", system, "--disallowedTools", f"mcp__{name}__review", f"mcp__{name}__app"]
     return cmd
+
+
+def preflight(run: Path, tools: Path, arm: str):
+    """Check the same shell lookup and prompt Claude will get, in a disposable run directory."""
+    env = env_for(run, tools, arm)
+    cmd = command(arm, "", run, "")
+    found = {n: path for n in ("framx", "vidx") if (path := shutil.which(n, path=env["PATH"]))}
+    if arm == "bare":
+        if found:
+            sys.exit(f"bare: unexpected tools on the benchmark PATH: {found}")
+        return
+    repo, name = checkout(arm)
+    cli = repo / ".venv/bin" / name
+    if set(found) != {name} or not cli.is_file() or not cli.samefile(found[name]):
+        sys.exit(f"{arm}: expected only {cli} on the benchmark PATH, found {found}")
+    version = json.loads((repo / "plugins/claude-code/.claude-plugin/plugin.json").read_text())["version"]
+    result = subprocess.run([name, "--version"], cwd=run, env=env, capture_output=True, text=True, timeout=30)
+    if result.returncode or result.stdout.strip() != f"{name} {version}":
+        sys.exit(f"{arm}: {cli} must match plugin version {version}")
+    prompt = cmd[cmd.index("--append-system-prompt") + 1]
+    pages = [(run, prompt), *((p.parent, p.read_text()) for p in (run / "skills").rglob("*.md"))]
+    for folder, text in pages:
+        for link in re.findall(r"\]\(([^)#]+\.md)(?:#[^)]*)?\)", text):
+            if "://" not in link and not (folder / link).is_file():
+                sys.exit(f"{arm}: broken skill link {link} in {folder.relative_to(run)}")
 
 
 def limit_text() -> str:
@@ -556,9 +592,10 @@ def run_one(out: Path, tools: Path, name: str, arm: str, k: int = 1, stop: threa
     output = run / "clip.mp4"
     text = prompt(task, files, music, output)
     (run / "prompt.txt").write_text(text)
+    cmd = command(arm, text, run, task["brief"])
     started, load0, t0 = now(), os.getloadavg()[0], time.time()
     with open(run / "log.jsonl", "w") as log:
-        p = subprocess.Popen(command(arm, text, run, task["brief"]), cwd=run, env=env_for(run, tools, arm),
+        p = subprocess.Popen(cmd, cwd=run, env=env_for(run, tools, arm),
                              stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             code = p.wait(timeout=TIMEOUT)
@@ -1172,7 +1209,7 @@ def repeats_of(out: Path, task: str, arm: str) -> set[int]:
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("step", choices=["run", "score", "judge", "probe", "controls", "report"])
+    ap.add_argument("step", choices=["preflight", "run", "score", "judge", "probe", "controls", "report"])
     ap.add_argument("out", type=Path)
     ap.add_argument("--only", nargs="+", choices=list(TASKS))
     ap.add_argument("--arms", nargs="+", choices=ALL_ARMS)
@@ -1201,7 +1238,7 @@ def main():
     names = a.only or DEFAULT_TASKS
     if not a.only and a.step in ("score", "judge"):
         names = list(dict.fromkeys(t for _, t, arm, _ in run_folders(out) if arm in a.arms))
-    if a.step == "run":
+    if a.step in ("preflight", "run"):
         if "v0.3.0" in a.arms:
             baseline = os.environ.get("FRAMX_BENCH_V030")
             py = Path(baseline).expanduser().resolve() / ".venv/bin/python" if baseline else None
@@ -1212,6 +1249,12 @@ def main():
             from framx import generate
             if not generate.config():
                 sys.exit("the framx-gen arm needs FRAMX_GEN_API_KEY (and FRAMX_GEN_LIMIT) in this environment")
+        for arm in a.arms:
+            with tempfile.TemporaryDirectory(dir=out) as tmp:
+                preflight(Path(tmp), out / "tools", arm)
+            print(f"{arm}: preflight passed")
+        if a.step == "preflight":
+            return
         if (out / "material-pristine").is_dir():  # a batch under way: undo what an interrupted run left
             put_back(out, listing(out / "material-pristine"), "OUT/material differed from the batch's start")
         for name in names:

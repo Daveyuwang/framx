@@ -32,7 +32,7 @@ Eight requests, 18 runs on each side, with Claude Code 2.1.311 and Sonnet 5.5 on
 
 **A small saving, and not a settled one.** Thirteen of 18 pairs can still be chance. framx was slower on two of the eight requests, an explainer drawn with code and a sports montage. We had studied these requests while we built framx, and nobody compared how the movies look. [Every run](../eval/runs/agents/release-0.11.0.json)
 
-**The saving was larger before.** With 0.4.0 the same requests took 10.2 minutes against 16.9 and half the input tokens. Blind reviewers then preferred framx in 4 pairs and Claude Code alone in 2, and could not decide on 12. With 0.11.0 the agents read more of framx's guides and used the command line more. We have not tested whether that is the cause. [The 0.4.0 benchmark][agent-bench], [exports][visual-edits]
+**The saving was larger before.** With 0.4.0 the same requests took 10.2 minutes against 16.9 and half the input tokens. Blind reviewers then preferred framx in 4 pairs and Claude Code alone in 2, and could not decide on 12. The 0.11.0 runner left the CLI off the command search path and broke a link to the editing guide. In 10 of the 18 framx runs the shell could not find `framx`. The MCP tools were available. The figures include those attempts. We have not repeated the comparison with the [corrected setup](../eval/README.md#editing-with-an-agent). [The 0.4.0 benchmark][agent-bench], [exports][visual-edits]
 
 **What the check did.** It held back 8 of the 18 framx movies. Five passed after changes. The other three were demos of an app, where it took a speaker inside the app's player for the subject of the shot. That false alarm is fixed in the code after 0.11.0.
 
