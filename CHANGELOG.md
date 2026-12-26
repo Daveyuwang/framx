@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.11.1 (2026-12-25)
 
-- **Screen recordings.** A zoom onto a control in a recorded app no longer counts as cutting off a person who shows in the app's own player. The check held back finished product demos for it.
+- **Checking a copy.** Copy or rename an export, even over a previous draft, and framx checks it against its own timeline. It used to skip some checks or say the file had changed outside framx. You can now see the report when you open the copy in Studio.
+- **Amounts in captions.** The check reads “$92K” and “92,000” as the same amount. A different digit still matters.
+- **Screen recordings.** When you zoom in on a control, framx is less likely to warn that you cut off a person in the app’s video player. It also recognises a row of numbered labels in the recording and leaves them out of the speech check.
 
 ## 0.11.0 (2026-12-25)
 
