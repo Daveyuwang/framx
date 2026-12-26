@@ -153,6 +153,28 @@ class TestProjects(IsolatedTestCase):
         headless.revision_guard(movie, rec)()
         render.render_timeline(rec["request"], self.root / "Again.mp4")
 
+    def test_reframed_shots_and_picture_layers_restore_only_their_generated_crop(self):
+        self.request["video"][0].update(region=[.08, 0, .56, 1], fit="blur")
+        self.request["overlays"].append({"source": str(self.src), "start": 0, "end": .8, "mute": True,
+                                         "box": [.2, .1, .5, .5], "region": [.1, .1, .8, .8]})
+        render.render_timeline(self.request, self.out)
+        projects.backup(self.out, self.bundle)
+        self.fresh()
+        original = (self.bundle / "framx.json").read_bytes()
+        for track, index in (("video", 0), ("overlays", 1)):
+            for suffix in (",drawtext=textfile=/outside", "1"):
+                project = project_format.decode(original)
+                layer = project["movies"][self.out.name]["edit"]["timeline"][track][index]
+                layer["filters"] += suffix
+                with self.assertRaisesRegex(ValueError, "crop|custom filters"):
+                    project_format.encode(project)
+        projects.restore(self.bundle, self.target)
+        rec = review.record(self.target / self.out.name)
+        for track, index in (("video", 0), ("overlays", 1)):
+            self.assertEqual(rec["request"][track][index]["region"], self.request[track][index]["region"])
+            self.assertTrue(rec["timeline"][track][index]["filters"].startswith("crop=iw*"))
+        render.render_timeline(rec["request"], self.root / "Reframed.mp4")
+
     def test_preflight_rejects_links_outside_paths_broken_and_unrelated_entries(self):
         render.render_timeline(self.request, self.out)
         projects.backup(self.out, self.bundle)

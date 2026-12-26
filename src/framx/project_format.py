@@ -82,6 +82,22 @@ def _references(value, allowed):
     return found
 
 
+def _playback_references(n, request, known):
+    # The request's filters have already passed the ordinary allowlist. Only the exact crop
+    # generated from this same layer's region may appear in addition to those filters.
+    playback = n.copy()
+    for track in ("video", "overlays"):
+        _require(isinstance(n.get(track, []), list), f"{track} layers")
+        layers = n.get(track, []).copy()
+        for i, item in enumerate(request.get(track) or []):
+            if "region" in item:
+                expected = timeline.picture_filters(item, track)
+                _require(i < len(layers) and layers[i].get("filters") == expected, f"{track} crop")
+                layers[i] = {**layers[i], "filters": item.get("filters")}
+        playback[track] = layers
+    return _references(playback, known)
+
+
 def _version(row, media, *, history=False):
     _require(row.keys() <= (HISTORY_FIELDS if history else FIELDS), "edit fields")
     known = row.get("source_files", {})
@@ -100,7 +116,7 @@ def _version(row, media, *, history=False):
         _require(isinstance(row["settings"], dict) and row["settings"]["size"] and isinstance(row["sound"], dict)
                  and row["rendered_at"] > 0 and isinstance(row["cues"], list), "saved edit details")
         _require(n["video"] and n["frames"] > 0 and n["duration"] > 0 and len(n["size"]) == 2 and n["fps"] and
-                 _references(n, known) == known.keys(), "saved playback timeline")
+                 _playback_references(n, request, known) == known.keys(), "saved playback timeline")
         for shot in n["video"]:
             if lut := shot.get("lut"):
                 _require(_digest(lut["sha256"]) and lut["sha256"] == known[shot["look"]["lut"]]["sha256"], "colour table")

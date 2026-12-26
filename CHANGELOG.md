@@ -4,6 +4,7 @@
 
 - **Compare exported sizes.** In Studio, open **Inspector → Export → Compare sizes** to see the same frame across your exports and play the seconds around it. Timed findings come first. Name plates, brief titles and long subtitles help you choose what to watch. Studio shows the checks run on each file. The CLI and MCP return the same review times and reasons.
 - **Fix one size.** Click a picture to open that version at the exact frame with its shot or text selected. Move a label, save and compare the two frames, or copy the frame and version for an agent. Other sizes keep their edits. Studio warns you if the file has changed or has a pending draft.
+- **Back up reframed edits.** Backups now keep editable crop regions on shots and picture layers. Previously a crop created by framx could prevent the backup from being saved.
 
 ## 0.13.0 (2026-12-26)
 
