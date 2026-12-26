@@ -118,7 +118,7 @@ def load_record(path: Path, version: int, *, video: Path | None = None) -> dict 
     return None
 
 
-def latest(record: Path, version: str) -> dict | None:
+def latest(record: Path, version: str, *, rec: dict | None = None) -> dict | None:
     """The saved report of this version of a render, with the problems the user accepted applied."""
     try:
         result = json.loads(cache_path(record).read_text())
@@ -128,12 +128,17 @@ def latest(record: Path, version: str) -> dict | None:
             # Earlier reports carry the numbered track only in the CLI detail.
             if "track" not in issue and (track := _track(issue["detail"].partition(":")[0])):
                 issue["track"] = track
-        # A checked copy may have no local edit record until Studio opens it.
-        output, purpose = result.pop("checked_output", None), result.get("purpose")
-        if not output:  # reports saved before 0.11.1
-            rec = json.loads(record.read_text())
-            output = rec["output"] if str(rec.get("mtime")) == version else None
-            purpose = (rec.get("settings") or {}).get("purpose")
+        # A copy may have no local edit record, and another export can keep its timestamp.
+        if checked := result.pop("checked_output", None):
+            rec = rec or load_record(record, int(version), video=Path(checked))
+            if not rec or rec.get("movie_hash") != result.pop("checked_hash", None):
+                return None
+        else:  # reports saved before 0.11.1 only describe the original path
+            rec = rec or json.loads(record.read_text())
+            if rec.get("renamed"):
+                return None
+        output = rec["output"] if str(rec.get("mtime")) == version else None
+        purpose = (rec.get("settings") or {}).get("purpose")
     except (OSError, ValueError, KeyError, TypeError):
         return None
     return apply(result, output, purpose)
@@ -256,7 +261,7 @@ def rendered(video) -> tuple[str, str, str | None, dict]:
         raise ValueError(f"{v.name} is not a render framx made, or it changed since without adopt: only problems in a "
                          "framx render can be accepted")
     version = str(mtime)
-    report = latest(record, version)
+    report = latest(record, version, rec=rec)
     if report is None:
         raise ValueError(f"{v.name} has not been checked since this render: run check_video, whose report numbers "
                          "the problems")

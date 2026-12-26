@@ -51,6 +51,8 @@ class TestRecut(IsolatedTestCase):
         self.assertEqual(checks.latest(render.record_path(copy), str(copy.stat().st_mtime_ns))["findings"], [])
 
     def test_a_problem_on_a_copy_stays_with_the_copy(self):
+        import os
+
         source, copy = self.root / "Titles.mp4", self.root / "Draft.mp4"
         render.render_timeline({
             "size": "360x360", "purpose": "LinkedIn post", "video": [{"color": "#203040", "duration": 2}],
@@ -66,6 +68,18 @@ class TestRecut(IsolatedTestCase):
         _, _, purpose, report = checks.rendered(copy)
         self.assertEqual(purpose, "LinkedIn post")
         self.assertEqual(len(report["asked"]), 1)
+
+        # A filesystem can preserve a timestamp when replacing a copy with another export.
+        other = self.root / "For review.mp4"
+        shutil.copy2(source, other)
+        capcheck.check_text(other, use_cloud=False)
+        stamp = other.stat().st_mtime_ns
+        shutil.copyfile(self.out, other)
+        os.utime(other, ns=(stamp, stamp))
+        self.assertNotIn("last_check", headless.prepare_edit(other))
+        self.assertIsNone(checks.latest(render.record_path(other), str(stamp)))
+        with self.assertRaisesRegex(ValueError, "has not been checked"):
+            checks.ask(other, 1, "This should never reach the other edit.")
 
     def test_a_renamed_moved_or_copied_movie_continues_its_edit_without_rewriting_a_record(self):
         import shutil

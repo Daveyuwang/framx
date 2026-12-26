@@ -945,7 +945,7 @@ def check_video(video, source=None, report=None, use_cloud=None, *, expected_ver
     check_cancel(cancel)
     purpose = (rec or {}).get("settings", {}).get("purpose")
     if rec:
-        checks.save(v, record, {**result, "checked_output": str(v), "purpose": purpose})
+        checks.save(v, record, {**result, "checked_output": str(v), "checked_hash": rec.get("movie_hash")})
     result = checks.apply(result, str(v) if rec else None, purpose)
     lessons.log(v, result["findings"], purpose, result["accepted"])
     return result
