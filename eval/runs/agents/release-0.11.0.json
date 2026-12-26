@@ -1,0 +1,98 @@
+{
+ "setup": {
+  "date": "2026-12-25",
+  "machine": "Apple M5, 24 GB, macOS 26.6.2 (25G83)",
+  "agent": "Claude Code 2.1.311, claude-sonnet-5-5, effort xhigh",
+  "candidate": "framx 0.11.0 at 45330f5",
+  "order": [
+   {
+    "briefs": [
+     "montage-song",
+     "hybrid-drawing",
+     "product-demo",
+     "explainer-savings",
+     "ted-linkedin"
+    ],
+    "repeats": 3,
+    "seed": 20261225
+   },
+   {
+    "briefs": [
+     "sports-montage",
+     "mandarin-vertical",
+     "product-teaser"
+    ],
+    "repeats": 1,
+    "seed": 20261225
+   }
+  ]
+ },
+ "arms": {
+  "bare": "Claude Code with no editing tools of its own",
+  "framx": "Claude Code with framx 0.11.0"
+ },
+ "summary": {
+  "bare": {
+   "runs": 18,
+   "delivered": 18,
+   "size_and_length_ok": 18,
+   "ready": 13,
+   "minutes_median": 14.46,
+   "tokens_in": 117501092,
+   "tokens_out": 1549112
+  },
+  "framx": {
+   "runs": 18,
+   "delivered": 18,
+   "size_and_length_ok": 18,
+   "ready": 14,
+   "minutes_median": 11.97,
+   "tokens_in": 104109576,
+   "tokens_out": 1375031
+  },
+  "pairs": {
+   "pairs": 18,
+   "framx_faster": 13,
+   "framx_fewer_input_tokens": 12
+  }
+ },
+ "invalid": [],
+ "runs": [
+  {"task": "explainer-savings", "arm": "bare", "repeat": 1, "started": "2026-12-25T12:29:28+00:00", "seconds": 793.9, "turns": 42, "tool_calls": 38, "tokens_in": 4259653, "tokens_out": 97523, "notional_usd": 1.96, "load": [1.89, 2.2], "delivered": true, "size_ok": true, "length_ok": true, "ready": false, "findings": 1},
+  {"task": "explainer-savings", "arm": "bare", "repeat": 2, "started": "2026-12-25T14:43:39+00:00", "seconds": 887.8, "turns": 49, "tool_calls": 48, "tokens_in": 4631734, "tokens_out": 99752, "notional_usd": 2.08, "load": [1.73, 1.9], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0},
+  {"task": "explainer-savings", "arm": "bare", "repeat": 3, "started": "2026-12-25T17:06:28+00:00", "seconds": 793.5, "turns": 51, "tool_calls": 48, "tokens_in": 4602423, "tokens_out": 91725, "notional_usd": 1.99, "load": [2.44, 2.13], "delivered": true, "size_ok": true, "length_ok": true, "ready": false, "findings": 2},
+  {"task": "explainer-savings", "arm": "framx", "repeat": 1, "started": "2026-12-25T12:14:02+00:00", "seconds": 925.2, "turns": 70, "tool_calls": 69, "tokens_in": 7408321, "tokens_out": 108729, "notional_usd": 2.64, "load": [1.95, 1.89], "delivered": true, "size_ok": true, "length_ok": true, "ready": false, "findings": 1, "check_replies_not_ready": [1, 2]},
+  {"task": "explainer-savings", "arm": "framx", "repeat": 2, "started": "2026-12-25T14:29:20+00:00", "seconds": 857.7, "turns": 65, "tool_calls": 63, "tokens_in": 6707832, "tokens_out": 104706, "notional_usd": 2.42, "load": [7.53, 1.73], "delivered": true, "size_ok": true, "length_ok": true, "ready": false, "findings": 1, "check_replies_not_ready": []},
+  {"task": "explainer-savings", "arm": "framx", "repeat": 3, "started": "2026-12-25T16:47:50+00:00", "seconds": 1117.6, "turns": 62, "tool_calls": 61, "tokens_in": 7739735, "tokens_out": 120047, "notional_usd": 2.82, "load": [4.68, 2.44], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0, "check_replies_not_ready": []},
+  {"task": "hybrid-drawing", "arm": "bare", "repeat": 1, "started": "2026-12-25T11:17:18+00:00", "seconds": 965.5, "turns": 50, "tool_calls": 49, "tokens_in": 4589463, "tokens_out": 103706, "notional_usd": 2.13, "load": [2.35, 2.04], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0},
+  {"task": "hybrid-drawing", "arm": "bare", "repeat": 2, "started": "2026-12-25T13:31:52+00:00", "seconds": 958.6, "turns": 55, "tool_calls": 53, "tokens_in": 4457406, "tokens_out": 102660, "notional_usd": 2.17, "load": [4.6, 2.28], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0},
+  {"task": "hybrid-drawing", "arm": "bare", "repeat": 3, "started": "2026-12-25T15:44:27+00:00", "seconds": 1025.8, "turns": 54, "tool_calls": 53, "tokens_in": 4535035, "tokens_out": 109415, "notional_usd": 2.16, "load": [1.67, 1.75], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0},
+  {"task": "hybrid-drawing", "arm": "framx", "repeat": 1, "started": "2026-12-25T11:33:24+00:00", "seconds": 659.5, "turns": 44, "tool_calls": 43, "tokens_in": 3259008, "tokens_out": 73872, "notional_usd": 1.68, "load": [2.04, 2.77], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0, "check_replies_not_ready": []},
+  {"task": "hybrid-drawing", "arm": "framx", "repeat": 2, "started": "2026-12-25T13:47:51+00:00", "seconds": 647.7, "turns": 44, "tool_calls": 43, "tokens_in": 2819815, "tokens_out": 75798, "notional_usd": 1.68, "load": [2.28, 1.88], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0, "check_replies_not_ready": []},
+  {"task": "hybrid-drawing", "arm": "framx", "repeat": 3, "started": "2026-12-25T16:01:33+00:00", "seconds": 1019.5, "turns": 65, "tool_calls": 64, "tokens_in": 7375778, "tokens_out": 122260, "notional_usd": 2.95, "load": [1.75, 1.22], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0, "check_replies_not_ready": [1, 2]},
+  {"task": "mandarin-vertical", "arm": "bare", "repeat": 1, "started": "2026-12-25T17:58:02+00:00", "seconds": 488.9, "turns": 44, "tool_calls": 43, "tokens_in": 3093531, "tokens_out": 52836, "notional_usd": 1.26, "load": [2.28, 2.25], "delivered": true, "size_ok": true, "length_ok": true, "ready": false, "findings": 1},
+  {"task": "mandarin-vertical", "arm": "framx", "repeat": 1, "started": "2026-12-25T18:06:11+00:00", "seconds": 216.3, "turns": 32, "tool_calls": 31, "tokens_in": 1736966, "tokens_out": 20347, "notional_usd": 0.69, "load": [2.25, 2.11], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0, "check_replies_not_ready": [1]},
+  {"task": "montage-song", "arm": "bare", "repeat": 1, "started": "2026-12-25T10:46:09+00:00", "seconds": 858.1, "turns": 104, "tool_calls": 103, "tokens_in": 8845499, "tokens_out": 87278, "notional_usd": 2.55, "load": [1.44, 5.22], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0},
+  {"task": "montage-song", "arm": "bare", "repeat": 2, "started": "2026-12-25T12:58:06+00:00", "seconds": 1199.7, "turns": 119, "tool_calls": 118, "tokens_in": 11388229, "tokens_out": 114782, "notional_usd": 3.32, "load": [2.83, 5.78], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0},
+  {"task": "montage-song", "arm": "bare", "repeat": 3, "started": "2026-12-25T15:12:39+00:00", "seconds": 1159.2, "turns": 116, "tool_calls": 115, "tokens_in": 12937111, "tokens_out": 110980, "notional_usd": 3.34, "load": [3.78, 5.94], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0},
+  {"task": "montage-song", "arm": "framx", "repeat": 1, "started": "2026-12-25T11:00:28+00:00", "seconds": 1009.8, "turns": 132, "tool_calls": 131, "tokens_in": 13031327, "tokens_out": 109361, "notional_usd": 3.41, "load": [5.22, 2.35], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0, "check_replies_not_ready": [1, 2]},
+  {"task": "montage-song", "arm": "framx", "repeat": 2, "started": "2026-12-25T13:18:06+00:00", "seconds": 825.3, "turns": 86, "tool_calls": 85, "tokens_in": 8316841, "tokens_out": 90266, "notional_usd": 2.68, "load": [5.78, 4.6], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0, "check_replies_not_ready": [1]},
+  {"task": "montage-song", "arm": "framx", "repeat": 3, "started": "2026-12-25T15:31:59+00:00", "seconds": 747.8, "turns": 96, "tool_calls": 80, "tokens_in": 9659623, "tokens_out": 80681, "notional_usd": 2.73, "load": [5.94, 1.67], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0, "check_replies_not_ready": []},
+  {"task": "product-demo", "arm": "bare", "repeat": 1, "started": "2026-12-25T11:44:25+00:00", "seconds": 1114.2, "turns": 99, "tool_calls": 94, "tokens_in": 11151880, "tokens_out": 106569, "notional_usd": 3.16, "load": [2.77, 4.95], "delivered": true, "size_ok": true, "length_ok": true, "ready": false, "findings": 7},
+  {"task": "product-demo", "arm": "bare", "repeat": 2, "started": "2026-12-25T14:11:58+00:00", "seconds": 1040.8, "turns": 104, "tool_calls": 88, "tokens_in": 10827595, "tokens_out": 94054, "notional_usd": 3.14, "load": [2.39, 7.53], "delivered": true, "size_ok": true, "length_ok": true, "ready": false, "findings": 2},
+  {"task": "product-demo", "arm": "bare", "repeat": 3, "started": "2026-12-25T16:33:20+00:00", "seconds": 869.5, "turns": 98, "tool_calls": 97, "tokens_in": 12235068, "tokens_out": 86841, "notional_usd": 3.29, "load": [2.76, 4.68], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0},
+  {"task": "product-demo", "arm": "framx", "repeat": 1, "started": "2026-12-25T12:02:59+00:00", "seconds": 662.0, "turns": 53, "tool_calls": 52, "tokens_in": 5355674, "tokens_out": 75892, "notional_usd": 2.15, "load": [4.95, 1.95], "delivered": true, "size_ok": true, "length_ok": true, "ready": false, "findings": 3, "check_replies_not_ready": [13, 13]},
+  {"task": "product-demo", "arm": "framx", "repeat": 2, "started": "2026-12-25T13:58:39+00:00", "seconds": 798.4, "turns": 54, "tool_calls": 52, "tokens_in": 5284963, "tokens_out": 92894, "notional_usd": 2.35, "load": [1.88, 2.39], "delivered": true, "size_ok": true, "length_ok": true, "ready": false, "findings": 1, "check_replies_not_ready": [8, 8, 8]},
+  {"task": "product-demo", "arm": "framx", "repeat": 3, "started": "2026-12-25T16:18:33+00:00", "seconds": 886.4, "turns": 84, "tool_calls": 81, "tokens_in": 10238141, "tokens_out": 98864, "notional_usd": 3.23, "load": [1.2, 2.76], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0, "check_replies_not_ready": [4, 12, 12]},
+  {"task": "product-teaser", "arm": "bare", "repeat": 1, "started": "2026-12-25T18:09:48+00:00", "seconds": 866.2, "turns": 75, "tool_calls": 68, "tokens_in": 5714267, "tokens_out": 85468, "notional_usd": 2.14, "load": [2.11, 1.42], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0},
+  {"task": "product-teaser", "arm": "framx", "repeat": 1, "started": "2026-12-25T18:24:15+00:00", "seconds": 377.1, "turns": 37, "tool_calls": 36, "tokens_in": 2453951, "tokens_out": 39893, "notional_usd": 1.13, "load": [1.42, 2.19], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0, "check_replies_not_ready": []},
+  {"task": "sports-montage", "arm": "bare", "repeat": 1, "started": "2026-12-25T17:37:17+00:00", "seconds": 554.6, "turns": 78, "tool_calls": 77, "tokens_in": 6585999, "tokens_out": 60198, "notional_usd": 1.89, "load": [2.81, 4.56], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0},
+  {"task": "sports-montage", "arm": "framx", "repeat": 1, "started": "2026-12-25T17:46:32+00:00", "seconds": 688.8, "turns": 79, "tool_calls": 72, "tokens_in": 8109717, "tokens_out": 78656, "notional_usd": 2.44, "load": [4.56, 2.28], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0, "check_replies_not_ready": []},
+  {"task": "ted-linkedin", "arm": "bare", "repeat": 1, "started": "2026-12-25T12:42:42+00:00", "seconds": 552.3, "turns": 43, "tool_calls": 42, "tokens_in": 2383718, "tokens_out": 42026, "notional_usd": 1.04, "load": [2.2, 4.32], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0},
+  {"task": "ted-linkedin", "arm": "bare", "repeat": 2, "started": "2026-12-25T14:58:27+00:00", "seconds": 570.1, "turns": 41, "tool_calls": 40, "tokens_in": 2667866, "tokens_out": 51279, "notional_usd": 1.17, "load": [1.9, 5.16], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0},
+  {"task": "ted-linkedin", "arm": "bare", "repeat": 3, "started": "2026-12-25T17:19:43+00:00", "seconds": 690.4, "turns": 47, "tool_calls": 45, "tokens_in": 2594615, "tokens_out": 52020, "notional_usd": 1.19, "load": [2.13, 6.54], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0},
+  {"task": "ted-linkedin", "arm": "framx", "repeat": 1, "started": "2026-12-25T12:51:55+00:00", "seconds": 370.3, "turns": 35, "tool_calls": 34, "tokens_in": 2354433, "tokens_out": 33824, "notional_usd": 0.96, "load": [4.32, 2.83], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0, "check_replies_not_ready": []},
+  {"task": "ted-linkedin", "arm": "framx", "repeat": 2, "started": "2026-12-25T15:07:57+00:00", "seconds": 281.0, "turns": 21, "tool_calls": 20, "tokens_in": 644179, "tokens_out": 11980, "notional_usd": 0.41, "load": [5.16, 3.78], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0, "check_replies_not_ready": []},
+  {"task": "ted-linkedin", "arm": "framx", "repeat": 3, "started": "2026-12-25T17:31:14+00:00", "seconds": 363.2, "turns": 28, "tool_calls": 27, "tokens_in": 1613272, "tokens_out": 36961, "notional_usd": 0.91, "load": [6.54, 2.81], "delivered": true, "size_ok": true, "length_ok": true, "ready": true, "findings": 0, "check_replies_not_ready": []}
+ ]
+}

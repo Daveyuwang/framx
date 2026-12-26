@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -461,21 +462,66 @@ class TestAgentBench(unittest.TestCase):
         (old / "references").mkdir(parents=True)
         (old / "references/timelines.md").write_text("release reference")
         (old / "SKILL.md").write_text("---\nname: vidx\n---\n[timeline](references/timelines.md)")
-        for arm in ("framx", "v0.3.0", "bare"):
+        for arm in ("framx", "framx-gen", "v0.3.0", "bare"):
             run = self.out / arm
             run.mkdir()
-            with patch.dict(os.environ, FRAMX_BENCH_V030=str(self.out / "release")):
+            with patch.dict(os.environ, FRAMX_BENCH_V030=str(self.out / "release"), FRAMX_GEN_API_KEY="unused"):
                 cmd = bench.command(arm, "task", run, "brief")
+                env = bench.env_for(run, self.out / "tools", arm)
+            self.assertEqual("FRAMX_GEN_API_KEY" in env, arm == "framx-gen")
+            servers = json.loads(cmd[cmd.index("--mcp-config") + 1])["mcpServers"]
             if arm == "bare":
                 self.assertNotIn("--append-system-prompt", cmd)
-                self.assertFalse((run / "references").exists())
+                self.assertEqual(servers, {})
+                self.assertFalse((run / "skills").exists())
+                self.assertIsNone(shutil.which("framx", path=env["PATH"]))
                 continue
             prompt = cmd[cmd.index("--append-system-prompt") + 1]
-            links = re.findall(r"\]\((references/[^)]+)\)", prompt)
-            self.assertIn("references/timelines.md", links)
-            directory = old if arm == "v0.3.0" else bench.REPO / "plugins/claude-code/skills/framx"
-            for link in links:
-                self.assertEqual((run / link).read_bytes(), (directory / link).read_bytes())
+            name = "vidx" if arm == "v0.3.0" else "framx"
+            plugin = (self.out / "release" if arm == "v0.3.0" else bench.REPO) / "plugins/claude-code"
+            self.assertIn(f"](skills/{name}/references/timelines.md)", prompt)
+            if name == "framx":
+                self.assertIn("](skills/create-and-edit-video-with-framx/SKILL.md)", prompt)
+                self.assertIn("The request is brief", prompt)
+                cli = shutil.which(name, path=env["PATH"])
+                self.assertTrue(Path(cli).samefile(servers[name]["command"]))
+                self.assertTrue(Path(cli).samefile(bench.REPO / ".venv/bin/framx"))
+                tools = subprocess.run([name, "tools"], cwd=run, env=env, capture_output=True, text=True, check=True)
+                self.assertIn("edit_video", json.loads(tools.stdout)["listed"])
+            for page in (plugin / "skills").rglob("*.md"):
+                self.assertEqual((run / page.relative_to(plugin)).read_bytes(), page.read_bytes())
+
+    def test_preflight_needs_no_agent_or_material_and_rejects_a_contaminated_path(self):
+        result = self.cli("preflight")
+        self.assertIn("framx: preflight passed", result.stdout)
+        self.assertIn("bare: preflight passed", result.stdout)
+        self.assertEqual(list(self.out.iterdir()), [])
+        self.bench_home()
+        leaked = self.out / "tools/bin/framx"
+        leaked.write_text("#!/bin/sh\nexit 1\n")
+        leaked.chmod(0o755)
+        for arm in ("bare", "framx"):
+            result = self.cli("run", "--only", "kinetic-data", "--arms", arm, check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("benchmark PATH", result.stderr)
+        self.assertEqual(self.calls(), [])
+
+    def test_preflight_detects_a_stale_cli_or_missing_sibling_skill(self):
+        checkout = self.out / "checkout"
+        plugin = checkout / "plugins/claude-code"
+        shutil.copytree(bench.REPO / "plugins/claude-code", plugin)
+        (checkout / ".venv/bin").mkdir(parents=True)
+        (checkout / ".venv/bin/framx").symlink_to(bench.REPO / ".venv/bin/framx")
+        manifest = plugin / ".claude-plugin/plugin.json"
+        current = manifest.read_text()
+        with patch.object(bench, "REPO", checkout):
+            manifest.write_text('{"version":"0.0.0"}')
+            with self.assertRaisesRegex(SystemExit, "match plugin version"):
+                bench.preflight(self.out / "stale", self.out / "tools", "framx")
+            manifest.write_text(current)
+            (plugin / "skills/create-and-edit-video-with-framx/SKILL.md").unlink()
+            with self.assertRaisesRegex(SystemExit, "broken skill link"):
+                bench.preflight(self.out / "missing", self.out / "tools", "framx")
 
     def test_amounts_on_screen_and_the_savings_totals(self):
         self.assertEqual([round(t) for t in bench.TASKS["explainer-savings"]["totals"]], [398298, 184816])

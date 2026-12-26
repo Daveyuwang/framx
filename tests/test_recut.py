@@ -6,7 +6,7 @@ from pathlib import Path
 
 from mcp import Client
 
-from framx import delivery, headless, recut, render, review, server, timeline_checks
+from framx import capcheck, checks, delivery, headless, recut, render, review, server, timeline_checks
 from tests.helpers import IsolatedTestCase, make_video
 
 
@@ -21,6 +21,65 @@ class TestRecut(IsolatedTestCase):
                                                     {"start":2.1, "end":2.8, "text":"Listen"}],
                                          sidecars="srt", check="media")
         self.saved = review.record(self.out)
+
+    def test_check_uses_the_export_now_at_the_delivery_path_without_adopting_it(self):
+        # An agent copies a later export over a draft, then checks it before anyone opens Studio.
+        final = self.root / "Final.mp4"
+        headless.edit_video(final, video=self.original, mute=True, captions=False, check="media", sidecars="none",
+                            subtitles=[{"start": .2, "end": 2.8, "text": "A newer edition"}])
+        report = capcheck.check_video(final, use_cloud=False)
+        self.assertEqual(report["findings"], [])
+        self.assertIn("OCR matched 1 of 1", " ".join(report["measurements"]))
+        records = {render.record_path(p): render.record_path(p).read_bytes() for p in (self.out, final)}
+        copy = Path(shutil.copyfile(final, self.root / "For review.mp4"))
+        renamed = final.rename(self.root / "For delivery.mp4")
+        shutil.copyfile(renamed, self.out)
+        with self.assertRaisesRegex(ValueError, "Open the latest render"):
+            capcheck.check_video(self.out, use_cloud=False, expected_version=self.saved["mtime"])
+        for movie in (copy, renamed, self.out):
+            with self.subTest(movie=movie.name):
+                version = str(movie.stat().st_mtime_ns)
+                text = capcheck.check_text(movie, use_cloud=False)
+                self.assertEqual(text, checks.as_text(report))
+                self.assertEqual(checks.latest(render.record_path(movie), version), {**report, "version": version})
+                self.assertEqual(checks.rendered(movie)[:2], (str(movie.resolve()), version))
+                self.assertEqual(headless.prepare_edit(movie)["last_check"]["findings"], [])
+                self.assertFalse(render.rendered_here(movie))
+        self.assertFalse(render.record_path(copy).exists())
+        self.assertEqual({path: path.read_bytes() for path in records}, records)
+        review.reopen(copy)
+        self.assertEqual(checks.latest(render.record_path(copy), str(copy.stat().st_mtime_ns))["findings"], [])
+
+    def test_a_problem_on_a_copy_stays_with_the_copy(self):
+        import os
+
+        source, copy = self.root / "Titles.mp4", self.root / "Draft.mp4"
+        render.render_timeline({
+            "size": "360x360", "purpose": "LinkedIn post", "video": [{"color": "#203040", "duration": 2}],
+            "subtitles": [{"start": .3, "end": 1.7, "text": "Good afternoon"}],
+            "overlays": [{"text": "London", "start": .3, "end": 1.7, "position": [.5, .8]}]}, source)
+        shutil.copy2(source, copy)  # identical bytes and timestamp, different paths
+        for output in (source, copy):
+            self.assertIn("sits across the captions", capcheck.check_text(output, use_cloud=False))
+        self.assertIn("asked the user", checks.ask(copy, 1, "The position is intentional."))
+        self.assertFalse(checks.rendered(source)[3]["asked"])
+        self.assertFalse(render.rendered_here(copy))
+        review.reopen(copy)
+        _, _, purpose, report = checks.rendered(copy)
+        self.assertEqual(purpose, "LinkedIn post")
+        self.assertEqual(len(report["asked"]), 1)
+
+        # A filesystem can preserve a timestamp when replacing a copy with another export.
+        other = self.root / "For review.mp4"
+        shutil.copy2(source, other)
+        capcheck.check_text(other, use_cloud=False)
+        stamp = other.stat().st_mtime_ns
+        shutil.copyfile(self.out, other)
+        os.utime(other, ns=(stamp, stamp))
+        self.assertNotIn("last_check", headless.prepare_edit(other))
+        self.assertIsNone(checks.latest(render.record_path(other), str(stamp)))
+        with self.assertRaisesRegex(ValueError, "has not been checked"):
+            checks.ask(other, 1, "This should never reach the other edit.")
 
     def test_a_renamed_moved_or_copied_movie_continues_its_edit_without_rewriting_a_record(self):
         import shutil

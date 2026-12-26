@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.1 (2026-12-25)
+
+- **Checking a copy.** Copy or rename an export, even over a previous draft, and framx checks it against its own timeline. It used to skip some checks or say the file had changed outside framx. You can now see the report when you open the copy in Studio.
+- **Amounts in captions.** The check reads “$92K” and “92,000” as the same amount. A different digit still matters.
+- **Screen recordings.** When you zoom in on a control, framx is less likely to warn that you cut off a person in the app’s video player. It also recognises a row of numbered labels in the recording and leaves them out of the speech check.
+
 ## 0.11.0 (2026-12-25)
 
 - **Captions.** English captions break between phrases, such as after a comma or before “and” and “who”. They seldom part “the” from its noun or “we” from its verb now. In 600 sentences from real talks, interviews and commentary, 12% of the captions in a vertical video ended inside a phrase, down from 25%. In a wide video it was 3%, down from 17%. An edit that you saved earlier keeps its lines until you change its size or caption style.

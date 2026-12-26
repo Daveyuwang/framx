@@ -102,7 +102,23 @@ def cache_path(record: Path) -> Path:
     return storage.cache_dir() / "checks" / record.name
 
 
-def latest(record: Path, version: str) -> dict | None:
+def load_record(path: Path, version: int, *, video: Path | None = None) -> dict | None:
+    """The render at this path and time, or the exact export now occupying the path.
+    Checking a copy must not register it for overwriting or move any history or drafts."""
+    try:
+        rec = storage.read_json(path)
+        if isinstance(rec, dict) and rec.get("mtime") == version:
+            return rec
+    except (OSError, ValueError, TypeError):
+        pass
+    if video is not None:
+        from .render import moved_record
+        if (rec := moved_record(video)) and rec["mtime"] == version:
+            return rec
+    return None
+
+
+def latest(record: Path, version: str, *, rec: dict | None = None) -> dict | None:
     """The saved report of this version of a render, with the problems the user accepted applied."""
     try:
         result = json.loads(cache_path(record).read_text())
@@ -112,11 +128,20 @@ def latest(record: Path, version: str) -> dict | None:
             # Earlier reports carry the numbered track only in the CLI detail.
             if "track" not in issue and (track := _track(issue["detail"].partition(":")[0])):
                 issue["track"] = track
-        rec = json.loads(record.read_text())
+        # A copy may have no local edit record, and another export can keep its timestamp.
+        if checked := result.pop("checked_output", None):
+            rec = rec or load_record(record, int(version), video=Path(checked))
+            if not rec or rec.get("movie_hash") != result.pop("checked_hash", None):
+                return None
+        else:  # reports saved before 0.11.1 only describe the original path
+            rec = rec or json.loads(record.read_text())
+            if rec.get("renamed"):
+                return None
+        output = rec["output"] if str(rec.get("mtime")) == version else None
+        purpose = (rec.get("settings") or {}).get("purpose")
     except (OSError, ValueError, KeyError, TypeError):
         return None
-    return apply(result, rec["output"] if str(rec.get("mtime")) == version else None,
-                 (rec.get("settings") or {}).get("purpose"))
+    return apply(result, output, purpose)
 
 
 def save(video: Path, record: Path, result: dict):
@@ -230,15 +255,13 @@ def rendered(video) -> tuple[str, str, str | None, dict]:
     v = Path(video).expanduser().resolve()
     if not v.is_file():
         raise FileNotFoundError(f"{video}: no such file")
-    version, record = str(v.stat().st_mtime_ns), storage.record_path(v)
-    try:
-        rec = json.loads(record.read_text())
-    except (OSError, ValueError):
-        rec = None
-    if not isinstance(rec, dict) or str(rec.get("mtime")) != version:
+    mtime, record = v.stat().st_mtime_ns, storage.record_path(v)
+    rec = load_record(record, mtime, video=v)
+    if not rec:
         raise ValueError(f"{v.name} is not a render framx made, or it changed since without adopt: only problems in a "
                          "framx render can be accepted")
-    report = latest(record, version)
+    version = str(mtime)
+    report = latest(record, version, rec=rec)
     if report is None:
         raise ValueError(f"{v.name} has not been checked since this render: run check_video, whose report numbers "
                          "the problems")

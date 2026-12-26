@@ -466,7 +466,7 @@ def prepare_edit(video, *, mode="auto", query="", purpose=None, offset=0, limit=
             result["frame_times"] = delivery.samples(timeline.times(rec["timeline"]), meta["duration"], True)
         if rec.get("renamed"):
             result["renamed"] = True
-        elif checked := checks.latest(render.record_path(path), version):
+        if checked := checks.latest(render.record_path(path), version, rec=rec):
             result["last_check"] = {k: checked.get(k) for k in ("findings", "accepted", "notice")}
     else:
         from . import shot_sheet
