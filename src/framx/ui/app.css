@@ -1598,6 +1598,18 @@ button.quiet.guess { text-align: left; white-space: normal; height: auto; paddin
 .version-checks .hint { display: block; }
 .versions-done, .review-column, .review-issues { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .versions-done { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.review-pin { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; padding: 5px 8px;
+  font-size: 12px; color: var(--ink); background: var(--panel); border-bottom: 1px solid var(--line); }
+.review-pin textarea { flex-basis: 100%; max-height: 10dvh; }
+.review-conflict { color: var(--amber); }
+.review-pair { display: grid; grid-template-columns: repeat(2,minmax(0, 1fr)); gap: 10px; padding: 0 14px 16px; }
+.review-pair figure { display: grid; gap: 8px; margin: 0; text-align: center; font-size: 13px; }
+.review-pair img { width: 100%; height: min(70dvh, 760px); object-fit: contain; background: var(--stage); border-radius: var(--r); }
+@media (max-width: 560px) {
+  .review-pair img { height: min(48dvh, 350px); }
+  .review-pin { gap: 2px; padding: 4px 2px; }
+  .review-pin button.small { padding-inline: 4px; }
+}
 .review-column .field-row { flex-wrap: wrap; gap: 6px; }
 .review-reason { font-size: 13px; overflow-wrap: anywhere; }
 .review-pictures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(80px, 100%), 1fr)); gap: 6px; }

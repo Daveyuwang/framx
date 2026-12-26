@@ -32,7 +32,7 @@ UI_MODULES = """
     editor-assets editor-blur editor-clips editor-framing editor-inspector editor-layers editor-project editor-script editor-shell
     editor-stage stage-geometry stage-layers stage-media
     editor-timeline editor-utils editor-viewer follow-shots frame-notes framing handoff kept-draft live-layout memory motion-title
-    new-clip problems project-backup proposal quick-cut settings speech start storyboard subtitles timeline timeline-edit version-review versions video-prompts
+    new-clip problems project-backup proposal quick-cut review-pin settings speech start storyboard subtitles timeline timeline-edit version-review versions video-prompts
 """.split()
 ASSETS = {
     **{f"/{name}.js": "text/javascript; charset=utf-8" for name in UI_MODULES},

@@ -267,7 +267,7 @@ export function createProject(context, studio) {
 
   async function saveEdit(andCheck = false) {
     if (ui.busy || !dirty() || !studio.layers.validLayers()) return;
-    let offer = false;
+    let offer = false, returnToFrame;
     studio.stage.pause();
     studio.script.stopListening();
     ui.busy = andCheck ? tx("project.savingAndChecking") : tx("ui.rendering");
@@ -277,6 +277,7 @@ export function createProject(context, studio) {
       const body = buildSaveBody(server.clip, draft()), chosen = selection();
       const r = await api(`clips/${server.clipId}/save`, { ...body, version: server.clip.version, check: andCheck, eid: window.__framxEid || null });
       if (!shell.isConnected) return;
+      returnToFrame = studio.reviewPin.saved(r.state);
       server.clip = r.state;
       tellTabs({ saved: true });
       openDraft();
@@ -302,6 +303,7 @@ export function createProject(context, studio) {
       ui.busy = null;
       if (shell.isConnected) {
         studio.shell.drawAll();
+        returnToFrame?.();
         if (offer) showChanges();
         else if (andCheck) el.side.querySelector(".checks button")?.focus({ preventScroll: true });
       }

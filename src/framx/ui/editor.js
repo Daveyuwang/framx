@@ -24,6 +24,7 @@ import { createKeeper } from "./kept-draft.js";
 import { createLayout } from "./live-layout.js";
 import { createProposal, firstCutReview } from "./proposal.js";
 import { createStoryboard } from "./storyboard.js";
+import { createReviewPin } from "./review-pin.js";
 import { createVersionExport } from "./versions.js";
 
 export async function editor(kind, id, panel, isCurrent = () => true) {
@@ -436,6 +437,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     studio.assets.dispose();
     studio.stage.dispose();
     studio.tracks.cancel();
+    studio.reviewPin.dispose();
     versionExport.dispose();
     ui.noteDialog?.close();
     timelineSize.disconnect();
@@ -478,6 +480,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   studio.layers = createLayers(context, studio);
   studio.layout = createLayout(context, studio);
   studio.checks = createChecks(context, studio);
+  studio.reviewPin = createReviewPin(context, studio);
 
   // Initial load
   try {
@@ -533,7 +536,8 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     const start = window.__framxStart === null ? null : Number(window.__framxStart);
     window.__framxLaunch = window.__framxStart = null;
     const matched = /^(at|frame)-(\d+)-(\d+)$/.exec(panel);
-    if (matched) {
+    if (panel?.startsWith("review-")) studio.reviewPin.open(panel);
+    else if (matched) {
       const [, unit, value, version] = matched;
       const valid = unit === "at" || (server.clip.fps && +value < server.clip.frames);
       if (valid && version === server.clip.version && !server.clip.changed && !server.clip.replaced && !server.clip.outside?.length) {

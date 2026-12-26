@@ -14,7 +14,7 @@ export function createViewer(context, studio) {
     focusBtn.hidden = transport.hidden = !server.clip;
     if (server.clip) {
       if (!el.stage.contains(video)) {
-        el.stage.replaceChildren(stageNote, h("div", { class: "screen" }, video, savedChip));
+        el.stage.replaceChildren(h("div", {}, stageNote, studio.reviewPin.node), h("div", { class: "screen" }, video, savedChip));
         video.onclick = togglePlay;
         studio.stage.mount(video.parentElement);
       }

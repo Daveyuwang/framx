@@ -111,14 +111,16 @@ export function reviewVersions(result, opened) {
       elapsed.textContent = stamp(p.at);
       pictures.replaceChildren();
       previews.length = 0;
-      for (const row of rows) {
+      for (const [i, row] of rows.entries()) {
         if (row.stale) continue;
         const title = shape(row);
         const image = h("img", {src:frameURL(row, p.frame), alt:title, onerror:failed});
         const video = large && h("video", {playsinline:true, preload:"none", hidden:true, onerror:failed,
           src:`/api/clips/${row.id}/video?version=${row.version}`});
         if (video) previews.push({video, image, row});
-        pictures.append(h("a", {class:"review-still", href:`#/clip/${row.id}`,
+        const target = p.targets[i] || {kind:"frame",index:0};
+        const href = `#/clip/${row.id}/review-${p.frame}-${row.version}-${target.kind}-${target.index}`;
+        pictures.append(h("a", {class:"review-still", href,
           onclick:()=>node.closest("dialog")?.close(), "aria-label":tx("versions.openAt", title, stamp(p.at))},
           h("span", {}, image, video), title));
       }

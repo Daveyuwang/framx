@@ -238,6 +238,7 @@ export function createShell(context, studio) {
   function drawTop() {
     const loaded = !!server.clip;
     ui.noteDialog?.sync();
+    studio.reviewPin.sync();
     firstReview.refresh();
     const isDirtyNow = dirty();
     keeper.note();
