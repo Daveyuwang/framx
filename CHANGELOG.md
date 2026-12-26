@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0 (2026-12-25)
 
 - **Revising an edit.** In Studio, titles, pictures, written subtitles and effects on one shot follow it through trims and moves. Restore a missing item individually. When an agent continues from a saved movie, it can see the last Studio changes. A full timeline based on that movie stops before encoding if it would undo them.
 - **One correction across sizes.** `deliver-versions --sync-text` updates a title or written subtitle in several saved cuts. Each keeps its own framing, text placement and sound.
