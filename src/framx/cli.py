@@ -80,7 +80,9 @@ def _preview_times(group):
 
 
 def _edit_commands(sub):
-    versions = sub.add_parser("deliver-versions", help="reframe a video or saved edit at several sizes and verify the mix")
+    versions = sub.add_parser("deliver-versions", help="reframe a video or saved edit at several sizes and verify the mix",
+                              description="Compare the same output frames across sizes. Timed findings come first. "
+                                          "Repeat --at to choose the frames yourself.")
     versions.add_argument("video", help="video file or saved framx movie")
     versions.add_argument("directory", help="new delivery folder")
     versions.add_argument("--version", help="pin a version from prepare-edit, required for --layouts")

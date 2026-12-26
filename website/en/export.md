@@ -10,7 +10,11 @@ Each size is built again from the original footage. Shots follow their subject, 
 
 In Studio, save, then open **Inspector → Export → Video versions**. Pick the sizes, look at each one in **Check framing** and choose **Create versions**. To change the shape of the edit itself, use **Inspector → Format**.
 
-Look at faces, titles and captions in every size before you publish.
+Choose **Run full checks on this Mac** before exporting to add speech and framing checks.
+
+After export, choose a time to see the same frame in each size. **Compare sizes** opens larger pictures. **Play around this frame** shows the motion. A title or name plate is a suggestion for where to look. Reported problems appear under **Check results**.
+
+If a name plate covers a face in the vertical cut, click that picture and move the selected name plate. **Save and render** changes just that cut. Click **Compare frames** to see the original and the new position at the same instant. To continue in chat, use **Copy for agent** above the player.
 
 ## Correct a title in two sizes {#sync}
 

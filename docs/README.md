@@ -95,7 +95,14 @@ Save first. Then open **Inspector → Export → Video versions** and pick the s
 - **Auto** fills each frame and keeps people and titles in view. The other choices add a blurred background or bars, or always crop.
 - **Check framing** shows every size. Choose a shot and drag its crop or its titles where you want them.
 - **Limit per video (MB)** sets a hard limit for each file.
+- **Run full checks on this Mac** adds speech and framing checks. By default, framx decodes the files, compares the sound and checks written subtitles.
 - **Create versions** starts the export. You can leave the page and come back to it from **Library**.
+
+After export, choose a time to see that frame in every size. **Compare sizes** enlarges the pictures. Use **Play around this frame** to see the motion. Check results list every reported problem. A name plate, title or long subtitle is just a suggestion for where to look.
+
+If a name plate covers a face in the vertical cut, click that picture. Studio opens the vertical movie with the name plate selected. Move it, then **Save and render**. **Compare frames** shows the original export beside the new save at the same instant while this editor stays open. Only the vertical movie changes.
+
+To hand off the saved frame, use **Copy for agent** above the player. The message includes the file path, saved version and frame number. Resolve pending drafts first. If another edit has replaced the file, choose a fresh frame.
 
 To change the shape of the edit itself, use **Inspector → Format**.
 

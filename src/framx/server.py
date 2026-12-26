@@ -983,8 +983,8 @@ async def deliver_versions(video: str, directory: str, sizes: list[str], ctx: Co
                            layouts: dict | None = None, preview_times: list[float] | None = None,
                            sync_text: dict | None = None) -> CallToolResult:
     """Export 1–6 sizes like ["9:16","1:1"] to a new folder. Reopens saved layers. Auto can stack chart
-    columns. Pad and blur preserve every edge. Each movie gets frame, duration, mix and layout checks.
-    Use sidecars=none for movies only. preview_times selects 1–6 seconds, up to 20 cells total. dry_run
+    columns. Pad and blur preserve every edge. Compare sizes at review_points. check=full adds speech
+    and framing checks. sidecars=none for movies only. preview_times picks 1–6 times, up to 20 cells. dry_run
     previews without export. layouts={"9:16":{"video":{"0":{"focus":[0.6,0.5]}}}} requires version.
     sync_text={"old":"May","new":"June","versions":{"9:16":"/Phone.mp4"}} edits a unique title or
     written cue across sizes, keeping each saved layout. Omitted sizes use the master."""
