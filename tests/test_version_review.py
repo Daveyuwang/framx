@@ -1,9 +1,10 @@
 """One clock for all exported pictures. Suggestions never change the verdict."""
 import json
+import threading
 from pathlib import Path
 from unittest import TestCase, mock
 
-from framx import headless, versions
+from framx import headless, render, review, versions
 from tests.helpers import IsolatedTestCase, make_video
 
 
@@ -74,3 +75,18 @@ class TestReviewSheet(IsolatedTestCase):
             self.assertNotIn(secret, manifest)
         self.assertEqual(json.loads(manifest)["review_points"][0]["frame"], points[0]["frame"])
         self.assertIn("title", versions.summary(result, mcp=True))
+
+    def test_moving_only_a_plate_preserves_implicit_sound_and_caption_settings(self):
+        src = str(make_video(self.media_dir / "Speaker.mp4", duration=2))
+        out = self.root / "Phone.mp4"
+        request = {"video": [{"source": src, "in": 0, "out": 2, "mute": True}],
+                   "size": "360x640", "fps": 30, "captions": False,
+                   "audio": [{"source": src, "role": "voice"}],
+                   "overlays": [{"text": "Alex", "style": "lower-third", "position": "bottom-left", "start": 0, "end": 1.5}]}
+        render.render_timeline(request, out)
+        original = review.record(out)
+        body = {"clips": [{"i": 0}], "settings": {"size": "360x640", "captions": False, "caption_style": None, "length": None},
+                "audio": [{"i": 0, "fade_out": 0}], "overlays": [{"i": 0, "text": "Alex", "position": "bottom-right"}]}
+        review.save(str(out), body, threading.Lock())
+        original["request"]["overlays"][0]["position"] = "bottom-right"
+        self.assertEqual(original["request"], review.record(out)["request"])
