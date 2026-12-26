@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.0 (unreleased)
+
+- **Compare exported sizes.** In Studio, open **Inspector → Export → Compare sizes** to see the same frame across your exports and play the seconds around it. Timed findings come first. Name plates, brief titles and long subtitles help you choose what to watch. Studio shows the checks run on each file. The CLI and MCP return the same review times and reasons.
+- **Fix one size.** Click a picture to open that version at the exact frame with its shot or text selected. Move a label, save and compare the two frames, or copy the frame and version for an agent. Other sizes keep their edits. Studio warns you if the file has changed or has a pending draft.
+
 ## 0.13.0 (2026-12-26)
 
 - **Editable backups.** In Studio, open **Inspector → Export → framx backup** to keep a saved movie, its timeline, earlier versions and originals together. Choose **Restore backup…** on Home to continue in a new library. In the terminal, use `framx backup` and `framx restore`. You can also keep originals on a separate drive and check the matches before restoring.
