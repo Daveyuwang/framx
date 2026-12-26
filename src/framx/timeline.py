@@ -277,7 +277,7 @@ def _validate_alternative(alt, what: str, clip_index: int, fps: Fraction):
         camera_of(alt["camera"], what, fps)
     if alt.get("look") is not None:
         grade.look(alt["look"], what)
-    _picture_filters(alt, what)
+    picture_filters(alt, what)
     if alt.get("background") is not None:
         bg = alt["background"]
         if kind == "title":
@@ -865,7 +865,8 @@ def _mute_at(item, what):
     return union(spans, BLIP)
 
 
-def _picture_filters(item, what):
+def picture_filters(item, what):
+    """Validate a shot or picture layer and build its playback filter, including any editable region."""
     filters = item.get("filters")
     if filters is not None and not isinstance(filters, str):
         raise ValueError(f"{what}: filters must be an ffmpeg video filter string")
@@ -1229,7 +1230,7 @@ def normalize(tl: dict) -> dict:
         cam = c.get("camera")  # a camera's window fills the frame: the timeline's fit and focus are not for it
         out = {"fit": picture_fit(c.get("fit") or (None if cam is not None else tl.get("fit")) or "crop"),
                "focus": c.get("focus") or (None if cam is not None else tl.get("focus")) or "auto",
-               "zoom": c.get("zoom"), "look": c.get("look"), "filters": _picture_filters(c, what),
+               "zoom": c.get("zoom"), "look": c.get("look"), "filters": picture_filters(c, what),
                "gain": 0.0, "mute": True}
         if "caption_safe" in c and type(c["caption_safe"]) is not bool and c["caption_safe"] != "lower_third":
             raise ValueError(f'{what}: caption_safe must be true, false or "lower_third".')
@@ -1794,7 +1795,7 @@ def normalize(tl: dict) -> dict:
                 raise ValueError(f'{what}: blend: give "normal", "multiply", "screen" or "add"')
             if o.get("stabilize"):
                 raise ValueError(f"{what}: stabilize works on clips of the video track.")
-            filters = _picture_filters(o, what)
+            filters = picture_filters(o, what)
             path = o["box"] if isinstance(o.get("box"), dict) else None
             if path is not None and (set(path) - {"from", "to", "ease", "during"} or "from" not in path or "to" not in path):
                 raise ValueError(f'{what}: a moving box is {{"from": [x, y, width, height], "to": [x, y, width, height]}}, '

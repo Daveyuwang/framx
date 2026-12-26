@@ -830,7 +830,8 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
             tl.pop("story", None)
         else:
             tl["story"] = timeline._validate_timeline_story(raw_outline)
-    if "caption_style" in st:
+    # Keep omitted settings implicit when Studio sends unchanged defaults.
+    if "caption_style" in st and (st["caption_style"] or "caption_style" in req):
         tl["caption_style"] = st["caption_style"] or None
     for field in ("fit", "focus"):  # a change here is meant for the whole video: it replaces the clips' own
         prev = ("follow" if before.get("reframe") == "follow" else before.get("focus")) if field == "focus" else before.get(field)
@@ -864,7 +865,8 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
             c["in"], c["out"] = s, e
         if card:
             card["duration"] = left
-    tl["length"] = length if simple else None
+    if "length" in req or (simple and length is not None):
+        tl["length"] = length if simple else None
     _moves(rec, tl, origins)
     _splits(rec, tl, origins)
     if body.get("audio") is not None:
@@ -901,7 +903,7 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
             pinned = base.get("pin") is not None
             keys = ("in", "fade_in", "fade_out", "gain", "under") if pinned else ("start", "in", "end", "fade_in", "fade_out", "gain", "under")
             for key in keys:  # the page sends each level as it plays: one the user left alone stays as the edit has it, also open
-                if a.get(key) is not None and not (key in ("gain", "under") and a[key] == was.get(key)):
+                if a.get(key) is not None and not (key in ("gain", "under", "fade_in", "fade_out") and a[key] == was.get(key)):
                     base[key] = float(a[key])
             if a.get("under") not in (None, was.get("under")):
                 base.pop("gain", None)  # a new level under the voices replaces the track's own gain

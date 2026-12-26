@@ -405,13 +405,15 @@ class TestVersions(IsolatedTestCase):
     def test_private_comparison_of_final_movies_with_no_sidecars(self):
         args = [sys.executable, "-m", "framx", "deliver-versions", str(self.out), str(self.dir),
                 "--size", "180x320", "--size", "240x240", "--json", "--sidecars", "none",
-                "--sheet", "auto", "--at", "1.2"]
+                "--sheet", "auto", "--at", "1.2", "--at", "0", "--at", "1.2"]
         r = subprocess.run(args, capture_output=True, text=True, check=True, env={**os.environ, "TMPDIR": str(self.root)})
         result = json.loads(r.stdout)
         path = Path(result["sheet"])
         self.assertTrue(path.read_bytes().startswith(b"\xff\xd8"))
         self.assertFalse(path.is_relative_to(self.dir.resolve()))
-        self.assertEqual(result["preview_times"], [1.2])
+        self.assertEqual(result["preview_times"], [1.2, 0, 1.2])
+        self.assertEqual([p["at"] for p in result["review_points"]], [1.2, 0, 1.2])
+        self.assertEqual([p["reason"] for p in result["review_points"]], ["requested"] * 3)
         self.assertEqual(len(result["versions"]), 2)
         self.assertEqual(len(list(self.dir.iterdir())), 2)
 
@@ -481,6 +483,13 @@ class TestVersions(IsolatedTestCase):
                 self.assertEqual([b.type for b in r.content], ["text", "image"])
                 self.assertEqual(r.structured_content["versions"][0]["mix"], "pass")
                 self.assertIn("240x300.mp4", r.content[0].text)
+                self.assertIn("(sample)", r.content[0].text)
                 row = r.structured_content["versions"][0]
                 self.assertLessEqual(row["bytes"], row["file_limit"]["max_bytes"])
-        asyncio.run(main())
+                return r.structured_content["review_points"]
+        points = asyncio.run(main())
+        cli = subprocess.run([sys.executable, "-m", "framx", "deliver-versions", str(self.out),
+                              str(self.root / "CLI"), "--size", "240x300", "--fit", "pad",
+                              "--max-bytes", "1000000", "--version", self.version, "--json"],
+                             check=True, text=True, capture_output=True)
+        self.assertEqual(json.loads(cli.stdout)["review_points"], points)

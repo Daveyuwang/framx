@@ -264,7 +264,7 @@ class TestAppHTTP(IsolatedTestCase):
         cid = runs.uid(out)
         url = f"/api/clips/{cid}/versions"
         body = {"version": str(out.stat().st_mtime_ns), "sizes": ["9:16"], "fit": "pad"}
-        for bad in [{"version": ""}, {"version": "stale"}, {"fit": "invalid"}, {"sizes": ["garbage"]}]:
+        for bad in [{"version": ""}, {"version": "stale"}, {"check": "bad"}, {"fit": "invalid"}, {"sizes": ["garbage"]}]:
             with self.assertRaises(urllib.error.HTTPError):
                 self.post_json(url, {**body, **bad})
         entered = threading.Event()
@@ -287,6 +287,49 @@ class TestAppHTTP(IsolatedTestCase):
                     self.post_json(url, request)
             self.post_json(url, {"cancel": created["id"]})
             self.assertTrue(ended.wait(timeout=3))
+
+    def test_reopen_cli_delivery_and_only_serve_the_saved_frame(self):
+        from framx import app_control, versions
+        src = make_video(self.media_dir / "talk.mp4", duration=1)
+        out = self.root / "cut.mp4"
+        render.render_timeline({"captions": False, "video": [{"source": str(src)}]}, out)
+        url = f"/api/clips/{runs.uid(out)}/versions"
+        panel = f"clip/{runs.uid(out)}/export"
+        self.assertEqual(app_control.route(panel), "/" + panel)
+        other = app.App()
+        versions.deliver_versions(out, self.root / "Private", ["180x320"], sidecars="none")
+        self.assertIsNone(self.get_json(url)[1]["job"])
+        self.assertEqual(app_control.inspect_page(other, panel)["versions"], [])
+        versions.deliver_versions(out, self.root / "Public", ["180x320"])
+        saved = self.get_json(url)[1]["job"]["result"]
+        self.assertTrue(saved["review_points"])
+        row = saved["versions"][0]
+        self.assertFalse(row.get("stale"))
+        info = app_control.inspect_page(other, panel)
+        self.assertEqual(info["versions"][0]["version"], row["version"])
+        self.assertEqual(info["versions"][0]["check"], "media")
+        self.assertEqual(info["review_points"][0]["frame"], saved["review_points"][0]["frame"])
+        frame = f"/api/clips/{row['id']}/thumb?frame={row['frames']-1}"
+        exact = frame + "&version=" + row["version"]
+
+        def read(path):
+            req = urllib.request.Request(self.base + path, headers=self.headers)
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.read()
+
+        self.assertTrue(read(exact).startswith(b"\xff\xd8"))
+        for bad in (frame, frame + "&version=wrong", exact.replace(f"frame={row['frames']-1}", "frame=-1")):
+            with self.assertRaises(urllib.error.HTTPError):
+                read(bad)
+        Path(row["output"]).touch()
+        self.assertTrue(self.get_json(url)[1]["job"]["result"]["versions"][0]["stale"])
+        info = app_control.inspect_page(other, panel)
+        self.assertTrue(info["versions"][0]["stale"])
+        self.assertEqual(info["review_points"], [])
+        out.touch()
+        self.assertTrue(app_control.inspect_page(other, panel)["stale"])
+        with self.assertRaises(urllib.error.HTTPError):
+            read(exact)
 
     def test_a_chosen_sound_is_described(self):
         bed = make_music(self.media_dir / "Bed.wav", duration=2)

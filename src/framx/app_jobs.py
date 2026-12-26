@@ -1,9 +1,10 @@
 """Local app jobs. Let another tab reattach or stop exactly the work it displayed."""
 from concurrent.futures import CancelledError
 from pathlib import Path
+import re
 import threading
 
-from . import delivery, edit, file_size, headless, media, passages, phrasing, runs, versions
+from . import delivery, edit, file_size, headless, media, passages, phrasing, runs, storage, version_review, versions
 from .jobs import JobManager, TERMINAL
 
 
@@ -74,6 +75,30 @@ class LocalJobs:
 
 
 class VersionJobs(LocalJobs):
+    def state(self, cid, cancel=None):
+        data = super().state(cid, cancel)
+        job = data["job"]
+        if not job and cancel is None and re.fullmatch(r"[0-9a-f]{10}", cid):
+            try:
+                saved = storage.read_json(storage.cache_dir() / "deliveries" / f"{cid}.json")
+                if saved and runs.uid(saved["source"]) == cid:
+                    job = {"version": saved["version"], "status": "completed", "result": saved}
+            except (OSError, ValueError, KeyError, TypeError):
+                return data
+        if job and job.get("result"):
+            result = job["result"]
+            rows = []
+            for row in result["versions"]:
+                path = Path(row["output"])
+                try:
+                    stale = delivery.version(path) != row["version"]
+                except OSError:
+                    stale = True
+                rows.append({**row, "id": runs.uid(path), "stale": stale})
+            points = version_review.current_points(rows, result.get("review_points"))
+            job = {**job, "result": {**result, "versions": rows, "review_points": points}}
+        return {"job": job}
+
     def start(self, output, body):
         src = Path(output)
         sizes, fit = body.get("sizes"), body.get("fit", "auto")
@@ -84,6 +109,9 @@ class VersionJobs(LocalJobs):
             raise ValueError("Choose output shapes.")
         if len(set(sizes)) != len(sizes) or fit not in ("crop", "pad", "blur", "auto"):
             raise ValueError("Choose distinct shapes and a framing option.")
+        check = body.get("check", "auto")
+        if check not in ("auto", "full"):
+            raise ValueError("Choose automatic or full checks.")
         layouts = versions._layouts(body.get("layouts"), versions._sizes(sizes))
         max_bytes = file_size.validate(body.get("max_bytes"))
 
@@ -95,14 +123,11 @@ class VersionJobs(LocalJobs):
             while folder.exists() or folder.is_symlink():
                 i += 1
                 folder = src.parent / f"{name} {i}"
-            result = versions.deliver_versions(src, folder, sizes, version=version, fit=fit, layouts=layouts,
-                                               by="user", max_bytes=max_bytes, report=report, cancel=cancel)
-            for row in result["versions"]:
-                row["id"] = runs.uid(row["output"])
-            return result
+            return versions.deliver_versions(src, folder, sizes, version=version, fit=fit, layouts=layouts,
+                                             by="user", check=check, max_bytes=max_bytes, report=report, cancel=cancel)
 
         return self._start(src, "deliver_versions", "Checking the saved edit",
-                           {"version": version, "sizes": sizes, "fit": fit, "layouts": layouts, "max_bytes": max_bytes}, produce)
+                           {"version": version, "sizes": sizes, "fit": fit, "layouts": layouts, "check": check, "max_bytes": max_bytes}, produce)
 
 
 class TranscriptJobs(LocalJobs):

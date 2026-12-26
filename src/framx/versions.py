@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from . import auto_frame, delivery, drafts, edit, film, framing, headless, media, origin, render, review, revision, sound, subtitle_tracks, timeline
+from . import auto_frame, delivery, drafts, edit, film, framing, headless, media, origin, render, review, revision, runs, sound, storage, subtitle_tracks, timeline, version_review
 
 PROTECT_MIX = {"version": 1, "preserve": [{"track": "mix"}]}
 
@@ -43,7 +43,7 @@ def _layouts(layouts, sizes):
 
 
 def _row(result):
-    row = {k: result[k] for k in ("output", "size", "frames", "duration", "captions", "speech_captions", "status", "notes",
+    row = {k: result[k] for k in ("output", "size", "frames", "fps", "duration", "captions", "speech_captions", "status", "notes",
                                    "version", "srt", "subtitle_tracks", "reused", "open", "file_limit", "same_audio_packets", "audio_sha256",
                                    "same_srt") if k in result}
     if "media" in result:
@@ -56,14 +56,14 @@ def _row(result):
     return row
 
 
-def _sheet(rows, cancel, times=None):
+def _sheet(rows, cancel, times):
     cells = []
     for r in rows:
         w, h = r["size"]
         delivery.version(Path(r["output"]), r["version"])
-        for at in times or [r["duration"] * fraction for fraction in (.15, .5, .87)]:
+        for at in times:
             cells.append((r["output"], at, f"{w}x{h}  {at:.2f} s"))
-    return media.grid(cells, cols=len(times) if times else 3, cancel=cancel, row_height=320)
+    return media.grid(cells, cols=len(times), cancel=cancel, row_height=320)
 
 
 def _manifest(result):
@@ -76,7 +76,8 @@ def _manifest(result):
         if r.get("srt"):
             entry["subtitles"] = Path(r["srt"]).name
         rows.append(entry)
-    return {"status": result["status"], "fit": result["fit"], "versions": rows}
+    points = [{k: p[k] for k in ("at", "frame", "reason")} for p in result.get("review_points", [])]
+    return {"status": result["status"], "fit": result["fit"], "versions": rows, "review_points": points}
 
 
 def _write_manifest(result):
@@ -261,6 +262,7 @@ def deliver_versions(video, directory, sizes, *, version=None, fit="auto", dry_r
 def _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, report, sidecars, preview, load_reference, variants):
     root = Path(result["directory"])
     rows = result["versions"]
+    plans = []
     result["status"] = "ready" if check == "full" else "decoded"
     # These requests vary only in framing. Measure the original soundtrack
     # once for the set. A native edit continues to use its verified mix.
@@ -276,6 +278,7 @@ def _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, repo
             # An independently saved composition can have its own written lines.
             checks = ("subtitles" if saved["timeline"].get("subtitles") else "media") if check == "auto" else check
             made = delivery.render_edit(request, out, previous=(path, saved), rules=rules, guard=guard,
+                                        on_plan=lambda n, _: plans.append((request, n)),
                                         source_mix=source_mix, load_reference=load_reference if path == src else None,
                                         max_bytes=result.get("max_bytes"), check=checks, sidecars=sidecars, cancel=cancel, by=by, report=progress)
             rows.append(_row(made))
@@ -293,14 +296,19 @@ def _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, repo
         media.check_cancel(cancel)
         try:
             report(.96, "Comparing output frames")
+            points, reports = version_review.moments(rows, plans[:len(rows)], result.get("preview_times"))
+            result["review_points"] = points
+            if reports:
+                result["finding_points"] = reports
+            times = [p["at"] for p in points]
             if sidecars == "all":
-                sheet = _sheet(rows, cancel, result.get("preview_times"))
+                sheet = _sheet(rows, cancel, times)
                 link = root / "Comparison.jpg"
                 with link.open("xb") as f:
                     f.write(sheet)
                 result["sheet"] = str(link)
             elif preview:
-                preview(_sheet(rows, cancel, result.get("preview_times")))
+                preview(_sheet(rows, cancel, times))
         except (ValueError, OSError, RuntimeError, subprocess.SubprocessError) as exc:
             result["notes"].append(f"Comparison sheet unavailable. {exc}")
             if result["status"] != "partial":
@@ -312,6 +320,10 @@ def _produce(result, renderings, src, rec, sizes, guard, check, by, cancel, repo
             result["notes"].append(f"Could not write the delivery list. {exc}")
             if result["status"] != "partial":
                 result["status"] = "needs_review"
+        # Keep only the most recent set for this master in the local render cache.
+        # Never import paths or editing targets from a portable Delivery.json.
+        with suppress(OSError):
+            storage.write_json(storage.cache_dir() / "deliveries" / f"{runs.uid(src)}.json", result, compact=True)
     report(1, "Finished")
     return result
 
@@ -321,6 +333,8 @@ def summary(result, *, mcp=False):
     if result.get("preview_times"):
         label = "Draft frames" if result["status"] == "planned" else "Comparison times"
         lines.append(label + " in seconds " + ", ".join(f"{t:g}" for t in result["preview_times"]))
+    elif points := result.get("review_points"):
+        lines.append("Compare " + ", ".join(f"{p['at']:.3f} s ({p['reason'].replace('_', ' ')})" for p in points))
     for r in result["versions"]:
         mix = f", audio {r['mix']}" if r.get("mix") else ""
         size = f", {r['bytes']:,} bytes" if "bytes" in r else ""
@@ -330,7 +344,9 @@ def summary(result, *, mcp=False):
             lines.append(delivery.chat_link(r["srt"]) if mcp else r["srt"])
         if evidence := delivery.continuity_text(r):
             lines.append(evidence)
-        if r.get("check", {}).get("scope") in ("subtitles", "sound"):
+        if scope := r.get("check", {}).get("scope"):
+            lines.append(f"Check scope: {scope}.")
+        if scope in ("subtitles", "sound"):
             lines.append(r["check"]["notice"])
         for finding in r.get("check", {}).get("findings") or []:
             if finding.get("detail") not in r["notes"]:

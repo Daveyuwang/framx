@@ -1,14 +1,15 @@
 // Export jobs live on the local server. Reattach after reloading the editor.
 import { tx } from "./i18n.js";
 import { RATIO, api, h, icon, toast } from "./api.js";
+import { reviewVersions } from "./version-review.js";
 import { checkFraming } from "./framing.js";
 
 const RATIOS = ["9:16", "4:5", "1:1", "16:9"];
 
-export function createVersionExport() {
+export function createVersionExport(pause) {
   const node = h("div", { class: "version-export" });
   let clip, pending, message, job, timer, epoch = 0, blocked = "";
-  let selected = new Set(), fit = "auto", layouts = {}, dialog, limit = "";
+  let selected = new Set(), fit = "auto", layouts = {}, dialog, limit = "", full = false;
 
   function dispose() {
     epoch++;
@@ -29,6 +30,7 @@ export function createVersionExport() {
       if (job?.status === "working") {
         selected = new Set(job.sizes);
         fit = job.fit;
+        full = job.check === "full";
         limit = job.max_bytes ? String(job.max_bytes / 1e6) : "";
         layouts = job.version === clip.version
           ? Object.fromEntries(Object.entries(job.layouts || {}).map(([s, x]) => [RATIO[s] || s, x])) : {};
@@ -77,7 +79,7 @@ export function createVersionExport() {
       onclick: () => {
         if (!cap.reportValidity()) return;
         const size = cap.value ? { max_bytes:Math.floor(cap.valueAsNumber * 1e6) } : {};
-        sync({ version: clip.version, sizes: [...selected], fit, layouts:chosenLayouts(), ...size });
+        sync({ version: clip.version, sizes: [...selected], fit, check:full ? "full" : "auto", layouts:chosenLayouts(), ...size });
       } }, tx("versions.createVersions"));
     const custom = h("p", {class:"hint"});
     function summary() {
@@ -87,6 +89,7 @@ export function createVersionExport() {
     }
     summary();
     const check = h("button", {type:"button", disabled: !!blocked || !selected.size, onclick: () => {
+      pause();
       const saved = clip;
       dialog = checkFraming({clip:saved, ratios:[...selected], fit, layouts,
         isCurrent:()=>!blocked && clip.id === saved.id && clip.version === saved.version,
@@ -104,31 +107,26 @@ export function createVersionExport() {
     const mode = h("select", { "aria-label": tx("versions.versionFraming"), disabled: !!blocked, onchange: e => {fit = e.target.value;} },
       [["auto", tx("versions.autoKeepsPeople")], ["blur", tx("versions.fitOverABlurredBackground")], ["pad", tx("ui.fitWithPadding")], ["crop", tx("versions.cropToFill")]]
         .map(([key, label]) => h("option", { value: key, selected: fit === key }, label)));
-    const children = [heading, note, shapes, mode, limitRow, custom, h("div",{class:"version-actions"}, check, start)];
+    const checks = h("label", {class:"version-checks"},
+      h("input", {type:"checkbox", checked:full, disabled:!!blocked, onchange:e=>{full=e.target.checked;}}),
+      h("span", {}, tx("versions.fullOption"), h("span", {class:"hint"}, tx("versions.fullHint"))));
+    const children = [heading];
     if (error) children.push(error);
     if (last?.versions?.length) {
       if (last.status === "partial") {
         const rest = last.pending.map(s => RATIO[s] || s).join(", ");
         children.push(h("p", { class:"hint", role:"status" }, tx("versions.stillToExport") + rest));
-      } else if (last.status === "needs_review") {
+      } else if (last.status === "needs_review" &&
+          (last.notes?.length || last.versions.some(row=>!row.stale && row.status === "needs_review"))) {
         children.push(h("p", { class:"hint", role:"status" }, tx("versions.someVersionsNeedReviewOpenThem")));
       }
-      children.push(h("div", { class: "versions-done" },
-        last.versions.map(r => {
-          const size = r.size.join("x");
-          const mix = r.mix === "pass" ? tx("versions.mixMatched") : r.mix === "fail" ? tx("versions.mixChanged") : tx("versions.mixUnverified");
-          return h("a", { class: "version-result", href: `#/clip/${r.id}`, "aria-label": tx("versions.open") + size + tx("versions.version") },
-            h("img", { src: `/api/clips/${r.id}/thumb?t=${(r.duration / 2).toFixed(2)}&v=${r.version}`, alt: "" }),
-            h("span", {}, h("b", {}, RATIO[size] || size),
-              r.bytes ? h("span", { class:"file-bytes num", title:r.bytes.toLocaleString()+tx("versions.bytes") },
-                r.bytes < 10000 ? Math.ceil(r.bytes / 1000) + " KB" : (r.bytes / 1e6).toFixed(2) + " MB") : null,
-              h("span", { class: "meta" }, size.replace("x"," × ") + " / " + mix + (r.status === "needs_review" ? tx("versions.review") : ""))), icon("right"));
-        }),
-        h("p", { class: "hint" }, tx("versions.openEachCutToCheckFraming")),
-        ...(last.notes || []).map(s => h("p", { class: "hint" }, s)),
-        h("button", { class: "quiet small", onclick: () => api("reveal", {path:last.versions[0].output})
-          .catch(e=>toast(e.message,true)) }, icon("folder"), tx("versions.showVersionsInFinder"))));
+      const done = reviewVersions(last, current=>{ pause(); dialog=current; });
+      done.append(...(last.notes || []).map(s => h("p", { class:"hint", lang:"en" }, s)),
+        h("button", {class:"quiet small", onclick:()=>api("reveal", {path:last.versions[0].output})
+          .catch(e=>toast(e.message,true))}, icon("folder"), tx("versions.showVersionsInFinder")));
+      children.push(done);
     }
+    children.push(note, shapes, mode, limitRow, checks, custom, h("div",{class:"version-actions"}, check, start));
     node.replaceChildren(...children);
     if (cancel) (node.querySelector(".version-result") || start).focus({preventScroll:true});
   }
@@ -146,6 +144,7 @@ export function createVersionExport() {
       job = message = null;
       selected = new Set();
       limit = "";
+      full = false;
       fit = "auto";
       sync();
     }

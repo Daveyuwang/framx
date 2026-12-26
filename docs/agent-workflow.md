@@ -344,6 +344,12 @@ framx builds each size from the original footage, compares its sound with your m
 - **Sizes** are `9:16`, `1:1`, `4:5`, `16:9` or your own, such as `720x1280`. Use up to six.
 - `--fit pad` adds bars, `blur` a soft background and `crop` always fills.
 
+Read the sheet by column. Each column shows the same instant in every size. Timed findings come first. Name plates, titles and longer written lines help you spot overlaps even when a check passes. Use `--check full` to add local speech and framing checks. To choose your own times, repeat `--at` on the final export.
+
+In JSON, `review_points` gives the time in seconds, zero-based output frame and reason for each column. Each point’s `targets` follows the order of `versions`. `finding_points` links timed reports to their row and finding, both counted from zero. Read each version’s `check.findings` for the complete list, including reports without times. Use the affected movie’s own `version` and `frame` with [frame notes](#mark-the-exact-frame) before revising just that movie.
+
+To reopen the latest comparison in Studio, run `framx app --page clip/ID/export` with the saved master’s library ID. Add `--inspect --json` to read the review times, sizes and check scopes without opening the browser.
+
 Look at the framing before you export, and change it where needed. Here the first shot follows a point of your choice in 9:16, and the first title moves to the top.
 
 ```sh
