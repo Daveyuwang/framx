@@ -3,6 +3,7 @@ frame shows."""
 import functools
 import json
 import os
+from pathlib import Path
 import subprocess
 import tempfile
 import time
@@ -172,6 +173,27 @@ class TestPicture(SmoothCase):
         upright = self.recording("upright.mp4", encoder=("-vf", "transpose", "-c:v", "libx264", "-crf", 8, "-pix_fmt", "yuv420p"))
         levels = self.frames({"size": f"{H}x{W}", **self.shot(source=upright)}).mean((1, 2))
         self.assertLess(abs(np.diff(levels)).max(), 1)
+
+    def test_a_black_or_clipped_interpolation_is_refused(self):
+        if not HELPER:
+            self.skipTest("This Mac has no Swift compiler.")
+        # The processor sometimes reports success with only 0 and 65535 in the luma plane.
+        # Exercise the same check on known pictures without waiting for it to fail again.
+        probe = self.root / "levels.swift"
+        probe.write_text("""
+import Foundation
+func picture(_ a: UInt8, _ b: UInt8) -> Data {
+    Data([0, a, 0, b, 0, a, 0, b, 0, 128, 0, 128])
+}
+let first = picture(76, 170), next = picture(82, 160), good = picture(81, 163)
+guard plausibleLevels([good], between: first, and: next),
+      plausibleLevels([picture(16, 16)], between: picture(16, 16), and: picture(16, 16)) else { exit(1) }
+for bad in [picture(0, 0), picture(0, 255), picture(6, 23)] {
+    if plausibleLevels([good, bad], between: first, and: next) { exit(2) }
+}
+exit(0)
+""" + Path(media.__file__).with_name("between.swift").read_text())
+        subprocess.run(["swift", "-suppress-warnings", str(probe)], check=True)
 
     def test_apple_draws_them_where_it_can(self):
         if not HELPER:

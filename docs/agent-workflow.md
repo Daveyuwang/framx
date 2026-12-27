@@ -155,7 +155,7 @@ A box is left, top, width and height, as fractions of the frame. In MCP both go 
 framx edit-video slow.mp4 --video jump.mp4 --speed 0.5 --smooth
 ```
 
-`--smooth` draws the pictures that slow motion lacks, so movement does not look like steps. It uses Apple’s frame rate conversion on macOS 15.4 and later, and FFmpeg otherwise. Watch fast movement, because these pictures are estimates. Footage with enough frames plays as recorded.
+`--smooth` draws the pictures that slow motion lacks, so movement does not look like steps. It uses Apple’s frame rate conversion on macOS 15.4 and later, and FFmpeg otherwise. If a generated picture has no sampled brightness levels in the range of its two neighbors, framx redraws the shot with FFmpeg. Watch fast movement, because these pictures are estimates. Footage with enough frames plays as recorded.
 
 `--retime-to 6` sets the length instead of the speed.
 

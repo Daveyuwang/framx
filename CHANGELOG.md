@@ -6,6 +6,7 @@
 - **Bilingual subtitles.** Long lines in the bilingual layout now fit inside the picture. The SRT keeps the words and line breaks you wrote.
 - **Keyboard timing.** In Studio, ten one-second steps now reach ten seconds even at 23.976, 29.97 or 59.94 fps. Repeated frame steps in Quick cut also keep their place. Both players show the last frame you asked for even when you press the keys faster than the video can decode.
 - **Split screens.** You can split the background of a split screen in Studio and save it with the labels still attached to their panels.
+- **Slow motion on Mac.** If the system draws a black or clipped frame between two normally exposed pictures, framx can now catch it and redraw the shot with FFmpeg. Older cached slow motion is regenerated on the next render.
 
 ## 0.14.0 (2026-12-26)
 
