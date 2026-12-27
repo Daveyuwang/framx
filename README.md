@@ -47,7 +47,7 @@ To try it without an agent, run `framx app` and choose **Edit sample**.
 
 ## How it works
 
-- **The movie stays editable.** framx keeps the edit on your Mac. Hand the MP4 to a new chat next week, and its shots, titles and sound open as separate tracks. Keep the original footage where it is.
+- **The movie stays editable.** When your agent makes a movie with framx, the edit stays on your Mac. Hand the MP4 to a new chat next week, and its shots, titles and sound open as separate tracks. Keep the original footage where it is.
 - **A small change stays small.** framx copies the pictures and sound you did not touch whenever it can, and lists what changed.
 - **The finished file is checked.** framx looks for missing frames in every export, and for cut-off words, distortion and long silences in edits with speech or music. It reads subtitles you supply back from the picture.
 - **You can take over.** `framx app` opens the same edit in Studio. Drag a title, trim a shot, or press **M** to mark the spot your agent should fix.
@@ -66,6 +66,6 @@ To try it without an agent, run `framx app` and choose **Edit sample**.
 | [Edit in chat](https://github.com/Daveyuwang/framx/blob/main/docs/agent-workflow.md) | Find the request and the command for each kind of edit |
 | [Edit in Studio](https://github.com/Daveyuwang/framx/blob/main/docs/README.md) | Trim, place, compare and export by hand |
 | [Tools](https://github.com/Daveyuwang/framx/blob/main/docs/tools.md) and [timelines](https://github.com/Daveyuwang/framx/blob/main/docs/timelines.md) | Look up a command, an MCP tool or a timeline field |
-| [Evidence](https://github.com/Daveyuwang/framx/blob/main/docs/evidence.md) | See what has been measured, including where Codex alone did better |
+| [Evidence](https://github.com/Daveyuwang/framx/blob/main/docs/evidence.md) | See what has been measured, including where an agent alone did as well or better |
 
 [Apache 2.0](https://github.com/Daveyuwang/framx/blob/main/LICENSE)

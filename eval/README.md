@@ -4,7 +4,9 @@
 
 ## Real three-turn comparisons
 
-[Codex with framx, ffmpeg-skill and no video skill](results/0.9.3/agents/README.md) is the latest comparison. **Codex alone did better than framx 0.9.3 and the skill**: it delivered 36 of 36 turns against 35 for each, and a median conversation took 135 seconds against 173 with framx. Later versions have not been compared in full. The page reports delivery and blind preferences separately, including the pairs that still need human playback. It also covers installation, first calls and three creation tasks with video-shotcraft. Run `python -m eval.replay_agents` offline to check the counts and recompute the results.
+[Codex with framx, ffmpeg-skill and no video skill](results/0.9.3/agents/README.md) is the largest comparison. **Codex alone did better than framx 0.9.3 and the skill**: it delivered 36 of 36 turns against 35 for each, and a median conversation took 135 seconds against 173 with framx. Later versions have not been compared in full. The page reports delivery and blind preferences separately, including the pairs that still need human playback. It also covers installation, first calls and three creation tasks with video-shotcraft. Run `python -m eval.replay_agents` offline to check the counts and recompute the results.
+
+[Continuing after a person's cut](results/0.14.0/README.md) asks whether an agent's next version brings back what a person cut out. In a pilot of three videos in Claude Code with Opus 5.6, both sides kept 18 of 18 cuts, and framx 0.14.0 was no faster at the median.
 
 [Codex alone and with framx](codex_rounds/README.md) compares delivery quality, elapsed time and reported token use across an initial request, a revision and a new conversation. The user prompts never name the editor. Replay the published measurements locally or inspect the [evaluation rules](codex_rounds/protocol.md).
 

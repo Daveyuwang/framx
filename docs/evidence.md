@@ -2,7 +2,7 @@
 
 [Project home](../README.md) | [Run the evaluations](../eval/README.md) | [Edit in chat](agent-workflow.md)
 
-**framx has not been shown to beat Codex alone.** What it adds is an edit you can open again.
+**framx has not been shown to beat a coding agent on its own.** What it adds is an edit you can open again, as long as the agent makes the movie with framx.
 
 ## In Codex
 
@@ -35,6 +35,18 @@ Eight requests, 18 runs on each side, with Claude Code 2.1.311 and Sonnet 5.5 on
 **The saving was larger before.** With 0.4.0 the same requests took 10.2 minutes against 16.9 and half the input tokens. Blind reviewers then preferred framx in 4 pairs and Claude Code alone in 2, and could not decide on 12. The 0.11.0 runner left the CLI off the command search path and broke a link to the editing guide. In 10 of the 18 framx runs the shell could not find `framx`. The MCP tools were available. The figures include those attempts. We have not repeated the comparison with the [corrected setup](../eval/README.md#editing-with-an-agent). [The 0.4.0 benchmark][agent-bench], [exports][visual-edits]
 
 **What the check did.** It held back 8 of the 18 framx movies. Five passed after changes. The other three were demos of an app, where it took a speaker inside the app's player for the subject of the shot. That false alarm is fixed in the code after 0.11.0.
+
+## After a cut by hand
+
+[Three videos, 12 agent turns on each side](../eval/results/0.14.0/README.md), with Claude Code 2.1.358 and Opus 5.6 on 26 December 2026. Between the turns, a script played the person and cut words out of the movie. The question was whether the agent's next version would bring them back.
+
+| | Claude Code alone | With framx 0.14.0 |
+| --- | ---: | ---: |
+| Cuts by hand still in place | 18 of 18 | 18 of 18 |
+| Four turns for one video, median | 17.4 min | 20.5 min |
+| Pairs that a blind model reviewer preferred, of 3 | 2 | 1 |
+
+**No difference found.** With only the MP4, the agent matched it to the original recording and found the cuts. In two of the three videos the framx side made its movies with FFmpeg, so there was no saved edit to continue. The third used framx throughout and took 6.7 minutes against 11.0. This is a pilot of three videos, and it supports no claim for either side.
 
 ## Older results
 

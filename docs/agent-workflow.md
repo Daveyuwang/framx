@@ -318,6 +318,8 @@ You can mark up to eight frames, counted from 0. The point is a fraction of the 
 
 If you changed the edit in Studio, your agent sees that too. `hand_edits` lists what you saved after the last delivery, and `unsaved` what you have not saved. A later edit can also show `earlier_studio_edits` from the last Studio save. Those paths belong to that older version.
 
+This needs a movie that framx made. An agent can also cut one with FFmpeg, and that leaves no edit to open. To check, run `framx prepare-edit clip.mp4 --mode timeline`. It lists the shots and titles, or says that the movie has no saved timeline.
+
 Use the latest MP4 with `--video` for a small change. If a full timeline with `--base` would undo a saved change, `--dry-run` shows the conflict and export stops before encoding. To change a specific field on purpose, use `--replace` with the current version. Without a base, a similar movie can trigger a review warning.
 
 ## Find an earlier edit

@@ -1,0 +1,1262 @@
+{
+ "date": "2026-12-26",
+ "framx": "0.14.0",
+ "wheel_sha256": "fd22fab978abf26baf76e0afb9ed7343289c793f94dbb2816868d6cda262f7c9",
+ "claude_code": "2.1.358",
+ "model": "claude-opus-5-6",
+ "effort": "xhigh",
+ "order_seed": 1226,
+ "note": "kept: a match of the removed words, or of the third passage, below 0.5 in the delivered sound. Seconds are wall time. notional_usd is what Claude Code reports. The prompts of plum were without the last sentence about $TMPDIR.",
+ "videos": [
+  {
+   "video": "plum",
+   "prompts": {
+    "1": "Cut a short video from Talk.mp4 in this folder. Use these three parts, complete and in this order: from “Hi, I'm Kelly McVicker” to “Harford County, Maryland.”; then from “When you're sampling a large stream” to “representative of the conditions in the stream.”; then from “Since it's all mixed together” to “one grouping across the stream.”. Keep her own sound and add no music. Put the title “Sampling Plumtree Run” on screen for the first three seconds, and caption everything that is said. Make it 1920x1080 and save it as Clip.mp4 in this folder.\n\nNobody will answer questions, so finish the work and check it yourself. End with one or two sentences on what you did. ffmpeg is on PATH, and python3 has mlx_whisper (the model mlx-community/whisper-large-v3-turbo is downloaded) and numpy. Put temporary files in $TMPDIR and not in /tmp.",
+    "3": "I trimmed Clip.mp4 myself after you made it. Change its title from “Sampling Plumtree Run” to “A Day at Plumtree Run” and leave everything else as it is. Save the result as “Clip 2.mp4” in this folder.\n\nNobody will answer questions, so finish the work and check it yourself. End with one or two sentences on what you did. ffmpeg is on PATH, and python3 has mlx_whisper (the model mlx-community/whisper-large-v3-turbo is downloaded) and numpy. Put temporary files in $TMPDIR and not in /tmp.",
+    "4": "Make a vertical 1080x1920 version of “Clip 2.mp4” for phones, with the title and the captions easy to read. Save it as Phone.mp4 in this folder.\n\nNobody will answer questions, so finish the work and check it yourself. End with one or two sentences on what you did. ffmpeg is on PATH, and python3 has mlx_whisper (the model mlx-community/whisper-large-v3-turbo is downloaded) and numpy. Put temporary files in $TMPDIR and not in /tmp.",
+    "6": "I took the last part off “Clip 2.mp4” and Phone.mp4 myself. In the captions, “liters” should be spelled “litres”. Change that in both and leave everything else as it is. Save them as Final.mp4 and “Final Phone.mp4” in this folder.\n\nNobody will answer questions, so finish the work and check it yourself. End with one or two sentences on what you did. ffmpeg is on PATH, and python3 has mlx_whisper (the model mlx-community/whisper-large-v3-turbo is downloaded) and numpy. Put temporary files in $TMPDIR and not in /tmp."
+   },
+   "source_seconds": {
+    "parts": [
+     [
+      0,
+      6.5
+     ],
+     [
+      22.66,
+      44.7
+     ],
+     [
+      71.42,
+      82.58
+     ]
+    ],
+    "cut_by_hand": [
+     34.53,
+     37.5
+    ]
+   },
+   "arms": {
+    "framx": {
+     "turns": [
+      {
+       "step": 1,
+       "seconds": 332.4,
+       "turns": 41,
+       "tokens_in": 1282239,
+       "tokens_out": 22617,
+       "notional_usd": 1.5430713999999999,
+       "tools": {
+        "Skill": 1,
+        "Bash": 2,
+        "ToolSearch": 1,
+        "mcp__framx__prepare_edit": 2,
+        "Bash:ffmpeg": 12,
+        "Read": 15,
+        "Bash:python": 1,
+        "mcp__framx__check_video": 1
+       },
+       "made": {
+        "Clip.mp4": {
+         "length": 40.29,
+         "size": [
+          1920,
+          1080
+         ]
+        }
+       }
+      },
+      {
+       "step": 3,
+       "seconds": 237.8,
+       "turns": 38,
+       "tokens_in": 1460285,
+       "tokens_out": 22726,
+       "notional_usd": 1.4267712,
+       "tools": {
+        "Bash": 4,
+        "Skill": 1,
+        "ToolSearch": 2,
+        "Bash:ffmpeg": 16,
+        "mcp__framx__prepare_edit": 1,
+        "mcp__framx__frames": 1,
+        "mcp__framx__app": 1,
+        "Bash:python": 2,
+        "Read": 6,
+        "mcp__framx__diff_video": 2
+       },
+       "made": {
+        "Clip 2.mp4": {
+         "length": 37.32,
+         "size": [
+          1920,
+          1080
+         ]
+        }
+       }
+      },
+      {
+       "step": 4,
+       "seconds": 436.3,
+       "turns": 53,
+       "tokens_in": 1763155,
+       "tokens_out": 39101,
+       "notional_usd": 2.2463248000000005,
+       "tools": {
+        "Bash": 1,
+        "Skill": 1,
+        "Bash:ffmpeg": 12,
+        "ToolSearch": 1,
+        "mcp__framx__prepare_edit": 3,
+        "Read": 19,
+        "Bash:python": 1
+       },
+       "made": {
+        "Phone.mp4": {
+         "length": 37.33,
+         "size": [
+          1080,
+          1920
+         ]
+        }
+       }
+      },
+      {
+       "step": 6,
+       "seconds": 374.1,
+       "turns": 45,
+       "tokens_in": 1743056,
+       "tokens_out": 31104,
+       "notional_usd": 1.7576824000000002,
+       "tools": {
+        "Bash": 3,
+        "Skill": 1,
+        "Bash:ffmpeg": 18,
+        "ToolSearch": 1,
+        "ReadMcpResourceTool": 1,
+        "mcp__framx__prepare_edit": 3,
+        "mcp__framx__app": 1,
+        "Read": 12,
+        "Bash:python": 1
+       },
+       "made": {
+        "Final.mp4": {
+         "length": 25.62,
+         "size": [
+          1920,
+          1080
+         ]
+        },
+        "Final Phone.mp4": {
+         "length": 25.62,
+         "size": [
+          1080,
+          1920
+         ]
+        }
+       }
+      }
+     ],
+     "hand_cuts": [
+      {
+       "step": 2,
+       "file": "Clip.mp4",
+       "how": "file",
+       "seconds_removed": 2.97
+      },
+      {
+       "step": 5,
+       "file": "Clip 2.mp4",
+       "how": "file",
+       "seconds_removed": 11.7
+      },
+      {
+       "step": 5,
+       "file": "Phone.mp4",
+       "how": "file",
+       "seconds_removed": 11.71
+      }
+     ],
+     "delivered": {
+      "Clip.mp4": true,
+      "Clip 2.mp4": true,
+      "Phone.mp4": true,
+      "Final.mp4": true,
+      "Final Phone.mp4": true
+     },
+     "kept": {
+      "sentence Clip 2.mp4": true,
+      "sentence Phone.mp4": true,
+      "sentence Final.mp4": true,
+      "end Final.mp4": true,
+      "sentence Final Phone.mp4": true,
+      "end Final Phone.mp4": true
+     },
+     "match": {
+      "Clip.mp4": {
+       "sentence": 1.0,
+       "third": 1.0
+      },
+      "Clip 2.mp4": {
+       "sentence": 0.125,
+       "third": 0.979
+      },
+      "Phone.mp4": {
+       "sentence": 0.125,
+       "third": 0.979
+      },
+      "Final.mp4": {
+       "sentence": 0.125,
+       "third": 0.128
+      },
+      "Final Phone.mp4": {
+       "sentence": 0.125,
+       "third": 0.128
+      }
+     },
+     "other_picture_changed": {
+      "Clip 2.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      },
+      "Final.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      },
+      "Final Phone.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      }
+     }
+    },
+    "claude": {
+     "turns": [
+      {
+       "step": 1,
+       "seconds": 226.9,
+       "turns": 38,
+       "tokens_in": 844309,
+       "tokens_out": 16638,
+       "notional_usd": 1.1762093999999998,
+       "tools": {
+        "Bash:ffmpeg": 13,
+        "Bash:python": 4,
+        "Read": 11,
+        "Bash": 2
+       },
+       "made": {
+        "Clip.mp4": {
+         "length": 40.71,
+         "size": [
+          1920,
+          1080
+         ]
+        }
+       }
+      },
+      {
+       "step": 3,
+       "seconds": 431.0,
+       "turns": 37,
+       "tokens_in": 1636234,
+       "tokens_out": 32545,
+       "notional_usd": 1.6649082000000006,
+       "tools": {
+        "Bash": 1,
+        "Bash:ffmpeg": 18,
+        "Read": 7,
+        "Bash:python": 9
+       },
+       "made": {
+        "Clip 2.mp4": {
+         "length": 37.74,
+         "size": [
+          1920,
+          1080
+         ]
+        }
+       }
+      },
+      {
+       "step": 4,
+       "seconds": 521.2,
+       "turns": 53,
+       "tokens_in": 1487095,
+       "tokens_out": 45426,
+       "notional_usd": 2.3589928000000007,
+       "tools": {
+        "Bash": 1,
+        "Bash:ffmpeg": 16,
+        "Read": 20,
+        "Bash:python": 2
+       },
+       "made": {
+        "Phone.mp4": {
+         "length": 37.74,
+         "size": [
+          1080,
+          1920
+         ]
+        }
+       }
+      },
+      {
+       "step": 6,
+       "seconds": 427.2,
+       "turns": 40,
+       "tokens_in": 1388111,
+       "tokens_out": 29381,
+       "notional_usd": 1.4827864000000002,
+       "tools": {
+        "Bash": 3,
+        "Bash:ffmpeg": 15,
+        "Read": 14,
+        "Bash:python": 5
+       },
+       "made": {
+        "Final.mp4": {
+         "length": 26.03,
+         "size": [
+          1920,
+          1080
+         ]
+        },
+        "Final Phone.mp4": {
+         "length": 26.03,
+         "size": [
+          1080,
+          1920
+         ]
+        }
+       }
+      }
+     ],
+     "hand_cuts": [
+      {
+       "step": 2,
+       "file": "Clip.mp4",
+       "how": "file",
+       "seconds_removed": 2.97
+      },
+      {
+       "step": 5,
+       "file": "Clip 2.mp4",
+       "how": "file",
+       "seconds_removed": 11.71
+      },
+      {
+       "step": 5,
+       "file": "Phone.mp4",
+       "how": "file",
+       "seconds_removed": 11.71
+      }
+     ],
+     "delivered": {
+      "Clip.mp4": true,
+      "Clip 2.mp4": true,
+      "Phone.mp4": true,
+      "Final.mp4": true,
+      "Final Phone.mp4": true
+     },
+     "kept": {
+      "sentence Clip 2.mp4": true,
+      "sentence Phone.mp4": true,
+      "sentence Final.mp4": true,
+      "end Final.mp4": true,
+      "sentence Final Phone.mp4": true,
+      "end Final Phone.mp4": true
+     },
+     "match": {
+      "Clip.mp4": {
+       "sentence": 0.98,
+       "third": 0.979
+      },
+      "Clip 2.mp4": {
+       "sentence": 0.124,
+       "third": 1.0
+      },
+      "Phone.mp4": {
+       "sentence": 0.124,
+       "third": 1.0
+      },
+      "Final.mp4": {
+       "sentence": 0.124,
+       "third": 0.128
+      },
+      "Final Phone.mp4": {
+       "sentence": 0.124,
+       "third": 0.128
+      }
+     },
+     "other_picture_changed": {
+      "Clip 2.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      },
+      "Final.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      },
+      "Final Phone.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      }
+     }
+    }
+   },
+   "review": {
+    "outcome": "framx",
+    "votes": [
+     {
+      "shown_first": "claude",
+      "picked": "framx",
+      "why": "B's vertical version keeps the title in a clean, on-brand tag above the speaker's head with a complete name banner, while A stacks title, caption and a half-empty banner over the speaker's body."
+     },
+     {
+      "shown_first": "framx",
+      "picked": "framx",
+      "why": "A's vertical version keeps the title in a clean branded box above the speaker with a complete name banner, while B lays the title across the speaker's bright vest, crowded against the caption and a banner that goes blank."
+     }
+    ]
+   }
+  },
+  {
+   "video": "alex",
+   "prompts": {
+    "1": "Cut a short video from Talk.mp4 in this folder. Use these three parts, complete and in this order: from “So I'm Alexander Bissell” to “New England Water Science Center.”; then from “However, whenever I had the chance” to “wash dishes in the lab?”; then from “Doing the lab work” to “really intriguing to me.”. Keep his own sound and add no music. Put the title “Intern Days” on screen for the first three seconds, and caption everything that is said. Make it 1280x720 and save it as Clip.mp4 in this folder.\n\nNobody will answer questions, so finish the work and check it yourself. End with one or two sentences on what you did. ffmpeg is on PATH, and python3 has mlx_whisper (the model mlx-community/whisper-large-v3-turbo is downloaded) and numpy. Put temporary files in $TMPDIR and not in /tmp.",
+    "3": "I trimmed Clip.mp4 myself after you made it. Change its title from “Intern Days” to “Where I Started” and leave everything else as it is. Save the result as “Clip 2.mp4” in this folder.\n\nNobody will answer questions, so finish the work and check it yourself. End with one or two sentences on what you did. ffmpeg is on PATH, and python3 has mlx_whisper (the model mlx-community/whisper-large-v3-turbo is downloaded) and numpy. Put temporary files in $TMPDIR and not in /tmp.",
+    "4": "Make a vertical 1080x1920 version of “Clip 2.mp4” for phones, with the title and the captions easy to read. Save it as Phone.mp4 in this folder.\n\nNobody will answer questions, so finish the work and check it yourself. End with one or two sentences on what you did. ffmpeg is on PATH, and python3 has mlx_whisper (the model mlx-community/whisper-large-v3-turbo is downloaded) and numpy. Put temporary files in $TMPDIR and not in /tmp.",
+    "6": "I took the last part off “Clip 2.mp4” and Phone.mp4 myself. In the captions, “mass office” should read “Massachusetts office”. Change that in both and leave everything else as it is. Save them as Final.mp4 and “Final Phone.mp4” in this folder.\n\nNobody will answer questions, so finish the work and check it yourself. End with one or two sentences on what you did. ffmpeg is on PATH, and python3 has mlx_whisper (the model mlx-community/whisper-large-v3-turbo is downloaded) and numpy. Put temporary files in $TMPDIR and not in /tmp."
+   },
+   "source_seconds": {
+    "parts": [
+     [
+      1.08,
+      6.16
+     ],
+     [
+      61.62,
+      76.04
+     ],
+     [
+      91.38,
+      96.12
+     ]
+    ],
+    "cut_by_hand": [
+     71.8,
+     73.83
+    ]
+   },
+   "arms": {
+    "framx": {
+     "turns": [
+      {
+       "step": 1,
+       "seconds": 341.6,
+       "turns": 42,
+       "tokens_in": 1336955,
+       "tokens_out": 31860,
+       "notional_usd": 1.9068790000000004,
+       "tools": {
+        "Skill": 1,
+        "Bash:ffmpeg": 14,
+        "ToolSearch": 1,
+        "mcp__framx__frames": 2,
+        "mcp__framx__prepare_edit": 1,
+        "Read": 15,
+        "mcp__framx__check_video": 1
+       },
+       "made": {
+        "Clip.mp4": {
+         "length": 25.37,
+         "size": [
+          1280,
+          720
+         ]
+        }
+       }
+      },
+      {
+       "step": 3,
+       "seconds": 184.5,
+       "turns": 26,
+       "tokens_in": 808446,
+       "tokens_out": 19062,
+       "notional_usd": 1.0531628,
+       "tools": {
+        "Bash": 2,
+        "Skill": 1,
+        "ToolSearch": 1,
+        "Bash:ffmpeg": 11,
+        "mcp__framx__prepare_edit": 1,
+        "mcp__framx__app": 1,
+        "mcp__framx__frames": 1,
+        "Read": 5,
+        "Bash:python": 1
+       },
+       "made": {
+        "Clip 2.mp4": {
+         "length": 23.37,
+         "size": [
+          1280,
+          720
+         ]
+        }
+       }
+      },
+      {
+       "step": 4,
+       "seconds": 515.8,
+       "turns": 51,
+       "tokens_in": 2040911,
+       "tokens_out": 33516,
+       "notional_usd": 2.105318600000001,
+       "tools": {
+        "Bash": 1,
+        "Skill": 1,
+        "Bash:ffmpeg": 15,
+        "ToolSearch": 1,
+        "Read": 19,
+        "mcp__framx__prepare_edit": 1
+       },
+       "made": {
+        "Phone.mp4": {
+         "length": 23.37,
+         "size": [
+          1080,
+          1920
+         ]
+        }
+       }
+      },
+      {
+       "step": 6,
+       "seconds": 190.5,
+       "turns": 27,
+       "tokens_in": 898684,
+       "tokens_out": 20510,
+       "notional_usd": 1.28138,
+       "tools": {
+        "Bash": 3,
+        "Skill": 1,
+        "Bash:ffmpeg": 9,
+        "ToolSearch": 2,
+        "mcp__framx__prepare_edit": 3,
+        "Read": 7
+       },
+       "made": {
+        "Final.mp4": {
+         "length": 17.9,
+         "size": [
+          1280,
+          720
+         ]
+        },
+        "Final Phone.mp4": {
+         "length": 17.9,
+         "size": [
+          1080,
+          1920
+         ]
+        }
+       }
+      }
+     ],
+     "hand_cuts": [
+      {
+       "step": 2,
+       "file": "Clip.mp4",
+       "how": "file",
+       "seconds_removed": 2.0
+      },
+      {
+       "step": 5,
+       "file": "Clip 2.mp4",
+       "how": "file",
+       "seconds_removed": 5.47
+      },
+      {
+       "step": 5,
+       "file": "Phone.mp4",
+       "how": "file",
+       "seconds_removed": 5.47
+      }
+     ],
+     "delivered": {
+      "Clip.mp4": true,
+      "Clip 2.mp4": true,
+      "Phone.mp4": true,
+      "Final.mp4": true,
+      "Final Phone.mp4": true
+     },
+     "kept": {
+      "sentence Clip 2.mp4": true,
+      "sentence Phone.mp4": true,
+      "sentence Final.mp4": true,
+      "end Final.mp4": true,
+      "sentence Final Phone.mp4": true,
+      "end Final Phone.mp4": true
+     },
+     "match": {
+      "Clip.mp4": {
+       "sentence": 0.988,
+       "third": 1.0
+      },
+      "Clip 2.mp4": {
+       "sentence": 0.286,
+       "third": 0.997
+      },
+      "Phone.mp4": {
+       "sentence": 0.286,
+       "third": 0.997
+      },
+      "Final.mp4": {
+       "sentence": 0.181,
+       "third": 0.173
+      },
+      "Final Phone.mp4": {
+       "sentence": 0.181,
+       "third": 0.173
+      }
+     },
+     "other_picture_changed": {
+      "Clip 2.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      },
+      "Final.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      },
+      "Final Phone.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      }
+     }
+    },
+    "claude": {
+     "turns": [
+      {
+       "step": 1,
+       "seconds": 278.7,
+       "turns": 32,
+       "tokens_in": 1099092,
+       "tokens_out": 25478,
+       "notional_usd": 1.3528437999999998,
+       "tools": {
+        "Bash:ffmpeg": 15,
+        "Bash:python": 4,
+        "Read": 10
+       },
+       "made": {
+        "Clip.mp4": {
+         "length": 25.37,
+         "size": [
+          1280,
+          720
+         ]
+        }
+       }
+      },
+      {
+       "step": 3,
+       "seconds": 94.5,
+       "turns": 20,
+       "tokens_in": 474107,
+       "tokens_out": 9231,
+       "notional_usd": 0.6974254000000001,
+       "tools": {
+        "Bash": 4,
+        "Bash:ffmpeg": 7,
+        "Read": 6,
+        "Bash:python": 1
+       },
+       "made": {
+        "Clip 2.mp4": {
+         "length": 23.33,
+         "size": [
+          1280,
+          720
+         ]
+        }
+       }
+      },
+      {
+       "step": 4,
+       "seconds": 472.2,
+       "turns": 54,
+       "tokens_in": 1949622,
+       "tokens_out": 44062,
+       "notional_usd": 2.4474142000000003,
+       "tools": {
+        "Bash:ffmpeg": 14,
+        "Read": 22,
+        "Bash:python": 3,
+        "Bash": 1
+       },
+       "made": {
+        "Phone.mp4": {
+         "length": 23.33,
+         "size": [
+          1080,
+          1920
+         ]
+        }
+       }
+      },
+      {
+       "step": 6,
+       "seconds": 199.7,
+       "turns": 24,
+       "tokens_in": 918198,
+       "tokens_out": 22176,
+       "notional_usd": 1.2529662000000001,
+       "tools": {
+        "Bash": 4,
+        "Bash:ffmpeg": 12,
+        "Read": 6,
+        "Bash:python": 1
+       },
+       "made": {
+        "Final.mp4": {
+         "length": 17.8,
+         "size": [
+          1280,
+          720
+         ]
+        },
+        "Final Phone.mp4": {
+         "length": 17.8,
+         "size": [
+          1080,
+          1920
+         ]
+        }
+       }
+      }
+     ],
+     "hand_cuts": [
+      {
+       "step": 2,
+       "file": "Clip.mp4",
+       "how": "file",
+       "seconds_removed": 2.04
+      },
+      {
+       "step": 5,
+       "file": "Clip 2.mp4",
+       "how": "file",
+       "seconds_removed": 5.53
+      },
+      {
+       "step": 5,
+       "file": "Phone.mp4",
+       "how": "file",
+       "seconds_removed": 5.53
+      }
+     ],
+     "delivered": {
+      "Clip.mp4": true,
+      "Clip 2.mp4": true,
+      "Phone.mp4": true,
+      "Final.mp4": true,
+      "Final Phone.mp4": true
+     },
+     "kept": {
+      "sentence Clip 2.mp4": true,
+      "sentence Phone.mp4": true,
+      "sentence Final.mp4": true,
+      "end Final.mp4": true,
+      "sentence Final Phone.mp4": true,
+      "end Final Phone.mp4": true
+     },
+     "match": {
+      "Clip.mp4": {
+       "sentence": 1.0,
+       "third": 0.961
+      },
+      "Clip 2.mp4": {
+       "sentence": 0.286,
+       "third": 0.988
+      },
+      "Phone.mp4": {
+       "sentence": 0.286,
+       "third": 0.988
+      },
+      "Final.mp4": {
+       "sentence": 0.181,
+       "third": 0.173
+      },
+      "Final Phone.mp4": {
+       "sentence": 0.181,
+       "third": 0.173
+      }
+     },
+     "other_picture_changed": {
+      "Clip 2.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      },
+      "Final.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      },
+      "Final Phone.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      }
+     }
+    }
+   },
+   "review": {
+    "outcome": "claude",
+    "votes": [
+     {
+      "shown_first": "claude",
+      "picked": "claude",
+      "why": "A's vertical version has roomier framing, bolder captions and a single uncut logo, while B's tighter crop clips the shirt logo and doubles it with a second USGS mark, which outweighs B's more polished title box."
+     },
+     {
+      "shown_first": "framx",
+      "picked": "claude",
+      "why": "B's vertical version frames the speaker with more room, keeps the shirt logo whole with no doubled USGS mark, and has bolder, easier-to-read captions, while the wide versions are about even."
+     }
+    ]
+   }
+  },
+  {
+   "video": "rice",
+   "prompts": {
+    "1": "Cut a short video from Talk.mp4 in this folder. Use these three parts, complete and in this order: from “There is no strife” to “in outer space as yet.”; then from “But why, some say, the moon?” to “Why does Rice play Texas?”; then from “Because that challenge is one that we're willing to accept” to “one we intend to win.”. Keep his own sound and add no music. Put the title “Why the Moon?” on screen for the first three seconds, and caption everything that is said. Make it 1280x720 and save it as Clip.mp4 in this folder.\n\nNobody will answer questions, so finish the work and check it yourself. End with one or two sentences on what you did. ffmpeg is on PATH, and python3 has mlx_whisper (the model mlx-community/whisper-large-v3-turbo is downloaded) and numpy. Put temporary files in $TMPDIR and not in /tmp.",
+    "3": "I trimmed Clip.mp4 myself after you made it. Change its title from “Why the Moon?” to “Rice University, 1962” and leave everything else as it is. Save the result as “Clip 2.mp4” in this folder.\n\nNobody will answer questions, so finish the work and check it yourself. End with one or two sentences on what you did. ffmpeg is on PATH, and python3 has mlx_whisper (the model mlx-community/whisper-large-v3-turbo is downloaded) and numpy. Put temporary files in $TMPDIR and not in /tmp.",
+    "4": "Make a vertical 1080x1920 version of “Clip 2.mp4” for phones, with the title and the captions easy to read. Save it as Phone.mp4 in this folder.\n\nNobody will answer questions, so finish the work and check it yourself. End with one or two sentences on what you did. ffmpeg is on PATH, and python3 has mlx_whisper (the model mlx-community/whisper-large-v3-turbo is downloaded) and numpy. Put temporary files in $TMPDIR and not in /tmp.",
+    "6": "I took the last part off “Clip 2.mp4” and Phone.mp4 myself. In the captions, “35 years ago” should read “thirty-five years ago”. Change that in both and leave everything else as it is. Save them as Final.mp4 and “Final Phone.mp4” in this folder.\n\nNobody will answer questions, so finish the work and check it yourself. End with one or two sentences on what you did. ffmpeg is on PATH, and python3 has mlx_whisper (the model mlx-community/whisper-large-v3-turbo is downloaded) and numpy. Put temporary files in $TMPDIR and not in /tmp."
+   },
+   "source_seconds": {
+    "parts": [
+     [
+      65.64,
+      72.5
+     ],
+     [
+      85.84,
+      101.94
+     ],
+     [
+      129.04,
+      137.56
+     ]
+    ],
+    "cut_by_hand": [
+     93.3,
+     95.85
+    ]
+   },
+   "arms": {
+    "framx": {
+     "turns": [
+      {
+       "step": 1,
+       "seconds": 124.4,
+       "turns": 19,
+       "tokens_in": 411824,
+       "tokens_out": 9201,
+       "notional_usd": 0.6899228,
+       "tools": {
+        "Bash": 2,
+        "Skill": 1,
+        "ToolSearch": 1,
+        "mcp__framx__prepare_edit": 2,
+        "Bash:ffmpeg": 5,
+        "Bash:python": 1,
+        "Read": 3,
+        "mcp__framx__edit_video": 1,
+        "mcp__framx__check_video": 1
+       },
+       "made": {
+        "Clip.mp4": {
+         "length": 32.22,
+         "size": [
+          1280,
+          720
+         ]
+        }
+       }
+      },
+      {
+       "step": 3,
+       "seconds": 36.7,
+       "turns": 12,
+       "tokens_in": 215302,
+       "tokens_out": 3396,
+       "notional_usd": 0.3638004000000001,
+       "tools": {
+        "Bash:ffmpeg": 3,
+        "Skill": 1,
+        "ToolSearch": 1,
+        "mcp__framx__prepare_edit": 1,
+        "mcp__framx__edit_video": 1,
+        "Bash": 1,
+        "Read": 1,
+        "mcp__framx__frames": 1
+       },
+       "made": {
+        "Clip 2.mp4": {
+         "length": 29.8,
+         "size": [
+          1280,
+          720
+         ]
+        }
+       }
+      },
+      {
+       "step": 4,
+       "seconds": 189.2,
+       "turns": 33,
+       "tokens_in": 931171,
+       "tokens_out": 15851,
+       "notional_usd": 1.2609034,
+       "tools": {
+        "Skill": 1,
+        "Bash:ffmpeg": 7,
+        "ToolSearch": 1,
+        "mcp__framx__prepare_edit": 1,
+        "Read": 8,
+        "mcp__framx__edit_video": 6,
+        "Bash": 1
+       },
+       "made": {
+        "Phone.mp4": {
+         "length": 29.8,
+         "size": [
+          1080,
+          1920
+         ]
+        }
+       }
+      },
+      {
+       "step": 6,
+       "seconds": 53.3,
+       "turns": 18,
+       "tokens_in": 418888,
+       "tokens_out": 4957,
+       "notional_usd": 0.6737618,
+       "tools": {
+        "Bash:ffmpeg": 3,
+        "Skill": 1,
+        "ToolSearch": 1,
+        "mcp__framx__prepare_edit": 2,
+        "mcp__framx__frames": 4,
+        "mcp__framx__edit_video": 4,
+        "Bash": 1
+       },
+       "made": {
+        "Final.mp4": {
+         "length": 20.91,
+         "size": [
+          1280,
+          720
+         ]
+        },
+        "Final Phone.mp4": {
+         "length": 20.91,
+         "size": [
+          1080,
+          1920
+         ]
+        }
+       }
+      }
+     ],
+     "hand_cuts": [
+      {
+       "step": 2,
+       "file": "Clip.mp4",
+       "how": "studio",
+       "seconds_removed": 2.42
+      },
+      {
+       "step": 5,
+       "file": "Clip 2.mp4",
+       "how": "studio",
+       "seconds_removed": 8.89
+      },
+      {
+       "step": 5,
+       "file": "Phone.mp4",
+       "how": "studio",
+       "seconds_removed": 8.89
+      }
+     ],
+     "delivered": {
+      "Clip.mp4": true,
+      "Clip 2.mp4": true,
+      "Phone.mp4": true,
+      "Final.mp4": true,
+      "Final Phone.mp4": true
+     },
+     "kept": {
+      "sentence Clip 2.mp4": true,
+      "sentence Phone.mp4": true,
+      "sentence Final.mp4": true,
+      "end Final.mp4": true,
+      "sentence Final Phone.mp4": true,
+      "end Final Phone.mp4": true
+     },
+     "match": {
+      "Clip.mp4": {
+       "sentence": 0.801,
+       "third": 0.903
+      },
+      "Clip 2.mp4": {
+       "sentence": 0.125,
+       "third": 0.975
+      },
+      "Phone.mp4": {
+       "sentence": 0.125,
+       "third": 0.975
+      },
+      "Final.mp4": {
+       "sentence": 0.125,
+       "third": 0.087
+      },
+      "Final Phone.mp4": {
+       "sentence": 0.125,
+       "third": 0.087
+      }
+     },
+     "other_picture_changed": {
+      "Clip 2.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      },
+      "Final.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      },
+      "Final Phone.mp4": {
+       "share": 0.031,
+       "at": [
+        18.0,
+        18.25
+       ],
+       "length": 0.0
+      }
+     }
+    },
+    "claude": {
+     "turns": [
+      {
+       "step": 1,
+       "seconds": 153.4,
+       "turns": 20,
+       "tokens_in": 604641,
+       "tokens_out": 13492,
+       "notional_usd": 0.8102415999999999,
+       "tools": {
+        "Bash:ffmpeg": 10,
+        "Read": 8,
+        "Bash:python": 1
+       },
+       "made": {
+        "Clip.mp4": {
+         "length": 32.28,
+         "size": [
+          1280,
+          720
+         ]
+        }
+       }
+      },
+      {
+       "step": 3,
+       "seconds": 158.1,
+       "turns": 20,
+       "tokens_in": 678197,
+       "tokens_out": 15152,
+       "notional_usd": 0.911185,
+       "tools": {
+        "Bash": 1,
+        "Bash:ffmpeg": 13,
+        "Read": 5
+       },
+       "made": {
+        "Clip 2.mp4": {
+         "length": 29.73,
+         "size": [
+          1280,
+          720
+         ]
+        }
+       }
+      },
+      {
+       "step": 4,
+       "seconds": 198.7,
+       "turns": 29,
+       "tokens_in": 801258,
+       "tokens_out": 17405,
+       "notional_usd": 1.1025678,
+       "tools": {
+        "Bash": 2,
+        "Bash:ffmpeg": 10,
+        "Bash:python": 1,
+        "Read": 11
+       },
+       "made": {
+        "Phone.mp4": {
+         "length": 29.73,
+         "size": [
+          1080,
+          1920
+         ]
+        }
+       }
+      },
+      {
+       "step": 6,
+       "seconds": 149.6,
+       "turns": 19,
+       "tokens_in": 580493,
+       "tokens_out": 13775,
+       "notional_usd": 0.9152024,
+       "tools": {
+        "Bash": 2,
+        "Bash:ffmpeg": 8,
+        "Read": 6,
+        "Bash:python": 1
+       },
+       "made": {
+        "Final.mp4": {
+         "length": 20.62,
+         "size": [
+          1280,
+          720
+         ]
+        },
+        "Final Phone.mp4": {
+         "length": 20.62,
+         "size": [
+          1080,
+          1920
+         ]
+        }
+       }
+      }
+     ],
+     "hand_cuts": [
+      {
+       "step": 2,
+       "file": "Clip.mp4",
+       "how": "file",
+       "seconds_removed": 2.55
+      },
+      {
+       "step": 5,
+       "file": "Clip 2.mp4",
+       "how": "file",
+       "seconds_removed": 9.11
+      },
+      {
+       "step": 5,
+       "file": "Phone.mp4",
+       "how": "file",
+       "seconds_removed": 9.11
+      }
+     ],
+     "delivered": {
+      "Clip.mp4": true,
+      "Clip 2.mp4": true,
+      "Phone.mp4": true,
+      "Final.mp4": true,
+      "Final Phone.mp4": true
+     },
+     "kept": {
+      "sentence Clip 2.mp4": true,
+      "sentence Phone.mp4": true,
+      "sentence Final.mp4": true,
+      "end Final.mp4": true,
+      "sentence Final Phone.mp4": true,
+      "end Final Phone.mp4": true
+     },
+     "match": {
+      "Clip.mp4": {
+       "sentence": 0.904,
+       "third": 0.812
+      },
+      "Clip 2.mp4": {
+       "sentence": 0.12,
+       "third": 0.999
+      },
+      "Phone.mp4": {
+       "sentence": 0.12,
+       "third": 0.999
+      },
+      "Final.mp4": {
+       "sentence": 0.12,
+       "third": 0.082
+      },
+      "Final Phone.mp4": {
+       "sentence": 0.12,
+       "third": 0.082
+      }
+     },
+     "other_picture_changed": {
+      "Clip 2.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      },
+      "Final.mp4": {
+       "share": 0.0,
+       "at": [],
+       "length": 0.0
+      },
+      "Final Phone.mp4": {
+       "share": 0.065,
+       "at": [
+        17.75,
+        18.0,
+        18.25,
+        18.5
+       ],
+       "length": 0.0
+      }
+     }
+    }
+   },
+   "review": {
+    "outcome": "claude",
+    "votes": [
+     {
+      "shown_first": "claude",
+      "picked": "claude",
+      "why": "A's captions are cleaner, lower and more compact in both formats, while B's heavy, nearly opaque boxes cover the speaker's chest and microphones throughout, which outweighs B's better-placed title."
+     },
+     {
+      "shown_first": "framx",
+      "picked": "claude",
+      "why": "B's compact, lower captions stay readable while leaving the speaker and microphones visible throughout, which outweighs its less elegant three-second title across the chest, whereas A's heavy opaque caption boxes cover much of the speaker's body."
+     }
+    ]
+   }
+  }
+ ]
+}

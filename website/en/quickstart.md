@@ -33,7 +33,7 @@ For your own recording, give the path, say what to keep and how long it may be.
 
 > From /Users/me/Movies/talk.mp4, keep the rule for meetings and the example that proves it. Under 15 seconds, natural pace, with captions.
 
-If Codex does not pick framx by itself, start the request with `$framx`. If the tools are missing, [check the connection](../agents/#connect).
+An agent can also cut a video with other tools, and then there is no saved edit to open later. Ask it to make the cut with framx. In Codex you can start the request with `$framx`. If the tools are missing, [check the connection](../agents/#connect).
 
 ## Try it without an agent {#local}
 
