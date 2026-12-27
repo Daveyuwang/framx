@@ -5,7 +5,7 @@ import {
   clipChanged, clipDuration, clipPreviewFrames, cloneDraft, createDraft, createHistory, deriveTimeline, describeCameraMove, describeFrameMove,
   eased, fieldHistory, findingTargets, followsCrop, frameAt, hiddenIn, hides, highlighted, inFrame, isDirty, isSilent, laidOut,
   mutedParts, nextFrame, parseFps, playbackTarget, previewRangeOffset, previewRangeWindow, previewSeekTime, pulledArea, pushHistory, putLayer, redoHistory,
-  restyle, sameCamera, setHighlight, setShape, setSilent, shownFit, undoHistory, unframed, wordSpan,
+  restyle, sameCamera, setHighlight, setShape, setSilent, shownFit, stepTime, undoHistory, unframed, wordSpan,
 } from "../src/framx/ui/draft.js";
 import { carryDraft } from "../src/framx/ui/carry-draft.js";
 import { followShots } from "../src/framx/ui/follow-shots.js";
@@ -67,6 +67,22 @@ test("A time rounded to milliseconds still means the frame that starts there", (
     assert.ok(k === 0 || inFrame(t, fps) > k / fps && inFrame(t, fps) < (k + .1) / fps);
   }
   assert.equal(nextFrame(1.25, 30), 38 / 30);
+});
+
+test("Whole seconds keep their clock and single frames survive millisecond controls", () => {
+  for (const fps of [599 / 25, 24000 / 1001, 30000 / 1001, 30, 60000 / 1001]) {
+    let t = 0;
+    for (let k = 1; k <= 3600; k++) {
+      t = stepTime(t, fps, 1, false);
+      assert.equal(t, k);
+    }
+    for (let k = 0; k < 3600; k++) t = stepTime(t, fps, -1, false);
+    assert.equal(t, 0);
+    for (const dir of [1, -1]) for (let k = 1; k <= 3600; k++) {
+      t = Math.round(stepTime(t, fps, dir, true) * 1000) / 1000;
+      assert.equal(frameAt(t, fps), dir > 0 ? k : 3600 - k);
+    }
+  }
 });
 
 test("Edit here uses the audible word on the rendered cut, including speed, fades and removed rows", () => {

@@ -3,7 +3,7 @@ import { tx } from "./i18n.js";
 import { $, ACTIVE, api, closePop, h, icon, toast, when } from "./api.js";
 import { createDraftPreview } from "./draft-preview.js";
 import {
-  cloneDraft, createDraft, createHistory, fieldHistory, inFrame, isDirty, pushHistory, redoHistory, undoHistory,
+  cloneDraft, createDraft, createHistory, fieldHistory, isDirty, pushHistory, redoHistory, undoHistory,
 } from "./draft.js";
 import { createAssets } from "./editor-assets.js";
 import { createAssistant } from "./editor-assistant.js";
@@ -182,8 +182,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   function seek(t) {
     studio.script.stopListening();
     clearPreview();
-    if (studio.stage.seek(t)) return;
-    video.currentTime = Math.max(0, Math.min(inFrame(t, server.clip.fps), video.duration || server.clip.duration));
+    studio.stage.seek(t);
   }
   // For keys and Checks: the timeline comes along.
   function goTo(t) {
@@ -420,7 +419,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
       if (tag === "BUTTON" && !e.target.closest(".transport, .tracks")) return;
       e.preventDefault();
-      goTo(studio.stage.time() + (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? 1 / (server.clip.fps || 30) : 1));
+      goTo(studio.stage.step(e.key === "ArrowLeft" ? -1 : 1, e.shiftKey));
     }
   };
   let lastWidth = 0;

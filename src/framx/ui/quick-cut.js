@@ -1,7 +1,7 @@
 // Source times stay in seconds until the normal renderer snaps cuts to output frames.
 import { tx } from "./i18n.js";
 import { $, api, clock, go, h, icon, loading, plural, secs, toast, topbar } from "./api.js";
-import { createHistory, pushHistory, redoHistory, undoHistory } from "./draft.js";
+import { createHistory, pushHistory, redoHistory, stepTime, undoHistory } from "./draft.js";
 import { copyForAgent } from "./handoff.js";
 import { pickSpeech } from "./speech.js";
 
@@ -18,8 +18,7 @@ export async function quickCut(id, isCurrent) {
   const state = () => history.present;
   const active = () => state().ranges[state().selected];
   const position = () => Math.min(duration, +seek.value);
-  const frame = 1 / (fps || 30);
-  const gap = Math.max(0.021, frame);
+  const gap = Math.max(0.021, 1 / (fps || 30));
   const rounded = t => Math.round(t * 1000) / 1000;
   const unsaved = () => !done && (saving || !!state().captions || JSON.stringify(state().ranges) !== JSON.stringify(initial.ranges));
 
@@ -30,7 +29,8 @@ export async function quickCut(id, isCurrent) {
     oninput: () => jump(position()), onkeydown: e => {
       if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
       e.preventDefault();
-      jump(Math.min(duration, Math.max(0, position() + (e.key === "ArrowRight" ? 1 : -1) * (e.shiftKey ? 1 : frame))));
+      const next = stepTime(position(), fps || 30, e.key === "ArrowRight" ? 1 : -1, !e.shiftKey);
+      jump(Math.min(duration, Math.max(0, next)));
     } });
   const play = h("button", { class: "icon", "aria-label": tx("quickCut.playSource"), title: tx("quickCut.playSourceSpace"), onclick: toggle });
   const time = h("span", { class: "num" });
@@ -142,9 +142,8 @@ export async function quickCut(id, isCurrent) {
         jump(original);
       });
       control.addEventListener("keydown", e => {
-        const delta = e.shiftKey ? 1 : frame;
-        const t = active()[edge];
-        const next = { ArrowLeft: t-delta, ArrowDown: t-delta, ArrowRight: t+delta, ArrowUp: t+delta,
+        const step = dir => stepTime(active()[edge], fps || 30, dir, !e.shiftKey);
+        const next = { ArrowLeft: step(-1), ArrowDown: step(-1), ArrowRight: step(1), ArrowUp: step(1),
           Home: 0, End: duration }[e.key];
         if (typeof next !== "number") return;
         e.preventDefault();

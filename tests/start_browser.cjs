@@ -124,6 +124,13 @@ with tempfile.TemporaryDirectory() as root:
     await handle.press("ArrowRight");
     assert.equal(await phone.getByLabel("Start in seconds").inputValue(), "0.033");
     await tap("Undo");
+    for (const slider of [handle, phone.getByLabel("Source playhead")]) {
+      await slider.focus();
+      for (let i=0;i<30;i++) await phone.keyboard.press("ArrowRight");
+      assert.equal(await phone.getByLabel("Source playhead").inputValue(), "1");
+      await phone.keyboard.press("Home");
+    }
+    assert.equal(await phone.getByLabel("Start in seconds").inputValue(), "0");
     const dragHandle = async (fn) => {
       const b = await handle.boundingBox();
       await fn(b.x + b.width/2, b.y + b.height/2);

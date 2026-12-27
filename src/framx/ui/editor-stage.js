@@ -1,7 +1,7 @@
 // Keep a single playhead across the saved player, the editable picture and the tracks.
 import { tx } from "./i18n.js";
 import { h, icon, toast } from "./api.js";
-import { clipSourceRange, frameAt, inFrame, reshapes } from "./draft.js";
+import { clipSourceRange, frameAt, inFrame, reshapes, stepTime } from "./draft.js";
 import { clamp, parseSize, round3 } from "./editor-utils.js";
 import { GUIDES, cameraBox, frameIn, shapeOf, viewAt, viewPoint } from "./stage-geometry.js";
 import { createLayers } from "./stage-layers.js";
@@ -27,7 +27,10 @@ export function createStage(context, studio) {
   let unplayable = null; // the address of a file that the browser cannot play
   let cropping = null, at = 0, start = 0, raf = 0, pending = 0;
 
-  const time = () => live ? at : video.currentTime || 0;
+  // The small nudge into the displayed frame must not add up over successive seeks.
+  let requested = 0, landed = 0;
+  const time = () => live ? at : video.paused && video.currentTime === landed ? requested : video.currentTime || 0;
+  const step = (direction, byFrame) => stepTime(time(), server.clip.fps, direction, byFrame);
   const paused = () => live ? !playing : video.paused;
   // A playhead that stands still is where the movie's frame under it starts.
   const now = () => paused() && owner ? round3(frameAt(time(),owner.fps)/owner.fps) : time();
@@ -47,6 +50,7 @@ export function createStage(context, studio) {
     if (!screen || !ui.timeline || !server.clip || !draft()) return;
     if (owner !== server.clip) {
       owner = server.clip;
+      requested = landed = 0;
       timeline = null;
       stop();
       live = dragging = false;
@@ -68,7 +72,7 @@ export function createStage(context, studio) {
       } else {
         stop();
         media.clear();
-        if (Math.abs(video.currentTime-at) > .001) video.currentTime = Math.min(inFrame(at,owner.fps),owner.duration);
+        if (Math.abs(video.currentTime-at) > .001) seekPlayer(at);
       }
       live = shouldPlayDraft;
     }
@@ -182,15 +186,19 @@ export function createStage(context, studio) {
     stop();
     refresh();
   }
+  function seekPlayer(t) {
+    const end = video.duration || server.clip.duration;
+    requested = clamp(t,0,end);
+    video.currentTime = Math.min(inFrame(requested,server.clip.fps),end);
+    landed = video.currentTime;
+  }
   function seek(t) {
-    if (!live) return false;
     if (cropping) toggleCrop();
-    if (!live) return false;
+    if (!live) return seekPlayer(t);
     at = clamp(t,0,timeline.total);
     start = performance.now() - at*1000;
     for (const node of plane.querySelectorAll("video, audio")) node.pause(); // each starts again at its new place
     refresh();
-    return true;
   }
   function tick() {
     if (!playing || !shell.isConnected) return;
@@ -231,5 +239,5 @@ export function createStage(context, studio) {
     layers.clear();
     media.clear();
   }
-  return { mount, sync, render, time:now, paused, pause, toggle, seek, prime, cancel, dispose, get live() { return live; } };
+  return { mount, sync, render, time:now, step, paused, pause, toggle, seek, prime, cancel, dispose, get live() { return live; } };
 }
