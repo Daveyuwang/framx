@@ -5,10 +5,11 @@ import {
   clipChanged, clipDuration, clipPreviewFrames, cloneDraft, createDraft, createHistory, deriveTimeline, describeCameraMove, describeFrameMove,
   eased, fieldHistory, findingTargets, followsCrop, frameAt, hiddenIn, hides, highlighted, inFrame, isDirty, isSilent, laidOut,
   mutedParts, nextFrame, parseFps, playbackTarget, previewRangeOffset, previewRangeWindow, previewSeekTime, pulledArea, pushHistory, putLayer, redoHistory,
-  restyle, sameCamera, setHighlight, setShape, setSilent, shownFit, undoHistory, unframed, wordSpan,
+  restyle, sameCamera, setHighlight, setShape, setSilent, shownFit, stepTime, undoHistory, unframed, wordSpan,
 } from "../src/framx/ui/draft.js";
 import { carryDraft } from "../src/framx/ui/carry-draft.js";
 import { followShots } from "../src/framx/ui/follow-shots.js";
+import { createPlayhead } from "../src/framx/ui/playhead.js";
 import { createKeeper, openHistory, packDraft, unpackDraft } from "../src/framx/ui/kept-draft.js";
 import { applyDrag, dragResult, editTarget, longestTransition, splitAt, tickSpacing } from "../src/framx/ui/timeline-edit.js";
 
@@ -67,6 +68,63 @@ test("A time rounded to milliseconds still means the frame that starts there", (
     assert.ok(k === 0 || inFrame(t, fps) > k / fps && inFrame(t, fps) < (k + .1) / fps);
   }
   assert.equal(nextFrame(1.25, 30), 38 / 30);
+});
+
+test("Whole seconds keep their clock and single frames survive millisecond controls", () => {
+  for (const fps of [599 / 25, 24000 / 1001, 30000 / 1001, 30, 60000 / 1001]) {
+    let t = 0;
+    for (let k = 1; k <= 3600; k++) {
+      t = stepTime(t, fps, 1, false);
+      assert.equal(t, k);
+    }
+    for (let k = 0; k < 3600; k++) t = stepTime(t, fps, -1, false);
+    assert.equal(t, 0);
+    for (const dir of [1, -1]) for (let k = 1; k <= 3600; k++) {
+      t = Math.round(stepTime(t, fps, dir, true) * 1000) / 1000;
+      assert.equal(frameAt(t, fps), dir > 0 ? k : 3600 - k);
+    }
+  }
+});
+
+test("A player still decoding the first key only has to show the last one", () => {
+  const seeks = [];
+  const video = new EventTarget();
+  video.paused = true;
+  Object.defineProperty(video, "currentTime", {
+    get() { return seeks.at(-1) ?? 0; },
+    set(t) { assert.ok(!video.seeking); video.seeking = true; seeks.push(t); },
+  });
+  const ready = () => { video.seeking = false; video.dispatchEvent(new Event("seeked")); };
+  const player = createPlayhead(video);
+  player.seek(0);
+  for (let k = 1; k <= 10; k++) {
+    const t = player.time() + 1;
+    player.seek(t, t + .0002);
+    assert.equal(player.time(), k);
+  }
+  assert.deepEqual(seeks, [1.0002]);
+  ready();
+  assert.deepEqual(seeks, [1.0002, 10.0002]);
+  assert.equal(player.time(), 10);
+  player.seek(4);
+  player.seek(10, 10.0002);
+  ready();
+  assert.equal(seeks.length, 2);
+  video.paused = false;
+  assert.equal(player.time(), video.currentTime);
+});
+
+test("A pending frame from an old movie never moves the new movie", () => {
+  const video = Object.assign(new EventTarget(), { paused: true, seeking: true, currentTime: 3 });
+  const player = createPlayhead(video);
+  player.seek(9);
+  assert.equal(player.time(), 9);
+  player.reset();
+  video.currentTime = 0;
+  video.seeking = false;
+  video.dispatchEvent(new Event("seeked"));
+  assert.equal(player.time(), 0);
+  assert.equal(video.currentTime, 0);
 });
 
 test("Edit here uses the audible word on the rendered cut, including speed, fades and removed rows", () => {
@@ -1748,6 +1806,111 @@ function carried(st, now, edit, places = {}, gone = {}) {
     places: { video: each(st.clips), overlays: each(st.overlays), audio: each(st.audio), subtitles: each(st.subtitles), ...places } });
   return { ...found, mine: JSON.parse(JSON.stringify(d)), cuts: found.draft.clips.filter((c) => !c.removed).map((c) => [c.label || c.source, c.in, c.out]) };
 }
+
+// One recording in one shot, 10 s to 20 s of its file. Its words come a second apart, and `said` names the shot and the moment.
+function talkClip(lines, more = {}) {
+  const shot = { i: 0, kind: "clip", t: 0, end: 10, d: 10, in: 10, out: 20, speed: 1, label: "talk.mp4", source: "/tmp/talk.mp4",
+    first: null, last: null, words: [], transition: null };
+  return { ...sampleClip(), timeline_id: "a1", history: [], fps: 25, duration: 10, cues: [], overlays: [], audio: [], clips: [shot],
+    subtitles: lines.map(([start, end, text, words]) => ({ start, end, text,
+      words: words.map(([w, at]) => ({ w, s: start, e: end, ...(at == null ? {} : { said: [0, at] }) })) })), ...more };
+}
+// Take seconds `from` to `to` of the movie out of the shot, as two splits and Delete do.
+function takeOut(st, d, from, to) {
+  razor(st, d, to);
+  razor(st, d, from);
+  d.clips[1].removed = true;
+}
+const texts = (d) => d.subtitles.map((line) => (line.removed ? null : line.text));
+
+test("A written line loses the words that are cut out, and has them back with the shot", () => {
+  const ask = [0, 10, "And they may well ask,\nwhy climb the highest mountain?",
+    [["And", 10.5], ["they", 11.5], ["may", 12.5], ["well", 13.5], ["ask,", 14.5], ["why", 15.5], ["climb", 16.5], ["the", 17.5], ["highest", 18.5], ["mountain?", 19.5]]];
+  const st = talkClip([ask]), d = createDraft(st);
+  step(st, d, () => takeOut(st, d, 5, 9.8));
+  assert.deepEqual(texts(d), ["And they may well ask,"]);
+  assert.deepEqual(buildSaveBody(st, d).subtitles, [{ start: 0, end: 5.2, text: "And they may well ask," }]);
+  assert.deepEqual(buildSaveBody(st, d).typed_subtitles, []);
+  const reopened = openHistory({ ...st, draft: { time: 1, changes: JSON.parse(JSON.stringify(packDraft(st, d))) } }).present;
+  for (const draft of [d, reopened]) {
+    assert.deepEqual(texts(draft), ["And they may well ask,"]);
+    step(st, draft, ({ clips }) => { clips[1].removed = false; });
+    assert.deepEqual([texts(draft), "subtitles" in buildSaveBody(st, draft)], [[ask[2]], false]);
+  }
+  // From the start or the middle, the rows of the text stay apart.
+  const middle = createDraft(st);
+  step(st, middle, () => takeOut(st, middle, 1, 3));
+  assert.deepEqual(texts(middle), ["And well ask,\nwhy climb the highest mountain?"]);
+  // All of it is gone, though a moment of the line's time still plays.
+  const all = createDraft(st);
+  step(st, all, () => takeOut(st, all, .2, 9.8));
+  assert.deepEqual(texts(all), [null]);
+  step(st, all, ({ clips }) => { clips[1].removed = false; });
+  assert.deepEqual(texts(all), [ask[2]]);
+});
+
+test("Only subtitles still following a shot use its saved frame boundaries", () => {
+  const st = talkClip([[0, 2, "One", []], [5, 7, "Two", []], [8, 9, "Three", []]]);
+  const d = createDraft(st);
+  step(st, d, () => takeOut(st, d, 0.1, 4));
+  const last = d.subtitles[2];
+  last.start += .1;
+  assert.deepEqual(buildSaveBody(st, d).followed_subtitles, [0, 1, null]);
+});
+
+test("A cut just before the end of a subtitle can take away its final frame", () => {
+  const st = talkClip([[1, 4.01, "Last word", []], [6.5, 8, "Next", []]]);
+  const d = createDraft(st);
+  step(st, d, () => takeOut(st, d, 4, 6));
+  // Ten milliseconds is less than half a frame. At 25 fps the line would still cover frame 100.
+  assert.equal(d.subtitles[0].end, 4);
+  assert.deepEqual(buildSaveBody(st, d).followed_subtitles, [0, 1]);
+  d.subtitles[0].end = 4.01;
+  step(st, d);
+  assert.equal(buildSaveBody(st, d).followed_subtitles[0], null);
+
+  const original = talkClip([[.01, 4.01, "No cut", []]]);
+  const clean = createDraft(original);
+  step(original, clean);
+  assert.equal(isDirty(original, clean), false);
+});
+
+test("Only spoken words leave a line, and never what the user typed", () => {
+  const cut = (line, more) => {
+    const st = talkClip([line], more), d = createDraft(st);
+    step(st, d, () => takeOut(st, d, 4, 8));
+    return texts(d)[0];
+  };
+  // The speech says “thirty-five” where the line has digits. The word goes when those on both sides do.
+  const years = (at) => [0, 10, "Fly 35 years ago", [["Fly", at], ["35"], ["years", 16.5], ["ago", 19]]];
+  assert.equal(cut(years(15)), "ago");
+  assert.equal(cut(years(11)), "Fly 35 ago");
+  assert.equal(cut([0, 10, "你好，世界！再见。", [["你", 10.5], ["好，", 11.5], ["世", 14.5], ["界！", 15.5], ["再", 18.5], ["见。", 19.5]]]), "你好，再见。");
+  // A translation below keeps its words, and so does a line that no shot says.
+  assert.equal(cut([0, 10, "Good day friends\nBuenos días amigos", [["Good", 11], ["day", 15], ["friends", 19], ["Buenos"], ["días"], ["amigos"]]]),
+    "Good friends\nBuenos días amigos");
+  assert.equal(cut([0, 10, "Good day\nBuenos días", [["Good", 15], ["day", 16], ["Buenos"], ["días"]]]), "Buenos días");
+  assert.equal(cut([0, 10, "Note: Good day", [["Note:"], ["Good", 15], ["day", 18]]]), "Note: day");
+  assert.equal(cut([0, 10, "Filmed in Lisbon", [["Filmed"], ["in"], ["Lisbon"]]]), "Filmed in Lisbon");
+
+  const st = talkClip([[0, 10, "One two three", [["One", 11], ["two", 15], ["three", 19]]]]), d = createDraft(st);
+  step(st, d, ({ subtitles }) => { subtitles[0].text = "My own words"; });
+  step(st, d, () => takeOut(st, d, 4, 8));
+  assert.deepEqual(texts(d), ["My own words"]);
+  assert.deepEqual(buildSaveBody(st, d).typed_subtitles, [0]);
+  const after = createDraft(st);
+  step(st, after, () => takeOut(st, after, 4, 8));
+  step(st, after, ({ subtitles }) => { subtitles[0].text = "One and three"; });
+  step(st, after, ({ clips }) => { clips[1].removed = false; });
+  assert.deepEqual(texts(after), ["One and three"]);
+});
+
+test("On the agent's new version, a line loses what the user's cut takes from it there", () => {
+  const line = [0, 10, "One two three", [["One", 11], ["two", 15], ["three", 19]]], st = talkClip([line]);
+  const now = talkClip([[0, 10, "1, two, three", [["1,", 11], ["two,", 15], ["three", 19]]]]);
+  const { draft, lost } = carried(st, now, (d) => takeOut(st, d, 4, 8));
+  assert.deepEqual([texts(draft), lost], [["1, three"], []]);
+});
 
 test("In another shape framx fills the frame until the user chooses how", () => {
   const wide = threeShots(undefined, { other_fit: "auto",

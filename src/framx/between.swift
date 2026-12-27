@@ -58,10 +58,10 @@ final class Between {
         CVPixelBufferUnlockBaseAddress(buffer, [])
     }
 
-    func frame(_ picture: Data, _ number: Int) -> VTFrameProcessorFrame {
+    func frame(_ picture: Data, _ number: Int) throws -> VTFrameProcessorFrame {
         let buffer = fresh(coded), source = fresh(sources)
         picture.withUnsafeBytes { raw in rows(buffer) { row, at, count in memcpy(row, raw.baseAddress! + at, count) } }
-        VTPixelTransferSessionTransferImage(transfer, from: buffer, to: source)
+        guard VTPixelTransferSessionTransferImage(transfer, from: buffer, to: source) == noErr else { throw CocoaError(.fileReadCorruptFile) }
         return VTFrameProcessorFrame(buffer: source, presentationTimeStamp: CMTime(value: CMTimeValue(number), timescale: 30))!
     }
 
@@ -80,14 +80,29 @@ final class Between {
         }
         done.wait()
         if let failed { throw failed }
-        return frames.map { frame in
+        return try frames.map { frame in
             let buffer = fresh(coded)
-            VTPixelTransferSessionTransferImage(transfer, from: frame.buffer, to: buffer)
+            guard VTPixelTransferSessionTransferImage(transfer, from: frame.buffer, to: buffer) == noErr else { throw CocoaError(.fileReadCorruptFile) }
             var picture = Data(count: bytes)
             picture.withUnsafeMutableBytes { raw in rows(buffer) { row, at, count in memcpy(raw.baseAddress! + at, row, count) } }
             return picture
         }
     }
+}
+
+// The processor can report success with a black picture or one clipped entirely to black and white.
+// Sample the high bytes of P010 luma. Some levels must overlap those in the two recorded pictures,
+// allowing one level for rounding. Otherwise let FFmpeg draw the shot from the original.
+func plausibleLevels(_ made: [Data], between first: Data, and next: Data) -> Bool {
+    let pixels = first.count / 3
+    let samples = stride(from: 1, to: pixels * 2, by: 2 * max(1, pixels / 4096))
+    var low = 255, high = 0
+    for i in samples {
+        low = min(low, Int(first[i]), Int(next[i]))
+        high = max(high, Int(first[i]), Int(next[i]))
+    }
+    let levels = (low - 1)...(high + 1)
+    return made.allSatisfy { frame in samples.contains { levels.contains(Int(frame[$0])) } }
 }
 
 @available(macOS 15.4, *)
@@ -114,8 +129,9 @@ func run(_ a: [String]) throws -> Int32 {
             let run = plan[k...].prefix { $0[0] == plan[k][0] }.map { Float($0[1]) }, shares = run.filter { $0 > 0 }
             var made: [Data] = []
             if !shares.isEmpty, let following = next {
-                for (at, data) in [(number, picture), (number + 1, following)] where frames[at] == nil { frames[at] = between.frame(data, at) }
+                for (at, data) in [(number, picture), (number + 1, following)] where frames[at] == nil { frames[at] = try between.frame(data, at) }
                 made = try between.pictures(frames[number]!, frames[number + 1]!, shares)
+                guard plausibleLevels(made, between: picture, and: following) else { throw CocoaError(.fileReadCorruptFile) }
             }
             for share in run { try output.write(contentsOf: share > 0 && !made.isEmpty ? made.removeFirst() : picture) }
             k += run.count

@@ -301,26 +301,28 @@ def shots(n) -> dict:
     return found
 
 
-def placed(tracks, n) -> list[dict]:
-    """The tracks as this cut shows them, with their lines in its seconds."""
+def placed(tracks, n, *, written_on=None) -> list[dict]:
+    """The tracks as this cut shows them. Only a file being burned in follows the words of `written_on`."""
     from . import timeline
     now, frame, result = shots(n), float(1 / timeline.rate(n)), []
     for i, track in enumerate(_listed({"subtitle_tracks": tracks})):
         code(track.get("language"))
         lines = _rows(track, f"subtitle_tracks[{i}]")
         if track.get("shots") not in (None, now):
-            lines = _moved(lines, track["shots"], now, frame)
+            lines = _moved(lines, track["shots"], now, frame, written_on)
         lines = [[start, min(end, round(n["duration"], 3)), text] for start, end, text in lines if start < n["duration"] - frame / 2]
         result.append({**{k: track[k] for k in ("language", "title", "default", "source") if track.get(k)}, "lines": lines})
     return result
 
 
-def _moved(lines, old, new, frame):
+def _moved(lines, old, new, frame, written_on=None):
     """Lines timed to one cut, where the same moments play in another."""
+    from . import spoken_words
     was = [(start, end, voice) for rows in old.values() for start, end, *_, voice in rows]
     ways = _ways(old, new)
+    timed = spoken_words.timed_lines(written_on, lines) if written_on else ((line, []) for line in lines)
     found = []
-    for start, end, text in lines:
+    for (start, end, text), times in timed:
         over = {level: [(max(a, start), min(b, end)) for a, b, voice in was if voice == level and a < end and b > start]
                 for level in (2, 1, 0)}
         length = {level: sum(b - a for a, b in spans) for level, spans in over.items()}
@@ -328,6 +330,8 @@ def _moved(lines, old, new, frame):
         level = max(length, key=lambda v: (length[v] >= (end - start) / 3 and v, length[v]))
         if not (heard := over[level]):
             continue
+        if level != 1:  # a picture without speech, or an independent voice
+            times = []
         # A line can begin before the voice or stay after it, over a card for example.
         first, last = min(a for a, _ in heard), max(b for _, b in heard)
         parts = []
@@ -335,15 +339,20 @@ def _moved(lines, old, new, frame):
             lo, hi = max(a, start), min(b, end)
             if voice == level and hi - lo > 1e-6:
                 p, q = sorted(x + (t - a) * (y - x) / (b - a) for t in (lo, hi))
-                parts.append([p, q, start - first if lo - first < 1e-6 else 0, end - last if last - hi < 1e-6 else 0])
+                parts.append((p, q, start - first if lo - first < 1e-6 else 0, end - last if last - hi < 1e-6 else 0, (a, b)))
         runs = []
-        for part in sorted(parts):
-            if runs and part[0] - runs[-1][1] < frame * 1.5:  # a cut inside the line
-                runs[-1][1:] = max(runs[-1][1], part[1]), min(runs[-1][2], part[2]), max(runs[-1][3], part[3])
-            else:
-                runs.append(part)
+        for p, q, lead, tail, source in sorted(parts):
+            if runs:
+                run, ranges = runs[-1]
+                if p - run[1] < frame * 1.5 and (not times or source[0] >= ranges[-1][1]):  # a cut inside the line
+                    run[1:] = max(run[1], q), min(run[2], lead), max(run[3], tail)
+                    ranges.append(source)
+                    continue
+            runs.append(([p, q, lead, tail], [source]))
         # What is left of a line has to be readable. A sliver would only flash.
-        found += [[*run, text] for run in runs if run[1] - run[0] > min(.5, length[level] / 2) - frame]
+        for run, ranges in runs:
+            if run[1] - run[0] > min(.5, length[level] / 2) - frame and (left := spoken_words.after_cut(text, times, ranges)):
+                found.append([*run, left])
     found.sort(key=lambda run: run[:2])
     for k, run in enumerate(found):  # these ends give way to the next line
         run[0] = min(run[0], max(run[0] + run[2], found[k-1][1] if k else 0))

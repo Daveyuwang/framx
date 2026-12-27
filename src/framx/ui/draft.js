@@ -23,6 +23,8 @@ export function parseFps(fps) {
 
 // The movie's frame at a time. A time rounded to milliseconds still means its frame.
 export const frameAt = (t, fps) => Math.floor((t + .0006) * fps);
+// A second starts at the requested time. Only a frame step starts on a frame boundary.
+export const stepTime = (t, fps, direction, byFrame) => byFrame ? (frameAt(t, fps) + direction) / fps : t + direction;
 // The first frame from a time on, where a layer that starts then begins to show.
 export const nextFrame = (t, fps) => Math.ceil((t - .0006) * fps) / fps;
 // Where a player has to stop to show the frame at a time. At the exact start of a frame it can still show the one before.

@@ -35,12 +35,13 @@ Each agent turn was a new session in the same folder. The prompts were the same 
 - **An MP4 was enough to keep the cuts.** The agents matched the trimmed movie to the original recording, found where it had been cut, and encoded only the seconds around the change.
 - **framx was often not used for the cut.** The agent loaded framx's skill in all 12 turns, but in two videos it made the first movie with FFmpeg. Those movies had no saved edit for later turns to open. The mention of FFmpeg in the prompt may have contributed. We did not test that.
 - **One video was made with framx throughout, and it was faster.** Its three revisions took 279 seconds against 506. One video cannot show whether that would happen again.
-- **A caption outlived its words.** In that video, the cut in Studio removed “why climb the highest mountain?” from the sound. The agent had written that subtitle line itself, and the full line stayed on screen. The agent reported it and left it alone. Claude Code alone dropped the words when it made the vertical version.
+- **A caption outlived its words.** In that video, the cut in Studio removed “ask, why climb the highest” from the sound. The agent had written that subtitle line itself, and the full line stayed on screen. The agent reported it and left it alone. Claude Code alone dropped the words when it made the vertical version. Studio takes such words out of the line in the code after 0.14.0. We did not run the comparison again.
 
 ## Method
 
 - **Setup.** Claude Code 2.1.358 with Opus 5.6 at xhigh effort. The framx arm had the released 0.14.0 package, its MCP server and the plugin's skills. Only the plugin's launcher was replaced, to keep the edits in a separate library. Neither arm read the owner's personal instructions. One conversation ran at a time, in random order of arms.
 - **Rules.** The tasks, measures and stopping rule were written down before the first run, in a file that was not public. Equal numbers of kept cuts meant no larger study. No run was repeated or left out.
+- **Place of the cut.** In Studio the script stopped about half a second early, so the framx side lost “ask,” and kept “mountain?”. The words that the check looks for were gone on both sides.
 - **Kept cuts.** Six checks per video and arm look for the removed words in the sound of each later file. A passage that was present matched the recording at 0.80 or more, and a removed one at 0.29 or less. The limit was 0.5.
 - **Review.** Opus 5.6 compared frames of both final versions without knowing the arms, in both orders. It agreed with itself on all three pairs. It could not hear the sound, and it is the model that made the movies.
 

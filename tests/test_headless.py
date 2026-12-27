@@ -33,6 +33,23 @@ class TestHeadless(IsolatedTestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 headless.edit_video(self.root / "Bad.mp4", timeline={**request, **bad}, dry_run=True)
 
+    def test_a_subtitle_file_follows_the_recording_but_new_text_describes_the_result(self):
+        make_index(self.video, sample_words())
+        script = self.root / "Before.srt"
+        script.write_text("1\n00:00:00,000 --> 00:00:03,000\nHello world. Build fast.\n")
+        args = dict(video=self.video, remove=[[.64, 2.04]], check="media", sidecars="srt")
+        headless.edit_video(self.out, subtitles=str(script), **args)
+        self.assertEqual(review.record(self.out)["request"]["subtitles"][0]["text"], "Hello fast.")
+        self.assertTrue(self.out.with_suffix(".srt").read_text().strip().endswith("Hello fast."))
+        self.assertTrue(script.read_text().endswith("Hello world. Build fast.\n"))
+        swapped = self.root / "Swapped.mp4"
+        headless.edit_video(swapped, video=self.video, subtitles=str(script), cuts=[[1.35, 3], [0, 1.35]], check="media")
+        self.assertEqual([s["text"] for s in review.record(swapped)["request"]["subtitles"]], ["Build fast.", "Hello world."])
+        after = self.root / "After.mp4"
+        given = [{"start": 0, "end": 1.5, "text": "Hello world. Build fast."}]
+        headless.edit_video(after, subtitles=given, **args)
+        self.assertEqual(review.record(after)["request"]["subtitles"], given)
+
     def test_a_keep_instead_of_a_deletion_cannot_publish_a_partial_script(self):
         captions = [{"start":.05,"end":.55,"text":"First"}, {"start":1.1,"end":1.85,"text":"Last"}]
         args = dict(video=self.video, subtitles=captions, check="media", sidecars="srt")

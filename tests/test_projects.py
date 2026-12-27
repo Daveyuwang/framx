@@ -38,6 +38,26 @@ class TestProjects(IsolatedTestCase):
         self.media_dir.rename(self.root / "Off drive")
         self.out.unlink()
 
+    def test_a_subtitle_rewritten_by_hand_survives_restore_and_another_cut(self):
+        make_index(self.src, sample_words())
+        lines = [{"start": 0, "end": 1.3, "text": "Hello world."}, {"start": 1.5, "end": 3, "text": "Build fast."}]
+        render.render_timeline({"video": [{"source": str(self.src), "out": 3}], "subtitles": lines}, self.out)
+        state = review.state(str(self.out))
+        lines[0]["text"] = "Hello, dear world."
+        body = {"clips": [{"i": 0}], "settings": state["settings"], "subtitles": lines}
+        review.save(str(self.out), {**body, "version": state["version"]}, threading.Lock())
+        self.assertEqual(review.record(self.out)["typed_subtitles"], [0])
+        render.render_timeline(review.record(self.out)["request"], self.out)
+        projects.backup(self.out, self.bundle)
+        self.fresh()
+        projects.restore(self.bundle, self.target)
+        restored = self.target / self.out.name
+        rec = review.record(restored)
+        self.assertEqual(rec["history"][-1]["typed_subtitles"], [0])
+        new = self.root / "Short.mp4"
+        headless.edit_video(new, video=restored, remove=[[.64, 2.04]], check="media")
+        self.assertEqual([line["text"] for line in review.record(new)["request"]["subtitles"]], ["Hello, dear world.", "fast."])
+
     def test_transfer_across_processes_carries_only_the_project_and_its_transcript(self):
         idx = make_index(self.src, sample_words())
         idx.fix(0, "Howdy")
@@ -189,6 +209,7 @@ class TestProjects(IsolatedTestCase):
             lambda data: data["movies"][self.out.name]["edit"]["timeline"].update(frames=5),
             lambda data: data["movies"][self.out.name]["edit"]["request"].update(caption_words="/outside.words.json"),
             lambda data: data["movies"][self.out.name]["edit"]["request"].update(subtitles="../outside.srt"),
+            lambda data: data["movies"][self.out.name]["edit"].update(typed_subtitles=[0]),
             lambda data: data["movies"][self.out.name]["edit"].update(first_version="/outside.mp4"),
             lambda data: data["movies"][self.out.name]["edit"]["request"].update(filters="movie=outside"),
             lambda data: data["movies"][self.out.name]["edit"].update(history=[{}]),

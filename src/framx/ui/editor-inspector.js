@@ -213,7 +213,7 @@ export function createInspector(context, studio) {
   // Draw them again when a time typed in another section moved something or ended the video elsewhere. The field in use
   // stays as it is.
   let itemsDrawn = "";
-  const followed = () => JSON.stringify([ui.timeline?.total, ...["overlays", "subtitles", "audio"].map((track) => draft()[track].map((row) => row.placed))]);
+  const followed = () => JSON.stringify([ui.timeline?.total, ...["overlays", "subtitles", "audio"].map((track) => draft()[track].map((row) => [row.placed, row.kept]))]);
   function drawItems(values) {
     const now = followed();
     if (now === itemsDrawn) return;

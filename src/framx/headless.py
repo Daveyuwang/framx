@@ -818,7 +818,7 @@ def _follow_cut(lines, clock, request):
     """Written subtitles timed to the movie that was given, where the new cut plays those moments."""
     track = {"language": "en", "lines": lines, "shots": subs.shots(clock)}
     return [{"start": start, "end": end, "text": text}
-            for start, end, text in subs.placed([track], timeline.normalize(request))[0]["lines"]]
+            for start, end, text in subs.placed([track], timeline.normalize(request), written_on=clock)[0]["lines"]]
 
 
 def _replace_mix(request):
@@ -1091,6 +1091,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if replacing_mix and music_bed:
         raise ValueError("Choose audio.replace or music_bed. Use audio without replace to add a new layer.")
     previous, recovered, fallback, trimmed = None, False, None, None
+    typed = []
     verified_guard = None
     removed, factor = [], None
     info = media.probe(src, cancel=cancel) if src else None
@@ -1153,7 +1154,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
                 if recutting:
                     if codec == "copy" and not recut.copyable(opened["timeline"], opened["request"]):
                         raise recut.ComplexEdit("Copying keeps the delivered streams, with their fades and moves as they are.")
-                    request, removed, factor = recut.apply(opened, **playback)
+                    request, removed, factor = recut.apply(opened, copy_picture=codec == "copy", typed_out=typed, **playback)
                     if codec == "copy" and not unsaved and not areas and (first := recut.one_range(record["timeline"], **playback)) is not None:
                         trimmed = first, deepcopy(request)
                 else:
@@ -1202,7 +1203,7 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
             covered, covers = hiding.placed(opened, areas, cancel)
             opened = {**opened, "request": covered}
         if recutting:
-            request, removed, factor = recut.apply(opened, **playback)
+            request, removed, factor = recut.apply(opened, copy_picture=codec == "copy", typed_out=typed, **playback)
         else:
             request = (subs.carried(timeline, opened["request"]) if timeline is not None
                        else _patched(opened["request"], replace or {}))
@@ -1403,7 +1404,10 @@ def edit_video(output, *, video=None, cuts=None, trim=None, region=None, order=N
     if unsaved and not dry_run:
         review.apply_fixes(opened)
     silent = spoken_words.silences(request) if parts else None
+    if not recutting:
+        typed = timeline_diff.typed_subtitles(opened, request) if unsaved else None
     result = delivery.render_edit(request, out, previous=previous, rules=rules, check=check, dry_run=dry_run,
+                                  typed_subtitles=typed,
                                   on_plan=sample_plan if preview_times is not None else None,
                                   source_mix=source_mix, excerpt=excerpt, require_subtitles=subtitles is not None,
                                   guard=guard, sidecars=sidecars, report=report, cancel=cancel, max_duration=max_duration, max_bytes=max_bytes,

@@ -120,7 +120,9 @@ def detect(request):
     """Recognize ordinary front-to-back source layers. Return the first layer of each panel in screen order.
     A cut leaves several layers in one panel, one after the other."""
     background = request.get("video") or []
-    if len(background) != 1 or not isinstance(background[0], dict) or "color" not in background[0]:
+    # Splitting the solid background in Studio leaves the panels above it in place.
+    if not background or any(not isinstance(c, dict) or "color" not in c or c["color"] != background[0]["color"]
+                             for c in background):
         return None
     if any(not isinstance(o, dict) for o in request.get("overlays") or []):
         return None

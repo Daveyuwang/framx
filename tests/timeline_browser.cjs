@@ -194,6 +194,54 @@ const soundOf=p=>p.locator('[data-lane="A1"] .clip').evaluateAll((blocks,span)=>
   return Math.round(drawn/b.parentElement.getBoundingClientRect().width*span*10)/10;
 }),72*1.02);
 
+async function fractionalCut(browser,num,den) {
+  const fps = num/den;
+  const {url}=await request(`step-${num}-${den}`);
+  const p=await browser.newPage({locale:"en-US",reducedMotion:"reduce"});
+  p.setDefaultTimeout(12000);
+  await p.goto(url);
+  const clips=p.locator(".clip.v");
+  await clips.first().waitFor();
+  await p.waitForFunction(()=>{
+    const v=document.querySelector(".screen > video");
+    return v.readyState>=2 && !v.seeking;
+  });
+  await p.evaluate(()=>document.activeElement.blur());
+  const press=async (key,n)=>{ for(let i=0;i<n;i++) await p.keyboard.press(key); };
+  const frames=(await request("read")).frames;
+  const video=p.locator(".screen > video");
+  await video.evaluate(v=>{
+    const {get,set}=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,"currentTime");
+    v.interrupted=0;
+    Object.defineProperty(v,"currentTime",{get,configurable:true,set(t){
+      if(this.seeking) this.interrupted++;
+      set.call(this,t);
+    }});
+  });
+  await press("ArrowRight",10);
+  const position=await p.locator("#playhead").evaluate(e=>parseFloat(e.style.left));
+  assert.equal(Math.round(position*.0102*frames), Math.floor(10*fps));
+  await p.waitForFunction(()=>{
+    const v=document.querySelector(".screen > video");
+    return !v.seeking && v.readyState>=2 && Math.abs(v.currentTime-10)<.001;
+  });
+  assert.equal(await video.evaluate(v=>v.interrupted),0,"A new seek interrupted the previous one");
+  await p.keyboard.press("s");
+  assert.equal(await clips.count(),2);
+  await press("ArrowLeft",6); // Now stepping through the live draft
+  await press("Shift+ArrowRight",3);
+  await press("Shift+ArrowLeft",2);
+  await p.keyboard.press("s");
+  assert.equal(await clips.count(),3);
+  const saved=p.waitForResponse(r=>r.url().endsWith("/save"));
+  await p.getByRole("button",{name:"Save and render",exact:true}).click();
+  const {state}=await (await saved).json();
+  assert.deepEqual(state.clips.map(c=>c.start_frame),[0,Math.floor(4*fps)+1,Math.floor(10*fps)]);
+  assert.equal((await request("read")).frames,frames);
+  console.log(num+"/"+den,"second and frame steps, saved cuts, decoded frames",frames);
+  await p.close();
+}
+
 async function longCut(browser,zh,width,colorScheme) {
   const {url}=await request("long");
   const p=await browser.newPage({locale:zh?"zh-CN":"en-US",viewport:{width,height:900},colorScheme,reducedMotion:"reduce"});
@@ -285,6 +333,7 @@ async function hourCut(browser,zh,width,colorScheme) {
 (async () => {
   const browser=await chromium.launch({channel:"chrome",args:["--disable-audio-output"]});
   try {
+    for(const [num,den] of [[599,25],[24000,1001],[30000,1001],[60000,1001]]) await fractionalCut(browser,num,den);
     for(const zh of [true,false]) {
       for(const width of [1440,390,900]) for(const theme of ["dark","light"]) {
         await workflow(browser,width,theme,zh);

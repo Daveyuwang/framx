@@ -56,6 +56,8 @@ with tempfile.TemporaryDirectory() as root:
                 follow.subjects = lambda video, start, end, **_: [{"text": [.2, .8]}] * round((end - start) * follow.FPS)
             if req not in paths:
                 plan = stage if req.startswith("stage") else long if req=="long" else hour if req=="hour" else short
+                if req.startswith("step-"):
+                    plan = dict(long, fps=req[5:].replace("-", "/"), video=long["video"][:1])
                 if req == "plate":
                     plan = copy.deepcopy(stage)
                     plan["overlays"][0] = dict(text="Maya Chen\\nProducer",style="lower-third",start=0,end=2.5)

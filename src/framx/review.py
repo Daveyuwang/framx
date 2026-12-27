@@ -11,7 +11,7 @@ from functools import cache
 from pathlib import Path
 
 from . import (auto_frame, captioning, drafts, edit, edit_log, follow, footage, habits, hand_edits, hide, layers, memory, records,
-               reference_cuts, render, sequence, spoken_words, storage, subtitle_tracks, taste, timeline, timeline_diff)
+               recut, reference_cuts, render, sequence, spoken_words, storage, subtitle_tracks, taste, timeline, timeline_diff)
 from .media import probe
 from .records import made_note
 from .edit import index_of
@@ -177,14 +177,18 @@ def state(out: str) -> dict:
     rate = timeline.rate(n)
     fps_val = float(rate)
     subtitles = []
-    for row in req.get("subtitles") or []:
+    for i, row in enumerate(req.get("subtitles") or []):
         start, end = float(row["start"]), float(row["end"])
         first, stop = captioning.subtitle_frames(start, end, rate)
         subtitles.append({"start": start, "end": end, "text": str(row["text"]),
                           "frame": first if first < min(n["frames"], stop) else None})
+        if i in rec.get("typed_subtitles", ()):
+            subtitles[-1]["typed"] = True
     in_order = sorted(subtitles, key=lambda row: row["start"])
-    for row, words in zip(in_order, spoken_words.written_words(n, [(row["start"], row["end"], row["text"]) for row in in_order])):
-        row["words"] = [{"w": word["w"].strip(), "s": word["s"], "e": word["e"]} for word in words]
+    lines = [(row["start"], row["end"], row["text"]) for row in in_order]
+    for row, words, said in zip(in_order, spoken_words.written_words(n, lines), spoken_words.said_by_shots(n, lines)):
+        row["words"] = [{"w": word["w"].strip(), "s": word["s"], "e": word["e"], **({"said": by} if by and not row.get("typed") else {})}
+                        for word, by in zip(words, said)]
     tl_fit = req.get("fit") or "crop"
     tl_focus = req.get("focus")
     look = captioning.caption_look(n, captioning.spoken_cjk(spoken_words.speech_of(n)))
@@ -913,7 +917,9 @@ def _edited_timeline(rec: dict, body: dict, index, *, notes: list[str] | None = 
     if body.get("subtitles") is not None:
         if not isinstance(body["subtitles"], list):
             raise ValueError("Subtitles must be a list of timed lines.")
-        tl["subtitles"] = body["subtitles"]
+        tl["subtitles"] = list(body["subtitles"])
+        if "followed_subtitles" in body:
+            recut.align_subtitles(rec, tl, origins, body["followed_subtitles"])
     if body.get("overlays") is not None:
         tl["overlays"] = [_edited_overlay(rec, o) for o in body["overlays"]]
     pictures = {"video": origins, "overlays": body.get("overlays") or []}
@@ -1074,6 +1080,18 @@ def _saved_view(c: dict, n: dict, block: list | None) -> dict | None:
         return None
 
 
+def _typed(rec, body, tl):
+    """The page distinguishes a rewrite from automatic shortening. Older pages only sent the finished lines."""
+    if body.get("subtitles") is None:
+        return rec.get("typed_subtitles", [])
+    if "typed_subtitles" not in body:
+        return timeline_diff.typed_subtitles(rec, tl, by_hand=True)
+    slots = body["typed_subtitles"]
+    if not isinstance(slots, list) or not all(type(i) is int and 0 <= i < len(tl["subtitles"]) for i in slots):
+        raise ValueError("Choose existing subtitle lines to keep as written.")
+    return slots
+
+
 def with_draft(rec: dict, *, listed: bool = False) -> dict:
     """The saved edit with the changes the user has not saved in Studio, as **Save and render** would make it. To list them,
     `listed` skips the layout for a new shape, which looks at the footage."""
@@ -1083,6 +1101,7 @@ def with_draft(rec: dict, *, listed: bool = False) -> dict:
     tl = _edited_timeline(rec, save, cache(edit.Index))
     tl = _placed(tl, save) if listed else laid_out(rec, tl, save)
     return {**rec, "request": tl, "timeline": timeline.normalize(tl), "fixes": save.get("fixes") or [],
+            "typed_subtitles": _typed(rec, save, tl),
             "unsaved": _waiting(rec, kept)}
 
 
@@ -1156,7 +1175,8 @@ def _save(out: str, body: dict, cancel=None) -> dict:
     notes: list[str] = []
     own = _edited_timeline(rec, body, index, notes=notes)
     tl = laid_out(rec, own, body)
-    r = render_timeline(tl, out, by="user", use_defaults=False, fixes=body.get("fixes") or [], cancel=cancel)
+    r = render_timeline(tl, out, by="user", use_defaults=False, fixes=body.get("fixes") or [], cancel=cancel,
+                        typed_subtitles=_typed(rec, body, tl))
     drafts.keep(rec, drafts.timeline_id(rec), None)  # saved now
     warning = None
     try:
@@ -1281,7 +1301,7 @@ def revert(out: str, rev_id: str, lock: threading.Lock) -> dict:
         if not hit:
             raise LookupError(f"no saved version {rev_id}")
         seq_changed, movie_changed = _snapshot_changes(hit)
-        render_timeline(hit["request"], out, by="revert", use_defaults=False)
+        render_timeline(hit["request"], out, by="revert", use_defaults=False, typed_subtitles=hit.get("typed_subtitles", []))
         res = {"reverted": rev_id, "state": state(out)}
         changed = seq_changed + movie_changed
         if changed:

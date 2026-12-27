@@ -119,6 +119,20 @@ c.mp4 [0.5–2.5] removed, was /video/2
         self.assertIn(correction, listed["edits"])
         self.assertEqual(rows[-1], correction)
 
+    def test_the_page_knows_which_shot_says_each_word_of_a_written_line(self):
+        talk = make_video(self.media_dir / "talk.mp4", duration=3, size="320x180")
+        make_index(talk, sample_words())
+        lines = [{"start": .1, "end": 1, "text": "Hello world."}, {"start": 1.1, "end": 2, "text": "Build it fast.\nConstruye rápido"}]
+        shots = [{"source": str(talk), "in": .2, "out": 1.3}, {"source": str(talk), "in": 1.6, "out": 2.7}]
+        spoken = self.edit("Talk.mp4", timeline={"size": "320x180", "video": shots, "subtitles": lines})[0]["output"]
+        said = lambda movie: [[w.get("said") for w in line["words"]] for line in self.page(movie)["subtitles"]]
+        self.assertEqual(said(spoken), [[[0, .425], [0, .865]], [[1, 1.825], None, [1, 2.3], None, None]])
+        # Narration goes on under a cut in the picture, so its lines keep their words.
+        still = [{**shots[0], "source": str(self.trip["video"][0]["source"])}, {**shots[1], "source": str(self.trip["video"][1]["source"])}]
+        told = self.edit("Told.mp4", timeline={"size": "320x180", "video": still, "subtitles": lines[:1],
+                                               "audio": [{"source": str(talk), "role": "voice", "in": .2}]})[0]["output"]
+        self.assertEqual(said(told), [[None, None]])
+
     def test_a_review_tells_the_agent_every_change(self):
         trip = self.edit("Trip.mp4", timeline=self.trip)[0]["output"]
         saved = self.studio(trip, overlays=[{"i": 0, "text": "Day one", "start": .5, "end": 2, "position": "bottom"}],

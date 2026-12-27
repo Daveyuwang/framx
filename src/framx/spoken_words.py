@@ -153,6 +153,40 @@ def written_words(n: dict, lines: list) -> list[list[dict]]:
     return caption_presets.time_lines(lines, played_words(n, speech_of(n, any_track=True)) if lines else [])
 
 
+def _matched_words(n, lines):
+    """Match before cutting. Studio follows each word in its shot, a recut follows it on the old movie's clock."""
+    heard = []
+    for name, idx, a, b, at, speed in speech_of(n) if lines else ():
+        track, i = played_by(name)
+        if track != "video":
+            continue
+        shot = n["video"][i]
+        lo, hi = max(shot["in"], a), min(shot["out"], b)
+        for w in idx.words:
+            if lo <= (middle := (w["s"] + w["e"]) / 2) < hi:
+                heard.append((at + (w["s"] - a) / speed, at + (w["e"] - a) / speed, w["w"], [i, round(middle, 3)]))
+    heard.sort(key=lambda w: w[0])
+    for start, end, text in lines:
+        yield caption_presets.said_in(text, start, end, heard)
+
+
+def said_by_shots(n: dict, lines: list) -> list[list]:
+    """For each word of a written line, [shot, source seconds] or None for a translation, narration or unmatched word."""
+    return [[w and w[3] for w in row] for row in _matched_words(n, lines)]
+
+
+def timed_lines(n, lines):
+    """Each cue and the midpoints of its spoken words on the old movie."""
+    for line, row in zip(lines, _matched_words(n, lines)):
+        times = [w and (w[0] + w[1]) / 2 for w in row] if any(row) else []
+        yield line, times
+
+
+def after_cut(text, times, ranges):
+    """Remove only words indexed in the missing parts of the old movie."""
+    return caption_presets.after_cut(text, [None if t is None else not any(a <= t < b for a, b in ranges) for t in times])
+
+
 def played_through(speech: list, n: dict) -> list:
     """Speech spans joined where clips play their sound straight on (timeline.sound_runs), or where a voice track
     carries a clip's speech across a cutaway: the mix plays them as one stretch, so the seam is no cut and no caption

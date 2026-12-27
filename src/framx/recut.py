@@ -7,7 +7,7 @@ from copy import deepcopy
 import math
 import re
 
-from . import captioning, edit, media, timeline
+from . import captioning, edit, media, spoken_words, timeline
 
 STATIC = ("title", "color", "image", "freeze")  # shots with a duration instead of a source range
 # ffmpeg filters that treat every moment alike, as long as no option counts time or frames.
@@ -264,6 +264,49 @@ class _Kept:
         return found
 
 
+def align_subtitles(record, request, origins, followed):
+    """For a straight cut in Studio, put auto-moved lines on the very same pictures as a cut in chat.
+    The page knows source seconds. Only here can we tell which output frame shows a particular source picture."""
+    lines = request["subtitles"]
+    saved = record["request"].get("subtitles") or []
+    if (not isinstance(followed, list) or len(followed) != len(lines)
+            or any(i is not None and (type(i) is not int or not 0 <= i < len(saved)) for i in followed)):
+        raise ValueError("Choose an original subtitle for each line that follows a shot.")
+    n = record["timeline"]
+    if (not any(i is not None for i in followed) or request.get("snap") or request.get("length")
+            or any(c.get("i") is None for c in origins) or any(c["transition"] for c in n["video"])):
+        return
+    # Other tracks are still being edited and may not yet fit the new length.
+    now = timeline.normalize({key: request[key] for key in ("fps", "size", "video")})
+    spans, ranges, places = timeline.times(n), [], []
+    for k, (origin, new) in enumerate(zip(origins, now["video"], strict=True)):
+        i = int(origin["i"])
+        old = n["video"][i]
+        if (old["kind"] != "clip" or new["kind"] != "clip" or old["source"] != new["source"]
+                or old["reverse"] or new["reverse"] or old["speed"] != new["speed"] or new["transition"]
+                or new["in"] < old["in"] or new["out"] > old["out"]):
+            return
+        start, end = spans[i]
+        a = start + (new["in"] - old["in"]) / old["speed"]
+        b = end if new["out"] == old["out"] else start + (new["out"] - old["in"]) / old["speed"]
+        if ranges and a < ranges[-1][1] - 1e-6:  # a reorder or a repeated passage
+            return
+        if ranges and abs(a - ranges[-1][1]) < 1e-6:
+            ranges[-1] = (ranges[-1][0], b)
+        else:
+            ranges.append((a, b))
+        places.append((len(ranges) - 1, old, a, k, 0))
+    kept = _Kept(ranges, 1, timeline.rate(n))
+    kept.settle(places, now["video"])
+    for j, i in enumerate(followed):
+        if i is not None and (cue := timeline.subtitles([saved[i]], n["duration"])):
+            pieces = kept.pieces(*cue[0][:2], joined=True, frames=captioning.subtitle_frames)
+            if len(pieces) == 1:
+                _, _, start, end = pieces[0]
+                if start < end:
+                    lines[j] = {**lines[j], "start": start, "end": end}
+
+
 def _fades(pair, item, piece, factor):
     """What is left of a fade at each end. A newly exposed edge has none."""
     t0, t1, start, end = piece
@@ -410,7 +453,7 @@ def _sounds(n, req, kept, forward):
 
 
 def apply(record, *, cuts=None, remove=None, order=None, trim=None, speed=None, retime_to=None,
-          words=None, max_pause=None):
+          words=None, max_pause=None, copy_picture=False, typed_out=None):
     """Keep every track of a saved edit through a cut, a new order or a new speed."""
     n, req = record["timeline"], record["request"]
     advice = "Use a complete timeline, or video with flatten=true to cut the delivered picture and sound."
@@ -451,9 +494,27 @@ def apply(record, *, cuts=None, remove=None, order=None, trim=None, speed=None, 
     if "audio" in req:
         result["audio"] = _sounds(n, req, kept, forward)
     if "subtitles" in req:
-        result["subtitles"] = sorted(({"start": start, "end": end, "text": text} for s, e, text in n["subtitles"]
-                                      for _, _, start, end in kept.pieces(s, e, joined=True, frames=captioning.subtitle_frames)),
-                                     key=lambda line: line["start"])
+        written = []
+        rewrites = [req["subtitles"][i] for i in record.get("typed_subtitles", ())]
+        typed = {tuple(line) for line in timeline.subtitles(rewrites, n["duration"])}
+        for line, times in spoken_words.timed_lines(n, n["subtitles"]):
+            s, e, old = line
+            keep = tuple(line) in typed
+            if keep:
+                times = []
+            # A reordered phrase has to say its own words, even when the next phrase touches it.
+            join = forward or not times
+            for a, b, start, end in kept.pieces(s, e, joined=join, frames=captioning.subtitle_frames):
+                text = spoken_words.after_cut(old, times, ranges if join else [(a, b)])
+                if copy_picture and text != old:
+                    raise ValueError("codec copy would leave cut words in a subtitle. Omit codec to redraw the line.")
+                if text:
+                    written.append(({"start": start, "end": end, "text": text}, keep))
+        written.sort(key=lambda pair: pair[0]["start"])
+        result["subtitles"] = [row for row, _ in written]
+        # Two occurrences can have the same words. Preserve the one the user rewrote through the cut.
+        if typed_out is not None:
+            typed_out.extend(i for i, (_, keep) in enumerate(written) if keep)
     if "caption_words" in req:
         result["caption_words"] = sorted(({"w": word["w"], "s": start, "e": end} for word in n["caption_words"]
                                           for _, _, start, end in kept.pieces(word["s"], word["e"], joined=True, frames=_word_frames)),

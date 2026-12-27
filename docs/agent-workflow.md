@@ -100,6 +100,10 @@ framx edit-video shorter.mp4 --video talk.mp4 --version "$VERSION" --remove omit
 
 The result lists what was removed and where each join plays. Listen there. Use only one of `--remove`, `--selection`, `--cuts` and `--quote` at a time.
 
+When you revise a saved edit with `--remove`, `--cuts` or `--trim`, framx uses the original shot's word timings to remove matching words from written subtitles. The new movie, SRT and editable line use the same wording. Check translations, independent narration and any line you rewrote in Studio yourself. Those keep their wording. If the source has no word timings, the line keeps its wording too. Run `framx prepare-edit talk.mp4 --mode speech --words` on the source first to get them.
+
+Omit `--codec copy` when a cut changes a subtitle on the picture. The existing picture still shows the old words.
+
 ## Cut every um and uh
 
 > 把 um、uh 这些口头禅都剪掉，先告诉我剪哪几处，再导出。
@@ -151,7 +155,7 @@ A box is left, top, width and height, as fractions of the frame. In MCP both go 
 framx edit-video slow.mp4 --video jump.mp4 --speed 0.5 --smooth
 ```
 
-`--smooth` draws the pictures that slow motion lacks, so movement does not look like steps. It uses Apple’s frame rate conversion on macOS 15.4 and later, and FFmpeg otherwise. Watch fast movement, because these pictures are estimates. Footage with enough frames plays as recorded.
+`--smooth` draws the pictures that slow motion lacks, so movement does not look like steps. It uses Apple’s frame rate conversion on macOS 15.4 and later, and FFmpeg otherwise. If a generated picture has no sampled brightness levels in the range of its two neighbors, framx redraws the shot with FFmpeg. Watch fast movement, because these pictures are estimates. Footage with enough frames plays as recorded.
 
 `--retime-to 6` sets the length instead of the speed.
 
@@ -224,7 +228,7 @@ framx edit-video talk-subtitled.mp4 --video talk.mp4 --subtitle-tracks \
 
 Viewers choose a language in their player. The tracks start hidden, unless one has `"default":true`. Picture and sound are copied, and the lines follow later cuts. A new file in the same language replaces the old one, and `subtitle_tracks=[]` removes all of them.
 
-To draw one file on the picture instead, use `--subtitles /work/en.srt`.
+To draw one file on the picture, use `--subtitles /work/en.srt`. Its times refer to the input movie. When you cut in the same command, matching words follow the shot as above. Lines you supply as JSON use the new movie's times and keep the text you give them.
 
 ### Write the lines yourself
 

@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from . import (__version__, caption_presets, edit, file_size, grade as colour_grade, kinetic, memory, records, sequence,
-               sound, stabilize, taste, timeline, usage)
+               sound, stabilize, taste, timeline, timeline_diff, usage)
 from .edit import index_of
 from .storage import cache_dir, link, locked, read_json, record_path, write_json
 from .media import (alone, attempts, bt709, check_cancel, ffmpeg, filtered_size, fitted_size, held_frame, named, photo,
@@ -1210,6 +1210,8 @@ def _snapshot(rec: dict, seq: int) -> dict:
             "clips": len(tl.get("video") or []), "request": rec["request"], "outside": rec.get("outside")}
     if rec.get("source_files"):
         snap["source_files"] = rec["source_files"]
+    if rec.get("typed_subtitles"):
+        snap["typed_subtitles"] = rec["typed_subtitles"]
     sequences = []
     for track, layer, item in (
         *((f"video clip {i + 1}", "video", c) for i, c in enumerate(tl.get("video") or ())),
@@ -2080,7 +2082,8 @@ def _staged_movie(out, words, cancel):
 def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "agent", use_defaults: bool = True,
                     private_record: Path | None = None, fixes=(), report=lambda frac, msg: None,
                     cancel: threading.Event | None = None, preview_frames=None, *, reuse_from=None, title_regions=(), source_mix=None,
-                    max_duration=None, file_limit=None, require_subtitles=False, on_plan=None, excerpt=None) -> dict:
+                    max_duration=None, file_limit=None, require_subtitles=False, on_plan=None, excerpt=None,
+                    typed_subtitles=None) -> dict:
     """Render a timeline. Settings it leaves out (size, fit, captions) come from the user's profile for its
     purpose (unless use_defaults is False, such as when reverting to an earlier snapshot). With dry_run,
     nothing is rendered: the result says what would play. A full render or dry run to a file framx rendered before
@@ -2416,6 +2419,8 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
     first = next((c["source"] for c in n["video"] if c["kind"] == "clip"), None)
     music = next((t["under"] for a, t in zip(n["audio"], stats["tracks"]) if a["role"] == "music" and t["under"] is not None), None)
     settings = review_settings(tl, n, bool(cues) or n["captions"] is True, music)
+    if typed_subtitles is None and before:
+        typed_subtitles = timeline_diff.typed_subtitles(before, tl)
     rec.parent.mkdir(parents=True, exist_ok=True)
     replaced = save_record(rec, {
         "output": str(out), "mtime": out.stat().st_mtime_ns, "rendered_at": time.time(), "by": by, "framx": __version__,
@@ -2424,6 +2429,7 @@ def render_timeline(tl: dict, output, draft=False, dry_run=False, by: str = "age
         **({"corrected": result["corrected"]} if result["corrected"] else {}),
         **({"word_events": pops} if pops and cues else {}),
         **({"written": written} if written else {}),  # what shows at a time of the written lines
+        **({"typed_subtitles": typed_subtitles} if typed_subtitles else {}),
         **({"srt_hash": _digest(srt)} if lines else {}),
         **({"title_edit_points": result["title_edit_points"]} if result.get("title_edit_points") else {}),
         **({"dialogue": captioning.plain(grouped)} if grouped and not cues else {}),

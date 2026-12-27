@@ -152,6 +152,23 @@ class Presets(IsolatedTestCase):
                                 "subtitles": [{**sub[0], "text": "Monday morning\n周一早晨"}]})
         self.assertIn(r"Monday morning\N{\fs17\fnPingFang SC}周一早晨", captioning.script(n, []))
 
+    def test_a_long_line_of_a_bilingual_subtitle_stays_inside_the_picture(self):
+        line = "isn't contaminating our sample. I'm not touching much!"
+        written = [line + "\n这样就不会污染样本。", "手套\n" + line]
+        plan = {**self.base, "caption_style": {"preset": "bilingual-stack"}, "captions": False,
+                "subtitles": [{"start": i * .6, "end": (i + 1) * .6, "text": text} for i, text in enumerate(written)]}
+        headless.edit_video(self.out, timeline=plan, check="media", sidecars="srt")
+        rgb = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(self.out),
+                                       "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+        frames = np.frombuffer(rgb, np.uint8).reshape(-1, 270, 480, 3)
+        for i, text in enumerate(written):
+            self.assertIn(text, self.out.with_suffix(".srt").read_text())
+            y, x = np.where(frames[9 + 18 * i, ..., 0] > 150)
+            self.assertGreater(np.ptp(y), 14)
+            self.assertGreater(np.ptp(x), 240)
+            self.assertGreaterEqual(x.min(), 18)
+            self.assertLess(x.max(), 462)
+
     def test_bad_timing_conflicts_and_overrides(self):
         for raw in ([], "wrong.txt", [{"s": 0, "e": .4}], [self.words[1], self.words[0]],
                     [{**self.words[0], "e": 2}], [{**self.words[0], "e": float("nan")}]):
@@ -228,6 +245,10 @@ class WrittenLines(SessionTestCase):
         self.assertEqual([(x["start"], x["end"], x["text"]) for x in now["subtitles"]],
                          [(0, .8, "Hello, big world!"), (1.1, 2.4, "Build\nquickly.")])
         self.assertEqual(now["caption_style"], {"preset": "karaoke-highlight"})
+        saved = self.page(self.root / "short.mp4")["subtitles"]
+        self.assertTrue(saved[0]["typed"])
+        self.assertFalse(any(w.get("said") for w in saved[0]["words"]))
+        self.assertTrue(saved[1]["words"][0]["said"])
 
     def test_lines_follow_a_talk_beside_its_own_picture_and_a_song(self):
         plan = {"size": "360x640", "video": [{"color": "#132D4D", "duration": 3}], "audio": [{"source": str(self.video)}],
@@ -265,6 +286,30 @@ class WrittenLines(SessionTestCase):
                 self.assertEqual(got, words)
                 self.assertEqual(edit.join(got), text.replace("\n", " "))
                 self.assertEqual(len(rows), text.count("\n"))
+
+    def test_a_written_line_knows_which_of_its_words_are_said(self):
+        heard = [(k, k + .8, w) for k, w in enumerate("we fly thirty five years ago my friends".split())]
+        said = lambda text: [w and w[2] for w in caption_presets.said_in(text, 0, 8, heard)]
+        self.assertEqual(said("We fly 35 years ago,\nmy friends."), ["we", "fly", None, "years", "ago", "my", "friends"])
+        # A translation that shares a word, and a note, say nothing of the speech.
+        self.assertEqual(said("We fly years ago\nVolamos hace años my"), ["we", "fly", "years", "ago", None, None, None, None])
+        self.assertEqual(said("Filmed by friends in Lisbon"), [None] * 5)
+        self.assertEqual(caption_presets.said_in("We fly", 20, 22, heard), [None, None])  # another time
+
+    def test_a_repeated_word_belongs_to_its_own_cue(self):
+        heard = [(.4, .8, "Yes."), (1.1, 1.4, "Yes!"), (1.5, 1.9, "Go.")]
+        self.assertEqual(caption_presets.said_in("Yes", 1, 1.5, heard), [heard[1]])
+        # A line can also lead its speech, or stay for a moment after it.
+        self.assertEqual(caption_presets.said_in("Yes! Go.", .8, 1.42, heard), heard[1:])
+
+    def test_a_cut_in_a_line_respects_rows_spelling_and_punctuation(self):
+        left = caption_presets.after_cut
+        self.assertEqual(left("Fly 35 years ago", [True, None, True, False]), "ago")
+        self.assertEqual(left("Fly 35 years ago", [False, None, True, False]), "Fly 35 ago")
+        self.assertEqual(left("Good day\nBuenos días", [True, True, None, None]), "Buenos días")
+        self.assertEqual(left("Note: Good day", [None, True, False]), "Note: day")
+        self.assertEqual(left("你好，世界！再见。", [False, False, True, True, False, False]), "你好，再见。")
+        self.assertEqual(left("We fly.\n我 们飞。", [True, True, None, None, None]), "我 们飞。")
 
     def test_a_line_keeps_its_own_rows_where_they_fit(self):
         def drawn(text):

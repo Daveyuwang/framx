@@ -1,5 +1,6 @@
 // Keep an item's original source moments through a run of edits. Each step starts there, even after a trim, split or removal.
-import { clipSourceRange, deriveTimeline, hasSourceRange, parseFps, round3 } from "./draft.js";
+// A written line also loses the words that were cut out of its shot, and has them back when the shot does.
+import { clipSourceRange, deriveTimeline, hasSourceRange, nextFrame, parseFps, round3 } from "./draft.js";
 
 // For footage use the file's clock. Stills and cards count from their first frame, including across a split.
 function played(st, row, id, start, length) {
@@ -47,6 +48,36 @@ function playsAt(places, on, playing) {
   return runs.sort((a, b) => playing ? a.past - b.past : (b.end - b.start) - (a.end - a.start))[0];
 }
 
+// What a written line still says after a cut, "" when none of its spoken words play. Only words that a shot says can go, with the
+// words between them that the speech has in another spelling. A translation, a lyric or a line over narration stays as written.
+function stillSaid(st, draft, { text, words = [] }) {
+  if (!words.some((word) => word.said)) return text;
+  const plays = ([shot, time]) => draft.clips.some((row) => {
+    if (row.i !== shot || row.removed) return false;
+    const [from, to] = row.take === "alternative" ? [-Infinity, Infinity] : clipSourceRange(st, row);
+    return time >= from && time < to;
+  });
+  let end = 0;
+  const parts = words.map(({ w, said }) => {
+    const start = text.indexOf(w, end);
+    end = start + w.length;
+    return { start, line: text.slice(0, start).split("\n").length, cut: said && !plays(said) };
+  });
+  if (parts.some((part) => part.start < 0) || !parts.some((part) => part.cut)) return text;
+  const beside = (k, step) => {
+    let j = k + step;
+    while (parts[j]?.line === parts[k].line && parts[j].cut === undefined) j += step;
+    return parts[j]?.line === parts[k].line ? parts[j].cut : undefined;
+  };
+  const gone = parts.map(({ cut }, k) => {
+    if (cut !== undefined) return cut;
+    return beside(k, -1) && beside(k, 1);
+  });
+  const left = (part, k) => (gone[k] ? "" : text.slice(part.start, parts[k + 1]?.line === part.line ? parts[k + 1].start : undefined).split("\n")[0]);
+  return text.split("\n").map((row, n) => parts.map((part, k) => (part.line === n + 1 ? left(part, k) : "")).join("").trim())
+    .filter(Boolean).join("\n");
+}
+
 // An empty placed object marks a manual timing change, even if a later recut happens to put the shot there too.
 export function byHand(row, was = row.home) {
   const last = row.placed || was;
@@ -69,7 +100,6 @@ export function followShots(st, draft, { opening = false } = {}) {
     places.get(id).push(shot);
     return shot;
   });
-  const near = (a, b) => Math.abs(a - b) < bit;
   const onFrame = (t) => { const frame = Math.round(t * fps) / fps; return round3(Math.abs(t - frame) < .002 ? frame : t); };
 
   for (const track of tracks) for (const row of draft[track]) {
@@ -81,18 +111,39 @@ export function followShots(st, draft, { opening = false } = {}) {
       continue;
     }
     const was = row.home || saved;
+    // `kept` is the text that a cut left of the line. Wording that the user typed stays, and so does an older draft's.
+    let silent = false;
+    if (track === "subtitles" && saved && row.text === (row.kept ?? saved.text) && (!opening || row.kept != null || row.placed)) {
+      const text = stillSaid(st, draft, saved);
+      silent = !text;
+      if (text) row.text = text;
+      if (row.text === saved.text) delete row.kept;
+      else row.kept = row.text;
+    }
     if (byHand(row, was)) {
       row.placed = {};
       continue;
     }
     const on = row.home ? row.home.on : seat(before, was, whole, bit);
-    if (!on) continue;
+    if (!on) {
+      if (silent) row.placed = { start: row.start, end: row.end, removed: true };
+      else delete row.placed;
+      if (silent || row.removed) row.removed = silent;
+      continue;
+    }
     const run = on === "all" ? { start: 0, end: total, past: 0 } : playsAt(places, on, playing);
     const start = run && onFrame(run.start);
     const end = run && onFrame(Math.min(total, run.end, playing ? run.start + was.end - was.start - run.past : Infinity));
     // Save the actual end of a trimmed shot's item, including on the last shot. Otherwise a later extension of the movie
     // could bring its cut-off tail back over new footage. A full-length logo intentionally runs to the end.
     const originalEnd = on === "all" ? Math.min(was.end, total) : was.end;
+    // A trim of less than half a frame can still put the last word on the next shot.
+    // Keep the usual tolerance at the original edges of an untouched shot.
+    const cut = track === "subtitles" && saved && on.ids.some((id) => {
+      const parts = places.get(id);
+      return parts?.length !== 1 || parts[0].from !== before[id].from || parts[0].to !== before[id].to;
+    });
+    const near = (a, b) => Math.abs(a - b) < bit && (!cut || nextFrame(a, fps) === nextFrame(b, fps));
     const moved = run && (!near(start, was.start) || !near(end, originalEnd) || playing && run.past > bit);
     // Older drafts let the editor leave items behind. Preserve that decision, including an item now past the end.
     if (opening && !row.placed && (!run || moved)) {
@@ -102,8 +153,9 @@ export function followShots(st, draft, { opening = false } = {}) {
     row.start = moved ? start : was.start;
     row.end = moved ? end : was.end;
     if (playing) row.in = moved ? round3((was.in || 0) + run.past * (row.speed || 1)) : was.in;
-    if (!run || row.removed) row.removed = !run;
-    if (run && !moved) delete row.placed;
-    else row.placed = { start: row.start, end: row.end, removed: !run };
+    const gone = !run || silent;
+    if (gone || row.removed) row.removed = gone;
+    if (!gone && !moved) delete row.placed;
+    else row.placed = { start: row.start, end: row.end, removed: gone };
   }
 }

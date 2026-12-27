@@ -230,7 +230,8 @@ def _full_check(out, version, report, cancel):
 
 def render_edit(request, out, *, previous=None, rules=None, check="media", dry_run=False, max_duration=None, max_bytes=None,
                 guard=lambda: None, sidecars="all", source_mix=None, excerpt=None, require_subtitles=False, on_plan=None,
-                report=lambda frac, msg: None, cancel=None, by="agent", load_reference=None, written=False, applied=None):
+                report=lambda frac, msg: None, cancel=None, by="agent", load_reference=None, written=False, applied=None,
+                typed_subtitles=None):
     """Render, verify and publish one edit. `written` marks a request the agent wrote out instead of reopening, and
     `applied` are the settings in it that come from the user's profile."""
     applied = applied or {}
@@ -267,6 +268,7 @@ def render_edit(request, out, *, previous=None, rules=None, check="media", dry_r
                 and not media.swift_binary("ocr.swift", "ocr").exists()):
             reader = pool.submit(ocr.ocr_tool, cancel)
         r = render.render_timeline(request, movie, dry_run=dry_run, private_record=record, reuse_from=previous, by=by, source_mix=source_mix,
+                                   typed_subtitles=typed_subtitles,
                                    use_defaults=False, max_duration=max_duration, file_limit=limit,
                                    require_subtitles=require_subtitles, on_plan=check_plan, excerpt=excerpt,
                                    report=lambda f, s: report(0.65*f, s), cancel=cancel)

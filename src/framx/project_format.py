@@ -18,11 +18,11 @@ INDEX_META = frozenset("""
 """.split())
 # No reviews, jobs, credentials, draft state or paths to caches. Earlier versions have their own requests.
 FIELDS = frozenset("""
-    output mtime rendered_at by framx source timeline request cues source_files corrected word_events written srt_hash
+    output mtime rendered_at by framx source timeline request cues source_files corrected word_events written typed_subtitles srt_hash
     title_edit_points dialogue cuts joins findings card text_spans caption_box patched_title movie_hash reused sound
     settings layout took next_version history revision first_version comparison
 """.split())
-HISTORY_FIELDS = frozenset("id time by duration size clips request source_files".split())
+HISTORY_FIELDS = frozenset("id time by duration size clips request source_files typed_subtitles".split())
 
 
 def _require(ok, what):
@@ -109,6 +109,9 @@ def _version(row, media, *, history=False):
     _require(request.get("video"), "saved timeline")
     _require(_references(request, known) == known.keys(), "the files used by the timeline")
     timeline.check_edit_fields(request)
+    slots = row.get("typed_subtitles", [])
+    _require(isinstance(slots, list) and all(type(i) is int and 0 <= i < len(request.get("subtitles") or []) for i in slots),
+             "subtitles rewritten in Studio")
     if history:
         _require(re.fullmatch(r"v\d+", row["id"]) and row["by"], "earlier save")
     else:

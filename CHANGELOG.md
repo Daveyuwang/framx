@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.14.1 (2026-12-27)
+
+- **Subtitles after a cut.** When a shot has word timings, cutting part of a sentence in Studio or with `edit_video` removes those words from the written subtitle, the movie and the SRT. Undo the cut in Studio and the words come back. Translations and lines over narration stay as written. Studio remembers which lines you rewrote, even after you restore a backup.
+- **Bilingual subtitles.** Long lines in the bilingual layout now fit inside the picture. The SRT keeps the words and line breaks you wrote.
+- **Keyboard timing.** In Studio, ten one-second steps now reach ten seconds even at 23.976, 29.97 or 59.94 fps. Repeated frame steps in Quick cut also keep their place. Both players show the last frame you asked for even when you press the keys faster than the video can decode.
+- **Split screens.** You can split the background of a split screen in Studio and save it with the labels still attached to their panels.
+- **Slow motion on Mac.** If the system draws a black or clipped frame between two normally exposed pictures, framx can now catch it and redraw the shot with FFmpeg. Older cached slow motion is regenerated on the next render.
+
 ## 0.14.0 (2026-12-26)
 
 - **Compare exported sizes.** In Studio, open **Inspector → Export → Compare sizes** to see the same frame across your exports and play the seconds around it. Timed findings come first. Name plates, brief titles and long subtitles help you choose what to watch. Studio shows the checks run on each file. The CLI and MCP return the same review times and reasons.

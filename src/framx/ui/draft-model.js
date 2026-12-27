@@ -747,6 +747,13 @@ export function buildSaveBody(st, draft) {
     ...(lines.length !== (st.subtitles?.length || 0) || lines.some((line, i) =>
       line.i !== i || subtitleChanged(st, line)) ? {
       subtitles: lines.map(({ start, end, text }) => ({ start, end, text })),
+      // Only send the original slot while both ends still follow the shot. A hand move wins.
+      followed_subtitles: lines.map(({ i, start, end, placed }) =>
+        placed?.start === start && placed?.end === end ? i ?? null : null),
+      typed_subtitles: lines.flatMap((line, i) => {
+        const saved = st.subtitles?.[line.i];
+        return saved?.typed || line.text !== (line.kept ?? saved?.text) ? [i] : [];
+      }),
     } : {}),
     overlays: sentLayers(draft).map((o) => ({
       ...(o.i === null || o.i === undefined ? {} : { i: o.i }),
