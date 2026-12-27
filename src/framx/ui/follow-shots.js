@@ -55,7 +55,7 @@ function stillSaid(st, draft, { text, words = [] }) {
   const plays = ([shot, time]) => draft.clips.some((row) => {
     if (row.i !== shot || row.removed) return false;
     const [from, to] = row.take === "alternative" ? [-Infinity, Infinity] : clipSourceRange(st, row);
-    return time >= from && time <= to;
+    return time >= from && time < to;
   });
   let end = 0;
   const parts = words.map(({ w, said }) => {
@@ -64,7 +64,6 @@ function stillSaid(st, draft, { text, words = [] }) {
     return { start, line: text.slice(0, start).split("\n").length, cut: said && !plays(said) };
   });
   if (parts.some((part) => part.start < 0) || !parts.some((part) => part.cut)) return text;
-  if (!parts.some((part) => part.cut === false)) return "";
   const beside = (k, step) => {
     let j = k + step;
     while (parts[j]?.line === parts[k].line && parts[j].cut === undefined) j += step;
@@ -72,8 +71,7 @@ function stillSaid(st, draft, { text, words = [] }) {
   };
   const gone = parts.map(({ cut }, k) => {
     if (cut !== undefined) return cut;
-    const [before, after] = [beside(k, -1), beside(k, 1)];
-    return Boolean(before || after) && before !== false && after !== false;
+    return beside(k, -1) && beside(k, 1);
   });
   const left = (part, k) => (gone[k] ? "" : text.slice(part.start, parts[k + 1]?.line === part.line ? parts[k + 1].start : undefined).split("\n")[0]);
   return text.split("\n").map((row, n) => parts.map((part, k) => (part.line === n + 1 ? left(part, k) : "")).join("").trim())

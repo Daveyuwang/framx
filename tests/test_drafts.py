@@ -143,6 +143,21 @@ class TestDrafts(SessionTestCase):
             ("Mine.mp4", {"unsaved": True}), ("Asked.mp4", {"size": "180x320"})))
         self.assertEqual(layout(mine), layout(asked))
 
+    def test_a_cut_on_an_unsaved_draft_leaves_the_line_the_user_rewrote(self):
+        talk = make_video(self.media_dir / "talk.mp4", duration=6, size="320x180")
+        make_index(talk, sample_words())
+        line = {"start": 0, "end": 3, "text": "Hello world. Build fast."}
+        self.trip = self.edit("Talk.mp4", video=str(talk), cuts=[[0, 3]], subtitles=[line], check="media")[0]["output"]
+        now = self.page(self.trip)
+        settings = {**{k: now["settings"][k] for k in ("fit", "focus", "captions", "length", "caption_style")}, "size": "source"}
+        changed = {**line, "text": "Hello world. Build faster!"}
+        self.keep(now, {"subtitles": [{"i": 0, "set": {"text": changed["text"]}}]}, save={
+            "clips": [{"i": 0}], "audio": [], "overlays": [], "settings": settings, "note": "", "subtitles": [changed]})
+        for use, text in ((False, "Hello fast."), (True, changed["text"])):
+            result = self.edit(f"Cut-{use}.mp4", video=self.trip, remove=[[.64, 2.04]], unsaved=use, check="media")[0]
+            self.assertEqual(review.record(result["output"])["request"]["subtitles"][0]["text"], text)
+            self.assertEqual(self.page(result["output"])["subtitles"][0].get("typed", False), use)
+
     def test_words_corrected_there_reach_the_captions_an_agent_exports(self):
         talk = make_video(self.media_dir / "talk.mp4", duration=6, size="320x180")
         make_index(talk, sample_words())

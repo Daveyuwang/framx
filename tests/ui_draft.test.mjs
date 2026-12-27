@@ -1772,6 +1772,7 @@ test("A written line loses the words that are cut out, and has them back with th
   step(st, d, () => takeOut(st, d, 5, 9.8));
   assert.deepEqual(texts(d), ["And they may well ask,"]);
   assert.deepEqual(buildSaveBody(st, d).subtitles, [{ start: 0, end: 5.2, text: "And they may well ask," }]);
+  assert.deepEqual(buildSaveBody(st, d).typed_subtitles, []);
   const reopened = openHistory({ ...st, draft: { time: 1, changes: JSON.parse(JSON.stringify(packDraft(st, d))) } }).present;
   for (const draft of [d, reopened]) {
     assert.deepEqual(texts(draft), ["And they may well ask,"]);
@@ -1790,6 +1791,15 @@ test("A written line loses the words that are cut out, and has them back with th
   assert.deepEqual(texts(all), [ask[2]]);
 });
 
+test("Only subtitles still following a shot use its saved frame boundaries", () => {
+  const st = talkClip([[0, 2, "One", []], [5, 7, "Two", []], [8, 9, "Three", []]]);
+  const d = createDraft(st);
+  step(st, d, () => takeOut(st, d, 0.1, 4));
+  const last = d.subtitles[2];
+  last.start += .1;
+  assert.deepEqual(buildSaveBody(st, d).followed_subtitles, [0, 1, null]);
+});
+
 test("Only spoken words leave a line, and never what the user typed", () => {
   const cut = (line, more) => {
     const st = talkClip([line], more), d = createDraft(st);
@@ -1804,12 +1814,15 @@ test("Only spoken words leave a line, and never what the user typed", () => {
   // A translation below keeps its words, and so does a line that no shot says.
   assert.equal(cut([0, 10, "Good day friends\nBuenos días amigos", [["Good", 11], ["day", 15], ["friends", 19], ["Buenos"], ["días"], ["amigos"]]]),
     "Good friends\nBuenos días amigos");
+  assert.equal(cut([0, 10, "Good day\nBuenos días", [["Good", 15], ["day", 16], ["Buenos"], ["días"]]]), "Buenos días");
+  assert.equal(cut([0, 10, "Note: Good day", [["Note:"], ["Good", 15], ["day", 18]]]), "Note: day");
   assert.equal(cut([0, 10, "Filmed in Lisbon", [["Filmed"], ["in"], ["Lisbon"]]]), "Filmed in Lisbon");
 
   const st = talkClip([[0, 10, "One two three", [["One", 11], ["two", 15], ["three", 19]]]]), d = createDraft(st);
   step(st, d, ({ subtitles }) => { subtitles[0].text = "My own words"; });
   step(st, d, () => takeOut(st, d, 4, 8));
   assert.deepEqual(texts(d), ["My own words"]);
+  assert.deepEqual(buildSaveBody(st, d).typed_subtitles, [0]);
   const after = createDraft(st);
   step(st, after, () => takeOut(st, after, 4, 8));
   step(st, after, ({ subtitles }) => { subtitles[0].text = "One and three"; });

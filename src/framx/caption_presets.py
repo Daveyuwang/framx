@@ -47,7 +47,17 @@ def words_in(text):
 def _beside(row, start, end, heard):
     """The words that play beside a line, and how the line's own words match them."""
     near = [w for w in heard if w[1] > start - NEAR and w[0] < end + NEAR]
-    return near, SequenceMatcher(None, [edit.bare(w) for w in row], [edit.bare(w[2]) for w in near], autojunk=False)
+    written = [edit.bare(w) for w in row]
+    match = lambda at: SequenceMatcher(None, written, [edit.bare(w[2]) for w in at], autojunk=False)
+    same = match(near)
+    # Prefer a repeated word in this cue. Keep the margin when a line leads or trails its speech.
+    inside = [w for w in near if start <= (w[0] + w[1]) / 2 < end]
+    if inside and len(inside) < len(near):
+        within = match(inside)
+        count = lambda m: sum(b.size for b in m.get_matching_blocks())
+        if count(within) == count(same) > 0:
+            return inside, within
+    return near, same
 
 
 def said_in(text, start, end, heard):
@@ -65,6 +75,27 @@ def said_in(text, start, end, heard):
     return found
 
 
+def after_cut(text, cut):
+    """Which words of a written cue remain. As in Studio, None means the word has no match in the shot.
+    Leave unmatched rows alone. A different spelling between two cut words goes with them."""
+    if not any(cut):
+        return text
+    cut = cut.copy()
+    words, breaks = words_in(text)
+    edges = [0, *sorted(breaks - {0}), len(words)]
+    rows = []
+    for a, b in zip(edges, edges[1:]):
+        # Only infer a gap within a row, never across the break before a translation.
+        matched = [i for i in range(a, b) if cut[i] is not None]
+        for left, right in zip(matched, matched[1:]):
+            if cut[left] and cut[right]:
+                for i in range(left + 1, right):
+                    cut[i] = True
+        if row := edit.join(words[i] for i in range(a, b) if not cut[i]).strip():
+            rows.append(row)
+    return "\n".join(rows)
+
+
 def time_lines(lines, heard):
     """The words of each written line with their times. `heard` is what plays (spoken_words.played_words), in output seconds.
 
@@ -73,10 +104,11 @@ def time_lines(lines, heard):
     translation or a lyric.
     """
     timed = []
+    speech = [(s, e, w["w"]) for s, e, w, *_ in heard]
     for k, (start, end, text) in enumerate(lines):
         end = min([end, *(line[0] for line in lines[k + 1:k + 2])])
         row, rows = words_in(text)
-        near, same = _beside(row, start, end, [(s, e, w["w"]) for s, e, w, *_ in heard])
+        near, same = _beside(row, start, end, speech)
         marks = [(0, start)]
         for tag, a, b, c, _ in same.get_opcodes():
             for i in range(a, b) if tag == "equal" else [a] if tag == "replace" else []:

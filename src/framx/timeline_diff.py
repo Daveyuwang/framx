@@ -277,6 +277,22 @@ def _switched(old, new):
     return rows + [{"path": f"/subtitle_tracks/{i}", "before": say(x), "after": None} for i, x in left]
 
 
+def typed_subtitles(before, request, *, by_hand=False):
+    """Request slots whose wording came from Studio. Match the lines even if the edit changed their times or order."""
+    typed = set(before.get("typed_subtitles") or [])
+    if not typed and not by_hand:
+        return []
+    old = before["request"].get("subtitles") or []
+    new = request.get("subtitles") or []
+    if old == new:
+        return sorted(typed)
+    if any(not isinstance(row, dict) or "text" not in row for row in new):
+        raise ValueError("Give the text of each written subtitle.")
+    pairs, _ = _match("subtitles", old, new)
+    same = {j: i for i, j in pairs.items() if old[i]["text"] == new[j]["text"]}
+    return [j for j in range(len(new)) if same.get(j) in typed or by_hand and j not in same]
+
+
 def _match(track, old, new) -> tuple[dict, dict]:
     """Pair old items with new ones. Equal items in the same order come first, then the most alike between them, then
     those that moved. What still stands in the same place in both lists was replaced."""

@@ -35,6 +35,76 @@ class TestRecutTracks(SessionTestCase):
                                                                   (np.fft.rfftfreq(len(x), 1 / sound.RATE) > 2500))]
         return (found - 3000) / 100
 
+    def test_a_cut_takes_the_words_out_of_the_picture_the_srt_and_the_saved_edit(self):
+        make_index(self.media_dir / "talk.mp4", sample_words())
+        line = {"start": 0, "end": 3, "text": "Hello world.\nBuild fast."}
+        old = self.finished(video=[{"source": self.talk, "in": 0, "out": 3}], subtitles=[line])
+        # The same gap by two routes, including a revision pinned to the first version.
+        by_time = self.edit("Gap.mp4", video=str(self.movie), remove=[[.64, 2.04]], sidecars="srt", check="media")[0]
+        by_version = self.edit("Kept.mp4", base=str(self.movie), version=str(old["mtime"]),
+                               cuts=[[0, .64], [2.04, 3]], sidecars="srt", check="media")[0]
+        for new in (by_time, by_version):
+            path = self.root / new["output"]
+            self.assertEqual(review.record(path)["request"]["subtitles"][0]["text"], "Hello\nfast.")
+            self.assertEqual(path.with_suffix(".srt").read_text().strip().splitlines()[2:], ["Hello", "fast."])
+            self.assertEqual(self.page(str(path))["subtitles"][0]["text"], "Hello\nfast.")
+        self.assertEqual(review.record(self.movie)["request"]["subtitles"], [line])
+        self.assertEqual(recut.apply(old, trim=[1.35, 0])[0]["subtitles"][0]["text"], "Build fast.")
+        self.assertEqual(recut.apply(old, remove=[[.2, 2.7]])[0]["subtitles"], [])
+        self.assertEqual(recut.apply(old, speed=1.5)[0]["subtitles"][0]["text"], line["text"])
+        # Copying the old compressed picture would still show the previous line.
+        with self.assertRaisesRegex(ValueError, "codec copy.*subtitle"):
+            headless.edit_video(self.root / "Copy.mp4", video=self.movie, trim=[1.35, 0], codec="copy", dry_run=True)
+
+    def test_a_recut_only_shortens_words_said_by_the_shot_that_was_cut(self):
+        make_index(self.media_dir / "talk.mp4", sample_words())
+        shots = [{"source": self.talk, "in": 0, "out": 3, "speed": 2}]*2
+        text = "Hello world. Build fast.\nBonjour tout le monde"
+        first = self.finished(video=shots, subtitles=[{"start": t, "end": t + 1.5, "text": text} for t in (0, 1.5)])
+        kept = recut.apply(first, remove=[[.32, 1.02]])[0]["subtitles"]
+        self.assertEqual([s["text"] for s in kept], ["Hello fast.\nBonjour tout le monde", text])
+        self.assertEqual([s["text"] for s in recut.apply(first, order=[1, 0])[0]["subtitles"]], [text, text])
+        # A translated line, a note, or a separate voice is never the shot's dialogue.
+        voice = {"size": "320x180", "video": [{"color": "#333333", "duration": 3}], "audio": [{"role": "voice", "source": self.talk}],
+                 "subtitles": [{"start": 0, "end": 3, "text": text}]}
+        told = {"request": voice, "timeline": timeline.normalize(voice)}
+        self.assertEqual(recut.apply(told, trim=[1.35, 0])[0]["subtitles"][0]["text"], text)
+
+    def test_a_rewrite_follows_its_own_occurrence_of_a_repeated_line(self):
+        make_index(self.media_dir / "talk.mp4", sample_words())
+        line = {"start": 0, "end": 3, "text": "Hello world. Build fast."}
+        again = {**line, "start": 3, "end": 6}
+        self.finished(video=[{"source": self.talk, "in": 0, "out": 3}] * 2,
+                      subtitles=[line, {**again, "text": "Hello again."}])
+        state = self.page(str(self.movie))
+        self.page(str(self.movie), "/save", {"version": state["version"], "settings": state["settings"],
+                  "clips": [{"i": 0}, {"i": 1}], "subtitles": [line, again], "typed_subtitles": [1]})
+        for k in (0, 1):
+            kept = self.edit(f"Kept-{k}.mp4", video=str(self.movie), cuts=[[3*k, 3*k + 3]], check="media")[0]["output"]
+            self.assertEqual(self.page(kept)["subtitles"][0].get("typed", False), bool(k))
+            shorter = self.edit(f"Short-{k}.mp4", video=kept, remove=[[.64, 2.04]], check="media")[0]
+            self.assertEqual(self.page(shorter["output"])["subtitles"][0]["text"], line["text"] if k else "Hello fast.")
+
+    def test_studio_and_chat_put_a_following_subtitle_on_the_same_pictures(self):
+        lines = [{"start": 10.355, "end": 13.805, "text": "The next sentence."},
+                 {"start": 14, "end": 15, "text": "An aside."}]
+        old = self.finished(video=[{"source": self.talk, "in": 0, "out": 16}], subtitles=lines, fps="24000/1001")
+        expected = timeline.normalize(recut.apply(old, remove=[[7.16, 10]])[0])["subtitles"][0]
+        # Studio has placed the first line on the file clock. A hand move overrides the second one's new time.
+        moved = [{**lines[0], "start": 7.529, "end": 10.979}, {**lines[1], "start": 11.8, "end": 12.9}]
+        self.studio(str(self.movie), clips=[{"i": 0, "in": 0, "out": 7.16}, {"i": 0, "in": 10, "out": 16}],
+                    subtitles=moved, followed_subtitles=[0, None], typed_subtitles=[])
+        self.assertEqual(review.record(self.movie)["timeline"]["subtitles"], [expected, [11.8, 12.9, "An aside."]])
+
+    def test_moving_two_halves_of_a_cue_does_not_repeat_the_whole_line(self):
+        make_index(self.media_dir / "talk.mp4", sample_words())
+        old = self.finished(video=[{"source": self.talk, "in": 0, "out": 3}, {"title": "Pause", "duration": 1}],
+                            subtitles=[{"start": 0, "end": 3, "text": "Hello world. Build fast."}])
+        for gap in ([], [[3, 4]]):
+            with self.subTest(gap=gap):
+                kept = recut.apply(old, cuts=[[1.35, 3], *gap, [0, 1.35]])[0]["subtitles"]
+                self.assertEqual([line["text"] for line in kept], ["Build fast.", "Hello world."])
+
     def test_a_sentence_leaves_a_talk_with_music_cards_and_a_title(self):
         first = self.finished(
             video=[{"title": "Field notes", "duration": 1.5},

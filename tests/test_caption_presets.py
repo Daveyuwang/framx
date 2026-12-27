@@ -228,6 +228,10 @@ class WrittenLines(SessionTestCase):
         self.assertEqual([(x["start"], x["end"], x["text"]) for x in now["subtitles"]],
                          [(0, .8, "Hello, big world!"), (1.1, 2.4, "Build\nquickly.")])
         self.assertEqual(now["caption_style"], {"preset": "karaoke-highlight"})
+        saved = self.page(self.root / "short.mp4")["subtitles"]
+        self.assertTrue(saved[0]["typed"])
+        self.assertFalse(any(w.get("said") for w in saved[0]["words"]))
+        self.assertTrue(saved[1]["words"][0]["said"])
 
     def test_lines_follow_a_talk_beside_its_own_picture_and_a_song(self):
         plan = {"size": "360x640", "video": [{"color": "#132D4D", "duration": 3}], "audio": [{"source": str(self.video)}],
@@ -274,6 +278,21 @@ class WrittenLines(SessionTestCase):
         self.assertEqual(said("We fly years ago\nVolamos hace años my"), ["we", "fly", "years", "ago", None, None, None, None])
         self.assertEqual(said("Filmed by friends in Lisbon"), [None] * 5)
         self.assertEqual(caption_presets.said_in("We fly", 20, 22, heard), [None, None])  # another time
+
+    def test_a_repeated_word_belongs_to_its_own_cue(self):
+        heard = [(.4, .8, "Yes."), (1.1, 1.4, "Yes!"), (1.5, 1.9, "Go.")]
+        self.assertEqual(caption_presets.said_in("Yes", 1, 1.5, heard), [heard[1]])
+        # A line can also lead its speech, or stay for a moment after it.
+        self.assertEqual(caption_presets.said_in("Yes! Go.", .8, 1.42, heard), heard[1:])
+
+    def test_a_cut_in_a_line_respects_rows_spelling_and_punctuation(self):
+        left = caption_presets.after_cut
+        self.assertEqual(left("Fly 35 years ago", [True, None, True, False]), "ago")
+        self.assertEqual(left("Fly 35 years ago", [False, None, True, False]), "Fly 35 ago")
+        self.assertEqual(left("Good day\nBuenos días", [True, True, None, None]), "Buenos días")
+        self.assertEqual(left("Note: Good day", [None, True, False]), "Note: day")
+        self.assertEqual(left("你好，世界！再见。", [False, False, True, True, False, False]), "你好，再见。")
+        self.assertEqual(left("We fly.\n我 们飞。", [True, True, None, None, None]), "我 们飞。")
 
     def test_a_line_keeps_its_own_rows_where_they_fit(self):
         def drawn(text):
