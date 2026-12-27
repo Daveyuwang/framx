@@ -1,6 +1,6 @@
 // Keep an item's original source moments through a run of edits. Each step starts there, even after a trim, split or removal.
 // A written line also loses the words that were cut out of its shot, and has them back when the shot does.
-import { clipSourceRange, deriveTimeline, hasSourceRange, parseFps, round3 } from "./draft.js";
+import { clipSourceRange, deriveTimeline, hasSourceRange, nextFrame, parseFps, round3 } from "./draft.js";
 
 // For footage use the file's clock. Stills and cards count from their first frame, including across a split.
 function played(st, row, id, start, length) {
@@ -100,7 +100,6 @@ export function followShots(st, draft, { opening = false } = {}) {
     places.get(id).push(shot);
     return shot;
   });
-  const near = (a, b) => Math.abs(a - b) < bit;
   const onFrame = (t) => { const frame = Math.round(t * fps) / fps; return round3(Math.abs(t - frame) < .002 ? frame : t); };
 
   for (const track of tracks) for (const row of draft[track]) {
@@ -138,6 +137,13 @@ export function followShots(st, draft, { opening = false } = {}) {
     // Save the actual end of a trimmed shot's item, including on the last shot. Otherwise a later extension of the movie
     // could bring its cut-off tail back over new footage. A full-length logo intentionally runs to the end.
     const originalEnd = on === "all" ? Math.min(was.end, total) : was.end;
+    // A trim of less than half a frame can still put the last word on the next shot.
+    // Keep the usual tolerance at the original edges of an untouched shot.
+    const cut = track === "subtitles" && saved && on.ids.some((id) => {
+      const parts = places.get(id);
+      return parts?.length !== 1 || parts[0].from !== before[id].from || parts[0].to !== before[id].to;
+    });
+    const near = (a, b) => Math.abs(a - b) < bit && (!cut || nextFrame(a, fps) === nextFrame(b, fps));
     const moved = run && (!near(start, was.start) || !near(end, originalEnd) || playing && run.past > bit);
     // Older drafts let the editor leave items behind. Preserve that decision, including an item now past the end.
     if (opening && !row.placed && (!run || moved)) {

@@ -1816,6 +1816,23 @@ test("Only subtitles still following a shot use its saved frame boundaries", () 
   assert.deepEqual(buildSaveBody(st, d).followed_subtitles, [0, 1, null]);
 });
 
+test("A cut just before the end of a subtitle can take away its final frame", () => {
+  const st = talkClip([[1, 4.01, "Last word", []], [6.5, 8, "Next", []]]);
+  const d = createDraft(st);
+  step(st, d, () => takeOut(st, d, 4, 6));
+  // Ten milliseconds is less than half a frame. At 25 fps the line would still cover frame 100.
+  assert.equal(d.subtitles[0].end, 4);
+  assert.deepEqual(buildSaveBody(st, d).followed_subtitles, [0, 1]);
+  d.subtitles[0].end = 4.01;
+  step(st, d);
+  assert.equal(buildSaveBody(st, d).followed_subtitles[0], null);
+
+  const original = talkClip([[.01, 4.01, "No cut", []]]);
+  const clean = createDraft(original);
+  step(original, clean);
+  assert.equal(isDirty(original, clean), false);
+});
+
 test("Only spoken words leave a line, and never what the user typed", () => {
   const cut = (line, more) => {
     const st = talkClip([line], more), d = createDraft(st);
