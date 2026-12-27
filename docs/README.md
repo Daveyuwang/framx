@@ -62,7 +62,7 @@ In an open edit, use **Inspector → Text and pictures → Add motion title**. T
 | Music and sound | **Inspector → Sound** sets the level, the fade-out and how far music drops under speech. |
 
 - Titles, pictures, subtitles and sound effects on a single shot follow it. Music, narration and items across cuts keep their time. After a trim or deletion, **Restore item** brings back one missing item. **Undo** brings back the cut.
-- If you cut words in the middle of a subtitle that you or your agent wrote, its text stays as it was. Click the line on **ST** and take out the words that are gone.
+- When you cut words out of a shot, they also leave the subtitle that you or your agent wrote for them. Bring the shot back and they return. A translation, and wording that you have typed since, stay as they are, so check those lines on **ST**.
 - **Live draft** shows most changes at once. **Preview changes** renders the rest, including the sound.
 - **Save and render** updates the movie at the same path.
 - Space plays, `[` and `]` go to the previous or next cut, and F shows only the picture and the timeline.

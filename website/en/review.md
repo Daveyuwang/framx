@@ -25,7 +25,7 @@ You can collect up to eight notes in **Assistant**. **Send** gives them to the a
 
 A title, picture, subtitle or sound effect that fits on one shot follows it when you trim or reorder the cut. If you cut away the part it was on, **Restore item** brings it back on its own. **Undo** restores both the footage and the item.
 
-If you cut words in the middle of a subtitle that you or your agent wrote, its text stays as it was. Edit the line and take out the words that are gone.
+When you cut words out of a shot, they also leave the subtitle that you or your agent wrote for them. Bring the shot back and they return. A translation, and wording that you have typed since, stay as they are, so check those lines yourself.
 
 A full-length logo runs to the new end. Other items that span shots, music and narration keep their times. To keep an item at a specific time in this draft, change its timing by hand. If the cut now ends before it starts, choose **Show item** in **Inspector** and move it earlier or remove it.
 

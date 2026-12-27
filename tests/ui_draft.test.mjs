@@ -1749,6 +1749,81 @@ function carried(st, now, edit, places = {}, gone = {}) {
   return { ...found, mine: JSON.parse(JSON.stringify(d)), cuts: found.draft.clips.filter((c) => !c.removed).map((c) => [c.label || c.source, c.in, c.out]) };
 }
 
+// One recording in one shot, 10 s to 20 s of its file. Its words come a second apart, and `said` names the shot and the moment.
+function talkClip(lines, more = {}) {
+  const shot = { i: 0, kind: "clip", t: 0, end: 10, d: 10, in: 10, out: 20, speed: 1, label: "talk.mp4", source: "/tmp/talk.mp4",
+    first: null, last: null, words: [], transition: null };
+  return { ...sampleClip(), timeline_id: "a1", history: [], fps: 25, duration: 10, cues: [], overlays: [], audio: [], clips: [shot],
+    subtitles: lines.map(([start, end, text, words]) => ({ start, end, text,
+      words: words.map(([w, at]) => ({ w, s: start, e: end, ...(at == null ? {} : { said: [0, at] }) })) })), ...more };
+}
+// Take seconds `from` to `to` of the movie out of the shot, as two splits and Delete do.
+function takeOut(st, d, from, to) {
+  razor(st, d, to);
+  razor(st, d, from);
+  d.clips[1].removed = true;
+}
+const texts = (d) => d.subtitles.map((line) => (line.removed ? null : line.text));
+
+test("A written line loses the words that are cut out, and has them back with the shot", () => {
+  const ask = [0, 10, "And they may well ask,\nwhy climb the highest mountain?",
+    [["And", 10.5], ["they", 11.5], ["may", 12.5], ["well", 13.5], ["ask,", 14.5], ["why", 15.5], ["climb", 16.5], ["the", 17.5], ["highest", 18.5], ["mountain?", 19.5]]];
+  const st = talkClip([ask]), d = createDraft(st);
+  step(st, d, () => takeOut(st, d, 5, 9.8));
+  assert.deepEqual(texts(d), ["And they may well ask,"]);
+  assert.deepEqual(buildSaveBody(st, d).subtitles, [{ start: 0, end: 5.2, text: "And they may well ask," }]);
+  const reopened = openHistory({ ...st, draft: { time: 1, changes: JSON.parse(JSON.stringify(packDraft(st, d))) } }).present;
+  for (const draft of [d, reopened]) {
+    assert.deepEqual(texts(draft), ["And they may well ask,"]);
+    step(st, draft, ({ clips }) => { clips[1].removed = false; });
+    assert.deepEqual([texts(draft), "subtitles" in buildSaveBody(st, draft)], [[ask[2]], false]);
+  }
+  // From the start or the middle, the rows of the text stay apart.
+  const middle = createDraft(st);
+  step(st, middle, () => takeOut(st, middle, 1, 3));
+  assert.deepEqual(texts(middle), ["And well ask,\nwhy climb the highest mountain?"]);
+  // All of it is gone, though a moment of the line's time still plays.
+  const all = createDraft(st);
+  step(st, all, () => takeOut(st, all, .2, 9.8));
+  assert.deepEqual(texts(all), [null]);
+  step(st, all, ({ clips }) => { clips[1].removed = false; });
+  assert.deepEqual(texts(all), [ask[2]]);
+});
+
+test("Only spoken words leave a line, and never what the user typed", () => {
+  const cut = (line, more) => {
+    const st = talkClip([line], more), d = createDraft(st);
+    step(st, d, () => takeOut(st, d, 4, 8));
+    return texts(d)[0];
+  };
+  // The speech says “thirty-five” where the line has digits. The word goes when those on both sides do.
+  const years = (at) => [0, 10, "Fly 35 years ago", [["Fly", at], ["35"], ["years", 16.5], ["ago", 19]]];
+  assert.equal(cut(years(15)), "ago");
+  assert.equal(cut(years(11)), "Fly 35 ago");
+  assert.equal(cut([0, 10, "你好，世界！再见。", [["你", 10.5], ["好，", 11.5], ["世", 14.5], ["界！", 15.5], ["再", 18.5], ["见。", 19.5]]]), "你好，再见。");
+  // A translation below keeps its words, and so does a line that no shot says.
+  assert.equal(cut([0, 10, "Good day friends\nBuenos días amigos", [["Good", 11], ["day", 15], ["friends", 19], ["Buenos"], ["días"], ["amigos"]]]),
+    "Good friends\nBuenos días amigos");
+  assert.equal(cut([0, 10, "Filmed in Lisbon", [["Filmed"], ["in"], ["Lisbon"]]]), "Filmed in Lisbon");
+
+  const st = talkClip([[0, 10, "One two three", [["One", 11], ["two", 15], ["three", 19]]]]), d = createDraft(st);
+  step(st, d, ({ subtitles }) => { subtitles[0].text = "My own words"; });
+  step(st, d, () => takeOut(st, d, 4, 8));
+  assert.deepEqual(texts(d), ["My own words"]);
+  const after = createDraft(st);
+  step(st, after, () => takeOut(st, after, 4, 8));
+  step(st, after, ({ subtitles }) => { subtitles[0].text = "One and three"; });
+  step(st, after, ({ clips }) => { clips[1].removed = false; });
+  assert.deepEqual(texts(after), ["One and three"]);
+});
+
+test("On the agent's new version, a line loses what the user's cut takes from it there", () => {
+  const line = [0, 10, "One two three", [["One", 11], ["two", 15], ["three", 19]]], st = talkClip([line]);
+  const now = talkClip([[0, 10, "1, two, three", [["1,", 11], ["two,", 15], ["three", 19]]]]);
+  const { draft, lost } = carried(st, now, (d) => takeOut(st, d, 4, 8));
+  assert.deepEqual([texts(draft), lost], [["1, three"], []]);
+});
+
 test("In another shape framx fills the frame until the user chooses how", () => {
   const wide = threeShots(undefined, { other_fit: "auto",
     settings: { size: "1920x1080", fit: "crop", focus: null, captions: false, length: null, caption_style: null } });

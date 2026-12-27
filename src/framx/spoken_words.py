@@ -153,6 +153,22 @@ def written_words(n: dict, lines: list) -> list[list[dict]]:
     return caption_presets.time_lines(lines, played_words(n, speech_of(n, any_track=True)) if lines else [])
 
 
+def said_by_shots(n: dict, lines: list) -> list[list]:
+    """For each word of the lines the user wrote, the shot that says it and when in its file, as [shot, seconds]. None for words
+    that no shot says, such as a translation or a line over narration, which a cut in the picture does not take away."""
+    heard = []
+    for name, idx, a, _, at, speed in speech_of(n) if lines else ():
+        track, i = played_by(name)
+        if track != "video":
+            continue
+        shot = n["video"][i]
+        for w in idx.words:
+            if shot["in"] <= (middle := (w["s"] + w["e"]) / 2) < shot["out"]:
+                heard.append((at + (w["s"] - a) / speed, at + (w["e"] - a) / speed, w["w"], [i, round(middle, 3)]))
+    heard.sort(key=lambda w: w[0])
+    return [[w and w[3] for w in caption_presets.said_in(text, start, end, heard)] for start, end, text in lines]
+
+
 def played_through(speech: list, n: dict) -> list:
     """Speech spans joined where clips play their sound straight on (timeline.sound_runs), or where a voice track
     carries a clip's speech across a cutaway: the mix plays them as one stretch, so the seam is no cut and no caption

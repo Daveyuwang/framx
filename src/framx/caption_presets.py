@@ -44,6 +44,27 @@ def words_in(text):
     return words, rows
 
 
+def _beside(row, start, end, heard):
+    """The words that play beside a line, and how the line's own words match them."""
+    near = [w for w in heard if w[1] > start - NEAR and w[0] < end + NEAR]
+    return near, SequenceMatcher(None, [edit.bare(w) for w in row], [edit.bare(w[2]) for w in near], autojunk=False)
+
+
+def said_in(text, start, end, heard):
+    """For each word of a written line, the row of `heard` (start, end, word, ...) that says it, or None. A row of the text of
+    which the speech says less than half has none, such as a translation that shares a word with it."""
+    row, breaks = words_in(text)
+    near, same = _beside(row, start, end, heard)
+    found = [None] * len(row)
+    for a, b, size in same.get_matching_blocks():
+        found[a:a + size] = near[b:b + size]
+    edges = [0, *sorted(breaks - {0}), len(row)]
+    for a, b in zip(edges, edges[1:]):
+        if 2 * sum(w is not None for w in found[a:b]) < b - a:
+            found[a:b] = [None] * (b - a)
+    return found
+
+
 def time_lines(lines, heard):
     """The words of each written line with their times. `heard` is what plays (spoken_words.played_words), in output seconds.
 
@@ -55,8 +76,7 @@ def time_lines(lines, heard):
     for k, (start, end, text) in enumerate(lines):
         end = min([end, *(line[0] for line in lines[k + 1:k + 2])])
         row, rows = words_in(text)
-        near = [(s, edit.bare(w["w"])) for s, e, w, *_ in heard if e > start - NEAR and s < end + NEAR]
-        same = SequenceMatcher(None, [edit.bare(w) for w in row], [w for _, w in near], autojunk=False)
+        near, same = _beside(row, start, end, [(s, e, w["w"]) for s, e, w, *_ in heard])
         marks = [(0, start)]
         for tag, a, b, c, _ in same.get_opcodes():
             for i in range(a, b) if tag == "equal" else [a] if tag == "replace" else []:

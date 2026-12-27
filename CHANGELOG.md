@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.1 (unreleased)
+
+- **Subtitles after a cut.** Cut words out of a shot in Studio, and they also leave the subtitle that you or your agent wrote for them. The line used to keep showing words that were no longer said. Undo the cut or restore the shot, and they come back. A translation, a line over narration and wording that you typed yourself stay as they are.
+
 ## 0.14.0 (2026-12-26)
 
 - **Compare exported sizes.** In Studio, open **Inspector → Export → Compare sizes** to see the same frame across your exports and play the seconds around it. Timed findings come first. Name plates, brief titles and long subtitles help you choose what to watch. Studio shows the checks run on each file. The CLI and MCP return the same review times and reasons.

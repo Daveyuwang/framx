@@ -127,7 +127,8 @@ function mover(before, now) {
 
 // What the user changed on an item. Where it followed its shots, they may play at another time now. An empty `placed` keeps
 // one that the user put back by hand where it is.
-function changed({ set: { placed, ...set } }) {
+function changed({ set: { placed, kept, ...set } }) {
+  if (kept != null && set.text === kept) delete set.text; // left by a cut, which this version may show another way
   if (!placed) return set;
   if (placed.start == null || byHand({ ...placed, removed: false, ...set, placed })) return { ...set, placed: {} };
   for (const k of ["start", "end", "in", "removed"]) delete set[k];

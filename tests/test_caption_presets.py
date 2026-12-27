@@ -266,6 +266,15 @@ class WrittenLines(SessionTestCase):
                 self.assertEqual(edit.join(got), text.replace("\n", " "))
                 self.assertEqual(len(rows), text.count("\n"))
 
+    def test_a_written_line_knows_which_of_its_words_are_said(self):
+        heard = [(k, k + .8, w) for k, w in enumerate("we fly thirty five years ago my friends".split())]
+        said = lambda text: [w and w[2] for w in caption_presets.said_in(text, 0, 8, heard)]
+        self.assertEqual(said("We fly 35 years ago,\nmy friends."), ["we", "fly", None, "years", "ago", "my", "friends"])
+        # A translation that shares a word, and a note, say nothing of the speech.
+        self.assertEqual(said("We fly years ago\nVolamos hace años my"), ["we", "fly", "years", "ago", None, None, None, None])
+        self.assertEqual(said("Filmed by friends in Lisbon"), [None] * 5)
+        self.assertEqual(caption_presets.said_in("We fly", 20, 22, heard), [None, None])  # another time
+
     def test_a_line_keeps_its_own_rows_where_they_fit(self):
         def drawn(text):
             timed = caption_presets.time_lines([(0, 9, text), (9, 10, "Next")], [])

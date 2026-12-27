@@ -183,8 +183,10 @@ def state(out: str) -> dict:
         subtitles.append({"start": start, "end": end, "text": str(row["text"]),
                           "frame": first if first < min(n["frames"], stop) else None})
     in_order = sorted(subtitles, key=lambda row: row["start"])
-    for row, words in zip(in_order, spoken_words.written_words(n, [(row["start"], row["end"], row["text"]) for row in in_order])):
-        row["words"] = [{"w": word["w"].strip(), "s": word["s"], "e": word["e"]} for word in words]
+    lines = [(row["start"], row["end"], row["text"]) for row in in_order]
+    for row, words, said in zip(in_order, spoken_words.written_words(n, lines), spoken_words.said_by_shots(n, lines)):
+        row["words"] = [{"w": word["w"].strip(), "s": word["s"], "e": word["e"], **({"said": by} if by else {})}
+                        for word, by in zip(words, said)]
     tl_fit = req.get("fit") or "crop"
     tl_focus = req.get("focus")
     look = captioning.caption_look(n, captioning.spoken_cjk(spoken_words.speech_of(n)))
