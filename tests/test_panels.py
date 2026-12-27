@@ -234,6 +234,23 @@ class TalkOnScreen(SessionTestCase):
         changed = self.edit("New.mp4", video=str(name), add_text={"text": "A", "panel": 0})[0]
         self.assertEqual(review.record(changed["output"])["request"]["overlays"][:2], [a, b])
 
+    def test_splitting_the_background_keeps_the_panels_and_their_labels(self):
+        name = self.root / "Interview.mp4"
+        shots = [{"source": str(p), "in": 0, "out": 2} for p in (self.slides, self.talk)]
+        self.edit(name.name, panels={"clips": shots, "sound": 1}, size="640x360", fps="24000/1001",
+                  add_text={"text": "Guest", "panel": 1, "position": "top", "start": 0, "end": 2}, check="media")
+        before = review.record(name)["timeline"]
+        parts = [{"i": 0, "duration": k * 1001 / 24000} for k in [11, 25, 12]]
+        self.studio(name, clips=parts, settings={"size": "640x360"})
+        saved = review.record(name)["timeline"]
+        self.assertEqual([c["start"] for c in saved["video"]], [0, 11, 36])
+        self.assertEqual(saved["frames"], before["frames"])
+        self.assertEqual(saved["overlays"][-1]["panel_box"], before["overlays"][-1]["panel_box"])
+        new = self.edit("Portrait.mp4", video=str(name), size="360x640", check="media")[0]
+        layers = review.record(new["output"])["timeline"]["overlays"]
+        self.assertEqual(layers[-1]["panel_box"], layers[1]["box"])
+        self.assertGreater(layers[1]["box"][1], 0)
+
     def test_a_speaker_in_the_corner_is_captioned_and_a_cutaway_under_narration_is_not(self):
         corner = {"source": str(self.talk), "box": [.6, .6, .35, .35], "mute": False}
         self.edit("corner.mp4", timeline={"video": [{"source": str(self.slides), "in": 0, "out": 3, "mute": True}],
