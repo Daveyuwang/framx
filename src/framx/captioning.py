@@ -478,9 +478,11 @@ def script(n: dict, cues: list, look: dict | None = None) -> str | None:
                 if not text:
                     continue
                 face = r"\fnPingFang SC" if edit.TIGHT.search(text) else ""
-                text = "\n".join(edit.written_lines(text, look["max_chars"], look["keywords"]))
-                tags = rf"\fs{max(1, round(fitted(text, look['size'] * scale, room, *look['letters'])))}{face}"
-                lines.append(f"{{{tags}}}{keyed_text(text, look)}")
+                rows = edit.written_lines(text, look["max_chars"], look["keywords"])
+                # Stacked captions disable libass wrapping. Fit each full row, including the spaces between words.
+                size = min(fitted(row, look["size"] * scale, room, *look["letters"], whole=True) for row in rows)
+                tags = rf"\fs{max(1, round(size))}{face}"
+                lines.append(f"{{{tags}}}" + keyed_text("\n".join(rows), look))
             body = r"\N".join(lines)
             events.append(rf"Dialogue: 0,{stamp(s)},{stamp(e)},Caption,,0,0,0,,{{\pos({x},{low(s, e)})\q2}}{body}")
             continue

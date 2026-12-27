@@ -152,6 +152,23 @@ class Presets(IsolatedTestCase):
                                 "subtitles": [{**sub[0], "text": "Monday morning\n周一早晨"}]})
         self.assertIn(r"Monday morning\N{\fs17\fnPingFang SC}周一早晨", captioning.script(n, []))
 
+    def test_a_long_line_of_a_bilingual_subtitle_stays_inside_the_picture(self):
+        line = "isn't contaminating our sample. I'm not touching much!"
+        written = [line + "\n这样就不会污染样本。", "手套\n" + line]
+        plan = {**self.base, "caption_style": {"preset": "bilingual-stack"}, "captions": False,
+                "subtitles": [{"start": i * .6, "end": (i + 1) * .6, "text": text} for i, text in enumerate(written)]}
+        headless.edit_video(self.out, timeline=plan, check="media", sidecars="srt")
+        rgb = subprocess.check_output([media.ffmpeg(), "-v", "error", "-i", str(self.out),
+                                       "-pix_fmt", "rgb24", "-f", "rawvideo", "-"])
+        frames = np.frombuffer(rgb, np.uint8).reshape(-1, 270, 480, 3)
+        for i, text in enumerate(written):
+            self.assertIn(text, self.out.with_suffix(".srt").read_text())
+            y, x = np.where(frames[9 + 18 * i, ..., 0] > 150)
+            self.assertGreater(np.ptp(y), 14)
+            self.assertGreater(np.ptp(x), 240)
+            self.assertGreaterEqual(x.min(), 18)
+            self.assertLess(x.max(), 462)
+
     def test_bad_timing_conflicts_and_overrides(self):
         for raw in ([], "wrong.txt", [{"s": 0, "e": .4}], [self.words[1], self.words[0]],
                     [{**self.words[0], "e": 2}], [{**self.words[0], "e": float("nan")}]):

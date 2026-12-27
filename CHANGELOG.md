@@ -3,6 +3,7 @@
 ## 0.14.1 (unreleased)
 
 - **Subtitles after a cut.** When a shot has word timings, cutting part of a sentence in Studio or with `edit_video` removes those words from the written subtitle, the movie and the SRT. Undo the cut in Studio and the words come back. Translations and lines over narration stay as written. Studio remembers which lines you rewrote, even after you restore a backup.
+- **Bilingual subtitles.** Long lines in the bilingual layout now fit inside the picture. The SRT keeps the words and line breaks you wrote.
 - **Keyboard timing.** In Studio, ten one-second steps now reach ten seconds even at 23.976, 29.97 or 59.94 fps. Repeated frame steps in Quick cut also keep their place.
 - **Split screens.** You can split the background of a split screen in Studio and save it with the labels still attached to their panels.
 
