@@ -110,7 +110,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
     video.pause();
     if (shell.classList.contains("focus-view")) toggleViewer();
     const clips = server.clip.clips;
-    studio.viewer.editAtPlayhead(video.currentTime, clips.map((c) => [c.t, c.end]), clips.map((c) => c.mute || c.reverse ? null : c.in));
+    studio.viewer.editAtPlayhead(studio.stage.time(), clips.map((c) => [c.t, c.end]), clips.map((c) => c.mute || c.reverse ? null : c.in));
   } }, tx("ui.editHere"));
   const previewDraft = h("button", { class: "small", hidden: true, onclick: () => studio.viewer.openDraftPreview() }, icon("play"), tx("ui.previewChanges"));
   const unsaved = h("span", { class: "tl-unsaved num", hidden: true });
@@ -214,7 +214,7 @@ export async function editor(kind, id, panel, isCurrent = () => true) {
   }
   function tick() {
     if (!shell.isConnected) return;
-    if (session.preview && !video.seeking && video.currentTime >= session.preview.end) {
+    if (session.preview && !video.seeking && studio.stage.time() >= session.preview.end) {
       const end = session.preview.end;
       video.pause();
       seek(end);

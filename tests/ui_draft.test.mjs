@@ -9,6 +9,7 @@ import {
 } from "../src/framx/ui/draft.js";
 import { carryDraft } from "../src/framx/ui/carry-draft.js";
 import { followShots } from "../src/framx/ui/follow-shots.js";
+import { createPlayhead } from "../src/framx/ui/playhead.js";
 import { createKeeper, openHistory, packDraft, unpackDraft } from "../src/framx/ui/kept-draft.js";
 import { applyDrag, dragResult, editTarget, longestTransition, splitAt, tickSpacing } from "../src/framx/ui/timeline-edit.js";
 
@@ -83,6 +84,47 @@ test("Whole seconds keep their clock and single frames survive millisecond contr
       assert.equal(frameAt(t, fps), dir > 0 ? k : 3600 - k);
     }
   }
+});
+
+test("A player still decoding the first key only has to show the last one", () => {
+  const seeks = [];
+  const video = new EventTarget();
+  video.paused = true;
+  Object.defineProperty(video, "currentTime", {
+    get() { return seeks.at(-1) ?? 0; },
+    set(t) { assert.ok(!video.seeking); video.seeking = true; seeks.push(t); },
+  });
+  const ready = () => { video.seeking = false; video.dispatchEvent(new Event("seeked")); };
+  const player = createPlayhead(video);
+  player.seek(0);
+  for (let k = 1; k <= 10; k++) {
+    const t = player.time() + 1;
+    player.seek(t, t + .0002);
+    assert.equal(player.time(), k);
+  }
+  assert.deepEqual(seeks, [1.0002]);
+  ready();
+  assert.deepEqual(seeks, [1.0002, 10.0002]);
+  assert.equal(player.time(), 10);
+  player.seek(4);
+  player.seek(10, 10.0002);
+  ready();
+  assert.equal(seeks.length, 2);
+  video.paused = false;
+  assert.equal(player.time(), video.currentTime);
+});
+
+test("A pending frame from an old movie never moves the new movie", () => {
+  const video = Object.assign(new EventTarget(), { paused: true, seeking: true, currentTime: 3 });
+  const player = createPlayhead(video);
+  player.seek(9);
+  assert.equal(player.time(), 9);
+  player.reset();
+  video.currentTime = 0;
+  video.seeking = false;
+  video.dispatchEvent(new Event("seeked"));
+  assert.equal(player.time(), 0);
+  assert.equal(video.currentTime, 0);
 });
 
 test("Edit here uses the audible word on the rendered cut, including speed, fades and removed rows", () => {

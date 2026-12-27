@@ -3,6 +3,7 @@ import { tx } from "./i18n.js";
 import { $, api, clock, go, h, icon, loading, plural, secs, toast, topbar } from "./api.js";
 import { createHistory, pushHistory, redoHistory, stepTime, undoHistory } from "./draft.js";
 import { copyForAgent } from "./handoff.js";
+import { createPlayhead } from "./playhead.js";
 import { pickSpeech } from "./speech.js";
 
 export async function quickCut(id, isCurrent) {
@@ -23,6 +24,7 @@ export async function quickCut(id, isCurrent) {
   const unsaved = () => !done && (saving || !!state().captions || JSON.stringify(state().ranges) !== JSON.stringify(initial.ranges));
 
   const video = h("video", { src: "/api/" + path + "/file", playsinline: true, preload: "auto", "aria-label": name });
+  const player = createPlayhead(video);
   const fallback = h("div", { class: "cut-fallback", hidden: true },
     h("p", {}, tx("quickCut.thisBrowserCanTPlayThe")));
   const seek = h("input", { type: "range", min: 0, max: duration, step: 0.001, value: 0, "aria-label": tx("quickCut.sourcePlayhead"),
@@ -172,7 +174,7 @@ export async function quickCut(id, isCurrent) {
   }
   function jump(t) {
     pause();
-    if (!video.error) video.currentTime = t;
+    if (!video.error) player.seek(t);
     updateTime(t);
   }
   function toggle() {
@@ -190,7 +192,7 @@ export async function quickCut(id, isCurrent) {
     preview = true;
     watch.replaceChildren(icon("stop"), tx("ui.stop"));
     select(0);
-    video.currentTime = active()[0];
+    player.seek(active()[0]);
     video.play().catch(playError);
     function onFrame() {
       if (!preview || !isCurrent()) return;
@@ -200,17 +202,17 @@ export async function quickCut(id, isCurrent) {
     animation = requestAnimationFrame(onFrame);
   }
   function tick() {
-    if (preview && !video.seeking && (video.ended || video.currentTime >= active()[1])) {
+    if (preview && !video.seeking && (video.ended || player.time() >= active()[1])) {
       if (state().selected + 1 === state().ranges.length) {
         pause();
-        video.currentTime = active()[1];
+        player.seek(active()[1]);
       } else {
         select(state().selected + 1);
-        video.currentTime = active()[0];
+        player.seek(active()[0]);
         if (video.paused) video.play().catch(playError);
       }
     }
-    updateTime(video.currentTime);
+    updateTime(player.time());
   }
   function updateTime(t) {
     seek.value = t;
@@ -357,6 +359,7 @@ export async function quickCut(id, isCurrent) {
   draw();
   const cleanup = () => {
     pause();
+    player.reset();
     picker?.close();
     video.removeAttribute("src");
     video.load();

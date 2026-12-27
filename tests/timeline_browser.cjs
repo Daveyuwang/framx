@@ -202,13 +202,30 @@ async function fractionalCut(browser,num,den) {
   await p.goto(url);
   const clips=p.locator(".clip.v");
   await clips.first().waitFor();
-  await p.waitForFunction(()=>document.querySelector(".screen > video").readyState>=2);
+  await p.waitForFunction(()=>{
+    const v=document.querySelector(".screen > video");
+    return v.readyState>=2 && !v.seeking;
+  });
   await p.evaluate(()=>document.activeElement.blur());
   const press=async (key,n)=>{ for(let i=0;i<n;i++) await p.keyboard.press(key); };
-  await press("ArrowRight",10);
-  const at=await p.locator(".screen > video").evaluate(el=>el.currentTime);
-  assert.ok(Math.abs(at-10)<.001,`${fps} fps: ten seconds reached ${at}`);
   const frames=(await request("read")).frames;
+  const video=p.locator(".screen > video");
+  await video.evaluate(v=>{
+    const {get,set}=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,"currentTime");
+    v.interrupted=0;
+    Object.defineProperty(v,"currentTime",{get,configurable:true,set(t){
+      if(this.seeking) this.interrupted++;
+      set.call(this,t);
+    }});
+  });
+  await press("ArrowRight",10);
+  const position=await p.locator("#playhead").evaluate(e=>parseFloat(e.style.left));
+  assert.equal(Math.round(position*.0102*frames), Math.floor(10*fps));
+  await p.waitForFunction(()=>{
+    const v=document.querySelector(".screen > video");
+    return !v.seeking && v.readyState>=2 && Math.abs(v.currentTime-10)<.001;
+  });
+  assert.equal(await video.evaluate(v=>v.interrupted),0,"A new seek interrupted the previous one");
   await p.keyboard.press("s");
   assert.equal(await clips.count(),2);
   await press("ArrowLeft",6); // Now stepping through the live draft

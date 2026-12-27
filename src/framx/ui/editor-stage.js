@@ -3,6 +3,7 @@ import { tx } from "./i18n.js";
 import { h, icon, toast } from "./api.js";
 import { clipSourceRange, frameAt, inFrame, reshapes, stepTime } from "./draft.js";
 import { clamp, parseSize, round3 } from "./editor-utils.js";
+import { createPlayhead } from "./playhead.js";
 import { GUIDES, cameraBox, frameIn, shapeOf, viewAt, viewPoint } from "./stage-geometry.js";
 import { createLayers } from "./stage-layers.js";
 import { canCompose, createMedia, mediaURL } from "./stage-media.js";
@@ -27,9 +28,8 @@ export function createStage(context, studio) {
   let unplayable = null; // the address of a file that the browser cannot play
   let cropping = null, at = 0, start = 0, raf = 0, pending = 0;
 
-  // The small nudge into the displayed frame must not add up over successive seeks.
-  let requested = 0, landed = 0;
-  const time = () => live ? at : video.paused && video.currentTime === landed ? requested : video.currentTime || 0;
+  const player = createPlayhead(video);
+  const time = () => live ? at : player.time();
   const step = (direction, byFrame) => stepTime(time(), server.clip.fps, direction, byFrame);
   const paused = () => live ? !playing : video.paused;
   // A playhead that stands still is where the movie's frame under it starts.
@@ -50,7 +50,7 @@ export function createStage(context, studio) {
     if (!screen || !ui.timeline || !server.clip || !draft()) return;
     if (owner !== server.clip) {
       owner = server.clip;
-      requested = landed = 0;
+      player.reset();
       timeline = null;
       stop();
       live = dragging = false;
@@ -68,6 +68,7 @@ export function createStage(context, studio) {
     if (live !== shouldPlayDraft) {
       if (shouldPlayDraft) {
         at = time();
+        player.reset();
         video.pause();
       } else {
         stop();
@@ -188,9 +189,8 @@ export function createStage(context, studio) {
   }
   function seekPlayer(t) {
     const end = video.duration || server.clip.duration;
-    requested = clamp(t,0,end);
-    video.currentTime = Math.min(inFrame(requested,server.clip.fps),end);
-    landed = video.currentTime;
+    const requested = clamp(t,0,end);
+    player.seek(requested, Math.min(inFrame(requested,server.clip.fps),end));
   }
   function seek(t) {
     if (cropping) toggleCrop();
@@ -231,6 +231,7 @@ export function createStage(context, studio) {
   document.addEventListener("visibilitychange",hide);
   function dispose() {
     document.removeEventListener("visibilitychange",hide);
+    player.reset();
     observer.disconnect();
     stop();
     cancelAnimationFrame(pending);
