@@ -19,13 +19,13 @@ You can collect up to eight notes in **Assistant**. **Send** gives them to the a
 ## Change it yourself {#edit}
 
 - **Order.** Switch **Timeline** to **Shots** and drag a shot.
-- **Timing.** Drag the edge of a clip, or type the times in **Inspector**.
+- **Timing.** Drag a clip edge or type times in **Inspector**. On the timeline, Left and Right move one second. Hold Shift to move one frame. Press S to split. Spoken passages split between words.
 - **Picture.** Drag a title or a picture, and drag a corner to resize it.
 - **Sound.** Set the level, the fade-out and how far music drops under speech.
 
 A title, picture, subtitle or sound effect that fits on one shot follows it when you trim or reorder the cut. If you cut away the part it was on, **Restore item** brings it back on its own. **Undo** restores both the footage and the item.
 
-When you cut words out of a shot, they also leave the subtitle that you or your agent wrote for them. Bring the shot back and they return. A translation, and wording that you have typed since, stay as they are, so check those lines yourself.
+When the shot has word timings, cutting part of a sentence in Studio or in chat also removes the matching words from the written subtitle and the SRT. Undo the cut in Studio to bring them back. Check translations, lines over narration and wording you changed in Studio yourself. Those stay as written.
 
 A full-length logo runs to the new end. Other items that span shots, music and narration keep their times. To keep an item at a specific time in this draft, change its timing by hand. If the cut now ends before it starts, choose **Show item** in **Inspector** and move it earlier or remove it.
 
