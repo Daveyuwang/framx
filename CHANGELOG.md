@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.14.1 (unreleased)
+## 0.14.1 (2026-12-27)
 
 - **Subtitles after a cut.** When a shot has word timings, cutting part of a sentence in Studio or with `edit_video` removes those words from the written subtitle, the movie and the SRT. Undo the cut in Studio and the words come back. Translations and lines over narration stay as written. Studio remembers which lines you rewrote, even after you restore a backup.
 - **Bilingual subtitles.** Long lines in the bilingual layout now fit inside the picture. The SRT keeps the words and line breaks you wrote.
